@@ -179,6 +179,7 @@ request (`HelloForeverDB.auctionAsked`). Read the saved data after the companion
       10 s with no browse result, so Auctionator's browse results had stopped by 02:31:02.
 - [ ] `/hello debug` or the selftest shows no Lua error from `Snapshot.lua`.
       Not observable (lead decision, 29 Nov 2026): the companion's character runs no error addon, and
-      nobody reads `/hello debug` in a cycle. What does show: `done = true`; an error anywhere on the
-      export's path (the request, the read, the save) stops it before `auction` is written. No error
-      counter is added for this: the saved scan is the signal.
+      nobody reads `/hello debug` in a cycle. What does show: `done = true` with `skipped = 0`: the scan
+      reached its save, and no listing's read failed. Calls made through `pcall` (the request, each
+      listing, the realm) hide an error by design, so this does not prove there was none. No error
+      counter is added for this.
