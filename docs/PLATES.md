@@ -55,7 +55,7 @@ keys in any order (the reader writes them in its JSON library's order).
     `docs/specs/213.md`).
   - `band`: `null` in format 1.
 
-The client shows a nameplate only within its nameplate distance, the cvar `nameplateMaxDistance`: `"41"` (yards) in every `Config.wtf` and `config-cache.wtf` of this machine's install on 29 Nov 2026. So a plate's first line bounds its distance: within 41 yd then, until the bands exist. A cvar the owner changes moves the bound, and the line does not carry it.
+The client shows a nameplate only within its nameplate distance, the cvar `nameplateMaxDistance`: `"41"` (yards) in the six per-character `config-cache.wtf` files of this machine's install on 29 Nov 2026 (the top `Config.wtf` and the two account files do not set it). So a plate's first line bounds its distance at the moment the client read the units for object 24: within the cvar's distance then (41 yd), until the bands exist. Between that read and the line's `t` the player or the creature may move. A cvar the owner changes moves the bound, and the line does not carry it.
   - Sorted by `g` (`null` first), then `npc`, then the other fields, so that the client's order of
     the plates never shows.
 
