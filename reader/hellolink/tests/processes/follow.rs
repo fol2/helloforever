@@ -1491,7 +1491,7 @@ fn told_lines(
     w.locate = Box::new(move |_, _| Ok(Ok(found(display, &display_image(1)))));
     let all = Rc::new(RefCell::new(Vec::<Rc<RefCell<Vec<String>>>>::new()));
     let (seq, kept) = (Rc::new(Cell::new(0)), all.clone());
-    let at = Rc::new(RefCell::new(move |s, f| at(s, f)));
+    let at = Rc::new(RefCell::new(at));
     w.stream = Box::new(move |_, _| {
         let lines = Rc::new(RefCell::new(vec![]));
         kept.borrow_mut().push(lines.clone());
