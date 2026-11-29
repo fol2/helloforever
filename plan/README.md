@@ -29,6 +29,24 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - The reader of main 7adf482 (#384: frames of the game's window on demand), on 29 Nov 2026 by the handshake:
+    JevCompanion quit its app at 14:08:41, `hellolink install-reader` put the build of clean main in
+    `~/Library/Application Support/HelloLink/reader` (`VERSION` begins 7adf482101bb; the earlier one kept as
+    `reader-previous-6`), and the app started it again at 14:10:30 with the same command line. Seen: `/state` live,
+    `GET /frames` gave no order; a 60 s start at 3 fps and scale 0.5 gave 174 frames of the game's window only
+    (1280 × 720, the largest gap 451 ms, no `.part` file left), and the strip's `state` events were 514 in the minute
+    before and 513 during. The frames were deleted after the look.
+  - The MacBook Pro, for a second bank character (the owner's request through JevCompanion, 29 Nov 2026), with its
+    game closed: HelloLink 2.9.0 and 200 slots (`hellolink install`), HelloForever 0.21.0 as a real folder (it had
+    been a broken link to a checkout that is no longer there), and the reader of main 7adf482 (`install-reader` from
+    a clean clone, deleted after). The addons' `.toc` and `.lua` files equal to main by `cmp`; the reader by `install-reader`'s own check. The SavedVariables `HelloForever.lua` of both
+    accounts were copied first to `~/Library/Application Support/HelloLink/sv-backup-before-0.21.0/` there. Not seen
+    yet: the reader there (the companion's app starts it after the Screen Recording consent) and the addons in that
+    game.
+  - HelloLink 2.9.0's `Probe.lua` (#376: the probe asks range, nameplate position and camera), copied over the
+    installed 2.8.0 file at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by
+    `cmp`, seen again at 12:45). It loads at the next `/reload` or login. The rest of the folder stays 2.8.0 until a
+    game close, when the whole 2.9.0 folder goes in.
   - The reader of main 63831ec (#379: `--plates`), on 29 Nov 2026 by the handshake: JevCompanion quit its app at
     10:06:07, `hellolink install-reader` put the build of clean main in `~/Library/Application Support/HelloLink/reader`
     (`VERSION` 63831ec97664, the program equal to the build by `cmp`; the earlier one kept as `reader-previous-5`), and
