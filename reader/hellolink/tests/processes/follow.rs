@@ -8,8 +8,9 @@
 
 use crate::common::*;
 use hellolink::bitmap::{Bitmap, render};
-use hellolink::capture::{Colour, Found, Screencapture, Unrun, look};
-use hellolink::follow::{Args, Frames, Halt, NoProcess, World, follow, parse_watch};
+use hellolink::capture::{Colour, Found, GAME_WINDOW_INDEX, Screencapture, Unrun, look};
+use hellolink::follow::{Args, Capture, Frames, Halt, NoProcess, World, follow, parse_watch};
+use hellolink::frames::{Order, Orders};
 use hellolink::strip1::{read_row, row_colours};
 use hellolink::watch::Watcher;
 use serde_json::{Value, json};
@@ -19,6 +20,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// What the reader wrote; `first_wait` gets "wait" when the first `waiting` line is written.
 #[derive(Clone, Default)]
@@ -124,6 +126,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         reader_left: || false,
         tell: Box::new(|_| {}),
         game: Box::new(|| Ok(true)),
+        frames: Arc::new(Orders::default()),
     }
 }
 
@@ -1440,4 +1443,156 @@ fn a_row_found_as_the_game_ends_is_not_streamed() {
         ["look"],
         "the row found is not streamed once the game has ended (asked {asked:?})"
     );
+}
+
+// --- #377: frames of the game's window on demand: `follow` gives the order to the stream ---
+
+/// A stream whose control lines are kept: `step(n, lines)` gives its n-th item.
+struct Told {
+    n: usize,
+    lines: Rc<RefCell<Vec<String>>>,
+    step: Box<dyn FnMut(usize) -> Option<Result<Option<Bitmap>, Halt>>>,
+}
+
+impl Iterator for Told {
+    type Item = Result<Option<Bitmap>, Halt>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.n += 1;
+        (self.step)(self.n - 1)
+    }
+}
+
+impl Capture for Told {
+    fn close(self: Box<Self>) -> Result<(), Halt> {
+        Ok(())
+    }
+    fn control(&mut self, line: &str) -> bool {
+        self.lines.borrow_mut().push(line.to_string());
+        true
+    }
+}
+
+/// The control lines each stream got, with `streams` streams of `frames` frames each found at
+/// `display` (the game's window is capture::GAME_WINDOW_INDEX); `at(stream, frame)` runs before
+/// each frame. The last stream ends the watch; the others fail and are tried again.
+fn told_lines(
+    orders: &Arc<Orders>,
+    display: i64,
+    streams: usize,
+    frames: usize,
+    mut at: impl FnMut(usize, usize) + 'static,
+) -> Vec<Vec<String>> {
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.frames = Arc::clone(orders);
+    w.locate = Box::new(move |_, _| Ok(Ok(found(display, &display_image(1)))));
+    let all = Rc::new(RefCell::new(Vec::<Rc<RefCell<Vec<String>>>>::new()));
+    let (seq, kept) = (Rc::new(Cell::new(0)), all.clone());
+    let at = Rc::new(RefCell::new(move |s, f| at(s, f)));
+    w.stream = Box::new(move |_, _| {
+        let lines = Rc::new(RefCell::new(vec![]));
+        kept.borrow_mut().push(lines.clone());
+        let (stream, seq, at) = (kept.borrow().len() - 1, seq.clone(), at.clone());
+        Box::new(Told {
+            n: 0,
+            lines,
+            step: Box::new(move |n| {
+                if n == frames {
+                    return Some(Err(match stream + 1 == streams {
+                        true => Halt::Stop,
+                        false => Halt::Failed("gone".into()),
+                    }));
+                }
+                (at.borrow_mut())(stream, n);
+                seq.set(seq.get() + 1);
+                Some(Ok(Some(display_image(seq.get()))))
+            }),
+        })
+    });
+    let _ = follow(&args(&["--json"]), &mut w);
+    let got = all.borrow().iter().map(|l| l.borrow().clone()).collect();
+    got
+}
+
+fn display_image(seq: u32) -> Bitmap {
+    display(seq, true)
+}
+
+fn an_order(seconds: u32) -> Order {
+    let q = format!("fps=3&scale=0.5&seconds={seconds}&dir={}", std::env::temp_dir().display());
+    Order::parse(&q).unwrap()
+}
+
+#[test]
+fn the_order_goes_to_the_window_stream_and_ends_with_stop() {
+    let orders = Arc::new(Orders::default());
+    orders.start(an_order(600));
+    let o = Arc::clone(&orders);
+    let lines = told_lines(&orders, GAME_WINDOW_INDEX, 1, 6, move |_, f| {
+        if f == 3 {
+            o.stop();
+        }
+    });
+    let want = an_order(600).line(600);
+    assert_eq!(
+        lines,
+        vec![vec![want, "stop".to_string()]],
+        "the order goes to the window stream once, and a stop once"
+    );
+    assert_eq!(orders.status()["order"], Value::Null, "no order after the stop");
+}
+
+#[test]
+fn a_new_stream_gets_the_order_again() {
+    let orders = Arc::new(Orders::default());
+    orders.start(an_order(600));
+    let lines = told_lines(&orders, GAME_WINDOW_INDEX, 2, 3, |_, _| {});
+    assert!(
+        lines.len() == 2 && lines.iter().all(|l| l.len() == 1 && l[0].starts_with("frames 3 0.5 ")),
+        "each new window stream gets the order, once ({lines:?})"
+    );
+}
+
+#[test]
+fn an_order_past_its_time_ends_with_stop() {
+    let orders = Arc::new(Orders::default());
+    orders.start(an_order(1));
+    let lines = told_lines(&orders, GAME_WINDOW_INDEX, 1, 4, |_, f| {
+        if f == 2 {
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
+    });
+    assert_eq!(
+        lines,
+        vec![vec![an_order(1).line(1), "stop".to_string()]],
+        "the reader stops the frames when the order's seconds pass"
+    );
+}
+
+#[test]
+fn a_display_stream_never_takes_frames() {
+    let orders = Arc::new(Orders::default());
+    orders.start(an_order(600));
+    let lines = told_lines(&orders, 0, 1, 4, |_, _| {});
+    assert_eq!(lines, vec![Vec::<String>::new()], "the window only, never a display");
+    assert_eq!(orders.status()["streaming"], false, "and no stream carries the order");
+}
+
+#[test]
+fn no_stream_and_no_frames_while_the_game_is_not_running() {
+    let orders = Arc::new(Orders::default());
+    orders.start(an_order(600));
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.frames = Arc::clone(&orders);
+    w.game = Box::new(|| Ok(false));
+    w.sleep = sleep_until(&clock, 30.0);
+    let streams = Rc::new(Cell::new(0));
+    let s = streams.clone();
+    w.stream = Box::new(move |_, _| {
+        s.set(s.get() + 1);
+        Box::new(NoProcess(std::iter::once(Err(Halt::Stop))))
+    });
+    let _ = follow(&args(&["--json"]), &mut w);
+    assert_eq!(streams.get(), 0, "no stream, so no frames, while the game is not running (#348)");
 }

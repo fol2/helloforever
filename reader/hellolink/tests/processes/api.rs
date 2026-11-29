@@ -432,3 +432,102 @@ fn the_same_answers_as_the_python_server() {
         assert_eq!(g, w, "answer {i}, byte for byte but for the age");
     }
 }
+
+// --- #377: frames of the game's window on demand ---
+
+/// (status, body) of a request with `headers` (each "Name: value").
+fn ask(port: u16, method: &str, path: &str, headers: &[&str]) -> (u16, String) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let extra: String = headers.iter().map(|h| format!("{h}\r\n")).collect();
+    write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}\r\n").unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+    (head.split(' ').nth(1).unwrap().parse().unwrap(), body.to_string())
+}
+
+fn json_of(body: &str) -> Value {
+    serde_json::from_str(body).unwrap()
+}
+
+#[test]
+fn the_order_takes_only_what_the_limits_allow() {
+    use hellolink::frames::Order;
+    let dir = std::env::temp_dir();
+    let d = dir.display();
+    let o = Order::parse(&format!("dir={d}")).unwrap();
+    assert_eq!(
+        (o.fps, o.scale, o.seconds, o.cap),
+        (3, 0.5, 600, 1800),
+        "the defaults: 3 a second, half size, 10 min, fps x seconds frames"
+    );
+    let o = Order::parse(&format!("fps=5&scale=1.0&seconds=1800&cap=7&dir={d}")).unwrap();
+    assert_eq!((o.fps, o.scale, o.seconds, o.cap), (5, 1.0, 1800, 7), "the largest, and a cap");
+    for (bad, why) in [
+        (format!("fps=6&dir={d}"), "fps 1 to 5"),
+        (format!("fps=0&dir={d}"), "fps 1 to 5"),
+        (format!("scale=0.2&dir={d}"), "scale 0.25 to 1.0"),
+        (format!("seconds=1801&dir={d}"), "at most 30 min"),
+        (format!("fps=1&seconds=10&cap=11&dir={d}"), "a cap above fps x seconds"),
+        ("fps=3".to_string(), "no dir"),
+        ("dir=relative/path".to_string(), "a relative dir"),
+        ("dir=/no/such/folder/377".to_string(), "a dir that is no folder"),
+        (format!("dir={d}%0Astop"), "a control character in dir (one line to the tool)"),
+        (format!("dir={d}&size=2"), "an unknown name"),
+    ] {
+        assert!(Order::parse(&bad).is_err(), "refused: {why} ({bad})");
+    }
+    let spaced = dir.join("hl 377 frames");
+    std::fs::create_dir_all(&spaced).unwrap();
+    let o = Order::parse(&format!("dir={}", spaced.display().to_string().replace(' ', "%20"))).unwrap();
+    assert_eq!(
+        o.line(42),
+        format!("frames 3 0.5 42 1800 {}", spaced.display()),
+        "a dir with spaces is decoded and comes last on the tool's line"
+    );
+    std::fs::remove_dir(&spaced).unwrap();
+}
+
+#[test]
+fn frames_start_stop_and_status() {
+    let api = Api::start(0, wait()).unwrap();
+    let port = api.port;
+    let d = std::env::temp_dir().display().to_string();
+    let (code, body) = ask(port, "GET", "/frames", &[]);
+    assert_eq!((code, json_of(&body)["order"].clone()), (200, Value::Null), "no order at the start");
+
+    let (code, body) = ask(port, "POST", &format!("/frames/start?fps=2&dir={d}"), &[]);
+    let v = json_of(&body);
+    assert!(
+        code == 200 && v["order"]["fps"] == 2 && v["order"]["until"].as_u64().unwrap() > 0,
+        "a start answers with the order and its end in Unix ms ({code} {body})"
+    );
+    assert_eq!(json_of(&ask(port, "GET", "/frames", &[]).1)["order"]["fps"], 2, "GET /frames shows it");
+
+    let (code, body) = ask(port, "POST", &format!("/frames/start?fps=9&dir={d}"), &[]);
+    assert!(code == 400 && body.contains("fps"), "a bad start is 400 with the reason ({code} {body})");
+    assert_eq!(
+        json_of(&ask(port, "GET", "/frames", &[]).1)["order"]["fps"],
+        2,
+        "and leaves the order before it alone"
+    );
+
+    for n in 0..3 {
+        let (code, body) = ask(port, "POST", "/frames/stop", &[]);
+        assert!(
+            code == 200 && json_of(&body)["order"] == Value::Null,
+            "a stop is 200 with no order, also with nothing to stop (stop {n})"
+        );
+    }
+
+    let (code, _) = ask(port, "POST", &format!("/frames/start?dir={d}"), &["Origin: https://example.com"]);
+    assert_eq!(code, 403, "a request from a web page (it has an Origin) is refused");
+    assert_eq!(
+        json_of(&ask(port, "GET", "/frames", &[]).1)["order"],
+        Value::Null,
+        "and starts nothing"
+    );
+    let (code, _) = ask(port, "POST", "/state", &[]);
+    assert_eq!(code, 501, "POST is for /frames only");
+}
