@@ -582,6 +582,45 @@ command and a remembered -1, not a stubbed search. A window is taken in
 sRGB only: with `--colour display` the reader looks at the displays. Not seen yet: the window read
 while it is covered, on another Space or minimised (`plan/05`, the window-capture box).
 
+Frames of the game's window on demand (#377), for a program that needs to see the game, such as a
+test of movement. The reader's capture tool writes them from a second stream of the same window,
+in the same process as the strip's stream; on 29 Nov 2026 that left the strip's rate and gaps as
+they were (the measurement is on #377). Three routes of the local API:
+
+    curl -X POST 'http://127.0.0.1:8787/frames/start?fps=3&scale=0.5&seconds=600&dir=/abs/folder'
+    curl -X POST http://127.0.0.1:8787/frames/stop
+    curl http://127.0.0.1:8787/frames
+
+| Name | Default | Limits |
+|---|---|---|
+| `fps` | 3 | 1 to 5 frames a second |
+| `scale` | 0.5 | 0.25 to 1.0 of the window's size in pixels |
+| `seconds` | 600 | 1 to 1800 |
+| `cap` | `fps` × `seconds` | 1 to `fps` × `seconds` frames |
+| `dir` | none: it is needed | an absolute path of a folder that exists; `%XX` is decoded |
+
+- Each frame is `<dir>/<ms>.jpg`: JPEG, quality 0.7, the whole window at `scale`. `ms` is the
+  frame's display time on the Unix clock in milliseconds (the clock of `started` in
+  `--record`'s header, which is in seconds). A frame is written as `.<ms>.jpg.part`, then renamed: a program
+  that reads the folder never sees half a file.
+- A start answers 200 and `{"order": {...}, "streaming": ...}`, with `until` (Unix ms) in the
+  order; a bad query answers 400 and the reason. A start replaces the order before it. A stop
+  always answers 200, also when nothing runs. `GET /frames` gives the order (or `null`) and
+  `streaming`: whether a window stream carries it now.
+- A POST with an `Origin` header is refused (403): a browser sends one with every POST from a
+  web page, so a page cannot start frames into a folder of its choice.
+- The order ends at its `seconds` or its `cap`, whichever comes first. Both the tool (its own
+  timer and count) and the reader (`stop` at `until`) end it. After a new search or a restart of
+  the stream, the reader gives the new stream the order again with the seconds left; the count
+  then starts again (ACCEPTED limit: the cap holds per stream).
+- The window only: the order is never given to a display's stream, and with no window stream
+  (`streaming` false) no frame comes. No picture while the game is not running (below): the
+  frames stream lives inside the strip's stream and ends with it.
+- The reader gives the tool control lines on its standard input:
+  `frames <fps> <scale> <seconds> <cap> <dir>` (the folder last: it may hold spaces) and `stop`.
+- The frames show other players' names: they are private. They stay in the caller's folder,
+  never in a repository.
+
 The capture stream gives its pixels in sRGB by default. With `--colour display` the reader
 asks it for the display's own colour space instead (`docs/specs/232.md`, part C, "Deeper
 colour"). It is for diagnosis: the computed palette fails there (the channels mix, `leak` 44 on
