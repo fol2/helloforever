@@ -785,24 +785,36 @@ impl Reader<'_> {
     /// Gives the frames order (#377) to a window stream when it changed since `sent` (the
     /// generation the stream has, None: no order runs in it): the order with its end, or `stop`
     /// once it ended. An order is given only after a fresh check that the game runs (#348): the
-    /// stream's own check comes only every GAME_PAUSE s. Returns what the stream has now.
-    fn give_order(&mut self, stream: &mut Frames, sent: Option<u64>) -> Option<u64> {
-        let orders = std::sync::Arc::clone(&self.world.frames);
+    /// stream's own check comes only every GAME_PAUSE s. Err(()) when that check says the game
+    /// is not running (or could not be checked): the stream is left at once. Ok: what the stream
+    /// has now.
+    fn give_order(&mut self, stream: &mut Frames, sent: Option<u64>) -> Result<Option<u64>, ()> {
+        let orders = Arc::clone(&self.world.frames);
         match orders.current() {
-            Some((generation, order, until)) if sent != Some(generation) => {
+            Some((generation, _, _)) if sent != Some(generation) => {
                 if self.no_game().is_some() {
-                    return sent; // the stream is left at its next check
+                    return Err(());
                 }
-                let given = stream.control(&order.line(until));
-                orders.set_streaming(given);
-                given.then_some(generation)
+                // the order again after the check, which may take 2 s: a stop or a new order
+                // that came meanwhile wins
+                match orders.current() {
+                    Some((now, order, until)) if now == generation => {
+                        let given = stream.control(&order.line(until));
+                        orders.set_streaming(given);
+                        Ok(given.then_some(generation))
+                    }
+                    _ => Ok(sent), // looked at again on the next turn
+                }
             }
-            None if sent.is_some() => {
-                stream.control(STOP);
-                orders.set_streaming(false);
-                None
-            }
-            _ => sent,
+            // a stop that cannot be handed on now is tried again on the next turn
+            None if sent.is_some() => match stream.control(STOP) {
+                true => {
+                    orders.set_streaming(false);
+                    Ok(None)
+                }
+                false => Ok(sent),
+            },
+            _ => Ok(sent),
         }
     }
 
@@ -823,7 +835,10 @@ impl Reader<'_> {
                 }
             }
             if window {
-                sent = self.give_order(stream, sent);
+                match self.give_order(stream, sent) {
+                    Ok(now) => sent = now,
+                    Err(()) => return Ok(()), // the game ended: the search that follows waits
+                }
             }
             if !answered {
                 // Before its first frame a stream's silence is a slow start, not "nothing

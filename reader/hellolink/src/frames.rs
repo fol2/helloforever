@@ -89,6 +89,9 @@ impl Order {
         // the frames show other players' names: never into a git checkout, where a commit could
         // take them (links resolved first)
         let real = dir.canonicalize().map_err(|e| format!("dir: {e}"))?;
+        if real.to_string_lossy().chars().any(char::is_control) {
+            return Err(format!("dir: a control character in {}", real.display()));
+        }
         if let Some(checkout) = real.ancestors().find(|a| a.join(".git").exists()) {
             return Err(format!(
                 "dir: inside the git checkout {}",
@@ -100,7 +103,7 @@ impl Order {
             scale,
             seconds,
             cap,
-            dir,
+            dir: real, // the folder checked, not a link that may point elsewhere later
         })
     }
 

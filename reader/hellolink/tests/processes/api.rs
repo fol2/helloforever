@@ -515,7 +515,10 @@ fn the_order_takes_only_what_the_limits_allow() {
     .unwrap();
     assert_eq!(
         o.line(42),
-        format!("frames 3 0.5 42 1800 {}", spaced.display()),
+        format!(
+            "frames 3 0.5 42 1800 {}",
+            spaced.canonicalize().unwrap().display()
+        ),
         "a dir with spaces is decoded and comes last on the tool's line"
     );
     std::fs::remove_dir(&spaced).unwrap();
