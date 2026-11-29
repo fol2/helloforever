@@ -29,6 +29,20 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - The reader of main 22dcd1c (#373: object 24 in object format 4, the time section, the falling flag),
+    HelloLink 2.8.0 and HelloForever 0.21.0 (#369: the auction-house depth), on 29 Nov 2026. The reader went first,
+    because an older reader drops object format 4: at 04:12 JevCompanion quit its app, `hellolink install-reader`
+    put the build of clean main in `~/Library/Application Support/HelloLink/reader` (`VERSION` 22dcd1cff0a7, the
+    program equal to the build by `cmp`; the earlier one kept as `reader-previous-4`), and the app ran again at
+    04:13:01 with the same command line (`--pulls` included). With HelloLink 2.7.0 still in the game, `/state` was
+    `live` and object 24 came as format 2. HelloForever 0.21.0's `Core.lua` and `Snapshot.lua` had gone in at
+    01:35 while the game ran (a temporary file, then a rename; SHA-256 equal to main 9d21b01), and the companion's
+    `/reload` loaded them. At 04:24 the owner had closed the game for a restart. The saved data of both addons was
+    backed up in `dist/`, the HelloForever folder was replaced whole (each file equal to the repository by `cmp`;
+    the `.toc` now 0.21.0), and `hellolink install` put HelloLink 2.8.0 and 200 slots in the AddOns (`diff -rq`
+    against the repository: no difference). After the owner's login, at 04:26:54, `/state` showed `fast.time.ms`
+    (two reads 20 s apart, each with a new value) and object 24 in format 4, a unit with its 11 values (`g` present, the pet's threat `null`).
+    Still to see: `plan/05` section 30 (a fight, a jump, the pet out).
   - The reader of main 3e9121c (#362: a record of each pull, `--pulls DIR`; #364: replay timing), HelloForever 0.20.1 and
     HelloLink 2.7.0 (#360: the probe asks what a per-pull record needs): on 28 Nov 2026 the game closed at 14:43
     (`pgrep -f 'Warcraft.app/Contents/MacOS/'`: exit 1). A waiting job then backed up both accounts' `HelloForever.lua`
