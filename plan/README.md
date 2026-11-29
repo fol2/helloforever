@@ -29,6 +29,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - The reader of main 63831ec (#379: `--plates`), on 29 Nov 2026 by the handshake: JevCompanion quit its app at
+    10:06:07, `hellolink install-reader` put the build of clean main in `~/Library/Application Support/HelloLink/reader`
+    (`VERSION` 63831ec97664, the program equal to the build by `cmp`; the earlier one kept as `reader-previous-5`), and
+    the app, at its own version that passes `--plates` only when `watch --help` names it, started it again at 10:11:07.
+    Seen: `watch`'s command line ends with `--plates ~/Library/Application Support/HelloLink/plates`; `/state` was
+    `live` with object 24 in format 4; the first line of `plates/2026-11-29.jsonl` had `me` and an empty `plates`.
   - The reader of main 22dcd1c (#373: object 24 in object format 4, the time section, the falling flag),
     HelloLink 2.8.0 and HelloForever 0.21.0 (#369: the auction-house depth), on 29 Nov 2026. The reader went first,
     because an older reader drops object format 4: at 04:12 JevCompanion quit its app, `hellolink install-reader`
