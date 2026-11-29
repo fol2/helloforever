@@ -25,9 +25,9 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - The install step needs a committed HEAD.
 - The review:
   1. Run `codex exec -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`.
-  2. Post a PR comment whose first two lines are `VERDICT: APPROVE` and `Reviewed head: <sha>`, then the review quoted with `> `.
+  2. Post a PR comment that carries the reviewer's own verdict: its first two lines are the reviewer's `VERDICT: ...` line and `Reviewed head: <sha>`, then the review quoted with `> `. Write `VERDICT: APPROVE` only when the reviewer approved; with an open P0 or P1, fix and review again (`REVIEW.md`, Rounds).
   3. Run `sh .ai-sdlc/review_on_head.sh <N> <sha> --repo fol2/helloforever`.
-- The merge: only when `gh pr checks <N> --json bucket -q 'length > 0 and all(.[]; .bucket == "pass")'` is true. Then `gh pr merge <N> --squash --delete-branch --match-head-commit <sha>`.
+- The merge: only when every check passes, as `LESSONS.md` gives the command (one exception: a lead decision after round 2 may leave `ai-sdlc/review-on-head` pending; `REVIEW.md`, Rounds). Then `gh pr merge <N> --squash --delete-branch --match-head-commit <sha>`.
 - The reader:
   - Build: `cd reader && cargo build --release --locked`.
   - Installed copy: `~/Library/Application Support/HelloLink/reader` (`VERSION`). Earlier installs are kept as `reader-previous-N`.
@@ -44,7 +44,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - **HelloForever**: 0.21.0, the whole folder.
 - **HelloLink**:
   - The folder is 2.8.0.
-  - `Probe.lua` is 2.9.0's (#376), copied in while the game ran. It loads at the next `/reload` or login.
+  - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. Not yet in the install log: the next record PR writes it.
 - **Open PRs**: none.
 - **Waiting for a game close**: the HelloLink 2.9.0 folder. Then write an install-record PR.
 
@@ -61,7 +61,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   Never run a second `hellolink watch` beside the live one (LESSONS).
 - **While the game runs**: never replace an addon folder, add or remove files, or change a `.toc`. Only the content of installed `.lua` files may change (a temporary file, then a rename; `docs/code-standards.md`, Deploy).
 - **Game or AddOns changes**: tell the companion's trading session first. It runs the bank character's auction cycles and installs only at :05–:20 or :35–:50 London time.
-- **The game client**: never click or type in it. A read-only screenshot of its window is allowed.
+- **The game client**: the owner allows operating the level 1 bank character for development and verification, within the limits of `docs/owner-decisions.md` (the decision on operating the client). Today the trading session drives that character for its auction cycles, so ask it first, and never act during a cycle. Never operate the owner's own characters. A read-only screenshot of the game's window is always allowed.
 - **Never run Python**, not even a version check.
 - **This repository is public**: never name the companion's private repository. No secrets, and no real character, account or realm names. The tests use `FakeHunter` and `TestRealm`.
 - **The owner decides**: deleting the owner's data, and every expenditure. Move to the Trash; never delete for good.
@@ -70,8 +70,8 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 
 ## Open items
 
-- **HelloLink 2.8.0 game check** (`plan/05`, section 30): `g` apart for two creatures of one kind; the pet's threat as a number; the falling flag in a jump; `fast.time.ms`, and whether `GetTime()` matches the Mac's uptime clock.
-- **The range probe** (#376; `plan/05`, section 31). After a `/reload` and one fight:
+- **HelloLink 2.8.0 game check**: the whole checklist of `plan/05`, section 30 (among others, `replay --pulls` with `gclash = false` when `g` tells two of one kind apart, and whether `GetTime()` matches the Mac's uptime clock).
+- **The range probe** (#376): the whole checklist of `plan/05`, section 31, with answers both out of combat and in combat with a hostile nameplate. After a `/reload` and a fight:
   1. Read the probe's `range` and `camera` lines.
   2. Record them.
   3. Send them to the simulator session (JevCompanion-Sim).
@@ -79,8 +79,8 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   They decide `--plates` v2: range bands, screen position, camera.
 - **#377**: frames of the game window on demand, for the movement session (JevCompanion-Walker). Step 1 is a two-stream measurement with the live reader stopped by the handshake. Nothing is built if the strip's rate or gaps change.
 - **The simulator's plates corpus**: on the MacBook Pro. Refresh it by replaying every record into an empty folder and replacing the copy, because appending duplicates lines.
-- **Dropped**: a live stream from the combat log. The client writes the log only every ~300 s.
-- **Owner questions still open**: zstd for closed combat logs; the auction rule for the level 1 test character.
+- **Dropped**: a live stream from the combat log. The client wrote the log only every ~300 s (the lead's measurement of 29 Nov 2026, 04:26 to 05:31, not recorded elsewhere in this repository).
+- **Owner questions still open** (asked in chat, not yet in `docs/owner-decisions.md`): zstd for closed combat logs; the auction rule for the level 1 test character.
 
 ## Next steps
 
