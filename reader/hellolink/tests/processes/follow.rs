@@ -709,6 +709,36 @@ fn with_the_window_first_a_remembered_display_is_not_taken_at_the_start() {
 }
 
 #[test]
+fn the_stream_rectangle_is_in_whole_points() {
+    // #392, 29 Nov 2026: on a MacBook Pro the row was found 5 pixels high, 2.5 points in the game's
+    // window. ScreenCaptureKit took 3 points and kept their shape in the 5-pixel frame, so the
+    // window filled 5/6 of its width and the row ran off the image; 4, 6 and 8 pixels read. The
+    // rectangle grows to even pixels (whole points at 2 pixels a point; nothing changes at 1).
+    let dir = folder("whole-points");
+    let place = dir.join("place.json");
+    for (kept, want) in [
+        // the MacBook Pro's place
+        (
+            r#"{"display": -1, "left": 0, "top": 0, "width": 4112, "lines": 5}"#,
+            ["0", "0", "0", "4112", "6"],
+        ),
+        // odd on every side
+        (
+            r#"{"display": -1, "left": 1, "top": 75, "width": 4110, "lines": 4}"#,
+            ["0", "0", "74", "4112", "6"],
+        ),
+    ] {
+        fs::write(&place, kept).unwrap();
+        let r = start_in(Some(&place), StreamOf::Ten, &["--json"]);
+        assert!(
+            r.looks == 0 && r.streams.len() == 1 && r.streams[0][4..9] == want,
+            "{kept} is streamed grown to even pixels ({:?})",
+            r.streams.first()
+        );
+    }
+}
+
+#[test]
 fn the_start_and_the_remembered_place() {
     let dir = folder("start");
     let place = dir.join("place.json");
