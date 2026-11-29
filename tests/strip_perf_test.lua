@@ -32,7 +32,9 @@
 -- With it left out (`S2.IDS` 27, no object 28) the sum is still 1381538499.
 -- 1993121590 until 2.6.0: object 10 gained "spells" (null in this stub). With it left out the sum is still
 -- 1993121590.
-local PICTURE = "1291469052"
+-- 1291469052 until 2.8.0: each frame has the time section (id 4), and object 24 goes as object format 4,
+-- each unit with g and the pet's threat. With those left out the sum is still 1291469052.
+local PICTURE = "949710306"
 local BUDGET_KB = 20          -- a second of play; before #175 the strip asked for 133 (LuaJIT, no JIT), 449 (Lua 5.5)
 local FPS, SECONDS = 60, 30
 
@@ -390,7 +392,7 @@ do
   local formats, whole, refused = {}, false, false
   for _, v in pairs(sent) do
     formats[#formats + 1] = v.format .. ":" .. v.n .. "/" .. v.count
-    whole = whole or (v.n == v.count and v.format == 3)
+    whole = whole or (v.n == v.count and v.format == 5)   -- object 24 deflated (3 before HelloLink 2.8.0)
     refused = refused or v.format == 254
   end
   check(("in a raid of 40, the strip reads the 40th member and the 12th nameplate (%d, %d)")
@@ -439,7 +441,7 @@ do
   bars("4 lanes", lanes, lanesPaints, true)
 end
 if arg[1] == "print" then print("PICTURE = " .. sum) end
-check("the picture is PICTURE: format 3's strip of HelloLink 2.6.0", tostring(sum) == PICTURE, sum)
+check("the picture is PICTURE: format 3's strip of HelloLink 2.8.0", tostring(sum) == PICTURE, sum)
 check(("a second of play asks for under %d KB"):format(BUDGET_KB), asked < BUDGET_KB, ("%.1f KB"):format(asked))
 print(("== %d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)

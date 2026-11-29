@@ -1159,16 +1159,16 @@ BAGS[0][4], BAGS[0][2].stackCount = nil, 3
 events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
--- 420 pixels: 311 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 233 bytes; less the 220 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects, the time): 13
-GetPhysicalScreenSize = function() return 420, 1440 end
+-- 425 pixels: 316 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
+-- 237 bytes; less the 220 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects, the time): 17
+GetPhysicalScreenSize = function() return 425, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (233 - 220 = 13 bytes)", size == 13, size)
+check("the chunk is as long as the row has room for (237 - 220 = 17 bytes)", size == 17, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
 GetPhysicalScreenSize = function() return 409, 1440 end   -- 300 squares: 225 bytes, chunks of 5 (220 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
@@ -2437,7 +2437,7 @@ do
   check("format 3: the vector of the fixed part only, byte for byte", frameHex(0x1234, key, objs) == hexes[1],
     frameHex(0x1234, key, objs))
   -- the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others
-  check("format 3: the vector with the time section, byte for byte", frameHex(0x1234, key, objs, nil, nil, nil, 54919) == hexes[6],
+  check("format 3: the vector with the time section, byte for byte", frameHex(0x1234, key, objs, nil, nil, nil, 54919) == hexes[#hexes - 1],
     frameHex(0x1234, key, objs, nil, nil, nil, 54919))
   -- the event ring (section 6, section 3): the vector's three events, the counter at 42
   do
@@ -3576,10 +3576,10 @@ do
   local units, namesObj, auras, cds = object(ev, 24), object(ev, 25), object(ev, 26), object(ev, 27)
   -- object 25 goes by the refresh only (a round is about a minute): its text, as built now
   namesObj = ns.Strip2.namesText():gsub('"', '\\"')
-  check("objects 24-27: the unit table has the party member by its GUID's hash, its target the later member by token, and the nameplate",
+  check("objects 24-27: the unit table has the party member by its GUID's hash, its target the later member by token, the nameplate, and (2.8.0) each unit's g and the pet's threat",
     units and has(units, ('\\"party1\\":[\\"P:%d:0\\",28,\\"PRIEST\\"'):format(hashOf(U.party1.guid)))
-      and has(units, '\\"party2\\",2,null,null]') and has(units, '\\"nameplates\\":[[\\"C:1984:')
-      and has(units, '\\"target\\",2,8,null]'), units)
+      and has(units, ('\\"party2\\",2,null,null,%d,2]'):format(hashOf(U.party1.guid))) and has(units, '\\"nameplates\\":[[\\"C:1984:')
+      and has(units, '\\"target\\",2,8,null,'), units)
   check("objects 24-27: a party member's pet is there by its GUID's hash; no name and no GUID of another player is sent",
     units and has(units, ('\\"partypet1\\":[\\"P:%d:0\\"'):format(hashOf(U.partypet1.guid)))
       and not has(units, "Friend") and not has(units, "Fluffy") and not has(units, "0000BEEF"), units)
@@ -4005,7 +4005,7 @@ do
   -- the game's window made narrower: the steps choose again against the new room, with no guide
   -- event (chunks of 20 bytes, 240 for 12: the full steps deflate to 325 bytes and do not fit, the
   -- lighter ones to 177 and do; review of #325, round 2), and take their lines again when the room comes back
-  GetPhysicalScreenSize = function() return 420, 1440 end
+  GetPhysicalScreenSize = function() return 425, 1440 end
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   local slim = watch(60)
   local lastL = slim:match('.*(\\"guide\\": \\"L\\".*)') or ""   -- the newest version read

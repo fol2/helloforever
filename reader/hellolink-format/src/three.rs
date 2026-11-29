@@ -173,6 +173,9 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == RING {
                     walk(bytes, |_, _| {})?;
                 }
+                if id == TIME && bytes.len() != 2 {
+                    return Err("a time section not of 2 bytes".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -232,6 +235,15 @@ pub fn directory(bytes: &[u8]) -> impl Iterator<Item = Result<(u8, u16), String>
 
 /// The event ring's section id (docs/specs/232.md, section 6).
 pub const RING: u8 = 3;
+/// The time section's id (HelloLink 2.8.0): 2 bytes, the client's `GetTime()` in milliseconds modulo
+/// 65536 when the frame was packed.
+pub const TIME: u8 = 4;
+
+/// The time section's milliseconds (`unpack` refuses one not of 2 bytes).
+pub fn time(bytes: &[u8]) -> u16 {
+    u16::from_be_bytes([bytes[0], bytes[1]])
+}
+
 /// The bytes of each kind's values after its kind byte: 1 loot (item, quantity), 2 UI error,
 /// 3 money gained, 4 money lost, 5 XP gained, 6 a new level, 7 death.
 pub const KINDS: [&[usize]; 7] = [&[3, 1], &[2], &[4], &[4], &[3], &[1], &[]];

@@ -153,7 +153,8 @@ fn g_from_object_format_4_tells_two_plates_of_one_creature_apart() {
     let unit = |g: &str, pet: &str| {
         // C:740:10475, level 35, MAGE, normal, flags 6 (in combat, can attack), target pet,
         // threat 3, no mark, no cast; then g and the pet's threat
-        format!("43E405EB284601044D41474501066E6F726D616C010C0103706574010600 00{g}{pet}").replace(' ', "")
+        format!("43E405EB284601044D41474501066E6F726D616C010C0103706574010600 00{g}{pet}")
+            .replace(' ', "")
     };
     // presence: nameplates only; 2 plates: g 47236 with the pet's threat 1, g 1 with none
     let payload = format!(

@@ -241,8 +241,8 @@ impl Pulls {
 
 impl Pull {
     /// Object 24's nameplates at `at`: each `[who, level, class, classification, flags, target,
-    /// threat, mark, cast]` (docs/specs/213.md), with `g` (10th) and the pet's threat (11th) when a
-    /// later HelloLink sends them.
+    /// threat, mark, cast]` (docs/specs/213.md), with `g` (10th) and the pet's threat (11th) from
+    /// HelloLink 2.8.0 (object format 4).
     fn plates(&mut self, plates: &Value, at: f64) {
         let dt = tenths(self.t0, at);
         let mut near = 0;

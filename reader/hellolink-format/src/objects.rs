@@ -12,6 +12,10 @@ use crate::decode;
 pub const FORMAT: u8 = 2;
 /// The object format byte of a binary object deflated (one that passes what a version may send).
 pub const DEFLATED: u8 = 3;
+/// The object format bytes of object 24 in shape revision 2 (HelloLink 2.8.0: g and the pet's threat at
+/// the end of each unit), plain and deflated. Formats 2 and 3 keep revision 1 for every object.
+pub const FORMAT_REV2: u8 = 4;
+pub const DEFLATED_REV2: u8 = 5;
 
 /// The unit tokens of object 24, in the order the addon reads them (Strip.lua, `UNITS`).
 pub fn unit_tokens() -> Vec<String> {
@@ -27,7 +31,44 @@ fn opt(s: Shape) -> Shape {
     Opt(Box::new(s))
 }
 
-/// The shape of object `oid` in binary, or None when it goes as JSON.
+/// The shape of object `oid` in revision `rev` (1: object formats 2 and 3; 2: formats 4 and 5, object
+/// 24 only), or None when it has none.
+pub fn shape_rev(oid: u8, rev: u8) -> Option<Shape> {
+    match rev {
+        1 => shape(oid),
+        2 if oid == 24 => Some(units(2)),
+        _ => None,
+    }
+}
+
+/// Object 24, `units`: each unit that exists by its token, then "nameplates"; a unit is [who, level,
+/// class, classification, flags, target, threat, mark, cast], and in revision 2 also [g, the pet's
+/// threat] (docs/specs/213.md, section 7; docs/STRIP.md).
+fn units(rev: u8) -> Shape {
+    let mut unit = vec![
+        Who,
+        Int,
+        opt(Text),
+        opt(Text),
+        opt(Int),
+        opt(Text),
+        opt(Int),
+        opt(Int),
+        opt(Who),
+    ];
+    if rev == 2 {
+        unit.extend([opt(Int), opt(Int)]);
+    }
+    let unit = Tuple(unit);
+    let mut fields: Vec<(String, Shape)> = unit_tokens()
+        .into_iter()
+        .map(|t| (t, unit.clone()))
+        .collect();
+    fields.push(("nameplates".into(), List(Box::new(unit))));
+    Record(fields)
+}
+
+/// The shape of object `oid` in binary (revision 1), or None when it goes as JSON.
 pub fn shape(oid: u8) -> Option<Shape> {
     match oid {
         // bags: {free, items [[id, count], ...]}
@@ -136,27 +177,7 @@ pub fn shape(oid: u8) -> Option<Shape> {
                 ("legs".into(), List(Box::new(leg))),
             ])))
         }
-        // units: each unit that exists by its token, then "nameplates"; a unit is [who, level,
-        // class, classification, flags, target, threat, mark, cast]
-        24 => {
-            let unit = Tuple(vec![
-                Who,
-                Int,
-                opt(Text),
-                opt(Text),
-                opt(Int),
-                opt(Text),
-                opt(Int),
-                opt(Int),
-                opt(Who),
-            ]);
-            let mut fields: Vec<(String, Shape)> = unit_tokens()
-                .into_iter()
-                .map(|t| (t, unit.clone()))
-                .collect();
-            fields.push(("nameplates".into(), List(Box::new(unit))));
-            Some(Record(fields))
-        }
+        24 => Some(units(1)),
         // auras: {"player": [aura, ...], "target": [...]}; an aura is
         // [spell, stacks, duration, expires, source], source a unit token or null
         26 => {
@@ -184,8 +205,9 @@ pub fn shape(oid: u8) -> Option<Shape> {
     }
 }
 
-/// The JSON text of object `oid` from its binary bytes (no format byte, no check).
-pub fn to_json(oid: u8, payload: &[u8]) -> Result<String, String> {
-    let s = shape(oid).ok_or_else(|| format!("object {oid} has no binary form"))?;
+/// The JSON text of object `oid` in shape revision `rev` from its binary bytes (no format byte, no check).
+pub fn to_json(oid: u8, rev: u8, payload: &[u8]) -> Result<String, String> {
+    let s = shape_rev(oid, rev)
+        .ok_or_else(|| format!("object {oid} has no binary form of revision {rev}"))?;
     Ok(decode(&s, payload)?.to_string())
 }

@@ -65,7 +65,11 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             17
         };
         assert_eq!(Value::Object(state), written, "{name}");
-        assert_eq!(frame.fast.len(), groups, "{name}: all 16 groups, and the time");
+        assert_eq!(
+            frame.fast.len(),
+            groups,
+            "{name}: all 16 groups, and the time"
+        );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],
             written.get("time").cloned().unwrap_or(Value::Null),
@@ -379,7 +383,8 @@ fn object_24_of_format_4_and_5_reads_with_g_and_the_pet_threat() {
     use hellolink::strip2::Joiner;
     let v: Value = serde_json::from_str(
         &std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/objects3.json"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/vectors/objects3.json"),
         )
         .unwrap(),
     )
@@ -418,9 +423,17 @@ fn object_24_of_format_4_and_5_reads_with_g_and_the_pet_threat() {
     let with_g = vector("each unit with g");
     let payload = hex(with_g["payload"].as_str().unwrap());
     assert_eq!(read(4, &payload), with_g["json"], "format 4");
-    assert_eq!(read(5, &payload), with_g["json"], "format 5: the same, deflated");
+    assert_eq!(
+        read(5, &payload),
+        with_g["json"],
+        "format 5: the same, deflated"
+    );
     assert_eq!(read(4, &payload)["nameplates"][0][9], 47236, "g");
-    assert_eq!(read(4, &payload)["nameplates"][0][10], 1, "the pet's threat");
+    assert_eq!(
+        read(4, &payload)["nameplates"][0][10],
+        1,
+        "the pet's threat"
+    );
     let none = vector("both null");
     assert_eq!(
         read(4, &hex(none["payload"].as_str().unwrap())),

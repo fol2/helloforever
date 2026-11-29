@@ -56,15 +56,17 @@ of this format ignores keys it does not know.
   order first seen. Object 24 comes about twice a second, so these times are that fine.
   - `i`: its index in this pull, from 1.
   - `id`: the creature's npc id (`null` for a player or a player's pet).
-  - `g`: a 16-bit check over the unit's GUID, when HelloLink sends it (a later version); `null`
-    before that.
+  - `g`: a 16-bit check over the unit's GUID (`docs/STRIP.md`, section 6), sent since HelloLink
+    2.8.0 (#372); `null` from an older addon. Two creatures of one kind with different `g` are two
+    units, with no clash.
   - `lvl`, `cls`: its level (-1 for a hidden one) and classification when first seen.
   - `seen`, `last`: when it was first and last seen. It counts as seen at each frame while it is
     in the newest object 24 and the reader does not call that object stale. `dead`: when it was
     first seen dead, or `null`. A living nameplate of the same creature after a dead one is a
     new unit.
   - `thr`: `[dt, situation]` at each change, `UnitThreatSituation("player", unit)`, 0 to 3.
-  - `thrPet`: the same for the pet, when HelloLink sends it; `[]` before that.
+  - `thrPet`: the same for the pet, `UnitThreatSituation("pet", unit)`, sent since HelloLink 2.8.0;
+    `null` at a change when it cannot be read (no pet, or a secret answer); `[]` from an older addon.
   - `tgt`: `[dt, target]` at each change: `"player"`, `"pet"`, `"other"`, or `null` for none.
   - No health: the client keeps every unit's health secret. Take a creature's health from the
     combat log's advanced fields.

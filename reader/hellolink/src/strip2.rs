@@ -270,7 +270,11 @@ pub fn fast3(section: &[u8]) -> Result<Fast, String> {
 /// chunk whose own check failed is dropped and the frame is kept.
 pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
     let (f, _dropped) = three::unpack(data)?;
-    let fast = fast3(f.section(three::FAST).ok_or("no fast section")?)?;
+    let mut fast = fast3(f.section(three::FAST).ok_or("no fast section")?)?;
+    // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
+    if let Some(t) = f.section(three::TIME) {
+        fast.push(("time", Some(vec![("ms", u32::from(three::time(t)))])));
+    }
     let directory = three::directory(f.section(three::DIRECTORY).ok_or("no directory")?)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Frame {
