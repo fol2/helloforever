@@ -1,0 +1,152 @@
+-- The auction-house depth (#368): a mock client opens the house, Auctionator's browse runs,
+-- HelloForever asks for the replicate list once the browse is quiet and saves each item's depth.
+-- Run: lua5.1 tests/auction_test.lua
+local results, failed = 0, 0
+local function check(name, cond)
+  results = results + 1
+  if not cond then failed = failed + 1 end
+  print((cond and "PASS " or "FAIL ") .. name)
+end
+
+local now, server = 100.0, 1795900000
+time = function() return server end
+GetTime = function() return now end
+GetServerTime = function() return server end
+function GetBuildInfo() return "1.60.1", "70862", "Nov 3 2026", 16001 end
+C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and "0.21.0" or nil end }
+local frames = {}
+CreateFrame = function()
+  local f = { scripts = {} }
+  function f:SetScript(k, fn) self.scripts[k] = fn end
+  function f:RegisterEvent() end
+  function f:UnregisterEvent() end
+  frames[#frames + 1] = f
+  return f
+end
+-- Timers run when the test moves the clock.
+local timers = {}
+C_Timer = {
+  After = function(sec, fn) timers[#timers + 1] = { at = now + sec, fn = fn } end,
+  NewTicker = function() return { Cancel = function() end } end,
+}
+local function advance(sec)
+  local stop = now + sec
+  while true do
+    local nextI
+    for i, t in ipairs(timers) do
+      if t.at <= stop and (not nextI or t.at < timers[nextI].at) then nextI = i end
+    end
+    if not nextI then break end
+    local t = table.remove(timers, nextI)
+    if t.at > now then server = server + (t.at - now); now = t.at end
+    t.fn()
+  end
+  server = server + (stop - now); now = stop
+end
+InCombatLockdown = function() return false end
+function UnitName() return "FakeHunter" end
+function GetRealmName() return "TestRealm" end
+function UnitFactionGroup() return "Alliance", "Alliance" end
+local npcGuid = "Creature-0-18712-1-11274290-8719-2B7A5CD096"
+function UnitGUID(u) return u == "npc" and npcGuid or nil end
+
+-- The replicate list: { itemID, count, buyout }. A secret value is a table the test marks.
+local SECRET = {}
+_G.issecretvalue = function(v) return v == SECRET end
+local listings, asks = {}, 0
+C_AuctionHouse = {
+  ReplicateItems = function() asks = asks + 1 end,
+  GetNumReplicateItems = function() return #listings end,
+  GetReplicateItemInfo = function(i)
+    local l = listings[i + 1]   -- the client's index starts at 0
+    return "name", 1, l[2], 1, true, 1, 0, 0, 0, l[3], 0, false, nil, "o", "o", 0, l[1], true
+  end,
+}
+
+HelloForeverDB = nil
+local ns = {}
+assert(loadfile("./HelloForever/Core.lua"))("HelloForever", ns)
+ns.InitDB()
+assert(loadfile("./HelloForever/Snapshot.lua"))("HelloForever", ns)
+local function fire(event, ...) ns.eventFrame.scripts.OnEvent(ns.eventFrame, event, ...) end
+
+-- 1. A visit: the browse runs for 40 s, then stops; one request comes after 10 quiet seconds.
+listings = {
+  { 2589, 20, 2000 },   -- 100 a unit
+  { 2589, 5, 500 },     -- 100 a unit
+  { 2589, 1, 150 },
+  { 2589, 10, 1205 },   -- 120.5: 120 (rounded down)
+  { 2589, 3, 600 },
+  { 2589, 2, 500 },
+  { 2589, 4, 1200 },    -- the sixth level: left out
+  { 2589, 7, 0 },       -- bid only
+  { 4306, 1, 99 },
+  { 4306, SECRET, 99 }, -- a secret count
+}
+fire("AUCTION_HOUSE_SHOW")
+for _ = 1, 20 do advance(2); fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED") end
+check("no request while the browse runs", asks == 0)
+advance(9)
+check("no request before 10 quiet seconds", asks == 0)
+advance(3)
+check("one request after the browse went quiet", asks == 1)
+local asked = HelloForeverDB.auctionAsked
+check("the request time is saved", asked == server - 1 or asked == server - 2 or asked == server)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local a = HelloForeverDB.auction
+check("the scan is saved, done", type(a) == "table" and a.done == true and a.v == 1)
+check("items by id: units now, the minimum, its units, then four levels",
+  a and a.items[2589] == "45,100,25;120:10;150:1;200:3;250:2")
+check("an item with one level", a and a.items[4306] == "1,99,1")
+check("listings, bidOnly and skipped", a and a.listings == 10 and a.bidOnly == 1 and a.skipped == 1)
+check("asked, at, npc, faction and realm", a and a.asked == asked and a.at >= asked
+  and a.npc == 8719 and a.faction == "Alliance" and a.realm == "TestRealm")
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+check("a second update in the same visit is not read again", HelloForeverDB.auction == a)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- 2. A second visit within 15 min: no request.
+advance(600)
+fire("AUCTION_HOUSE_SHOW")
+advance(60)
+check("no request within 15 min of the last", asks == 1)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- 3. After 15 min: a request; the house closes while the list is read, so the old scan stays.
+advance(400)
+listings = {}
+for i = 1, 4500 do listings[i] = { 10000 + i % 7, 1, 10 } end
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+check("a request after 15 min", asks == 2)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+fire("AUCTION_HOUSE_CLOSED")
+advance(1)
+check("a scan cut short keeps the previous complete one", HelloForeverDB.auction == a)
+
+-- 4. A browse that never goes quiet: no request after 150 s.
+advance(1000)
+fire("AUCTION_HOUSE_SHOW")
+for _ = 1, 100 do advance(2); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") end
+check("no request while the browse never stops (150 s at most)", asks == 2)
+advance(30)
+check("still none after the last browse result, past 150 s", asks == 2)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- 5. A large list is read over several frames and saved whole.
+advance(1000)
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+check("a request on the next visit", asks == 3)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local b = HelloForeverDB.auction
+check("4500 listings read whole", b ~= a and b.done == true and b.listings == 4500 and b.skipped == 0)
+local units = 0
+for _, s in pairs(b.items) do units = units + tonumber(s:match("^(%d+),")) end
+check("every unit counted once", units == 4500)
+
+print(("== %d checks, %d failed"):format(results, failed))
+os.exit(failed == 0 and 0 or 1)
