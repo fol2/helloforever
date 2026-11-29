@@ -54,7 +54,8 @@ fn number<T: std::str::FromStr + PartialOrd + Copy + std::fmt::Display>(
     let n: T = text
         .parse()
         .map_err(|_| format!("{name}: not a number: {text}"))?;
-    if n < low || n > high {
+    // written so that NaN, which compares false with everything, is refused too
+    if !(n >= low && n <= high) {
         return Err(format!("{name}: {low} to {high}, not {text}"));
     }
     Ok(n)
@@ -85,6 +86,15 @@ impl Order {
         if !dir.is_dir() {
             return Err(format!("dir: no folder at {}", dir.display()));
         }
+        // the frames show other players' names: never into a git checkout, where a commit could
+        // take them (links resolved first)
+        let real = dir.canonicalize().map_err(|e| format!("dir: {e}"))?;
+        if let Some(checkout) = real.ancestors().find(|a| a.join(".git").exists()) {
+            return Err(format!(
+                "dir: inside the git checkout {}",
+                checkout.display()
+            ));
+        }
         Ok(Order {
             fps,
             scale,
@@ -94,13 +104,14 @@ impl Order {
         })
     }
 
-    /// The capture tool's line for it, with `left` seconds (the folder last: it may hold spaces).
-    pub fn line(&self, left: u32) -> String {
+    /// The capture tool's line for it, to end at `until` (Unix ms), the time the API gave: the
+    /// tool takes no frame after it (the folder last: it may hold spaces).
+    pub fn line(&self, until: u64) -> String {
         format!(
             "frames {} {} {} {} {}",
             self.fps,
             self.scale,
-            left,
+            until,
             self.cap,
             self.dir.display()
         )
@@ -115,7 +126,8 @@ struct Now {
     order: Option<(Order, Instant, u64)>,
     /// One more at each start, stop and end of an order: `follow` sends a change once.
     generation: u64,
-    /// A window stream carries the order now.
+    /// The order was given to a window stream that still runs (the tool may have ended it at
+    /// its cap: it does not say).
     streaming: bool,
 }
 
@@ -153,6 +165,7 @@ impl Orders {
             unix_ms() + span.as_millis() as u64,
         ));
         now.generation += 1;
+        now.streaming = false; // until `follow` gives it to a stream
         status(&now)
     }
 
@@ -165,21 +178,16 @@ impl Orders {
         status(&now)
     }
 
-    /// The order and its whole seconds left, with its generation; an order past its time ends
-    /// here.
-    pub fn current(&self) -> Option<(u64, Order, u32)> {
+    /// The order with its generation and its end (Unix ms); an order past its time ends here.
+    pub fn current(&self) -> Option<(u64, Order, u64)> {
         let mut now = self.lock();
-        let (order, until, _) = now.order.clone()?;
-        let left = until
-            .saturating_duration_since(Instant::now())
-            .as_secs_f64()
-            .ceil() as u32;
-        if left == 0 {
+        let (order, until, until_ms) = now.order.clone()?;
+        if Instant::now() >= until {
             now.order = None;
             now.generation += 1;
             return None;
         }
-        Some((now.generation, order, left))
+        Some((now.generation, order, until_ms))
     }
 
     pub fn set_streaming(&self, streaming: bool) {

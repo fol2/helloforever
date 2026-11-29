@@ -597,7 +597,7 @@ they were (the measurement is on #377). Three routes of the local API:
 | `scale` | 0.5 | 0.25 to 1.0 of the window's size in pixels |
 | `seconds` | 600 | 1 to 1800 |
 | `cap` | `fps` × `seconds` | 1 to `fps` × `seconds` frames |
-| `dir` | none: it is needed | an absolute path of a folder that exists; `%XX` is decoded |
+| `dir` | none: it is needed | an absolute path of a folder that exists, not inside a git checkout (links resolved); `%XX` is decoded |
 
 - Each frame is `<dir>/<ms>.jpg`: JPEG, quality 0.7, the whole window at `scale`. `ms` is the
   frame's display time on the Unix clock in milliseconds (the clock of `started` in
@@ -606,18 +606,24 @@ they were (the measurement is on #377). Three routes of the local API:
 - A start answers 200 and `{"order": {...}, "streaming": ...}`, with `until` (Unix ms) in the
   order; a bad query answers 400 and the reason. A start replaces the order before it. A stop
   always answers 200, also when nothing runs. `GET /frames` gives the order (or `null`) and
-  `streaming`: whether a window stream carries it now.
+  `streaming`: whether the order was given to a window stream that still runs (the tool may
+  have ended it at its cap: it does not say).
 - A POST with an `Origin` header is refused (403): a browser sends one with every POST from a
   web page, so a page cannot start frames into a folder of its choice.
-- The order ends at its `seconds` or its `cap`, whichever comes first. Both the tool (its own
-  timer and count) and the reader (`stop` at `until`) end it. After a new search or a restart of
+- The order ends at its `until` or its `cap`, whichever comes first. Both the tool (it gets
+  `until` itself, and takes no frame after it) and the reader (`stop` once `until` passed) end
+  it. A stop takes effect at once: a frame in flight is dropped. Before it gives an order to a
+  stream, the reader checks again that the game runs. After a new search or a restart of
   the stream, the reader gives the new stream the order again with the seconds left; the count
   then starts again (ACCEPTED limit: the cap holds per stream).
 - The window only: the order is never given to a display's stream, and with no window stream
   (`streaming` false) no frame comes. No picture while the game is not running (below): the
   frames stream lives inside the strip's stream and ends with it.
 - The reader gives the tool control lines on its standard input:
-  `frames <fps> <scale> <seconds> <cap> <dir>` (the folder last: it may hold spaces) and `stop`.
+  `frames <fps> <scale> <until> <cap> <dir>` (`until` in Unix ms; the folder last: it may hold
+  spaces) and `stop`. The end of that input (the reader left) ends the frames too.
+- ACCEPTED limit (review of #384): the tool takes the largest window of "Wow", as for the strip
+  (section 10 above), not the window of the process that the game check found.
 - The frames show other players' names: they are private. They stay in the caller's folder,
   never in a repository.
 

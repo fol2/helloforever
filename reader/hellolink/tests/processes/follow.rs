@@ -1480,6 +1480,7 @@ impl Capture for Told {
 /// each frame. The last stream ends the watch; the others fail and are tried again.
 fn told_lines(
     orders: &Arc<Orders>,
+    game: &Rc<Cell<bool>>,
     display: i64,
     streams: usize,
     frames: usize,
@@ -1488,6 +1489,8 @@ fn told_lines(
     let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
     let mut w = world(&clock, &out, &err);
     w.frames = Arc::clone(orders);
+    let g = game.clone();
+    w.game = Box::new(move || Ok(g.get()));
     w.locate = Box::new(move |_, _| Ok(Ok(found(display, &display_image(1)))));
     let all = Rc::new(RefCell::new(Vec::<Rc<RefCell<Vec<String>>>>::new()));
     let (seq, kept) = (Rc::new(Cell::new(0)), all.clone());
@@ -1520,6 +1523,16 @@ fn display_image(seq: u32) -> Bitmap {
     display(seq, true)
 }
 
+/// A game that runs, until the test says it ended.
+fn running() -> Rc<Cell<bool>> {
+    Rc::new(Cell::new(true))
+}
+
+/// The order's end (Unix ms), as the API gave it.
+fn until(orders: &Orders) -> u64 {
+    orders.status()["order"]["until"].as_u64().unwrap()
+}
+
 fn an_order(seconds: u32) -> Order {
     let q = format!(
         "fps=3&scale=0.5&seconds={seconds}&dir={}",
@@ -1532,13 +1545,14 @@ fn an_order(seconds: u32) -> Order {
 fn the_order_goes_to_the_window_stream_and_ends_with_stop() {
     let orders = Arc::new(Orders::default());
     orders.start(an_order(600));
+    let end = until(&orders);
     let o = Arc::clone(&orders);
-    let lines = told_lines(&orders, GAME_WINDOW_INDEX, 1, 6, move |_, f| {
+    let lines = told_lines(&orders, &running(), GAME_WINDOW_INDEX, 1, 6, move |_, f| {
         if f == 3 {
             o.stop();
         }
     });
-    let want = an_order(600).line(600);
+    let want = an_order(600).line(end);
     assert_eq!(
         lines,
         vec![vec![want, "stop".to_string()]],
@@ -1555,7 +1569,7 @@ fn the_order_goes_to_the_window_stream_and_ends_with_stop() {
 fn a_new_stream_gets_the_order_again() {
     let orders = Arc::new(Orders::default());
     orders.start(an_order(600));
-    let lines = told_lines(&orders, GAME_WINDOW_INDEX, 2, 3, |_, _| {});
+    let lines = told_lines(&orders, &running(), GAME_WINDOW_INDEX, 2, 3, |_, _| {});
     assert!(
         lines.len() == 2
             && lines
@@ -1569,14 +1583,15 @@ fn a_new_stream_gets_the_order_again() {
 fn an_order_past_its_time_ends_with_stop() {
     let orders = Arc::new(Orders::default());
     orders.start(an_order(1));
-    let lines = told_lines(&orders, GAME_WINDOW_INDEX, 1, 4, |_, f| {
+    let end = until(&orders);
+    let lines = told_lines(&orders, &running(), GAME_WINDOW_INDEX, 1, 4, |_, f| {
         if f == 2 {
             std::thread::sleep(std::time::Duration::from_millis(1100));
         }
     });
     assert_eq!(
         lines,
-        vec![vec![an_order(1).line(1), "stop".to_string()]],
+        vec![vec![an_order(1).line(end), "stop".to_string()]],
         "the reader stops the frames when the order's seconds pass"
     );
 }
@@ -1585,7 +1600,7 @@ fn an_order_past_its_time_ends_with_stop() {
 fn a_display_stream_never_takes_frames() {
     let orders = Arc::new(Orders::default());
     orders.start(an_order(600));
-    let lines = told_lines(&orders, 0, 1, 4, |_, _| {});
+    let lines = told_lines(&orders, &running(), 0, 1, 4, |_, _| {});
     assert_eq!(
         lines,
         vec![Vec::<String>::new()],
@@ -1618,5 +1633,24 @@ fn no_stream_and_no_frames_while_the_game_is_not_running() {
         streams.get(),
         0,
         "no stream, so no frames, while the game is not running (#348)"
+    );
+}
+
+#[test]
+fn no_order_is_given_once_the_game_has_ended() {
+    // the game ends between two of the stream's checks, and an order comes then (review of #384)
+    let orders = Arc::new(Orders::default());
+    let game = running();
+    let (o, g) = (Arc::clone(&orders), game.clone());
+    let lines = told_lines(&orders, &game, GAME_WINDOW_INDEX, 1, 4, move |_, f| {
+        if f == 1 {
+            g.set(false);
+            o.start(an_order(600));
+        }
+    });
+    assert_eq!(
+        lines,
+        vec![Vec::<String>::new()],
+        "a fresh check that the game runs comes before an order is given (#348)"
     );
 }

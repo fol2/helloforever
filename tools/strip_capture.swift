@@ -20,11 +20,11 @@
 //       without it until the reader closes the pipe
 //
 // Frames of the whole window on demand (#377; `--window` only): a line on the standard input,
-//   frames <frames a second> <scale> <seconds> <count> <folder>
+//   frames <frames a second> <scale> <until> <count> <folder>
 // starts a second stream of the same window, which writes each frame as `<folder>/<ms>.jpg`
 // (JPEG, quality 0.7, the window at `scale`; `ms`: the frame's display time on the Unix
-// clock, in milliseconds), until `seconds` pass or `count` frames are written. `stop` ends it;
-// a new `frames` line replaces it. An end of the input changes nothing.
+// clock, in milliseconds), until the Unix time `until` (ms) or `count` frames are written.
+// `stop` ends it; a new `frames` line replaces it; the end of the input ends it.
 //
 // A frame on the output: the four bytes "HLC1", the width and the height as 32-bit
 // little-endian numbers, then width * height * 4 bytes, blue green red alpha, rows from the
@@ -178,20 +178,34 @@ func milliseconds(_ ticks: UInt64) -> Double {
     return Double(ticks) * Double(base.numer) / Double(base.denom) / 1e6
 }
 
+/// Whether `run` is the frames stream that runs now, and the program is not leaving: checked
+/// before each frame is written and again before it is renamed, so that a stop takes effect at
+/// once (a frame in flight is dropped).
+func shotsLive(_ run: Int) -> Bool {
+    shotsGate.lock()
+    let live = shots != nil && shotsRun == run
+    shotsGate.unlock()
+    return live && asked() == nil
+}
+
+func unixMilliseconds() -> Double { Date().timeIntervalSince1970 * 1000 }
+
 final class Shots: NSObject, SCStreamOutput {
-    let folder: URL, count: Int, run: Int
+    let folder: URL, count: Int, run: Int, until: Double
     var written = 0
     let context = CIContext()
 
-    init(folder: URL, count: Int, run: Int) { self.folder = folder; self.count = count; self.run = run }
+    init(folder: URL, count: Int, run: Int, until: Double) {
+        self.folder = folder; self.count = count; self.run = run; self.until = until
+    }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard written < count, type == .screen, sample.isValid,
+        guard written < count, shotsLive(run), unixMilliseconds() < until, type == .screen, sample.isValid,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let raw = attachments.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
               let buffer = sample.imageBuffer else { return }
         // the frame's display time on the Unix clock: now, less the frame's age on the host clock
-        var ms = Date().timeIntervalSince1970 * 1000
+        var ms = unixMilliseconds()
         let now = mach_absolute_time()
         if let shown = attachments.first?[.displayTime] as? UInt64, shown <= now {
             ms -= milliseconds(now - shown)
@@ -199,12 +213,15 @@ final class Shots: NSObject, SCStreamOutput {
         let image = CIImage(cvPixelBuffer: buffer)
         guard let picture = context.createCGImage(image, from: image.extent) else { return }
         let name = String(Int64(ms.rounded()))
-        let part = folder.appendingPathComponent(".\(name).jpg.part")
+        let final = folder.appendingPathComponent("\(name).jpg")
+        let part = folder.appendingPathComponent(".\(name)-\(run).jpg.part") // one run's own
         guard let file = CGImageDestinationCreateWithURL(part as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return }
         CGImageDestinationAddImage(file, picture, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
-        // written whole, then renamed: a reader of the folder never sees half a file
-        guard CGImageDestinationFinalize(file),
-              rename(part.path, folder.appendingPathComponent("\(name).jpg").path) == 0 else {
+        // written whole, then renamed: a reader of the folder never sees half a file; a frame of
+        // the same millisecond already there is kept
+        guard CGImageDestinationFinalize(file), shotsLive(run),
+              !FileManager.default.fileExists(atPath: final.path),
+              rename(part.path, final.path) == 0 else {
             try? FileManager.default.removeItem(at: part)
             return
         }
@@ -223,9 +240,12 @@ func endShots(_ run: Int?) {
     stream.stopCapture { _ in }
 }
 
-func startShots(fps: Int, scale: Double, seconds: Double, count: Int, folder: URL) {
+/// Starts frames to end at `until` (Unix ms), in place of any that run.
+func startShots(fps: Int, scale: Double, until: Double, count: Int, folder: URL) {
     guard let filter = windowFilter else { return say("frames: the window only (--window)") }
     endShots(nil)
+    let seconds = (until - unixMilliseconds()) / 1000
+    guard seconds > 0, asked() == nil else { return } // past its end, or the program is leaving
     let configuration = SCStreamConfiguration()
     configuration.width = max(2, Int(windowPixels.width * scale))
     configuration.height = max(2, Int(windowPixels.height * scale))
@@ -237,7 +257,7 @@ func startShots(fps: Int, scale: Double, seconds: Double, count: Int, folder: UR
     shotsGate.lock()
     shotsRun += 1
     let run = shotsRun
-    let output = Shots(folder: folder, count: count, run: run)
+    let output = Shots(folder: folder, count: count, run: run, until: until)
     let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
     do {
         try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "shots"))
@@ -257,7 +277,9 @@ func startShots(fps: Int, scale: Double, seconds: Double, count: Int, folder: UR
     DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { endShots(run) }
 }
 
-/// The reader's control lines: `frames <fps> <scale> <seconds> <count> <folder>` or `stop`.
+/// The reader's control lines: `frames <fps> <scale> <until, Unix ms> <count> <folder>` or
+/// `stop`. The end of the input (the reader left, or an older reader that gives none) ends any
+/// frames.
 func readControl() {
     while let line = readLine() {
         let words = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: false).map(String.init)
@@ -265,16 +287,16 @@ func readControl() {
             endShots(nil)
         } else if words.count == 6, words[0] == "frames", let fps = Int(words[1]), (1...5).contains(fps),
                   let scale = Double(words[2]), (0.25...1.0).contains(scale),
-                  let seconds = Double(words[3]), (1...1800).contains(seconds),
+                  let until = Double(words[3]), until - unixMilliseconds() <= 1_805_000,
                   let count = Int(words[4]), count > 0, words[5].hasPrefix("/") {
-            startShots(fps: fps, scale: scale, seconds: seconds, count: count,
+            startShots(fps: fps, scale: scale, until: until, count: count,
                        folder: URL(fileURLWithPath: words[5], isDirectory: true))
         } else {
             say("control: not understood: \(line)")
         }
     }
+    endShots(nil)
 }
-
 var arguments = CommandLine.arguments
 var inDisplaySpace = false
 if arguments.count >= 3, arguments[1] == "--colour" {

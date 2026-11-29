@@ -783,13 +783,17 @@ impl Reader<'_> {
     }
 
     /// Gives the frames order (#377) to a window stream when it changed since `sent` (the
-    /// generation the stream has, None: no order runs in it): the order with its seconds left,
-    /// or `stop` once it ended. Returns what the stream has now.
-    fn give_order(&self, stream: &mut Frames, sent: Option<u64>) -> Option<u64> {
-        let orders = &self.world.frames;
+    /// generation the stream has, None: no order runs in it): the order with its end, or `stop`
+    /// once it ended. An order is given only after a fresh check that the game runs (#348): the
+    /// stream's own check comes only every GAME_PAUSE s. Returns what the stream has now.
+    fn give_order(&mut self, stream: &mut Frames, sent: Option<u64>) -> Option<u64> {
+        let orders = std::sync::Arc::clone(&self.world.frames);
         match orders.current() {
-            Some((generation, order, left)) if sent != Some(generation) => {
-                let given = stream.control(&order.line(left));
+            Some((generation, order, until)) if sent != Some(generation) => {
+                if self.no_game().is_some() {
+                    return sent; // the stream is left at its next check
+                }
+                let given = stream.control(&order.line(until));
                 orders.set_streaming(given);
                 given.then_some(generation)
             }
@@ -810,9 +814,6 @@ impl Reader<'_> {
         let mut sent = None;
         while let Some(item) = stream.next() {
             let frame = item?;
-            if window {
-                sent = self.give_order(stream, sent);
-            }
             let now = self.now();
             // the game's process every GAME_PAUSE s: the stream is left when the game has ended (#348)
             if now - checked >= GAME_PAUSE {
@@ -820,6 +821,9 @@ impl Reader<'_> {
                 if self.no_game().is_some() {
                     return Ok(()); // the search that follows waits for the game
                 }
+            }
+            if window {
+                sent = self.give_order(stream, sent);
             }
             if !answered {
                 // Before its first frame a stream's silence is a slow start, not "nothing

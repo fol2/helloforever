@@ -495,6 +495,14 @@ fn the_order_takes_only_what_the_limits_allow() {
             "a control character in dir (one line to the tool)",
         ),
         (format!("dir={d}&size=2"), "an unknown name"),
+        (
+            format!("scale=NaN&dir={d}"),
+            "a scale that is not a number (NaN)",
+        ),
+        (
+            format!("dir={}", env!("CARGO_MANIFEST_DIR")),
+            "a folder in a git checkout (the frames are private)",
+        ),
     ] {
         assert!(Order::parse(&bad).is_err(), "refused: {why} ({bad})");
     }
