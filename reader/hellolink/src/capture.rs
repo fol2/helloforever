@@ -7,12 +7,12 @@
 use crate::bitmap::{Bitmap, frames_from};
 use crate::strip1::{Row, read_row};
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, LazyLock};
@@ -423,7 +423,8 @@ impl Proc {
         let spawned = Command::new(program)
             .args(args)
             .process_group(group)
-            .stdin(Stdio::null())
+            // a stream takes control lines (#377: frames of the window); a command run whole none
+            .stdin(if whole { Stdio::null() } else { Stdio::piped() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn();
@@ -944,6 +945,8 @@ enum Item {
 /// ended; dropping it does the same and drops the answer.
 pub struct Stream {
     proc: Proc,
+    /// The tool's stdin, for control lines (#377).
+    control: Option<ChildStdin>,
     frames: Option<Receiver<Item>>,
     idle: Duration,
     over: bool,
@@ -952,6 +955,7 @@ pub struct Stream {
 impl Stream {
     pub fn start(command: &[String], idle: f64) -> Result<Stream, String> {
         let (mut proc, stdout) = Proc::start(command, false)?;
+        let control = proc.child.stdin.take();
         let (tx, frames) = mpsc::sync_channel(8);
         let (done, pump) = mpsc::channel::<()>();
         proc.readers.push(pump);
@@ -973,6 +977,7 @@ impl Stream {
         });
         Ok(Stream {
             proc,
+            control,
             frames: Some(frames),
             idle: Duration::from_secs_f64(idle),
             over: false,
@@ -982,6 +987,18 @@ impl Stream {
     /// The process's id.
     pub fn pid(&self) -> u32 {
         self.proc.child.id()
+    }
+
+    /// Sends one control line to the tool (#377: `frames ...` or `stop`): false when it cannot
+    /// be sent (the stream ended, its stdin is closed). A line is sent only when the order
+    /// changes, so the pipe's buffer never fills while the tool reads it.
+    pub fn tell(&mut self, line: &str) -> bool {
+        let Some(stdin) = self.control.as_mut() else { return false };
+        let sent = stdin.write_all(format!("{line}\n").as_bytes()).and_then(|_| stdin.flush());
+        if sent.is_err() {
+            self.control = None;
+        }
+        sent.is_ok()
     }
 
     /// Stops the process (`clean`: its output ended by itself) and its reader thread.

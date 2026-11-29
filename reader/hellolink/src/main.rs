@@ -176,6 +176,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 if let Some(path) = &args.names {
                     api.keep_names(path)?;
                 }
+                world.frames = Arc::clone(&api.orders); // the frames order (#377)
                 let told = Arc::clone(&api);
                 world.tell = Box::new(move |event| told.tell(event));
                 Some(api)

@@ -7,13 +7,18 @@
 //! GET /events   server-sent events, `data: <JSON>` and an empty line: first the present
 //!               (`{"kind": "snapshot", ...}`, what /state gives), then every event after
 //!               it, the JSON that `watch --json` prints; nothing is missed in between
+//! GET /frames   the order for frames of the game's window (#377, src/frames.rs), or null
+//! POST /frames/start?fps=&scale=&seconds=&cap=&dir=   a new order; POST /frames/stop
 //! ```
 //!
-//! Read-only, and for this computer only: it listens on 127.0.0.1, sends no CORS header (a web
-//! page in a browser cannot read the answer) and refuses a request whose Host is not this
-//! server (a web page that points its own name at 127.0.0.1). Nothing is kept on disk.
+//! Read-only but for the frames order, and for this computer only: it listens on 127.0.0.1,
+//! sends no CORS header (a web page in a browser cannot read the answer) and refuses a request
+//! whose Host is not this server (a web page that points its own name at 127.0.0.1), and a POST
+//! that has an Origin (a web page cannot start frames into a folder of its choice). The API
+//! keeps nothing on disk.
 //! HTTP/1.0, as Python's server: one request a connection.
 
+use crate::frames::{Order, Orders};
 use crate::rows::dumps;
 use crate::watch::KEY_OLD;
 use serde_json::{Map, Value, json};
@@ -153,6 +158,8 @@ impl Present {
 
 pub struct Api {
     present: Arc<Mutex<Present>>,
+    /// The order for frames of the game's window, which `follow` carries out.
+    pub orders: Arc<Orders>,
     stop: Arc<AtomicBool>,
     server: Option<JoinHandle<()>>,
     pub port: u16,
@@ -174,16 +181,17 @@ impl Api {
             ..Present::default()
         }));
         let stop = Arc::new(AtomicBool::new(false));
-        let (p, s) = (Arc::clone(&present), Arc::clone(&stop));
+        let orders = Arc::new(Orders::default());
+        let (p, s, o) = (Arc::clone(&present), Arc::clone(&stop), Arc::clone(&orders));
         let server = thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        let p = Arc::clone(&p);
+                        let (p, o) = (Arc::clone(&p), Arc::clone(&o));
                         // no thread for it (the system has none to give): the connection is
                         // closed, and the API stays up
                         let _ = thread::Builder::new().spawn(move || {
-                            let _ = serve(stream, &p, port, send_wait); // a client that left
+                            let _ = serve(stream, &p, &o, port, send_wait); // a client that left
                         });
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -195,6 +203,7 @@ impl Api {
         });
         Ok(Api {
             present,
+            orders,
             stop,
             server: Some(server),
             port,
@@ -441,7 +450,13 @@ fn answer(out: &mut TcpStream, code: u16, kind: &str, body: &[u8]) -> io::Result
 }
 
 /// One connection: its request, then the answer.
-fn serve(stream: TcpStream, present: &Mutex<Present>, port: u16, wait: Duration) -> io::Result<()> {
+fn serve(
+    stream: TcpStream,
+    present: &Mutex<Present>,
+    orders: &Orders,
+    port: u16,
+    wait: Duration,
+) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(wait))?;
     let mut out = stream.try_clone()?;
@@ -452,19 +467,42 @@ fn serve(stream: TcpStream, present: &Mutex<Present>, port: u16, wait: Duration)
         [method, path, _] | [method, path] => (method.to_string(), path.to_string()),
         _ => return answer(&mut out, 400, "text/plain", b"bad request\n"),
     };
+    let headers: Vec<(&str, &str)> = lines.filter_map(|h| h.split_once(':')).collect();
+    let header = |want: &str| {
+        headers
+            .iter()
+            .find(|(name, _)| name.trim().eq_ignore_ascii_case(want))
+            .map(|(_, value)| value.trim().to_lowercase())
+    };
     // the first Host, as Python's headers.get
-    let host = lines
-        .filter_map(|h| h.split_once(':'))
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case("host"))
-        .map(|(_, value)| value.trim().to_lowercase())
-        .unwrap_or_default();
-    if method != "GET" {
-        return answer(&mut out, 501, "text/plain", b"GET /state or GET /events\n");
+    let host = header("host").unwrap_or_default();
+    let (route, query) = path.split_once('?').unwrap_or((&path, ""));
+    let order = method == "POST" && ["/frames/start", "/frames/stop"].contains(&route);
+    if method != "GET" && !order {
+        let body = b"GET /state, /events or /frames; POST /frames/start or /frames/stop\n";
+        return answer(&mut out, 501, "text/plain", body);
     }
     let (name, given) = host.split_once(':').unwrap_or((&host, ""));
     if !NAMES.contains(&name) || (!given.is_empty() && given != port.to_string()) {
         let body = b"this server answers to 127.0.0.1 and localhost only\n";
         return answer(&mut out, 403, "text/plain", body);
+    }
+    if order {
+        // a browser sends an Origin with every POST from a page; curl and programs do not
+        if header("origin").is_some() {
+            return answer(&mut out, 403, "text/plain", b"no frames order from a web page\n");
+        }
+        let status = match route {
+            "/frames/stop" => orders.stop(),
+            _ => match Order::parse(query) {
+                Ok(order) => orders.start(order),
+                Err(why) => return answer(&mut out, 400, "text/plain", format!("{why}\n").as_bytes()),
+            },
+        };
+        return answer(&mut out, 200, "application/json", dumps(&status).as_bytes());
+    }
+    if route == "/frames" {
+        return answer(&mut out, 200, "application/json", dumps(&orders.status()).as_bytes());
     }
     if path == "/state" {
         let (objects, p) = {
