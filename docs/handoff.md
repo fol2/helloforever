@@ -40,12 +40,13 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 
 ## State now
 
-- **Reader**: main `63831ec`, installed on 29 Nov 2026. The companion's app starts `watch` with `--record`, `--names`, `--pulls` and `--plates`.
+- **Reader**: main `7adf482` (#384: frames of the game's window on demand), installed on 29 Nov 2026 at 14:09. The companion's app starts `watch` with `--record`, `--names`, `--pulls` and `--plates`.
+- **The MacBook Pro** (a second bank character, the owner's request of 29 Nov 2026): HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0 and the reader of main `7adf482`, installed with its game closed. The companion's app there starts the reader after the owner's Screen Recording consent; not seen running yet.
 - **HelloForever**: 0.21.0, the whole folder.
 - **HelloLink**:
   - The folder is 2.8.0.
-  - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. Not yet in the install log: the next record PR writes it.
-- **Open PRs**: none.
+  - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
+- **Open PRs**: none. **Open notes**: #385 (the accepted limits of the frames).
 - **Waiting for a game close**: the HelloLink 2.9.0 folder. Then write an install-record PR.
 
 ## Standing rules
@@ -77,7 +78,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   3. Send them to the simulator session (JevCompanion-Sim).
 
   They decide `--plates` v2: range bands, screen position, camera.
-- **#377**: frames of the game window on demand, for the movement session (JevCompanion-Walker). Step 1, the two-stream measurement, passed on 29 Nov 2026 in one idle session: the strip stayed at about 30 frames a second with a 99th percentile gap of 54–55 ms, with and without the window stream. The build (`POST /frames/start`, `docs/STRIP.md` section 10) is merged when its PR is; it runs only after a reader install by the handshake. Then the in-game box (a 1 min start at 3 fps gives about 180 frames, measured during play), and tell Walker.
+- **#377**: done. Frames of the game's window on demand, installed on 29 Nov 2026 (reader `7adf482`); in the game 60 s at 3 fps gave 174 frames with the strip unchanged. Walker has the routes (`docs/STRIP.md`, section 10). The accepted limits are #385.
 - **The simulator's plates corpus**: on the MacBook Pro. Refresh it by replaying every record into an empty folder and replacing the copy, because appending duplicates lines.
 - **Dropped**: a live stream from the combat log. The client wrote the log only every ~300 s (the lead's measurement of 29 Nov 2026, 04:26 to 05:31, not recorded elsewhere in this repository).
 - **Owner questions still open** (asked in chat, not yet in `docs/owner-decisions.md`): zstd for closed combat logs; the auction rule for the level 1 test character.
@@ -87,7 +88,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"`.
 2. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
 3. At the next game close, in a window from the trading session: install the HelloLink 2.9.0 folder, then write the record PR.
-4. #377: install the reader with the frames API by the handshake, run the in-game box, tell Walker.
+4. The MacBook Pro: once the owner has given the Screen Recording consent there, check its reader (`ssh macbookpro`, `pgrep -fl "hellolink watch"`, `curl -s 127.0.0.1:8787/state`) and write it in the install log.
 5. If the probe gives ranges: agree `--plates` v2, then build it.
 6. At the next HelloLink release (low priority, not a release of its own): move HelloLink to the shared 0.x version line (`docs/owner-decisions.md`, 29 Nov 2026). Its `.toc` on main says 2.9.0 today. Follow the decision entry for the form (HelloForever's version, and a fourth number for a HelloLink-only release). No code compares HelloLink versions (checked 29 Nov 2026).
 
