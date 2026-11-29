@@ -119,6 +119,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         }),
         capture_tool: Box::new(|_| Ok(PathBuf::from("tool"))),
         locate: Box::new(|_, _| Err(Halt::Stop)),
+        window_look: Box::new(|_, _| Ok(None)),
         stream: Box::new(|_, _| Box::new(NoProcess(std::iter::once(Err(Halt::Stop))))),
         screencapture: Box::new(|_| Err(Halt::Stop)),
         out: Box::new(out.clone()),
@@ -593,13 +594,17 @@ enum StreamOf {
     Ten,
     NoRow,
     Fails,
-    /// the first stream gives 100 s of frames with the row
+    /// the first stream gives 100 s of frames with the row; a look at the window shows the row
     Long,
+    /// as Long, but a look at the window shows no row
+    LongNoWindow,
 }
 
 struct Start {
     events: Vec<Value>,
     looks: usize,
+    /// the clock at each look at the window only (#395)
+    window_looks: Vec<f64>,
     streams: Vec<Vec<String>>,
     order: Vec<&'static str>,
 }
@@ -641,6 +646,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
         }
         Ok(Ok(found(1, &f(true))))
     });
+    let frame_for_window = frame.clone();
     let (o, st) = (order.clone(), streams.clone());
     w.stream = Box::new(move |command, _| {
         let (o, st, f) = (o.clone(), st.clone(), frame.clone());
@@ -654,7 +660,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
             let (count, row) = match (stream_of, which) {
                 (StreamOf::NoRow, 1) => (60, false),
                 (StreamOf::Fails, 1) => return Some(Err(Halt::Failed("no frame in 3 s".into()))),
-                (StreamOf::Long, 1) => (1000, true),
+                (StreamOf::Long | StreamOf::LongNoWindow, 1) => (1000, true),
                 _ => (10, true),
             };
             Some(if n < count {
@@ -662,6 +668,15 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
             } else {
                 Err(Halt::Stop)
             })
+        })
+    });
+    let window_looks = Rc::new(RefCell::new(vec![]));
+    let (c, wl, f) = (clock.clone(), window_looks.clone(), frame_for_window);
+    w.window_look = Box::new(move |_, _| {
+        wl.borrow_mut().push(c.get());
+        Ok(match stream_of {
+            StreamOf::Long => Some(found(-1, &f(true))),
+            _ => None,
         })
     });
     let o = order.clone();
@@ -680,6 +695,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
     Start {
         events: out.events(),
         looks,
+        window_looks: window_looks.borrow().clone(),
         streams,
         order,
     }
@@ -755,16 +771,40 @@ fn the_stream_rectangle_is_in_whole_points() {
 
 #[test]
 fn a_display_read_while_the_window_comes_first_is_left_to_look_again() {
-    // #395, 29 Nov 2026: under a build on the MacBook Pro the window stream gave no frame, the
-    // search took display 0, and the reader stayed there until the next restart (the owner: "i
-    // need window read not screen read"). A display stream is left after a while, so that the
-    // search looks at the game's window again.
+    // #395, 29 Nov 2026: on the MacBook Pro the window stream gave no frame (during builds there,
+    // cause not known), the search took display 0, and the reader stayed there until the next restart (the owner: "i
+    // need window read not screen read"). After 60 s on a display the reader looks at the game's
+    // window once, says `waiting` meanwhile, and streams the window when it shows the row.
     let r = start_in(None, StreamOf::Long, &["--json"]);
     assert!(
-        r.looks == 2 && r.streams.len() == 2,
-        "a display read with the window first is left for a new search ({} looks, {} streams)",
+        r.window_looks.len() == 1 && (60.0..61.0).contains(&r.window_looks[0]),
+        "one look at the window, 60 s after the display stream began ({:?})",
+        r.window_looks
+    );
+    assert!(
+        r.looks == 1 && r.streams.len() == 2 && r.streams[1][1..4] == ["--window", "Wow", "stream"],
+        "the window that shows the row is streamed, with no search ({} looks, {:?})",
         r.looks,
-        r.streams.len()
+        r.streams.get(1)
+    );
+    let said = r.events.iter().position(|e| {
+        *e == json!({"kind": "waiting", "why": "looking at the game's window again"})
+    });
+    assert!(
+        said.is_some_and(|i| r.events[i + 1..].iter().any(|e| e["kind"] == "state")),
+        "`waiting` says the look, and a state follows it ({:?})",
+        said
+    );
+    // the window shows no row: the same display again, with no search
+    let r = start_in(None, StreamOf::LongNoWindow, &["--json"]);
+    assert!(
+        r.window_looks.len() == 1
+            && r.looks == 1
+            && r.streams.len() == 2
+            && r.streams[1] == r.streams[0],
+        "with no row in the window the same display is streamed again ({} looks, {:?})",
+        r.looks,
+        r.streams
     );
     // the game's window itself is not left
     let dir = folder("window-again");
@@ -781,6 +821,11 @@ fn a_display_read_while_the_window_comes_first_is_left_to_look_again() {
         r.looks,
         r.streams.len()
     );
+    assert!(
+        r.window_looks.is_empty(),
+        "and the window is not looked at ({:?})",
+        r.window_looks
+    );
     // with --display the displays are all there is: the stream is not left
     let r = start_in(None, StreamOf::Long, &["--json", "--display"]);
     assert!(
@@ -788,6 +833,11 @@ fn a_display_read_while_the_window_comes_first_is_left_to_look_again() {
         "with --display a display stream is not left ({} looks, {} streams)",
         r.looks,
         r.streams.len()
+    );
+    assert!(
+        r.window_looks.is_empty(),
+        "nor the window looked at ({:?})",
+        r.window_looks
     );
 }
 

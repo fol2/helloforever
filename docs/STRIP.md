@@ -565,11 +565,12 @@ minimised window), the search looks at the displays as before. A window whose fr
 looks at the window again, five searches in a row, then once at the displays, so that a
 window that never shows the row cannot hold it from a display that does (seen 23 Nov 2026: at two
 `/reload`s it turned to a display, which then showed the row, and stayed there; the window's frames
-were not recorded). A display read while the window comes first is left after 60 s for a new
-search, the window first, so that the reader goes back to the window once it can be read again
-(#395: under a build on the MacBook Pro the window stream gave no frame for 27 s, the search took
-display 0, and the reader stayed there until the next restart). While the window still cannot be
-read, each look again leaves a gap of one search in the display. A place in
+were not recorded). After 60 s on a display while the window comes first, the reader looks at the
+window once (one frame; `waiting` with the reason "looking at the game's window again"): when it
+shows the row the window is streamed, else the same display again, with no search (#395: on the
+MacBook Pro the window stream gave no frame for 27 s, the search took display 0, and the reader
+stayed there until the next restart; the stops came during heavy builds there, the cause is not
+known). While the window cannot be read, each look leaves a gap of a few seconds in the display. A place in
 the window has the display -1, in the reader and in the file of `--remember`, so that a restart
 streams the window again. A remembered place is taken at the start only when it is of the source
 the search reads first: with the window first, a display's place (kept when the window showed no

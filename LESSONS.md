@@ -21,7 +21,7 @@ Entry format (newest first):
 ### Never run a heavy build or test on a machine whose reader is live; check the evidence's timing first
 - Cause: on 29 Nov 2026 the MacBook Pro's window stream gave no frame for 14 to 28 s at 22:21 (just after this lane's suite runs there, 22:13 to 22:20), 22:46, 22:56 and 23:08 (release builds of the companion's app there, all cores). Each time over 15 s the reader moved to display 0 and stayed; once the display misread one square of an object's chunk for 5 minutes and a walker waited on a stale object (#395). Both lanes built there while its reader ran.
 - Fix: #395 (the reader looks at the window again after 60 s on a display); the companion builds with background QoS (`taskpolicy -b`, 6 jobs)
-- Done right: before a build or test run on a machine, check `pgrep -fl "hellolink watch"`; when a reader runs there, build elsewhere, or let CI be the suite and say so in the PR. When a failure lines up with a load, match the record's gaps (`t` jumps, `seq` jumps) to the load's exact times before naming it the cause.
+- Done right: before a build or test run on a machine, check `pgrep -fl "hellolink watch"`; when a reader runs there, build elsewhere, or let CI be the suite as `docs/code-standards.md` rule 9 allows and say so in the PR. When a failure lines up with a load, match the record's gaps (`t` jumps, `seq` jumps) to the load's exact times before naming it the cause.
 - Seen: 1× (2026-11-29)
 
 ### Check a transform over all the real data, not the newest part

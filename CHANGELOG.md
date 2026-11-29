@@ -4,13 +4,16 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 ## The reader — 2026-11-29 (back to the game's window)
 
-**Changed: a display read while the window comes first is left after 60 s** (#395, 29 Nov 2026: three
-times on the MacBook Pro, during a build, the window stream gave no frame for 14 to 28 s; the search
-took display 0 and the reader stayed there until a restart, though the owner wants the window read)
+**Changed: after 60 s on a display the reader looks at the game's window again** (#395, 29 Nov 2026: on
+the MacBook Pro the window stream gave no frame for 14 to 28 s at 22:21, 22:46 and 22:56; the search
+took display 0 and the reader stayed there until a restart, though the owner wants the window read.
+The 22:46 and 22:56 stops came during the companion's builds there, the 22:21 one just after this
+lane's suite runs ended; the cause is not known.)
 
-- After 60 s on a display, the reader searches again, the game's window first, and streams the window
-  when it shows the row. While the window cannot be read, each try leaves a gap of one search in
-  the display. `--display` and the window itself are not changed.
+- After 60 s on a display while the window comes first, the reader says `waiting` ("looking at the
+  game's window again") and looks at the window once (one frame). The row there is streamed; else
+  the same display again, with no search. While the window cannot be read, each look leaves a gap of
+  a few seconds. `--display` and the window itself are not changed.
 
 ## The reader — 2026-11-29 (the stream rectangle in whole points)
 
