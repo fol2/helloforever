@@ -54,6 +54,8 @@ keys in any order (the reader writes them in its JSON library's order).
   - `flags`: object 24's flags (dead 1, in combat 2, can attack 4, and the rest of
     `docs/specs/213.md`).
   - `band`: `null` in format 1.
+
+The client shows a nameplate only within its nameplate distance, the cvar `nameplateMaxDistance`: `"41"` (yards) in every `Config.wtf` and `config-cache.wtf` of this machine's install on 29 Nov 2026. So a plate's first line bounds its distance: within 41 yd then, until the bands exist. A cvar the owner changes moves the bound, and the line does not carry it.
   - Sorted by `g` (`null` first), then `npc`, then the other fields, so that the client's order of
     the plates never shows.
 
