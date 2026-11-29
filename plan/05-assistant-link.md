@@ -1594,3 +1594,29 @@ read a `--record` file and `/state` of a play with a fight, a jump and the pet o
 - [ ] The state flags have 16384 in the frames of a jump (`IsFalling`), and not while standing.
 - [ ] `fast.time.ms` is in every frame and moves by about the dwell between frames; a note says
       whether `GetTime()` matches the Mac's uptime clock.
+
+## 31. Range, the nameplate's frame and the camera (HelloLink 2.9.0, #375): the game check
+
+The probe asks how near each hostile nameplate unit is and where its plate is on the screen (#375).
+Nobody drives the client for it: the login, the first target and the first fight run it. Read
+`HelloLinkDB.probe` after one play with a hostile nameplate in sight out of combat, then a fight.
+Record each answer with the date: a value, `<secret>`, `nil`, `absent` or `refused`.
+
+- [ ] Out of combat (`login` or `target` run with a hostile plate), the `range` line: its count, and for
+      one plate the five `CheckInteractDistance` answers.
+- [ ] In combat (`combat` run), the same `CheckInteractDistance` answers.
+- [ ] Out of combat, each spell's `C_Spell.GetSpellInfo` range and its `C_Spell.IsSpellInRange` and
+      `IsSpellInRange` answers (Auto Shot 75, Arcane Shot 3044, Serpent Sting 1978, Wing Clip 2974,
+      Scatter Shot 19503).
+- [ ] In combat, the same spell answers.
+- [ ] Out of combat, each item's `C_Item.IsItemInRange` and `IsItemInRange` answers (8149 5 yd,
+      17626 10 yd, 10645 20 yd, 835 30 yd, 18904 35 yd, 8348 40 yd).
+- [ ] In combat, the same item answers.
+- [ ] Out of combat, the `plate` part: `GetNamePlateForUnit`, the frame's `GetCenter` and
+      `GetEffectiveScale`.
+- [ ] In combat, the same `plate` part.
+- [ ] Out of combat, the `camera` line: `UIParent`'s width, height and scale, `GetCameraZoom`, the four
+      cvars (in order: `cameraDistanceMaxZoomFactor`, `cameraPitchMoveSpeed`, `test_cameraDynamicPitch`,
+      `cameraPivot`) and `GetPlayerFacing`.
+- [ ] In combat, the same `camera` answers.
+- [ ] The `range` and `camera` lines' times (`[<ms> ms]`) in the `combat` run.
