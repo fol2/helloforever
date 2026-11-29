@@ -14,6 +14,7 @@ Routing table only. Each row names the document that governs an area. Rules live
 | Commands: test, lint, deploy, rollback, health | `docs/code-standards.md` (Commands) |
 | Repo-specific hard rules and acceptance criteria | `docs/code-standards.md` |
 | Lessons from recent mistakes | `LESSONS.md`; older ones in `docs/solutions/` |
+| Handoff to a new lead session: state now, open items, next steps (keep current in each PR that changes them) | `docs/handoff.md` |
 | What the reviewer checks; reviewer and fall-backs | `REVIEW.md` |
 | Intent (issue) fields | `.github/ISSUE_TEMPLATE/intent.md` |
 | PR body | `.github/pull_request_template.md` |
