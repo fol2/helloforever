@@ -1116,6 +1116,7 @@ local db                                  -- HelloLinkDB
 local session, seq, depth = 0, 0, 4
 local loadedAt, lookIndex, looking = nil, 1, true
 local lootOpen = false
+local auctionOpen = false                 -- the auction house frame (32768, HelloLink 0.21.0.1)
 local loot = { counter = 0, item = 0, quantity = 0 }
 local uiError = { error = 0, counter = 0 }
 
@@ -1243,7 +1244,7 @@ local function sample()
     if not okChat then flags = nil end
     g = G.state
     g.flags = flags and flags + (casting and 4 or 0) + (hasTarget and 2 or 0) + (hasPet and 1 or 0)
-        + (lootOpen and 256 or 0) + (chatBox ~= nil and 8192 or 0)
+        + (lootOpen and 256 or 0) + (chatBox ~= nil and 8192 or 0) + (auctionOpen and 32768 or 0)
     state.state = flags and g
 
     if okTarget and hasTarget then
@@ -3633,6 +3634,8 @@ local EVENTS = {
     BARBER_SHOP_APPEARANCE_APPLIED = function() recordLooks() end,
     LOOT_OPENED = function() lootOpen = true ns.Strip2.windows.loot = true mark(28) end,
     LOOT_CLOSED = function() lootOpen = false ns.Strip2.windows.loot = false mark(28) end,
+    AUCTION_HOUSE_SHOW = function() auctionOpen = true end,     -- 32768 (HelloLink 0.21.0.1): the frame's own events
+    AUCTION_HOUSE_CLOSED = function() auctionOpen = false end,
     LOOT_SLOT_CLEARED = function() mark(28) end,
     MERCHANT_SHOW = function() ns.Strip2.windows.merchant = true mark(28) end,
     MERCHANT_UPDATE = function() mark(28) end,

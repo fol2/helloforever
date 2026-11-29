@@ -47,7 +47,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - The folder is 2.8.0.
   - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
 - **Open PRs**: none. **Open notes**: #385 (the accepted limits of the frames).
-- **Waiting for a game close**: the HelloLink 2.9.0 folder. Then write an install-record PR.
+- **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
 
 ## Standing rules
 
@@ -87,10 +87,10 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 
 1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"`.
 2. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
-3. At the next game close, in a window from the trading session: install the HelloLink 2.9.0 folder, then write the record PR.
+3. At the next game close, in a window from the trading session: install the HelloLink 0.21.0.1 folder (mini and MacBook Pro), check 32768 in `/state` with the auction house open and closed, then write the record PR and tell the trading session.
 4. The MacBook Pro: once the owner has given the Screen Recording consent there, check its reader (`ssh macbookpro`, `pgrep -fl "hellolink watch"`, `curl -s 127.0.0.1:8787/state`) and write it in the install log.
 5. If the probe gives ranges: agree `--plates` v2, then build it.
-6. At the next HelloLink release (low priority, not a release of its own): move HelloLink to the shared 0.x version line (`docs/owner-decisions.md`, 29 Nov 2026). Its `.toc` on main says 2.9.0 today. Follow the decision entry for the form (HelloForever's version, and a fourth number for a HelloLink-only release). No code compares HelloLink versions (checked 29 Nov 2026).
+6. Done in #387: HelloLink is on the shared 0.x line (0.21.0.1). The next HelloLink-only release is 0.21.0.2; a HelloForever release moves both to 0.22.0.
 
 ## Contacts
 
