@@ -31,8 +31,18 @@ fn tenths(t0: f64, at: f64) -> i64 {
 }
 
 /// Unix seconds to two decimals.
-fn hundredths(t: f64) -> Value {
+pub(crate) fn hundredths(t: f64) -> Value {
     json!((t * 100.0).round() / 100.0)
+}
+
+/// An `object` event's content: only a whole object (not 253 secret, 254 too large or 255
+/// unreadable: no content, so unknown, never an empty list).
+pub(crate) fn content(event: &Value) -> Option<Value> {
+    match &event["text"] {
+        Value::String(s) => serde_json::from_str(s).ok(),
+        v => Some(v.clone()),
+    }
+    .filter(Value::is_object)
 }
 
 /// A level square's value: the reader gives it as a per cent already (docs/STRIP.md, section 4;
@@ -188,26 +198,17 @@ impl Pulls {
             // an object made old (a stale one, or a secret now) gives no units until a fresh copy
             Some("stale-object") if event["id"] == 24 => self.plates_fresh = false,
             Some("fresh-object") if event["id"] == 24 => self.plates_fresh = true,
-            Some("object") => {
-                // only a whole object (not 253 secret, 254 too large or 255 unreadable: no
-                // content, so unknown, never an empty list)
-                let parsed: Option<Value> = match &event["text"] {
-                    Value::String(s) => serde_json::from_str(s).ok(),
-                    v => Some(v.clone()),
-                }
-                .filter(Value::is_object);
-                match (event["id"].as_u64(), parsed) {
-                    (Some(10), Some(who)) => self.character = who["guid"].clone(),
-                    (Some(24), Some(units)) => {
-                        self.plates_fresh = true;
-                        if let Some(pull) = &mut self.open {
-                            pull.plates(&units["nameplates"], at);
-                        }
+            Some("object") => match (event["id"].as_u64(), content(event)) {
+                (Some(10), Some(who)) => self.character = who["guid"].clone(),
+                (Some(24), Some(units)) => {
+                    self.plates_fresh = true;
+                    if let Some(pull) = &mut self.open {
+                        pull.plates(&units["nameplates"], at);
                     }
-                    (Some(24), None) => self.plates_fresh = false,
-                    _ => {}
                 }
-            }
+                (Some(24), None) => self.plates_fresh = false,
+                _ => {}
+            },
             _ => {}
         }
         done
@@ -343,12 +344,14 @@ pub fn file_for(dir: &Path, t0: f64) -> PathBuf {
     dir.join(format!("{day}.jsonl"))
 }
 
-/// Appends one line to its day's file, creating the folder. A file that does not end in a newline
-/// (a write that failed part way) gets one first, so the half line stays alone.
+/// Appends one line to its day's file (by its `t0`, a pull's, or else its `t`, a plates line's),
+/// creating the folder. A file that does not end in a newline (a write that failed part way) gets
+/// one first, so the half line stays alone.
 pub fn append(dir: &Path, line: &Value) -> io::Result<PathBuf> {
     use std::io::{Read, Seek, SeekFrom};
     fs::create_dir_all(dir)?;
-    let path = file_for(dir, line["t0"].as_f64().unwrap_or(0.0));
+    let at = line["t0"].as_f64().or_else(|| line["t"].as_f64());
+    let path = file_for(dir, at.unwrap_or(0.0));
     let mut f = OpenOptions::new()
         .create(true)
         .read(true)
@@ -371,15 +374,28 @@ pub fn append(dir: &Path, line: &Value) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// The pulls of `hellolink replay`'s events: a `record` header (`started`, Unix time) and events
-/// with `t`, seconds from the run's first capture. The first capture may come long after
-/// `started` (a reader waits while the game is closed), so each run's offset comes from its
-/// frames' clocks (the client's `time()` modulo 65536): the median of `clock − (started + t)`
-/// over the run's frames (#363). A frame is never captured before it was drawn, and most frames
-/// are captured within a second of it, so a few stale frames (the first, 2 s behind in three
-/// records) or a misread one do not move it. Within a second of the true time when the wait
-/// before the first capture was under 18 hours.
+/// The pulls of `hellolink replay`'s events (`timed_runs`).
 pub fn from_replay(events: &[u8], reader: &str) -> Result<Vec<Value>, String> {
+    let mut out = vec![];
+    for run in timed_runs(events)? {
+        let mut pulls = Pulls::new(reader);
+        for (e, at) in &run {
+            out.extend(pulls.take(e, *at));
+        }
+        out.extend(pulls.end());
+    }
+    Ok(out)
+}
+
+/// `hellolink replay`'s events in runs, each event with its Unix time. The events: a `record`
+/// header (`started`, Unix time) and events with `t`, seconds from the run's first capture. The
+/// first capture may come long after `started` (a reader waits while the game is closed), so each
+/// run's offset comes from its frames' clocks (the client's `time()` modulo 65536): the median of
+/// `clock − (started + t)` over the run's frames (#363). A frame is never captured before it was
+/// drawn, and most frames are captured within a second of it, so a few stale frames (the first,
+/// 2 s behind in three records) or a misread one do not move it. Within a second of the true time
+/// when the wait before the first capture was under 18 hours. A run with no frame is left out.
+pub fn timed_runs(events: &[u8]) -> Result<Vec<Vec<(Value, f64)>>, String> {
     // the runs: each header's started, and its events with their guess (started + t)
     let mut runs: Vec<Vec<(Value, f64)>> = vec![];
     let mut started: Option<f64> = None;
@@ -409,17 +425,17 @@ pub fn from_replay(events: &[u8], reader: &str) -> Result<Vec<Value>, String> {
             })
             .collect();
         if d.is_empty() {
-            continue; // no frame with a clock: no state, so no pull
+            continue; // no frame with a clock: no state, so no line
         }
         d.sort_by(f64::total_cmp);
         // a frame drawn in second k is captured at k + its fraction + a lag: half a second on
         // from the median whole second, and never before the guess
         let offset = (d[d.len() / 2] + 0.5).max(0.0);
-        let mut pulls = Pulls::new(reader);
-        for (e, guess) in &run {
-            out.extend(pulls.take(e, guess + offset));
-        }
-        out.extend(pulls.end());
+        out.push(
+            run.into_iter()
+                .map(|(e, guess)| (e, guess + offset))
+                .collect(),
+        );
     }
     Ok(out)
 }
