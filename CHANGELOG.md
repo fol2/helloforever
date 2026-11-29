@@ -2,6 +2,20 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-11-29 (the stream rectangle in whole points)
+
+**Fixed: a row of 2.38-pixel squares lost in the game's window** (#392, 29 Nov 2026, the MacBook Pro
+in a scaled display mode: 4112 pixels captured, 3456 drawn)
+
+- The reader streamed a band 5 pixels high: 2.5 points in the game's window. ScreenCaptureKit took
+  3 points and kept their shape in the 5-pixel frame, so the window filled 3426 of 4112 pixels, the
+  squares read 2.0 pixels, and every frame was "the row runs off the image". Measured with one-frame
+  captures: bands of 5, 7, 9 and 11 pixels failed (the window in h/(h+1) of the width); 4, 6, 8 to
+  64, 400 and 2658 pixels read.
+- A rectangle in the game's window, found or remembered, now grows to even pixels before it is
+  streamed; a found one is kept so, a remembered one is grown when it is read (the file is written
+  again at the next search). A display's rectangle does not change: a display's 5-pixel band read.
+
 ## The reader — 2026-11-29 (a game window that is a thumbnail)
 
 **Changed: the waiting reason** (29 Nov 2026: after an app restart, Stage Manager moved the game into

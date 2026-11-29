@@ -348,6 +348,24 @@ const GAME_PAUSE: f64 = 2.0;
 
 const KEYS: [&str; 5] = ["display", "left", "top", "width", "lines"];
 
+/// A rectangle in the game's window (display, left, top, width, lines) grown to even pixels: whole
+/// points at 2 pixels a point (#392). ScreenCaptureKit rounds a window's source rectangle to whole
+/// points and keeps its shape in the frame: a band of 5 pixels (2.5 points) showed the window in 5/6
+/// of its width (29 Nov 2026, a MacBook Pro). A display's band of 5 pixels read, so a display's
+/// rectangle is kept as it is. ACCEPTED: a window of 1 pixel a point and an odd width may be passed
+/// by one pixel on the right.
+fn whole_points([display, left, top, width, lines]: [i64; 5]) -> [i64; 5] {
+    if display != crate::capture::GAME_WINDOW_INDEX {
+        return [display, left, top, width, lines];
+    }
+    let (x, y) = (left - left % 2, top - top % 2);
+    let (right, bottom) = (
+        left + width + (left + width) % 2,
+        top + lines + (top + lines) % 2,
+    );
+    [display, x, y, right - x, bottom - y]
+}
+
 /// The place of the row at the last run, kept in the file of --remember: the display (-1: the
 /// game's window) and the rectangle, five whole numbers and nothing else. None for anything else.
 fn recall(path: &Path) -> Option<[i64; 5]> {
@@ -719,7 +737,7 @@ impl Reader<'_> {
                     if rectangle[4] == 3 {
                         rectangle[4] = 6;
                     }
-                    rectangle
+                    whole_points(rectangle)
                 }
                 None => {
                     *recalled = false;
@@ -747,14 +765,14 @@ impl Reader<'_> {
                         ))?;
                     }
                     let (left, upper) = ((x0 as i64 - 2).max(0), (top - 1).max(0));
-                    let rectangle = [
+                    let rectangle = whole_points([
                         display,
                         left,
                         upper,
                         width - left,
                         // a row of 1-pixel squares may have 4 lanes (docs/specs/232.md, part C)
                         (side + 0.999) as i64 + if side < 1.5 { 5 } else { 2 },
-                    ];
+                    ]);
                     if let Some(path) = &self.args.remember {
                         self.keep(path, rectangle)?;
                     }

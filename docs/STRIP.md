@@ -680,7 +680,12 @@ both requests answer at once; the first state comes when the row is found, which
 seconds. With `--remember <file>` the reader keeps the row's display and rectangle in that
 file (five whole numbers, no picture; the display -1 is the game's window) and tries that place
 first at the next start, without a look at every display, when it is of the source the search
-reads first (above). A place that shows no row, or gives no stream, is looked for again.
+reads first (above). A place that shows no row, or gives no stream, is looked for again. A
+rectangle in the game's window is streamed grown to even pixels (whole points at 2 pixels a
+point): one that is found is kept so; a remembered one is grown when it is read, and the file
+keeps it until the next search writes it (#392: ScreenCaptureKit rounds a window's source
+rectangle to whole points and keeps its shape, so a band of 5 pixels showed the window in 5/6 of
+its width). A display's rectangle is streamed as it is (a display's band of 5 pixels read).
 
 | Request | Answer |
 |---|---|
