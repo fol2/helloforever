@@ -593,6 +593,8 @@ enum StreamOf {
     Ten,
     NoRow,
     Fails,
+    /// the first stream gives 100 s of frames with the row
+    Long,
 }
 
 struct Start {
@@ -652,6 +654,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
             let (count, row) = match (stream_of, which) {
                 (StreamOf::NoRow, 1) => (60, false),
                 (StreamOf::Fails, 1) => return Some(Err(Halt::Failed("no frame in 3 s".into()))),
+                (StreamOf::Long, 1) => (1000, true),
                 _ => (10, true),
             };
             Some(if n < count {
@@ -747,6 +750,44 @@ fn the_stream_rectangle_is_in_whole_points() {
         r.looks == 0 && r.streams.len() == 1 && r.streams[0][2..7] == ["1", "1", "75", "4111", "5"],
         "a display's rectangle is streamed as it is ({:?})",
         r.streams.first()
+    );
+}
+
+#[test]
+fn a_display_read_while_the_window_comes_first_is_left_to_look_again() {
+    // #395, 29 Nov 2026: under a build on the MacBook Pro the window stream gave no frame, the
+    // search took display 0, and the reader stayed there until the next restart (the owner: "i
+    // need window read not screen read"). A display stream is left after a while, so that the
+    // search looks at the game's window again.
+    let r = start_in(None, StreamOf::Long, &["--json"]);
+    assert!(
+        r.looks == 2 && r.streams.len() == 2,
+        "a display read with the window first is left for a new search ({} looks, {} streams)",
+        r.looks,
+        r.streams.len()
+    );
+    // the game's window itself is not left
+    let dir = folder("window-again");
+    let place = dir.join("place.json");
+    fs::write(
+        &place,
+        r#"{"display": -1, "left": 0, "top": 0, "width": 4112, "lines": 6}"#,
+    )
+    .unwrap();
+    let r = start_in(Some(&place), StreamOf::Long, &["--json"]);
+    assert!(
+        r.looks == 0 && r.streams.len() == 1,
+        "a window stream is not left ({} looks, {} streams)",
+        r.looks,
+        r.streams.len()
+    );
+    // with --display the displays are all there is: the stream is not left
+    let r = start_in(None, StreamOf::Long, &["--json", "--display"]);
+    assert!(
+        r.looks == 1 && r.streams.len() == 1,
+        "with --display a display stream is not left ({} looks, {} streams)",
+        r.looks,
+        r.streams.len()
     );
 }
 

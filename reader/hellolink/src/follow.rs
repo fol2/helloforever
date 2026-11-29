@@ -346,6 +346,12 @@ impl World {
 /// runs (a stream is left within this time of the game's end).
 const GAME_PAUSE: f64 = 2.0;
 
+/// Seconds a display is read while the game's window comes first, before the search looks at the
+/// window again (#395: under a build on the MacBook Pro the window stream gave no frame, the search
+/// took display 0, and the reader stayed there until the next restart). ACCEPTED: while the window
+/// still cannot be read, each look again leaves a gap of one search (a few seconds) in the display.
+const WINDOW_AGAIN: f64 = 60.0;
+
 const KEYS: [&str; 5] = ["display", "left", "top", "width", "lines"];
 
 /// A rectangle in the game's window (display, left, top, width, lines) grown to even pixels: whole
@@ -878,6 +884,10 @@ impl Reader<'_> {
             let events = self.feed(frame.as_ref(), now)?;
             if self.handle(events)? {
                 return Ok(()); // look for the row again
+            }
+            // a display read while the game's window comes first: the window is looked at again
+            if !window && self.args.window() && now - began >= WINDOW_AGAIN {
+                return Ok(());
             }
         }
         Ok(())

@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-11-29 (back to the game's window)
+
+**Changed: a display read while the window comes first is left after 60 s** (#395, 29 Nov 2026: three
+times on the MacBook Pro, during a build, the window stream gave no frame for 14 to 28 s; the search
+took display 0 and the reader stayed there until a restart, though the owner wants the window read)
+
+- After 60 s on a display, the reader searches again, the game's window first, and streams the window
+  when it shows the row. While the window cannot be read, each try leaves a gap of one search in
+  the display. `--display` and the window itself are not changed.
+
 ## The reader — 2026-11-29 (the stream rectangle in whole points)
 
 **Fixed: a row of 2.38-pixel squares lost in the game's window** (#392, 29 Nov 2026, the MacBook Pro

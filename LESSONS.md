@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never run a heavy build or test on a machine whose reader is live; check the evidence's timing first
+- Cause: on 29 Nov 2026 the MacBook Pro's window stream gave no frame for 14 to 28 s at 22:21 (just after this lane's suite runs there, 22:13 to 22:20), 22:46, 22:56 and 23:08 (release builds of the companion's app there, all cores). Each time over 15 s the reader moved to display 0 and stayed; once the display misread one square of an object's chunk for 5 minutes and a walker waited on a stale object (#395). Both lanes built there while its reader ran.
+- Fix: #395 (the reader looks at the window again after 60 s on a display); the companion builds with background QoS (`taskpolicy -b`, 6 jobs)
+- Done right: before a build or test run on a machine, check `pgrep -fl "hellolink watch"`; when a reader runs there, build elsewhere, or let CI be the suite and say so in the PR. When a failure lines up with a load, match the record's gaps (`t` jumps, `seq` jumps) to the load's exact times before naming it the cause.
+- Seen: 1× (2026-11-29)
+
 ### Check a transform over all the real data, not the newest part
 - Cause: on 28 Nov 2026 `replay --pulls` (#362) was checked on the newest 40 of 136 records: every pull looked right. The simulator lane replayed all 136 and got 1,447 pulls; 117 of them, from three older records, were 65,536 s late, after their record had ended. The replay took the first frame's clock as at most 1 s behind the capture; in those records it was 2 s behind, and the rule picked the next cycle. The code assumed "the true time is never before the guess" without measuring a frame's age.
 - Fix: #364 (the median of all frames' clocks; a test with a stale first frame, committed first)
@@ -98,8 +104,3 @@ Entry format (newest first):
 - Done right: for each format, at least one frame whose bytes are written out by hand from the spec's table, and one committed vector (`tests/vectors/`) that a second implementation reads. A round trip proves only that the two halves agree with each other.
 - Seen: 1× (2026-11-13)
 
-### Probe a client capability in the game before building a feature on it
-- Cause: 0.8.0 shipped a reload when AFK that calls `ReloadUI` from a timer. The harness mock allowed it; the client refuses a reload without a key press. The feature could never work and was removed one release later. A one-line probe in the game (`/hlink reloadtest`) settled it in a minute.
-- Fix: #20 (0.8.1)
-- Done right: when a feature stands on one client behaviour nobody has seen, ship the probe first (a slash command that tries it and reports), get the result, then build. "Fails safe" does not make an unproven feature worth a release.
-- Seen: 1× (2026-11-12)
