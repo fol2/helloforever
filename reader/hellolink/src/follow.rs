@@ -348,12 +348,16 @@ const GAME_PAUSE: f64 = 2.0;
 
 const KEYS: [&str; 5] = ["display", "left", "top", "width", "lines"];
 
-/// A stream's rectangle (display, left, top, width, lines) grown to even pixels: whole points at
-/// 2 pixels a point (#392). ScreenCaptureKit rounds a window's source rectangle to whole points and
-/// keeps its shape in the frame: a band of 5 pixels (2.5 points) showed the window in 5/6 of its
-/// width (29 Nov 2026, a MacBook Pro). ACCEPTED: on a display of 1 pixel a point and an odd width,
-/// the right edge may pass the display by one pixel.
+/// A rectangle in the game's window (display, left, top, width, lines) grown to even pixels: whole
+/// points at 2 pixels a point (#392). ScreenCaptureKit rounds a window's source rectangle to whole
+/// points and keeps its shape in the frame: a band of 5 pixels (2.5 points) showed the window in 5/6
+/// of its width (29 Nov 2026, a MacBook Pro). A display's band of 5 pixels read, so a display's
+/// rectangle is kept as it is. ACCEPTED: a window of 1 pixel a point and an odd width may be passed
+/// by one pixel on the right.
 fn whole_points([display, left, top, width, lines]: [i64; 5]) -> [i64; 5] {
+    if display != crate::capture::GAME_WINDOW_INDEX {
+        return [display, left, top, width, lines];
+    }
     let (x, y) = (left - left % 2, top - top % 2);
     let (right, bottom) = (
         left + width + (left + width) % 2,

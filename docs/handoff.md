@@ -48,7 +48,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
 - **Open PRs**: none. **Open notes**: #385 (the accepted limits of the frames).
 - **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
-- **Waiting for an app close** (JevCompanion closes and reopens its app): the reader of main after the thumbnail reason and the stream rectangle in whole points (#392: on the MacBook Pro the window stream is lost until it is installed; the app restart there is needed) (a search with no row names a game window that is a thumbnail). No hurry: the reason only words a failed search.
+- **Waiting for an app close** (JevCompanion closes and reopens its app): the reader of main after the thumbnail reason and the stream rectangle in whole points (#392: on the MacBook Pro the window stream is lost until it is installed; the app restart there is needed) (a search with no row names a game window that is a thumbnail). The thumbnail reason is no hurry; #392 is: the MacBook Pro's window stream reads only after this install.
 
 ## Standing rules
 

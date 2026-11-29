@@ -12,8 +12,9 @@ in a scaled display mode: 4112 pixels captured, 3456 drawn)
   squares read 2.0 pixels, and every frame was "the row runs off the image". Measured with one-frame
   captures: bands of 5, 7, 9 and 11 pixels failed (the window in h/(h+1) of the width); 4, 6, 8 to
   64, 400 and 2658 pixels read.
-- The stream's rectangle, found or remembered, now grows to even pixels before it is kept and
-  streamed.
+- A rectangle in the game's window, found or remembered, now grows to even pixels before it is
+  streamed; a found one is kept so, a remembered one is grown when it is read (the file is written
+  again at the next search). A display's rectangle does not change: a display's 5-pixel band read.
 
 ## The reader — 2026-11-29 (a game window that is a thumbnail)
 

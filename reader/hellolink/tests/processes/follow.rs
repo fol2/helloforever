@@ -736,6 +736,18 @@ fn the_stream_rectangle_is_in_whole_points() {
             r.streams.first()
         );
     }
+    // a display's band of 5 pixels read: a display's rectangle stays as it is
+    fs::write(
+        &place,
+        r#"{"display": 1, "left": 1, "top": 75, "width": 4111, "lines": 5}"#,
+    )
+    .unwrap();
+    let r = start(Some(&place), StreamOf::Ten);
+    assert!(
+        r.looks == 0 && r.streams.len() == 1 && r.streams[0][2..7] == ["1", "1", "75", "4111", "5"],
+        "a display's rectangle is streamed as it is ({:?})",
+        r.streams.first()
+    );
 }
 
 #[test]
