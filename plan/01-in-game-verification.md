@@ -159,6 +159,8 @@ request (`HelloForeverDB.auctionAsked`). Read the saved data after the companion
       The companion compared each item's minimum with Auctionator's newest summary minimum:
       equal for 7,092 of 7,260 items (97.7 %; 96 lower, 72 higher, the two scans being at different
       moments). `realm` was `""`: `GetRealmName()` gave an empty name at that point.
+      Not observable (lead decision, 29 Nov 2026): with `replicate_scan_3 = false` Auctionator keeps no
+      count of the list, so this box stays open as a note. The minimums above are the cross-check.
 - [x] `at` minus the time the house opened is under 240 s (the request may go out up to 150 s
       after the open; the reply and the read must fit in the rest).
       Seen on 29 Nov 2026: Auctionator started its summary scan at 02:30:08 (2 s after the open,
@@ -172,4 +174,12 @@ request (`HelloForeverDB.auctionAsked`). Read the saved data after the companion
       but earlier visits that day write the same day, so this does not show that this visit's scan
       finished. Still to see: Auctionator's own signal that this visit's scan completed (its "scan
       complete" chat line).
+      Not observable (lead decision, 29 Nov 2026): the chat line is saved nowhere, and no screen capture
+      runs during the companion's cycles. What does show: HelloForever sends its request only after
+      10 s with no browse result, so Auctionator's browse results had stopped by 02:31:02.
 - [ ] `/hello debug` or the selftest shows no Lua error from `Snapshot.lua`.
+      Not observable (lead decision, 29 Nov 2026): the companion's character runs no error addon, and
+      nobody reads `/hello debug` in a cycle. What does show: `done = true` with `skipped = 0`: the scan
+      reached its save, and no listing's read failed. Calls made through `pcall` (the request, each
+      listing, the realm) hide an error by design, so this does not prove there was none. No error
+      counter is added for this.
