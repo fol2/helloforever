@@ -132,6 +132,11 @@ pub const NO_GAME: &str = "the game is not running";
 /// The answer of a search whose game window gave frames but no row.
 pub const NO_ROW_IN_WINDOW: &str = "no row in the game's window";
 
+/// A game window smaller than this (pixels) is not the game in play: on 29 Nov 2026 Stage Manager
+/// moved the game into its side strip, and the window server's window was 201 x 161. It changes
+/// only the words of a search that found no row, never where the search looks.
+const THUMBNAIL: (i64, i64) = (640, 400);
+
 /// The candidates by name, as `pgrep` matches it without `-f` (macOS compares the executable's
 /// name, kept to 15 or 16 characters, and the base name of `argv[0]`). Not the command line: a
 /// shell whose arguments name the game's path matched `pgrep -f`, and the reader of #349 took a
@@ -266,7 +271,7 @@ pub fn window_first(window: bool, blank: u32) -> bool {
 /// `blank` after a search: one more when its game window showed no row, else 0.
 pub fn next_blank(blank: u32, got: &Result<Result<Found, String>, String>) -> u32 {
     match got {
-        Ok(Err(why)) if why == NO_ROW_IN_WINDOW => blank + 1,
+        Ok(Err(why)) if why.starts_with(NO_ROW_IN_WINDOW) => blank + 1,
         _ => 0,
     }
 }
@@ -893,10 +898,15 @@ pub fn locate_in(
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Result<Found, String>, String> {
     // the game's window first: a window over the game does not hide the row there
+    let mut thumbnail = None;
     if window
         && colour == Colour::Srgb
         && let Ok(window) = game_window(tool, ONE_FRAME_WAIT)
     {
+        thumbnail = window
+            .first()
+            .filter(|&&(_, w, h)| w < THUMBNAIL.0 || h < THUMBNAIL.1)
+            .map(|&(_, w, h)| (w, h));
         let one = &mut |command: &[String]| one_frame(command, ONE_FRAME_WAIT);
         let mut frames = 0;
         let mut seen = |row: Option<&Row>| {
@@ -913,7 +923,9 @@ pub fn locate_in(
             // window's frames then were not recorded). The next search looks at the window again,
             // up to WINDOW_TRIES searches in a row (`window_first`).
             // (also when a later capture of the window failed after a frame came: review of #321)
-            Ok(Err(_)) | Err(_) if frames > 0 => return Ok(Err(NO_ROW_IN_WINDOW.into())),
+            Ok(Err(_)) | Err(_) if frames > 0 => {
+                return Ok(Err(with_thumbnail(NO_ROW_IN_WINDOW.into(), thumbnail)));
+            }
             _ => {}
         }
     }
@@ -926,9 +938,22 @@ pub fn locate_in(
         true => one_frame(command, ONE_FRAME_WAIT),
         false => Ok(None),
     };
-    match look(tool, colour, &listed, &mut shot, note)? {
-        Err(_) if !game() => Ok(Err(NO_GAME.into())),
-        got => Ok(got),
+    match (look(tool, colour, &listed, &mut shot, note)?, thumbnail) {
+        (Err(_), _) if !game() => Ok(Err(NO_GAME.into())),
+        (Err(why), thumbnail) => Ok(Err(with_thumbnail(why, thumbnail))),
+        (got, _) => Ok(got),
+    }
+}
+
+/// A search's reason, and what a game window that is a thumbnail (its size) means; `next_blank`
+/// reads the reason by its start.
+fn with_thumbnail(why: String, thumbnail: Option<(i64, i64)>) -> String {
+    match thumbnail {
+        Some((w, h)) => format!(
+            "{why}: the game's window is a thumbnail ({w}x{h}), as in Stage Manager's side strip or \
+             minimised; bring the game back on the screen"
+        ),
+        None => why,
     }
 }
 

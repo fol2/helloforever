@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-11-29 (a game window that is a thumbnail)
+
+**Changed: the waiting reason** (29 Nov 2026: after an app restart, Stage Manager moved the game into
+its side strip; the reader said only "no row on any display" for 8 minutes)
+
+- When a search finds no row and the game's window is smaller than 640 x 400 pixels, the reason
+  says so: "the game's window is a thumbnail (W x H), as in Stage Manager's side strip or
+  minimised; bring the game back on the screen". Where the search looks does not change.
+
 ## HelloLink 0.21.0.1 — 2026-11-29 (the auction house frame open; back to the 0.x line)
 
 **Version**: HelloLink leaves its 2.x numbers and takes HelloForever's version with a fourth
