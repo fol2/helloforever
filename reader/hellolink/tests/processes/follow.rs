@@ -1488,6 +1488,8 @@ fn told_lines(
 ) -> Vec<Vec<String>> {
     let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
     let mut w = world(&clock, &out, &err);
+    // a watch left waiting for the game ends at 600 s on the test's clock
+    w.sleep = sleep_until(&clock, 600.0);
     w.frames = Arc::clone(orders);
     let g = game.clone();
     w.game = Box::new(move || Ok(g.get()));
