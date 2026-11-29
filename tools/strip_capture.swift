@@ -19,6 +19,13 @@
 //       the rectangle, in pixels from the display's top-left corner; `count` frames, or
 //       without it until the reader closes the pipe
 //
+// Frames of the whole window on demand (#377; `--window` only): a line on the standard input,
+//   frames <frames a second> <scale> <seconds> <count> <folder>
+// starts a second stream of the same window, which writes each frame as `<folder>/<ms>.jpg`
+// (JPEG, quality 0.7, the window at `scale`; `ms`: the frame's display time on the Unix
+// clock, in milliseconds), until `seconds` pass or `count` frames are written. `stop` ends it;
+// a new `frames` line replaces it. An end of the input changes nothing.
+//
 // A frame on the output: the four bytes "HLC1", the width and the height as 32-bit
 // little-endian numbers, then width * height * 4 bytes, blue green red alpha, rows from the
 // top. A frame comes when something in the rectangle changed, and once at the start.
@@ -28,10 +35,13 @@
 // Build: swiftc -O -swift-version 5 tools/strip_capture.swift -o <somewhere>/strip_capture
 
 import CoreGraphics
+import CoreImage
 import CoreMedia
 import CoreVideo
 import Foundation
+import ImageIO
 import ScreenCaptureKit
+import UniformTypeIdentifiers
 
 func fail(_ message: String, _ code: Int32 = 1) -> Never {
     FileHandle.standardError.write((message + "\n").data(using: .utf8)!)
@@ -49,6 +59,7 @@ var leaving: Int32?      // the exit code, once somebody asked to leave
 // Asks for the stop and returns: the stop's answer, or two seconds, ends the program. The
 // caller may be the frames queue, which must not be held.
 func stopThenExit(_ stream: SCStream, _ code: Int32) {
+    endShots(nil)
     DispatchQueue.global().asyncAfter(deadline: .now() + 2) { exit(code) } // a stop that hangs
     stream.stopCapture { _ in exit(code) }
 }
@@ -147,6 +158,123 @@ for number in [SIGTERM, SIGINT, SIGHUP] {
     stops.append(source)
 }
 
+// --- Frames of the whole window on demand (#377) ---
+
+var windowFilter: SCContentFilter?   // set with `--window`: the frames take the same window
+var windowPixels = CGSize.zero
+let shotsGate = NSLock()             // guards the three below
+var shots: SCStream?
+var shotsOutput: Shots?
+var shotsRun = 0                     // one more at each start: a timer ends only its own run
+
+func say(_ message: String) {
+    FileHandle.standardError.write((message + "\n").data(using: .utf8)!)
+}
+
+/// Milliseconds of `ticks` of the host's clock (mach_absolute_time).
+func milliseconds(_ ticks: UInt64) -> Double {
+    var base = mach_timebase_info_data_t()
+    mach_timebase_info(&base)
+    return Double(ticks) * Double(base.numer) / Double(base.denom) / 1e6
+}
+
+final class Shots: NSObject, SCStreamOutput {
+    let folder: URL, count: Int, run: Int
+    var written = 0
+    let context = CIContext()
+
+    init(folder: URL, count: Int, run: Int) { self.folder = folder; self.count = count; self.run = run }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard written < count, type == .screen, sample.isValid,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let raw = attachments.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
+              let buffer = sample.imageBuffer else { return }
+        // the frame's display time on the Unix clock: now, less the frame's age on the host clock
+        var ms = Date().timeIntervalSince1970 * 1000
+        let now = mach_absolute_time()
+        if let shown = attachments.first?[.displayTime] as? UInt64, shown <= now {
+            ms -= milliseconds(now - shown)
+        }
+        let image = CIImage(cvPixelBuffer: buffer)
+        guard let picture = context.createCGImage(image, from: image.extent) else { return }
+        let name = String(Int64(ms.rounded()))
+        let part = folder.appendingPathComponent(".\(name).jpg.part")
+        guard let file = CGImageDestinationCreateWithURL(part as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(file, picture, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+        // written whole, then renamed: a reader of the folder never sees half a file
+        guard CGImageDestinationFinalize(file),
+              rename(part.path, folder.appendingPathComponent("\(name).jpg").path) == 0 else {
+            try? FileManager.default.removeItem(at: part)
+            return
+        }
+        written += 1
+        if written >= count { endShots(run) }
+    }
+}
+
+/// Ends the frames stream of `run` (nil: whichever runs).
+func endShots(_ run: Int?) {
+    shotsGate.lock()
+    guard run == nil || run == shotsRun, let stream = shots else { shotsGate.unlock(); return }
+    shots = nil
+    shotsOutput = nil
+    shotsGate.unlock()
+    stream.stopCapture { _ in }
+}
+
+func startShots(fps: Int, scale: Double, seconds: Double, count: Int, folder: URL) {
+    guard let filter = windowFilter else { return say("frames: the window only (--window)") }
+    endShots(nil)
+    let configuration = SCStreamConfiguration()
+    configuration.width = max(2, Int(windowPixels.width * scale))
+    configuration.height = max(2, Int(windowPixels.height * scale))
+    configuration.pixelFormat = kCVPixelFormatType_32BGRA
+    configuration.colorSpaceName = CGColorSpace.sRGB
+    configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+    configuration.showsCursor = false
+    configuration.queueDepth = 3
+    shotsGate.lock()
+    shotsRun += 1
+    let run = shotsRun
+    let output = Shots(folder: folder, count: count, run: run)
+    let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
+    do {
+        try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "shots"))
+    } catch {
+        shotsGate.unlock()
+        return say("frames: \(error.localizedDescription)")
+    }
+    shots = stream
+    shotsOutput = output
+    shotsGate.unlock()
+    stream.startCapture { error in
+        if let error = error {
+            say("frames: \(error.localizedDescription)")
+            endShots(run)
+        }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { endShots(run) }
+}
+
+/// The reader's control lines: `frames <fps> <scale> <seconds> <count> <folder>` or `stop`.
+func readControl() {
+    while let line = readLine() {
+        let words = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: false).map(String.init)
+        if words == ["stop"] {
+            endShots(nil)
+        } else if words.count == 6, words[0] == "frames", let fps = Int(words[1]), (1...5).contains(fps),
+                  let scale = Double(words[2]), (0.25...1.0).contains(scale),
+                  let seconds = Double(words[3]), (1...1800).contains(seconds),
+                  let count = Int(words[4]), count > 0, words[5].hasPrefix("/") {
+            startShots(fps: fps, scale: scale, seconds: seconds, count: count,
+                       folder: URL(fileURLWithPath: words[5], isDirectory: true))
+        } else {
+            say("control: not understood: \(line)")
+        }
+    }
+}
+
 var arguments = CommandLine.arguments
 var inDisplaySpace = false
 if arguments.count >= 3, arguments[1] == "--colour" {
@@ -211,7 +339,10 @@ Task {
                   numbers[0] == 0, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
                 fail("usage: strip_capture --window <application> list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
             }
+            windowFilter = filter
+            windowPixels = CGSize(width: width, height: height)
             try await start(filter: filter, scale: scale, numbers: numbers, space: nil)
+            Thread.detachNewThread(readControl) // the reader's control lines (#377)
             return
         }
         if displays.isEmpty, arguments.count >= 2, arguments[1] == "stream" {
