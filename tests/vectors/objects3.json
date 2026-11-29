@@ -1503,6 +1503,225 @@
       "json": {
         "slots": {}
       }
+    },
+    {
+      "name": "object 24, shape revision 2 (object format 4, HelloLink 2.8.0): vector 3's party member and nameplate, each unit with g (field 10: the check of docs/STRIP.md section 3 over its GUID) and the pet's threat (field 11)",
+      "id": 24,
+      "format": 4,
+      "fields": [
+        [
+          "presence: party1 (field 2, bit 2 of byte 1) and nameplates (field 55, bit 7 of byte 7)",
+          "04000000000080"
+        ],
+        [
+          "party1 who: kind P",
+          "50"
+        ],
+        [
+          "id 50919 (LEB128)",
+          "E78D03"
+        ],
+        [
+          "hash 0",
+          "0000"
+        ],
+        [
+          "level 38 (zigzag 76)",
+          "4C"
+        ],
+        [
+          "class present, PRIEST",
+          "0106505249455354"
+        ],
+        [
+          "classification present, normal",
+          "01066E6F726D616C"
+        ],
+        [
+          "flags present, 10 (zigzag 20)",
+          "0114"
+        ],
+        [
+          "target present, C:740:10475 (11 bytes)",
+          "010B433A3734303A3130343735"
+        ],
+        [
+          "threat present, 0",
+          "0100"
+        ],
+        [
+          "mark null",
+          "00"
+        ],
+        [
+          "cast null",
+          "00"
+        ],
+        [
+          "g present, 50919: the check of \"Player-1-0000ABCD\", s1 198, s2 231 (zigzag 101838, LEB128)",
+          "01CE9B06"
+        ],
+        [
+          "the pet's threat null (the client gives none)",
+          "00"
+        ],
+        [
+          "nameplates: 1",
+          "01"
+        ],
+        [
+          "who: kind C, id 740 (LEB128), hash 10475 (0x28EB)",
+          "43E405EB28"
+        ],
+        [
+          "level 35 (zigzag 70)",
+          "46"
+        ],
+        [
+          "class present, MAGE",
+          "01044D414745"
+        ],
+        [
+          "classification present, normal",
+          "01066E6F726D616C"
+        ],
+        [
+          "flags present, 6 (zigzag 12)",
+          "010C"
+        ],
+        [
+          "target present, pet",
+          "0103706574"
+        ],
+        [
+          "threat present, 3 (zigzag 6)",
+          "0106"
+        ],
+        [
+          "mark null",
+          "00"
+        ],
+        [
+          "cast null",
+          "00"
+        ],
+        [
+          "g present, 47236: the check of \"Creature-0-1-2-3-740-00000000CD\", s1 184, s2 132 (zigzag 94472, LEB128)",
+          "0188E205"
+        ],
+        [
+          "the pet's threat present, 1 (zigzag 2)",
+          "0102"
+        ]
+      ],
+      "payload": "0400000000008050E78D0300004C010650524945535401066E6F726D616C0114010B433A3734303A31303437350100000001CE9B06000143E405EB284601044D41474501066E6F726D616C010C0103706574010600000188E2050102",
+      "json": {
+        "party1": [
+          "P:50919:0",
+          38,
+          "PRIEST",
+          "normal",
+          10,
+          "C:740:10475",
+          0,
+          null,
+          null,
+          50919,
+          null
+        ],
+        "nameplates": [
+          [
+            "C:740:10475",
+            35,
+            "MAGE",
+            "normal",
+            6,
+            "pet",
+            3,
+            null,
+            null,
+            47236,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "name": "object 24, shape revision 2 (object format 4): the same nameplate with g and the pet's threat both null",
+      "id": 24,
+      "format": 4,
+      "fields": [
+        [
+          "presence: nameplates only (field 55, bit 7 of byte 7)",
+          "00000000000080"
+        ],
+        [
+          "nameplates: 1",
+          "01"
+        ],
+        [
+          "who: kind C, id 740 (LEB128), hash 10475 (0x28EB)",
+          "43E405EB28"
+        ],
+        [
+          "level 35 (zigzag 70)",
+          "46"
+        ],
+        [
+          "class present, MAGE",
+          "01044D414745"
+        ],
+        [
+          "classification present, normal",
+          "01066E6F726D616C"
+        ],
+        [
+          "flags present, 6 (zigzag 12)",
+          "010C"
+        ],
+        [
+          "target present, pet",
+          "0103706574"
+        ],
+        [
+          "threat present, 3 (zigzag 6)",
+          "0106"
+        ],
+        [
+          "mark null",
+          "00"
+        ],
+        [
+          "cast null",
+          "00"
+        ],
+        [
+          "g null",
+          "00"
+        ],
+        [
+          "the pet's threat null",
+          "00"
+        ]
+      ],
+      "payload": "000000000000800143E405EB284601044D41474501066E6F726D616C010C0103706574010600000000",
+      "json": {
+        "nameplates": [
+          [
+            "C:740:10475",
+            35,
+            "MAGE",
+            "normal",
+            6,
+            "pet",
+            3,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
     }
   ]
 }

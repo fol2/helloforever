@@ -75,6 +75,7 @@ IsResting = function() return false end
 IsIndoors = function() return P.indoors end
 IsSwimming = function() return P.swimming end
 IsFlying = function() return P.flying end
+IsFalling = function() return P.falling end
 UnitOnTaxi = function(u) return u == "player" and P.taxi or false end
 ChatEdit_GetActiveWindow = function() return P.chat end
 UnitIsAFK = function() return false end
@@ -278,22 +279,30 @@ do
     local f = read({ dump() }):match('"state": {"flags": (%d+)}')
     return f and tonumber(f), read({ dump() }):find('"state": null', 1, true) ~= nil
   end
-  P.indoors = true
-  check("indoors is 512", flags() == 128 + 2 + 1 + 512)
+  -- Falling 16384 (HelloLink 2.8.0, IsFalling), read in the same frames as the others, so that the
+  -- run's timing does not move. Missing, failing or secret, its bit is 0 and the group stays readable:
+  -- no new read may make the state unknown in combat (#372).
+  P.indoors, P.falling = true, true
+  check("indoors is 512; falling 16384 (2.8.0)", flags() == 128 + 2 + 1 + 512 + 16384)
   P.indoors, P.swimming = false, true
-  check("swimming is 1024", flags() == 128 + 2 + 1 + 1024)
+  local realFall = IsFalling
+  IsFalling = nil
+  check("swimming is 1024; a missing IsFalling leaves its bit 0, the group readable", flags() == 128 + 2 + 1 + 1024)
+  IsFalling = function() error("no") end
   -- on a flight path 4096 (HelloLink 2.1.0), read in the same frames as flying, so that the run's
   -- timing does not move (IsFlying is false on a real flight path: seen 15 Nov 2026)
   P.swimming, P.flying, P.taxi = false, true, true
-  check("flying is 2048, on a flight path 4096 (2.1.0)", flags() == 128 + 2 + 1 + 2048 + 4096)
+  check("flying is 2048, on a flight path 4096 (2.1.0); a failing IsFalling leaves its bit 0", flags() == 128 + 2 + 1 + 2048 + 4096)
   P.flying = false
+  IsFalling = function() return SECRET end
   -- a missing IsFlying counts as false, and 4096 stands on its own, as on a real flight path where
   -- IsFlying is false (review of #318)
   local realFly = IsFlying
   IsFlying = nil
   local f, unknown = flags()
-  check("a missing function counts as false: the group stays readable; on a flight path without flying, 4096 alone",
+  check("a missing function counts as false: the group stays readable; on a flight path without flying, 4096 alone; a secret IsFalling leaves its bit 0",
     f == 128 + 2 + 1 + 4096 and not unknown)
+  IsFalling, P.falling = realFall, false
   P.taxi = false
   IsFlying = function() return SECRET end
   -- A comparison with nil or a `not` before the ask cannot be observed: Lua runs no metamethod
@@ -327,6 +336,11 @@ do
   check("a secret answer makes it unknown", secretChat)
   ChatEdit_GetActiveWindow = realChat
   check("... and readable again", flags() == 128 + 2 + 1)
+  -- the time section (id 4, HelloLink 2.8.0): GetTime() in ms, modulo 65536, when the frame was built
+  -- (within the last second); the reader gives it as the state's `time`
+  local ms = tonumber(read({ dump() }):match('"time": {"ms": (%d+)}') or "")
+  check("the frame carries the client's milliseconds (" .. tostring(ms) .. " at " .. now .. ")",
+    ms and (math.floor(now * 1000) - ms) % 65536 < 1000)
 end
 local s1, s2 = 0, 0
 for c in ("Wetlands Crocolisk"):gmatch(".") do s1 = (s1 + c:byte()) % 255; s2 = (s2 + s1) % 255 end
@@ -1146,7 +1160,7 @@ events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
 -- 420 pixels: 311 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 233 bytes; less the 216 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects): 17
+-- 233 bytes; less the 220 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects, the time): 13
 GetPhysicalScreenSize = function() return 420, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
@@ -1154,9 +1168,9 @@ events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (233 - 216 = 17 bytes)", size == 17, size)
+check("the chunk is as long as the row has room for (233 - 220 = 13 bytes)", size == 13, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
-GetPhysicalScreenSize = function() return 404, 1440 end   -- 295 squares: 221 bytes, chunks of 5 (216 of head)
+GetPhysicalScreenSize = function() return 409, 1440 end   -- 300 squares: 225 bytes, chunks of 5 (220 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 check("an object of more than 12 chunks is sent as format 254 in one chunk", has(watch(60), '[4, 254, null]'))
@@ -2407,9 +2421,9 @@ do
   -- The hand-written vectors (tests/vectors/strip3.json), made byte for byte from a state.
   local hexes = {}
   for hex in io.open("tests/vectors/strip3.json"):read("*a"):gmatch('"hex": "(%x+)"') do hexes[#hexes + 1] = hex:lower() end
-  local function frameHex(seq, state, objs, sending, ring, fit)
+  local function frameHex(seq, state, objs, sending, ring, fit, ms)
     local b = {}
-    local n = S2.frame3(b, 4711, 10, seq, state, sending, objs, S2.IDS, ring, fit)
+    local n = S2.frame3(b, 4711, 10, seq, state, sending, objs, S2.IDS, ring, fit, ms)
     local s1, s2 = 0, 0
     for i = 1, S2.fx do s1 = (s1 + b[i]) % 255; s2 = (s2 + s1) % 255 end
     b[S2.fx + 1], b[S2.fx + 2] = s1, s2
@@ -2422,6 +2436,9 @@ do
   local objs = { [9] = { obj = "a", version = 258 }, [24] = { obj = "b", version = 48879 } }
   check("format 3: the vector of the fixed part only, byte for byte", frameHex(0x1234, key, objs) == hexes[1],
     frameHex(0x1234, key, objs))
+  -- the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others
+  check("format 3: the vector with the time section, byte for byte", frameHex(0x1234, key, objs, nil, nil, nil, 54919) == hexes[6],
+    frameHex(0x1234, key, objs, nil, nil, nil, 54919))
   -- the event ring (section 6, section 3): the vector's three events, the counter at 42
   do
     local count = S2.ringCount
@@ -2581,8 +2598,9 @@ do
     C_UnitAuras = realAuras
   end
 
-  -- Object 24 in binary: the bytes of tests/vectors/objects3.json's third object, written by the
-  -- addon from the same units; the values they read as are those of the reads
+  -- Object 24 in binary, shape revision 2 (object format 4, HelloLink 2.8.0): the bytes of
+  -- tests/vectors/objects3.json's 28th object, written by the addon from the third object's units, each
+  -- with g (the check over its GUID) and the pet's threat; the values they read as are those of the reads
   do
     local payloads = {}
     for hex in io.open("tests/vectors/objects3.json"):read("*a"):gmatch('"payload": "(%x+)"') do payloads[#payloads + 1] = hex:lower() end
@@ -2604,18 +2622,39 @@ do
     UnitAffectingCombat = function() return true end
     UnitCanAttack = function(_, u) return u == "nameplate1" end
     UnitIsConnected = function(u) return u == "party1" end
-    UnitThreatSituation = function(_, u) return u == "party1" and 0 or 3 end
+    -- the player's threat: party1 0, the plate 3; the pet's: none on party1, 1 on the plate
+    UnitThreatSituation = function(who, u)
+      if who == "pet" then return u == "nameplate1" and 1 or nil end
+      return u == "party1" and 0 or 3
+    end
     GetRaidTargetIndex = function() return nil end
     UnitCastingInfo = function() return nil end
     UnitChannelInfo = function() return nil end
-    local b = {}
-    local len = S2.unitsBin(b)
-    local t = {}
-    for i = 1, len do t[i] = ("%02x"):format(b[i]) end
-    check("format 3: object 24 in binary, byte for byte as written by hand", table.concat(t) == payloads[3], table.concat(t))
-    check("format 3: object 24's bytes from the same reads say the same units",
-      readsAs(3, '{"party1": ["P:50919:0", 38, "PRIEST", "normal", 10, "C:740:10475", 0, null, null], '
-        .. '"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null]]}'))
+    local function bin()
+      local b = {}
+      local len = S2.unitsBin(b)
+      local t = {}
+      for i = 1, len do t[i] = ("%02x"):format(b[i]) end
+      return table.concat(t)
+    end
+    check("format 3: object 24 in binary (revision 2), byte for byte as written by hand", bin() == payloads[28], bin())
+    check("format 3: object 24's bytes from the same reads say the same units, g and the pet's threat",
+      readsAs(28, '{"party1": ["P:50919:0", 38, "PRIEST", "normal", 10, "C:740:10475", 0, null, null, 50919, null], '
+        .. '"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, 47236, 1]]}'))
+    -- a secret pet's threat is null (the 28th vector's party1 has none at all)
+    UnitThreatSituation = function(who, u)
+      if who == "pet" then return SECRET end
+      return u == "party1" and 0 or 3
+    end
+    check("format 3: object 24 with a secret pet's threat: null, the rest as before",
+      bin() == payloads[28]:gsub("0188e2050102$", "0188e20500"), bin())
+    -- a secret GUID: no reference, so the plate is not sent at all, never with a wrong g (the reference
+    -- needs the GUID, so a sent unit always has its g; the 29th vector, g null, is for the reader)
+    UnitExists = function(u) return u == "nameplate1" end
+    UnitGUID = function(u) if u == "nameplate1" then return SECRET end return GUID[u] end
+    check("format 3: a plate whose GUID is secret is left out: no plate, no g", bin() == "0000000000008000", bin())
+    check("format 3: object 24 without g and the pet's threat reads as both null", readsAs(29,
+      '{"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, null, null]]}'))
     for _, k in ipairs(names) do _G[k] = kept[k] end
   end
 
@@ -3144,7 +3183,7 @@ do
     check(("format 3: GetFramerate is read once a second (%d in 3 s)"):format(slowCalls), slowCalls >= 2 and slowCalls <= 4)
   end
   -- a raid of 40 and 12 nameplates: object 24's binary passes what one version may send (12 chunks
-  -- of 128), so it goes deflated by the client, still binary (object format 3), not as format 254
+  -- of 128), so it goes deflated by the client, still binary (object format 5; 3 before HelloLink 2.8.0), not as format 254
   -- (review of #251). The client's deflate is gzip's raw stream here, as above.
   do
     local names = { "UnitExists", "UnitGUID", "UnitName", "UnitLevel", "UnitClass", "UnitClassification", "C_EncodingUtil" }
@@ -3171,10 +3210,10 @@ do
     local o = seen[24]
     check(("format 3: a raid's units go as deflated binary when their binary is too large (format %s, %d bytes)")
       :format(tostring(o and o.obj and o.obj[1]), o and o.obj and #o.obj or 0),
-      o and o.obj and o.obj[1] == 3 and #o.obj <= 12 * 128)
+      o and o.obj and o.obj[1] == 5 and #o.obj <= 12 * 128)
     for _, k in ipairs(names) do _G[k] = kept[k] end
     for _ = 1, 420 do tick(1 / 60) end   -- the raid gone: binary again
-    check("format 3: with the raid gone, object 24 goes in binary again", seen[24].obj and seen[24].obj[1] == 2)
+    check("format 3: with the raid gone, object 24 goes in binary again", seen[24].obj and seen[24].obj[1] == 4)
   end
   slash("strip depth " .. tostring(wasDepth))
   C_UnitAuras = realAuras
@@ -4056,7 +4095,7 @@ do
   check("...and the next build reads the book anew, not the old one", has(watch(40), q('["Beast Mastery", [[13165, 1, false]]]')))
   -- review of #340: a book too large for the row's 12 chunks gives object 10 without it, not format 254
   -- 200 spells whose ids do not compress away, and a row where object 10 fits without them but not with them:
-  -- 460 pixels, 263 bytes, chunks of 47 (216 of head), 564 bytes in 12; the stub's deflate on
+  -- 460 pixels, 263 bytes, chunks of 43 (220 of head), 516 bytes in 12; the stub's deflate on
   local items, seed = {}, 12345
   for i = 1, 200 do seed = (seed * 1103515245 + 12345) % 2147483648; items[i] = { 100000 + seed % 900000, 1, i % 3 == 0 } end
   BOOK[2].items = items

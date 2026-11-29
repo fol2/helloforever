@@ -146,6 +146,57 @@ fn two_plates_of_one_creature_with_no_g_are_two_units_and_a_clash() {
     );
 }
 
+/// HelloLink 2.8.0's object 24 (object format 4, shape revision 2) from its bytes, written by hand:
+/// two nameplates of one creature, told apart by g alone.
+#[test]
+fn g_from_object_format_4_tells_two_plates_of_one_creature_apart() {
+    let unit = |g: &str, pet: &str| {
+        // C:740:10475, level 35, MAGE, normal, flags 6 (in combat, can attack), target pet,
+        // threat 3, no mark, no cast; then g and the pet's threat
+        format!("43E405EB284601044D41474501066E6F726D616C010C0103706574010600 00{g}{pet}").replace(' ', "")
+    };
+    // presence: nameplates only; 2 plates: g 47236 with the pet's threat 1, g 1 with none
+    let payload = format!(
+        "00000000000080 02 {} {}",
+        unit("0188E205", "0102"),
+        unit("0102", "00")
+    )
+    .replace(' ', "");
+    let mut obj = vec![4u8];
+    obj.extend(
+        (0..payload.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&payload[i..i + 2], 16).unwrap()),
+    );
+    let sum = hellolink::strip1::check(&obj);
+    obj.extend(sum);
+    let (format, text) = hellolink::strip1::unpack_object_of(24, &obj).unwrap();
+    assert_eq!(format, 4);
+    let mut p = Pulls::new("x");
+    p.take(&state(true, 1), 300.0);
+    p.take(
+        &json!({"kind": "object", "id": 24, "format": 4, "text": text}),
+        300.2,
+    );
+    let line = p.take(&state(false, 2), 301.0).unwrap();
+    assert_eq!(line["units"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        line["gclash"], false,
+        "g tells them apart: {}",
+        line["units"]
+    );
+    assert_eq!(
+        (&line["units"][0]["g"], &line["units"][1]["g"]),
+        (&json!(47236), &json!(1))
+    );
+    assert_eq!(line["units"][0]["thrPet"], json!([[2, 1]]));
+    assert_eq!(
+        line["units"][1]["thrPet"],
+        json!([[2, null]]),
+        "null: not read"
+    );
+}
+
 #[test]
 fn a_pull_whose_end_is_not_seen_has_no_t1() {
     let mut p = Pulls::new("x");

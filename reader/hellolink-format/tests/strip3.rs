@@ -24,7 +24,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 6);
+    assert_eq!(frames.len(), 7);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -58,6 +58,9 @@ fn the_hand_written_frames() {
         let written: Option<(u8, Vec<three::Happening>)> =
             serde_json::from_value(f["ring"].clone()).unwrap();
         assert_eq!(ring, written, "{name}");
+        // the time section (id 4, HelloLink 2.8.0), when the vector has one
+        let time = frame.section(three::TIME).map(three::time);
+        assert_eq!(time, f["time"].as_u64().map(|t| t as u16), "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -151,6 +154,14 @@ fn a_bad_section_list_is_refused() {
             "a directory record cut",
             &[(FAST, &fast[..]), (DIRECTORY, &[24, 0][..])][..],
         ),
+        (
+            "a time section not of 2 bytes",
+            &[
+                (FAST, &fast[..]),
+                (DIRECTORY, &[][..]),
+                (three::TIME, &[1][..]),
+            ][..],
+        ),
     ] {
         assert!(three::unpack(&frame(sections)).is_err(), "{why}");
     }
@@ -203,7 +214,7 @@ fn pack_refuses_lengths_the_wire_cannot_hold() {
 
 #[test]
 fn the_hand_written_binary_objects() {
-    use hellolink_format::objects::{shape, to_json};
+    use hellolink_format::objects::{FORMAT_REV2, shape_rev, to_json};
     let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let v: Value = serde_json::from_str(
         &std::fs::read_to_string(top.join("tests/vectors/objects3.json")).unwrap(),
@@ -213,10 +224,12 @@ fn the_hand_written_binary_objects() {
         let name = o["name"].as_str().unwrap();
         let id = o["id"].as_u64().unwrap() as u8;
         let payload = hex(o["payload"].as_str().unwrap());
-        let json: Value = serde_json::from_str(&to_json(id, &payload).unwrap()).unwrap();
+        // object format 4 (HelloLink 2.8.0): object 24 in shape revision 2; else revision 1
+        let rev = if o["format"] == FORMAT_REV2 { 2 } else { 1 };
+        let json: Value = serde_json::from_str(&to_json(id, rev, &payload).unwrap()).unwrap();
         assert_eq!(json, o["json"], "{name}: reads as written");
         let mut out = vec![];
-        hellolink_format::encode(&shape(id).unwrap(), &o["json"], &mut out).unwrap();
+        hellolink_format::encode(&shape_rev(id, rev).unwrap(), &o["json"], &mut out).unwrap();
         assert_eq!(
             out, payload,
             "{name}: the JSON packs to the bytes written by hand"
