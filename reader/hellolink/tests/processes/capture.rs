@@ -780,3 +780,39 @@ fn a_game_that_ends_while_the_displays_are_listed_leaves_them_unread() {
         "the displays were listed, none was read: {calls}"
     );
 }
+
+#[test]
+fn a_game_window_that_is_a_thumbnail_is_named_in_the_reason() {
+    // 29 Nov 2026: Stage Manager moved the game into its side strip; the window server's game
+    // window was 201 x 161, it gave no frame, and the reader said only "no row on any display"
+    let dir = folder("window-thumbnail");
+    let tool = dir.join("tool");
+    let blank = dir.join("blank.bin");
+    let mut data = b"HLC1".to_vec();
+    data.extend(2560u32.to_le_bytes());
+    data.extend(4u32.to_le_bytes());
+    data.extend(vec![0u8; 2560 * 4 * 4]);
+    fs::write(&blank, data).unwrap();
+    executable(
+        &tool,
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = --window ]; then\n  case \"$3\" in list) printf '0 201 161\\n' ;; *) exit 2 ;; esac\n  exit 0\nfi\ncase \"$1\" in list) printf '0 2560 4\\n' ;; stream) cat '{}' ;; *) exit 1 ;; esac\n",
+            blank.display()
+        ),
+    );
+    let got = hellolink::capture::locate_in(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        true,
+        &mut || true,
+        &mut |_| {},
+    );
+    let why = match got {
+        Ok(Err(why)) => why,
+        other => panic!("no row found: {other:?}"),
+    };
+    assert!(
+        why.contains("thumbnail") && why.contains("201x161"),
+        "the reason names the thumbnail and its size: {why}"
+    );
+}
