@@ -79,14 +79,25 @@ local function all(...)
 end
 
 -- "name=(values)" for each ask { path, args... }, each call alone under its own pcall, so one
--- that fails keeps the others.
-local function each(asks)
+-- that fails keeps the others. `fail` names a failed call ("ERROR" unless given).
+local function each(asks, fail)
     local out = {}
     for _, a in ipairs(asks) do
         local ok, text = pcall(function() return all(call(unpack(a))) end)
-        out[#out + 1] = a[1] .. "=" .. (ok and text or ("ERROR " .. errtext(text)))
+        out[#out + 1] = a[1] .. "=" .. (ok and text or ((fail or "ERROR") .. " " .. errtext(text)))
     end
     return table.concat(out, " ")
+end
+
+-- "name=(values)" of obj:name(), under pcall: ("absent") for no such method, "refused <text>"
+-- when the call raises (a forbidden frame does).
+local function method(obj, name)
+    local ok, text = pcall(function()
+        local fn = obj[name]
+        if type(fn) ~= "function" then return all("absent") end
+        return all(fn(obj))
+    end)
+    return name .. "=" .. (ok and text or ("refused " .. errtext(text)))
 end
 
 -- A table that is no secret, or nil: the only kind that is indexed.
@@ -408,6 +419,44 @@ local function unitAsks(u)
     })
 end
 
+-- (2.9.0, #375) how near a hostile nameplate unit is, and where its plate is on the screen: for the
+-- combat simulator and the map pins. Hunter spells of known range: Auto Shot, Arcane Shot, Serpent
+-- Sting, Wing Clip (melee), Scatter Shot (15 yd); each with C_Spell.GetSpellInfo's range.
+local RANGE_SPELLS = { 75, 3044, 1978, 2974, 19503 }
+-- Items of known range, from LibRangeCheck-3.0's era list of harmful checks (WeakAuras/LibRangeCheck-3.0,
+-- commit 3f9e454): Voodoo Charm 5 yd, Frostwolf Muzzle 10, Gnomish Death Ray 20, Large Rope Net 30,
+-- Zorbin's Ultra-Shrinker 35, Helm of Fire 40.
+local RANGE_ITEMS = { 8149, 17626, 10645, 835, 18904, 8348 }
+local RANGE_PLATES = 5
+
+local function rangeAsks(u)
+    local out = { "interact " .. each({ { "CheckInteractDistance", u, 1 }, { "CheckInteractDistance", u, 2 },
+        { "CheckInteractDistance", u, 3 }, { "CheckInteractDistance", u, 4 }, { "CheckInteractDistance", u, 5 } }, "refused") }
+    for _, id in ipairs(RANGE_SPELLS) do
+        local ok, info = pcall(call, "C_Spell.GetSpellInfo", id)
+        local t = ok and plain(info)
+        local range = not ok and ("refused " .. errtext(info))
+            or t and (describe(rawget(t, "minRange")) .. "-" .. describe(rawget(t, "maxRange"))) or describe(info)
+        local name = t and rawget(t, "name")
+        -- the global takes a name (a number would be a spellbook index), so it is asked only with one
+        local global = type(name) == "string" and not secret(name) and each({ { "IsSpellInRange", name, u } }, "refused")
+            or "IsSpellInRange=no name"
+        out[#out + 1] = ("spell %d range %s %s %s"):format(id, range, each({ { "C_Spell.IsSpellInRange", id, u } }, "refused"), global)
+    end
+    for _, id in ipairs(RANGE_ITEMS) do
+        out[#out + 1] = ("item %d %s"):format(id, each({ { "C_Item.IsItemInRange", id, u }, { "IsItemInRange", id, u } }, "refused"))
+    end
+    local ok, frame = pcall(call, "C_NamePlate.GetNamePlateForUnit", u)
+    if not ok then
+        out[#out + 1] = "plate GetNamePlateForUnit=refused " .. errtext(frame)
+    elseif type(frame) ~= "table" or secret(frame) then
+        out[#out + 1] = "plate GetNamePlateForUnit=" .. all(frame)
+    else
+        out[#out + 1] = "plate GetNamePlateForUnit=<frame> " .. method(frame, "GetCenter") .. " " .. method(frame, "GetEffectiveScale")
+    end
+    return table.concat(out, "; ")
+end
+
 -- The native call first, then the global, each under its own pcall: a call that fails or is
 -- refused keeps the other's answer.
 local function aura(unit, filter)
@@ -492,6 +541,33 @@ for _, p in ipairs({
         end
         return "GetNamePlates n=" .. tostring(count((call("C_NamePlate.GetNamePlates")))), "units n=" .. n,
             found and (found .. " " .. unitAsks(found)) or "none"
+    end },
+    -- (2.9.0, #375) the range asks of the first 5 hostile nameplate units (UnitCanAttack); a unit whose
+    -- answer is secret or fails is only counted
+    { "range", function()
+        local hostile, unknown, asked = 0, 0, {}
+        for i = 1, 40 do
+            local u = "nameplate" .. i
+            local okE, e = pcall(call, "UnitExists", u)
+            local okA, a = true, nil
+            if okE and not secret(e) and (e == true or e == 1) then okA, a = pcall(call, "UnitCanAttack", "player", u) end
+            if not okE or secret(e) or not okA or secret(a) then
+                unknown = unknown + 1
+            elseif a == true or a == 1 then
+                hostile = hostile + 1
+                if #asked < RANGE_PLATES then asked[#asked + 1] = u .. ": " .. rangeAsks(u) end
+            end
+        end
+        return ("hostile n=%d, secret or failed n=%d, asked %d (at most %d)"):format(hostile, unknown, #asked, RANGE_PLATES),
+            unpack(asked)
+    end },
+    -- (2.9.0, #375) the screen and the camera, once a run, to place a plate's centre in the world
+    { "camera", function()
+        local ui = rawget(_G, "UIParent")
+        local text = (type(ui) ~= "table" or secret(ui)) and describe(ui)
+            or (method(ui, "GetWidth") .. " " .. method(ui, "GetHeight") .. " " .. method(ui, "GetEffectiveScale"))
+        return "UIParent " .. text, each({ { "GetCameraZoom" }, { "GetCVar", "cameraDistanceMaxZoomFactor" }, { "GetCVar", "cameraPitchMoveSpeed" },
+            { "GetCVar", "test_cameraDynamicPitch" }, { "GetCVar", "cameraPivot" }, { "GetPlayerFacing" } }, "refused")
     end },
     { "events seen", eventsSeen },
     { "auras player HELPFUL", function() return aura("player", "HELPFUL") end },

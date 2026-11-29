@@ -2,6 +2,25 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 2.9.0 — 2026-11-29 (the probe asks range, nameplate position and camera)
+
+**Added, in the API probe** (#375; for the combat simulator and the map pins; nothing is built on
+the answers yet)
+
+- A `range` line: for the first 5 hostile nameplate units (`UnitCanAttack`), `CheckInteractDistance`
+  1 to 5; `C_Spell.IsSpellInRange` and the global `IsSpellInRange` (by the spell's name) for Auto
+  Shot, Arcane Shot, Serpent Sting, Wing Clip and Scatter Shot, each with `C_Spell.GetSpellInfo`'s
+  range; `C_Item.IsItemInRange` and the global `IsItemInRange` for six items of 5 to 40 yd (from
+  LibRangeCheck-3.0's era list); and the plate's frame (`C_NamePlate.GetNamePlateForUnit`, its
+  `GetCenter` and `GetEffectiveScale`). The line says how many hostile plates there were and how many
+  were asked.
+- A `camera` line: `UIParent`'s width, height and effective scale, `GetCameraZoom`, the cvars
+  `cameraDistanceMaxZoomFactor`, `cameraPitchMoveSpeed`, `test_cameraDynamicPitch` and
+  `cameraPivot`, and `GetPlayerFacing`.
+- Both run at the login, on the command, at the first target, in the first fight and in the first
+  raid. Each answer is a value, `<secret>`, `absent` or `refused <text>` (a call that raised). The
+  probe only reads: no key, cast, move or target change.
+
 ## HelloLink 2.8.0 — 2026-11-29 (g and the pet's threat per unit, falling, the client's ms time)
 
 **Added, on the strip** (#372; for the per-pull record, the combat simulator and the movement lane)
