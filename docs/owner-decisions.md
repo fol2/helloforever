@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-11-29: HelloForever and HelloLink share one 0.x version line
+- Decision: HelloLink goes back to a 0.x version, because the project has no 1.0 release yet. HelloForever and HelloLink share one version line: HelloLink takes HelloForever's version (now 0.21.0). HelloLink, which changes faster, adds its own variation to that shared version. The lead set the form: a fourth number (0.21.0.1, 0.21.0.2, ...); the shared part moves only with a HelloForever release, and HelloLink's fourth number then starts again (0.22.0, then 0.22.0.1). Low priority: done at the next HelloLink release, not as a release of its own.
+- Why: Paraphrased: from the owner's Cantonese, 29 Nov 2026: change the version back to 0.x, as we are not at an official 1.0 yet; it is low priority, do it next time. HelloForever and HelloLink should use the same version, 0.21. If HelloLink changes faster, give it a variation on HelloForever's version number: the main version is the same, so everyone knows they are on the same horizon.
+- Scope: The ## Version line of both .toc files, the changelogs and the install log. HelloLink's 2.x numbers stay as history. The strip's format numbers (format 1, 2, 3) are not versions and do not change.
+
 ## 2026-11-24: The reader takes no picture while the game is not running
 - Decision: While the game's process is not running, the reader (hellolink watch) takes no picture of any display or window: no search, no stream, no screencapture. It says waiting with the reason and looks at the process list again. A check that fails counts as not running.
 - Why: Owner, 24 Nov 2026: "the reader. if game is not on don't bother to read the screen. it's privacy issue. right? we know it is not doing anything but the intend is unexplanable."
