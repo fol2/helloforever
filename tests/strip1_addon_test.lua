@@ -33,6 +33,7 @@ local textures, frames = {}, {}
 local function widget()
   local w = { shown = true, x = 0, y = 0 }
   for _, m in ipairs({ "SetFrameStrata", "SetFrameLevel", "ClearAllPoints", "RegisterEvent", "UnregisterEvent" }) do w[m] = function() end end
+  function w:RegisterEvent(name) self.registered = self.registered or {}; self.registered[name] = true end
   function w:SetScript(kind, fn) self[kind] = fn end
   function w:GetEffectiveScale() return 0.7 end
   function w:SetSize(a, b) self.w, self.h = a, b end
@@ -285,6 +286,8 @@ do
   -- The auction house frame open 32768 (HelloLink 0.21.0.1), the top bit of the two bytes, by its
   -- two events; clear before (the check of the first frame above). In the same frames as the others.
   P.indoors, P.falling = true, true
+  check("the two auction house events are registered", events.registered and events.registered.AUCTION_HOUSE_SHOW
+    and events.registered.AUCTION_HOUSE_CLOSED)
   events.OnEvent(events, "AUCTION_HOUSE_SHOW")
   check("indoors is 512; falling 16384 (2.8.0); the auction house frame open 32768 (0.21.0.1), all in the two bytes",
     flags() == 128 + 2 + 1 + 512 + 16384 + 32768)

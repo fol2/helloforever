@@ -1620,3 +1620,13 @@ Record each answer with the date: a value, `<secret>`, `nil`, `absent` or `refus
       `cameraPivot`) and `GetPlayerFacing`.
 - [ ] In combat, the same `camera` answers.
 - [ ] The `range` and `camera` lines' times (`[<ms> ms]`) in the `combat` run.
+
+## 32. The auction house frame open, state flag 32768 (HelloLink 0.21.0.1, #387): the game check
+
+Checked in the mock client (`tests/strip1_addon_test.lua`): both events registered, 32768 set by
+`AUCTION_HOUSE_SHOW` and cleared by `AUCTION_HOUSE_CLOSED`, clear at the start, read through the Rust
+reader with the other flags. Still to see in the game, after the install:
+
+- [ ] Open an auction house: within about 1 s, `/state`'s `fast.state.flags` holds 32768.
+- [ ] Close it (the close button, or walk away): within about 1 s, 32768 is clear.
+- [ ] After a `/reload` with no auction house open, 32768 is clear.
