@@ -528,7 +528,8 @@ another suffix or item level) share an entry.
 When: at `AUCTION_HOUSE_SHOW`, one `C_AuctionHouse.ReplicateItems` request when no browse result
 has come for 10 s, 20 s after the open at the soonest and 150 s at the latest, and 15 min after
 the last request at the soonest. A visit with no request, or one that ends while the list is
-read, leaves the stored scan as it is. HelloForever reads the list on the first
+read, leaves the stored scan as it is. A house with no listings saves a complete scan with
+`listings = 0` and no items. HelloForever reads the list on the first
 `REPLICATE_ITEM_LIST_UPDATE` after its own request, 2,000 listings a frame.
 
 ---
