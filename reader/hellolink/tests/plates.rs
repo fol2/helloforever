@@ -244,3 +244,10 @@ fn a_replay_gives_the_lines_of_a_live_run() {
     assert_eq!(lines.len(), 3, "{lines:?}");
     assert_eq!(replayed, lines);
 }
+
+#[test]
+fn watch_takes_plates_dir() {
+    let args = hellolink::follow::parse_watch(&["--plates".into(), "/tmp/p".into()]).unwrap();
+    assert_eq!(args.plates, Some("/tmp/p".into()));
+    assert!(hellolink::follow::WATCH_HELP.contains("--plates DIR"));
+}

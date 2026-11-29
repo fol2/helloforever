@@ -8,6 +8,7 @@ use crate::capture::{
     self, Colour, Found, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture, Stream, Unrun,
     capture_tool, interrupted,
 };
+use crate::plates::Plates;
 use crate::pulls::{self, Pulls};
 use crate::record::Recorder;
 use crate::rows::dumps;
@@ -40,6 +41,9 @@ pub struct Args {
     pub record: Option<PathBuf>,
     /// Append a line for each pull to `<this folder>/<date>.jsonl` (docs/PULLS.md).
     pub pulls: Option<PathBuf>,
+    /// Append a line when the hostile nameplates change to `<this folder>/<date>.jsonl`
+    /// (docs/PLATES.md).
+    pub plates: Option<PathBuf>,
     /// The game's AddOns folder: lets the reader ask the strip to fall back (the slots).
     pub addons: Option<PathBuf>,
     /// Also serve the events to local programs on this port (0: no API, as Python).
@@ -63,7 +67,7 @@ impl Args {
 pub const WATCH_HELP: &str = "\
 usage: hellolink watch [-h] [--json] [--fps FPS] [--addons ADDONS] [--serve PORT]
                        [--capture CAPTURE] [--remember FILE] [--record FILE] [--pulls DIR]
-                       [--names FILE]
+                       [--plates DIR] [--names FILE]
                        [--colour {srgb,display}] [--display]
 
 Follows the row on screen and prints one line for each thing that is new, as
@@ -84,6 +88,8 @@ options:
                      holds the character's state: keep it out of the repository
   --pulls DIR        append a line for each pull (in combat to out of combat) to
                      DIR/<date>.jsonl (docs/PULLS.md); it holds the character's state too
+  --plates DIR       append a line when the hostile nameplates change to DIR/<date>.jsonl
+                     (docs/PLATES.md); it holds the character's state too
   --names FILE       strip format 2: keep the names the strip sends (object 25) in FILE,
                      and give them in /state as \"names\" (with --serve)
   --colour {srgb,display}
@@ -138,6 +144,7 @@ pub fn parse_watch(args: &[String]) -> Result<Args, String> {
             "--remember" => out.remember = Some(value.into()),
             "--record" => out.record = Some(value.into()),
             "--pulls" => out.pulls = Some(value.into()),
+            "--plates" => out.plates = Some(value.into()),
             "--names" => out.names = Some(value.into()),
             "--colour" => {
                 out.colour = match value.as_str() {
@@ -436,6 +443,9 @@ struct Reader<'a> {
     record: Option<Recorder>,
     /// `--pulls`: the pull now open, and what it needs (docs/PULLS.md).
     pulls: Option<Pulls>,
+    /// `--plates`: the plates of the last line (docs/PLATES.md), and whether a failed write was said.
+    plates: Option<Plates>,
+    plates_said: bool,
     /// The reason last said in `waiting`, and when.
     waiting: (Option<String>, f64),
     /// Why the stream was last taken for failed, as noted.
@@ -497,6 +507,23 @@ impl Reader<'_> {
         }
     }
 
+    /// Appends a plates line. A failed write is said on stderr once a run (a line can come twice a
+    /// second) and never stops the reader.
+    fn plates_done(&mut self, line: &Value) {
+        let Some(dir) = self.args.plates.clone() else {
+            return;
+        };
+        if let Err(e) = pulls::append(&dir, line)
+            && !self.plates_said
+        {
+            self.plates_said = true;
+            let _ = self.note(&format!(
+                "--plates {}: a line was not written (said once): {e}",
+                dir.display()
+            ));
+        }
+    }
+
     /// Says the events; true when one asks for a new search.
     fn handle(&mut self, events: Vec<Event>) -> Result<bool, Halt> {
         let mut again = false;
@@ -508,6 +535,9 @@ impl Reader<'_> {
             (self.world.tell)(event);
             if let Some(line) = self.pulls.as_mut().and_then(|p| p.take(event, unix_now())) {
                 self.pull_done(&line);
+            }
+            if let Some(line) = self.plates.as_mut().and_then(|p| p.take(event, unix_now())) {
+                self.plates_done(&line);
             }
             if event["kind"] == "ask"
                 && let Some(addons) = &self.args.addons
@@ -906,6 +936,8 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
             .pulls
             .as_ref()
             .map(|_| Pulls::new(crate::install::BUILT_FROM)),
+        plates: args.plates.as_ref().map(|_| Plates::new()),
+        plates_said: false,
         waiting: (None, 0.0),
         said: None,
         tries: 0,

@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-11-29 (a record of the hostile nameplates)
+
+**Added: `hellolink watch --plates DIR`** (#378; for the combat simulator: how near a creature must
+be before it joins a fight)
+
+- The reader appends a JSON line to `DIR/<date>.jsonl` each time the hostile nameplates change: a
+  plate came or went, or its flags changed. Each line has the player's position and state flags,
+  and each hostile, living creature's `g`, npc id, level, classification and flags. A reorder alone
+  gives no line. The format is `docs/PLATES.md`.
+- `hellolink replay RECORD --plates DIR` builds the same lines from a `--record` file, timed as
+  `--pulls` is. `--pulls` and `--plates` can be given together.
+- Off unless asked. A failed write is said on stderr once and does not stop the reader.
+
 ## HelloLink 2.9.0 — 2026-11-29 (the probe asks range, nameplate position and camera)
 
 **Added, in the API probe** (#375; for the combat simulator and the map pins; nothing is built on
