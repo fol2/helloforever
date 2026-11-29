@@ -48,7 +48,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
 - **Open PRs**: none. **Open notes**: #385 (the accepted limits of the frames), #391 (the thumbnail reason on the sixth search).
 - **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
-- **Waiting for an app close** (JevCompanion closes and reopens its app): the reader of main `a02e4f0` on the mini (the thumbnail reason, #390, and the window band in whole points, #393). No hurry: the mini's band is 6 lines already.
+- **Waiting for an app close** (JevCompanion closes and reopens its app): the reader of main after #395 on the mini and the MacBook Pro (the thumbnail reason, #390; the window band in whole points, #393; back to the window after 60 s on a display, #395). The MacBook Pro first: its reader falls to display 0 under a build and stays there until this install.
 
 ## Standing rules
 

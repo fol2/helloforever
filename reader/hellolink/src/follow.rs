@@ -252,6 +252,7 @@ pub type ToolFn = Box<dyn FnMut(Option<&str>) -> Result<PathBuf, String>>;
 pub type LocateFn = Box<dyn FnMut(&Path, Note) -> Result<Result<Found, String>, Halt>>;
 pub type StreamFn = Box<dyn FnMut(&[String], f64) -> Frames>;
 pub type TurnFn = Box<dyn FnMut(Note) -> Result<Option<Bitmap>, Halt>>;
+pub type WindowLookFn = Box<dyn FnMut(&Path, Note) -> Result<Option<Found>, Halt>>;
 
 /// Everything `follow` does outside itself.
 pub struct World {
@@ -261,6 +262,8 @@ pub struct World {
     pub capture_tool: ToolFn,
     /// Looks at every display: Ok(Err(why)) when none shows the row.
     pub locate: LocateFn,
+    /// One look at the game's window only (#395): the place when it shows the row.
+    pub window_look: WindowLookFn,
     /// A stream of the command's frames, with an idle turn every so many seconds.
     pub stream: StreamFn,
     /// One turn of the slow fall-back.
@@ -314,6 +317,12 @@ impl World {
                     })
                 })
             },
+            window_look: Box::new(move |tool, note| {
+                capture::look_at_window(tool, colour, note).map_err(|e| match interrupted() {
+                    true => Halt::Stop,
+                    false => Halt::Failed(e),
+                })
+            }),
             stream: Box::new(|command, idle| match Stream::start(command, idle) {
                 Ok(stream) => Box::new(Live(stream)),
                 Err(e) => Box::new(NoProcess(std::iter::once(Err(Halt::Failed(e))))),
@@ -345,6 +354,18 @@ impl World {
 /// Seconds between two looks at the game's process: while it is not running, and while a stream
 /// runs (a stream is left within this time of the game's end).
 const GAME_PAUSE: f64 = 2.0;
+
+/// Seconds a display is read while the game's window comes first, before one look at the window
+/// (#395: on the MacBook Pro the window stream gave no frame for up to 28 s, during heavy builds there,
+/// cause not known; the search took display 0, and the reader stayed there until the next restart). The row in the window is then streamed;
+/// else the same display again, with no search. ACCEPTED: while the window cannot be read, each look
+/// leaves a gap in the display: the stream's close, the look at the window (at most
+/// capture::LOOK_AGAIN_WAIT s, the list and the frame together) and the display stream's start;
+/// `waiting` with LOOKING_AGAIN says so, before the close. No look while the game does not run.
+const WINDOW_AGAIN: f64 = 60.0;
+
+/// The `waiting` reason during that look at the window.
+const LOOKING_AGAIN: &str = "looking at the game's window again";
 
 const KEYS: [&str; 5] = ["display", "left", "top", "width", "lines"];
 
@@ -724,6 +745,8 @@ impl Reader<'_> {
         place: &mut Option<[i64; 5]>,
         recalled: &mut bool,
     ) -> Result<Infallible, Halt> {
+        // the game's window, seen with the row by a look again from a display (#395)
+        let mut seen_window = None;
         loop {
             // no picture with no game: a remembered place waits too (#348)
             if self.waited_for_game()? {
@@ -741,7 +764,10 @@ impl Reader<'_> {
                 }
                 None => {
                     *recalled = false;
-                    let found = self.noting(|world, note| (world.locate)(tool, note))??;
+                    let found = match seen_window.take() {
+                        Some(found) => Ok(found),
+                        None => self.noting(|world, note| (world.locate)(tool, note))??,
+                    };
                     let (display, width, (x0, top, side)) = match found {
                         Ok(found) => found,
                         Err(why) => {
@@ -786,6 +812,13 @@ impl Reader<'_> {
             let mut stream = (self.world.stream)(&command, 0.5);
             let window = display == crate::capture::GAME_WINDOW_INDEX;
             let read = self.read_stream(&mut stream, window);
+            // the look at the window is said before the display's stream is closed (review of #396)
+            if matches!(read, Ok(true)) {
+                let now = self.now();
+                let events = self.watcher.idle(now);
+                self.no_row(LOOKING_AGAIN, events, now)?;
+                self.waiting.0 = None; // said again at the next look
+            }
             self.world.frames.set_streaming(false); // the frames end with their stream
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
@@ -793,8 +826,22 @@ impl Reader<'_> {
                 (Err(Halt::Failed(why)), Err(Halt::Failed(capture))) => {
                     return Err(Halt::Failed(format!("{why}; {capture}")));
                 }
-                (Err(halt), _) | (Ok(()), Err(halt)) => return Err(halt),
-                (Ok(()), Ok(())) => {}
+                (Err(halt), _) | (Ok(_), Err(halt)) => return Err(halt),
+                (Ok(false), Ok(())) => {}
+                // a display read while the window comes first, for WINDOW_AGAIN s: one look at the
+                // window; the row there is streamed, else the same display again, with no search
+                (Ok(true), Ok(())) => {
+                    // no picture with no game (#348): the loop's start waits for it, on this display
+                    if self.no_game().is_some() {
+                        *place = Some(rectangle);
+                        continue;
+                    }
+                    match self.noting(|world, note| (world.window_look)(tool, note))?? {
+                        Some(found) => seen_window = Some(found),
+                        None => *place = Some(rectangle),
+                    }
+                    continue;
+                }
             }
             (self.world.sleep)(0.2)?; // a row that is gone is not searched for in a tight loop
         }
@@ -836,9 +883,10 @@ impl Reader<'_> {
         }
     }
 
-    /// Follows one stream until it ends or asks for a new search (Ok), or fails. `window`: it
+    /// Follows one stream until it ends or asks for a new search (Ok(false)), or for one look at the
+    /// game's window (Ok(true): a display read for WINDOW_AGAIN s while the window comes first), or fails. `window`: it
     /// is the game's window, which alone takes the frames order (#377).
-    fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<(), Halt> {
+    fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<bool, Halt> {
         let (began, mut answered) = (self.now(), false);
         let mut checked = began;
         let mut sent = None;
@@ -849,13 +897,13 @@ impl Reader<'_> {
             if now - checked >= GAME_PAUSE {
                 checked = now;
                 if self.no_game().is_some() {
-                    return Ok(()); // the search that follows waits for the game
+                    return Ok(false); // the search that follows waits for the game
                 }
             }
             if window {
                 match self.give_order(stream, sent) {
                     Ok(now) => sent = now,
-                    Err(()) => return Ok(()), // the game ended: the search that follows waits
+                    Err(()) => return Ok(false), // the game ended: the search that follows waits
                 }
             }
             if !answered {
@@ -877,10 +925,14 @@ impl Reader<'_> {
             }
             let events = self.feed(frame.as_ref(), now)?;
             if self.handle(events)? {
-                return Ok(()); // look for the row again
+                return Ok(false); // look for the row again
+            }
+            // a display read while the game's window comes first: the window is looked at again
+            if !window && self.args.window() && now - began >= WINDOW_AGAIN {
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(false)
     }
 
     fn keep(&mut self, path: &Path, place: [i64; 5]) -> Result<(), Halt> {

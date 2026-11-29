@@ -945,6 +945,39 @@ pub fn locate_in(
     }
 }
 
+/// Seconds the whole of one look at the game's window from a display may take (#395, review of #396):
+/// the list and the frame share it, so the display's gap stays short when the window gives no frame.
+pub const LOOK_AGAIN_WAIT: f64 = 3.0;
+
+/// One look at the game's window only, for a reader that reads a display while the window comes
+/// first (#395): the place when one frame of the window shows the row, else None (no window, no
+/// frame, no row, or `--colour display`). Err only at Ctrl-C or a reader thread left behind.
+pub fn look_at_window(
+    tool: &Path,
+    colour: Colour,
+    note: &mut dyn FnMut(Option<&Row>),
+) -> Result<Option<Found>, String> {
+    if colour != Colour::Srgb {
+        return Ok(None);
+    }
+    let end = Instant::now() + Duration::from_secs_f64(LOOK_AGAIN_WAIT);
+    let left = move || end.saturating_duration_since(Instant::now()).as_secs_f64();
+    let Ok(window) = game_window(tool, LOOK_AGAIN_WAIT) else {
+        return Ok(None);
+    };
+    // each capture gets what is left of the look's wait; none is started after it
+    let one = &mut |command: &[String]| match left() {
+        wait if wait > 0.05 => one_frame(command, wait),
+        _ => Ok(None),
+    };
+    match look(tool, colour, &window, one, note) {
+        Ok(Ok(found)) => Ok(Some(found)),
+        Err(_) if interrupted() => Err("interrupted".into()),
+        Err(e) if reader_left() => Err(e),
+        _ => Ok(None),
+    }
+}
+
 /// A search's reason, and what a game window that is a thumbnail (its size) means; `next_blank`
 /// reads the reason by its start.
 fn with_thumbnail(why: String, thumbnail: Option<(i64, i64)>) -> String {
