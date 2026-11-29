@@ -721,3 +721,28 @@ fn the_fall_back_thresholds() {
         "a row at depth 2 never asks"
     );
 }
+
+#[test]
+fn the_top_state_flag_reads_as_a_positive_number() {
+    // Bytes written by hand (docs/STRIP.md, section 5): only the state group known, its flags the
+    // auction house frame open (32768, HelloLink 0.21.0.1) and indoors (512). The top bit of the
+    // two bytes must give 33280, never a negative number (a reader takes < 0 as "not read").
+    let mut one = vec![0u8; FAST_LEN];
+    one[..2].copy_from_slice(&[0x08, 0x00]); // known: group 5, state
+    one[18..20].copy_from_slice(&[0x82, 0x00]); // after clock 2, health 3, power 4, level 7
+    assert_eq!(
+        fast_json(&unpack_fast(&one).unwrap())["state"],
+        json!({"flags": 33280}),
+        "format 1: the state flags 32768 + 512 read as 33280"
+    );
+    // format 3's fast section (docs/specs/232.md, section 6): a mask of 3 bytes, every group at
+    // full size
+    let mut three = vec![0u8; 67];
+    three[0] = 0x08; // group 5, state
+    three[19..21].copy_from_slice(&[0x82, 0x00]);
+    assert_eq!(
+        fast_json(&hellolink::strip2::fast3(&three).unwrap())["state"],
+        json!({"flags": 33280}),
+        "format 3: the state flags 32768 + 512 read as 33280"
+    );
+}

@@ -282,12 +282,18 @@ do
   -- Falling 16384 (HelloLink 2.8.0, IsFalling), read in the same frames as the others, so that the
   -- run's timing does not move. Missing, failing or secret, its bit is 0 and the group stays readable:
   -- no new read may make the state unknown in combat (#372).
+  -- The auction house frame open 32768 (HelloLink 0.21.0.1), the top bit of the two bytes, by its
+  -- two events; clear before (the check of the first frame above). In the same frames as the others.
   P.indoors, P.falling = true, true
-  check("indoors is 512; falling 16384 (2.8.0)", flags() == 128 + 2 + 1 + 512 + 16384)
+  events.OnEvent(events, "AUCTION_HOUSE_SHOW")
+  check("indoors is 512; falling 16384 (2.8.0); the auction house frame open 32768 (0.21.0.1), all in the two bytes",
+    flags() == 128 + 2 + 1 + 512 + 16384 + 32768)
+  events.OnEvent(events, "AUCTION_HOUSE_CLOSED")
   P.indoors, P.swimming = false, true
   local realFall = IsFalling
   IsFalling = nil
-  check("swimming is 1024; a missing IsFalling leaves its bit 0, the group readable", flags() == 128 + 2 + 1 + 1024)
+  check("swimming is 1024; a missing IsFalling leaves its bit 0, the group readable; the auction house frame closed clears 32768",
+    flags() == 128 + 2 + 1 + 1024)
   IsFalling = function() error("no") end
   -- on a flight path 4096 (HelloLink 2.1.0), read in the same frames as flying, so that the run's
   -- timing does not move (IsFlying is false on a real flight path: seen 15 Nov 2026)

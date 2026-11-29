@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.21.0.1 — 2026-11-29 (the auction house frame open; back to the 0.x line)
+
+**Version**: HelloLink leaves its 2.x numbers and takes HelloForever's version with a fourth
+number (owner decision of 2026-11-29). 0.21.0.1 comes after 2.9.0; the 2.x entries below stay as
+history.
+
+**Added: the auction house frame open, state flag 32768** (for the banker: to see that its
+interact key opened the auction house, and to see the owner open it by hand)
+
+- Set at `AUCTION_HOUSE_SHOW`, cleared at `AUCTION_HOUSE_CLOSED`, clear when the UI loads.
+- It is the top bit of the state flags' two bytes; they are now full (`docs/STRIP.md`, section 5).
+- No reader change: `/state` and `/events` carry it in `fast.state.flags`, read unsigned.
+
 ## The reader — 2026-11-29 (a record of the hostile nameplates)
 
 **Added: `hellolink watch --plates DIR`** (#378; for the combat simulator: how near a creature must
