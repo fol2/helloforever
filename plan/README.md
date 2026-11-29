@@ -43,6 +43,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     accounts were copied first to `~/Library/Application Support/HelloLink/sv-backup-before-0.21.0/` there. Not seen
     yet: the reader there (the companion's app starts it after the Screen Recording consent) and the addons in that
     game.
+  - The MacBook Pro's reader of main a02e4f0 (#393: the window band in whole points), on 29 Nov 2026 by the
+    handshake: JevCompanion quit its app at 21:59:32, `install-reader` from a clean clone of main (deleted after;
+    `VERSION` a02e4f02e342, the earlier one, 7adf482101bb, kept as `reader-previous-1`), and the app started it at
+    22:04:44. Seen: `/state` live from 22:04:47 to 22:05:20 (age 0.02 to 0.13 s), the stream `--window Wow stream 0
+    0 0 4112 6 60`, one stream since the start. The game ran there with the strip set to `size 2` and the game's
+    `NotchedDisplayMode 0`.
   - HelloLink 2.9.0's `Probe.lua` (#376: the probe asks range, nameplate position and camera), copied over the
     installed 2.8.0 file at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by
     `cmp`, seen again at 12:45). It loads at the next `/reload` or login. The rest of the folder stays 2.8.0 until a

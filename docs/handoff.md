@@ -41,14 +41,14 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 ## State now
 
 - **Reader**: main `7adf482` (#384: frames of the game's window on demand), installed on 29 Nov 2026 at 14:09. The companion's app starts `watch` with `--record`, `--names`, `--pulls` and `--plates`.
-- **The MacBook Pro** (a second bank character, the owner's request of 29 Nov 2026): HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0 and the reader of main `7adf482`, installed with its game closed. The companion's app there starts the reader after the owner's Screen Recording consent; not seen running yet.
+- **The MacBook Pro** (a second bank character, the owner's request of 29 Nov 2026): HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0 and the reader of main `a02e4f0` (#393), installed on 29 Nov 2026 at 22:00 (built on clean main there; read back: `VERSION` a02e4f02e342, `reader-previous-1/VERSION` 7adf482101bb). The companion's app starts it; live from the game's window at 22:04:47 (a band of 6 lines). Its strip: `/hlink strip size 2` (the display is scaled: 4112 pixels captured, 3456 drawn, so 1-pixel squares are 1.2 pixels) and the game's `NotchedDisplayMode 0` (the strip at the top-left corner, not 38 points below it); read back: `Config.wtf` line `SET NotchedDisplayMode "0"`, the saved data `size2 = 2`, `x = 0`, `y = 0` (written at 21:38).
 - **HelloForever**: 0.21.0, the whole folder.
 - **HelloLink**:
   - The folder is 2.8.0.
   - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
-- **Open PRs**: none. **Open notes**: #385 (the accepted limits of the frames).
+- **Open PRs**: none. **Open notes**: #385 (the accepted limits of the frames), #391 (the thumbnail reason on the sixth search).
 - **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
-- **Waiting for an app close** (JevCompanion closes and reopens its app): the reader of main after the thumbnail reason and the stream rectangle in whole points (#392: on the MacBook Pro the window stream is lost until it is installed; the app restart there is needed) (a search with no row names a game window that is a thumbnail). The thumbnail reason is no hurry; #392 is: the MacBook Pro's window stream reads only after this install.
+- **Waiting for an app close** (JevCompanion closes and reopens its app): the reader of main `a02e4f0` on the mini (the thumbnail reason, #390, and the window band in whole points, #393). No hurry: the mini's band is 6 lines already.
 
 ## Standing rules
 
@@ -89,7 +89,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"`.
 2. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
 3. At the next game close, in a window from the trading session: install the HelloLink 0.21.0.1 folder (mini and MacBook Pro), check 32768 in `/state` with the auction house open and closed, then write the record PR and tell the trading session.
-4. The MacBook Pro: once the owner has given the Screen Recording consent there, check its reader (`ssh macbookpro`, `pgrep -fl "hellolink watch"`, `curl -s 127.0.0.1:8787/state`) and write it in the install log.
+4. Done on 29 Nov 2026 (#394): the MacBook Pro's reader reads from the game's window (`/state` live at 22:04:47, age under 0.2 s). Check it the same way after any change there: `ssh macbookpro`, `pgrep -fl "hellolink watch"`, `curl -s 127.0.0.1:8787/state` (`condition` and `age`, not only `state`).
 5. If the probe gives ranges: agree `--plates` v2, then build it.
 6. Done in #387: HelloLink is on the shared 0.x line (0.21.0.1). The next HelloLink-only release is 0.21.0.2; a HelloForever release moves both to 0.22.0.
 
