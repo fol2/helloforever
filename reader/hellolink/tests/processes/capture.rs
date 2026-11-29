@@ -859,3 +859,26 @@ fn a_thumbnail_that_gives_frames_with_no_row_is_named_and_still_counted() {
         "it counts as a search of the window with no row"
     );
 }
+
+#[test]
+fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
+    // review of #396: one look at the game's window from a display (#395) listed the window and
+    // then waited for two captures, each up to ONE_FRAME_WAIT: about 34 s in the display's gap when
+    // the window gives no frame. The whole look shares LOOK_AGAIN_WAIT.
+    use hellolink::capture::{LOOK_AGAIN_WAIT, STOP_WAIT, look_at_window};
+    let dir = folder("look-again-no-frame");
+    let tool = dir.join("tool");
+    executable(
+        &tool,
+        "#!/bin/sh\nif [ \"$1\" = --window ]; then\n  case \"$3\" in list) printf '0 4112 2658\\n'; exit 0 ;; *) exec sleep 60 ;; esac\nfi\nexit 1\n",
+    );
+    let began = Instant::now();
+    let got = look_at_window(&tool, hellolink::capture::Colour::Srgb, &mut |_| {});
+    let took = began.elapsed().as_secs_f64();
+    // the budget is the look's wait and STOP_WAIT before the kill; 1 s for the signal and the reaping
+    let bound = LOOK_AGAIN_WAIT + STOP_WAIT + 1.0;
+    assert!(
+        matches!(got, Ok(None)) && took < bound,
+        "a window with no frame gives no place within {bound} s (took {took:.1} s: {got:?})"
+    );
+}

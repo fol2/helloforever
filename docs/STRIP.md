@@ -565,8 +565,9 @@ minimised window), the search looks at the displays as before. A window whose fr
 looks at the window again, five searches in a row, then once at the displays, so that a
 window that never shows the row cannot hold it from a display that does (seen 23 Nov 2026: at two
 `/reload`s it turned to a display, which then showed the row, and stayed there; the window's frames
-were not recorded). After 60 s on a display while the window comes first, the reader looks at the
-window once (one frame; `waiting` with the reason "looking at the game's window again"): when it
+were not recorded). After 60 s on a display while the window comes first, the reader says `waiting`
+("looking at the game's window again") and looks at the window once, the list and the frame within
+3 s, and not while the game does not run: when it
 shows the row the window is streamed, else the same display again, with no search (#395: on the
 MacBook Pro the window stream gave no frame for 27 s, the search took display 0, and the reader
 stayed there until the next restart; the stops came during heavy builds there, the cause is not

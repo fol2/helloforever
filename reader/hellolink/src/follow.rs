@@ -359,8 +359,9 @@ const GAME_PAUSE: f64 = 2.0;
 /// (#395: on the MacBook Pro the window stream gave no frame for up to 28 s, during heavy builds there,
 /// cause not known; the search took display 0, and the reader stayed there until the next restart). The row in the window is then streamed;
 /// else the same display again, with no search. ACCEPTED: while the window cannot be read, each look
-/// leaves a gap in the display: the stream's close, one window capture (at most ONE_FRAME_WAIT s)
-/// and the display stream's start; `waiting` with LOOKING_AGAIN says so.
+/// leaves a gap in the display: the stream's close, the look at the window (at most
+/// capture::LOOK_AGAIN_WAIT s, the list and the frame together) and the display stream's start;
+/// `waiting` with LOOKING_AGAIN says so, before the close. No look while the game does not run.
 const WINDOW_AGAIN: f64 = 60.0;
 
 /// The `waiting` reason during that look at the window.
@@ -811,6 +812,13 @@ impl Reader<'_> {
             let mut stream = (self.world.stream)(&command, 0.5);
             let window = display == crate::capture::GAME_WINDOW_INDEX;
             let read = self.read_stream(&mut stream, window);
+            // the look at the window is said before the display's stream is closed (review of #396)
+            if matches!(read, Ok(true)) {
+                let now = self.now();
+                let events = self.watcher.idle(now);
+                self.no_row(LOOKING_AGAIN, events, now)?;
+                self.waiting.0 = None; // said again at the next look
+            }
             self.world.frames.set_streaming(false); // the frames end with their stream
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
@@ -823,10 +831,11 @@ impl Reader<'_> {
                 // a display read while the window comes first, for WINDOW_AGAIN s: one look at the
                 // window; the row there is streamed, else the same display again, with no search
                 (Ok(true), Ok(())) => {
-                    let now = self.now();
-                    let events = self.watcher.idle(now);
-                    self.no_row(LOOKING_AGAIN, events, now)?;
-                    self.waiting.0 = None; // said again at the next look
+                    // no picture with no game (#348): the loop's start waits for it, on this display
+                    if self.no_game().is_some() {
+                        *place = Some(rectangle);
+                        continue;
+                    }
                     match self.noting(|world, note| (world.window_look)(tool, note))?? {
                         Some(found) => seen_window = Some(found),
                         None => *place = Some(rectangle),

@@ -945,6 +945,10 @@ pub fn locate_in(
     }
 }
 
+/// Seconds the whole of one look at the game's window from a display may take (#395, review of #396):
+/// the list and the frame share it, so the display's gap stays short when the window gives no frame.
+pub const LOOK_AGAIN_WAIT: f64 = 3.0;
+
 /// One look at the game's window only, for a reader that reads a display while the window comes
 /// first (#395): the place when one frame of the window shows the row, else None (no window, no
 /// frame, no row, or `--colour display`). Err only at Ctrl-C or a reader thread left behind.
@@ -956,10 +960,16 @@ pub fn look_at_window(
     if colour != Colour::Srgb {
         return Ok(None);
     }
-    let Ok(window) = game_window(tool, ONE_FRAME_WAIT) else {
+    let end = Instant::now() + Duration::from_secs_f64(LOOK_AGAIN_WAIT);
+    let left = move || end.saturating_duration_since(Instant::now()).as_secs_f64();
+    let Ok(window) = game_window(tool, LOOK_AGAIN_WAIT) else {
         return Ok(None);
     };
-    let one = &mut |command: &[String]| one_frame(command, ONE_FRAME_WAIT);
+    // each capture gets what is left of the look's wait; none is started after it
+    let one = &mut |command: &[String]| match left() {
+        wait if wait > 0.05 => one_frame(command, wait),
+        _ => Ok(None),
+    };
     match look(tool, colour, &window, one, note) {
         Ok(Ok(found)) => Ok(Some(found)),
         Err(_) if interrupted() => Err("interrupted".into()),
