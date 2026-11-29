@@ -62,8 +62,10 @@ keys in any order (the reader writes them in its JSON library's order).
 Over the 156 records of 20 to 29 Nov 2026 (`replay --plates`): 16,004 lines with 19,085 plates.
 
 A line that does not parse is a write that failed part way: skip it. The next line starts on a
-line of its own. Under `watch`, a failed write is said on stderr once a run and never stops the
-reader.
+line of its own.
+
+- `watch --plates`: a failed write is said once on stderr and the reader goes on.
+- `replay --plates`: a failed write stops the replay with exit 1, as `--pulls`.
 
 ## Changes to this format
 

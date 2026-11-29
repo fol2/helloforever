@@ -1,5 +1,7 @@
 //! `--plates` (docs/PLATES.md, #378): a line when the hostile nameplates change.
 
+mod common;
+
 use hellolink::plates::{Plates, from_replay};
 use hellolink::pulls::{append, file_for};
 use serde_json::{Value, json};
@@ -243,6 +245,69 @@ fn a_replay_gives_the_lines_of_a_live_run() {
         .collect();
     assert_eq!(lines.len(), 3, "{lines:?}");
     assert_eq!(replayed, lines);
+}
+
+/// The command (review of #379): `replay RECORD --plates DIR` on a record whose frames carry an
+/// object 24 with a hostile creature, built from the strip's packers, writes the line to DIR.
+#[test]
+fn the_replay_command_writes_the_plates_line() {
+    use hellolink::strip1::{Chunk, chunks_of, pack_fast, pack_frame, pack_object};
+    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let (path, dir) = (tmp.join("plates-record.jsonl"), tmp.join("plates-out"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let started = 1795189523.0;
+    let text = r#"{"nameplates":[["C:740:10475",35,"MAGE","normal",4,null,0,null,null]]}"#;
+    let parts = chunks_of(&pack_object(Some(text), false), 20);
+    let mut lines = format!("{}\n", json!({"record": 1, "started": started}));
+    for (i, data) in parts.iter().enumerate() {
+        let t = i as f64 / 10.0; // a frame each 0.1 s: the chunks join
+        let fast = pack_fast(&[
+            ("clock", &[("clock", (started + t) as i64 % 65536)]),
+            ("state", &[("flags", 2)]),
+            (
+                "position",
+                &[("map", 1437), ("x", 100), ("y", 200), ("facing", 64)],
+            ),
+        ]);
+        let chunk = Chunk {
+            oid: 24,
+            version: 1,
+            index: i as u8,
+            count: parts.len() as u8,
+            data: data.clone(),
+        };
+        let frame = pack_frame(4711, i as u32 + 1, 10, &fast, Some(&chunk)).unwrap();
+        let hex: String = frame.iter().map(|b| format!("{b:02x}")).collect();
+        lines += &format!(
+            "{}\n",
+            json!({"t": t, "frame": hex, "depth": 4, "levels": [100, 100, null, 100]})
+        );
+    }
+    std::fs::write(&path, lines).unwrap();
+    let status = common::run_within(
+        std::process::Command::new(env!("CARGO_BIN_EXE_hellolink"))
+            .args(["replay", path.to_str().unwrap(), "--plates"])
+            .arg(&dir)
+            .stdout(std::process::Stdio::null()),
+        30.0,
+    );
+    assert!(status.success());
+    // the object is whole at the last chunk; its time is the replay's (tests above)
+    let last = started + (parts.len() - 1) as f64 / 10.0;
+    let text = std::fs::read_to_string(file_for(&dir, last)).expect("the plates file");
+    let mut got: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(got.len(), 1, "{text}");
+    let t = got[0]["t"].take().as_f64().unwrap();
+    assert!((last..=last + 1.0).contains(&t), "t {t}, last chunk {last}");
+    assert_eq!(
+        got[0],
+        json!({"v": 1, "t": null, "char": null, "me": [1437, 100, 200, 64, 2],
+            "bands": null, "plates": [[null, 740, 35, "normal", 4, null]]})
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
