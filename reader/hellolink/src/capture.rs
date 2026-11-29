@@ -271,7 +271,7 @@ pub fn window_first(window: bool, blank: u32) -> bool {
 /// `blank` after a search: one more when its game window showed no row, else 0.
 pub fn next_blank(blank: u32, got: &Result<Result<Found, String>, String>) -> u32 {
     match got {
-        Ok(Err(why)) if why == NO_ROW_IN_WINDOW => blank + 1,
+        Ok(Err(why)) if why.starts_with(NO_ROW_IN_WINDOW) => blank + 1,
         _ => 0,
     }
 }
@@ -923,7 +923,9 @@ pub fn locate_in(
             // window's frames then were not recorded). The next search looks at the window again,
             // up to WINDOW_TRIES searches in a row (`window_first`).
             // (also when a later capture of the window failed after a frame came: review of #321)
-            Ok(Err(_)) | Err(_) if frames > 0 => return Ok(Err(NO_ROW_IN_WINDOW.into())),
+            Ok(Err(_)) | Err(_) if frames > 0 => {
+                return Ok(Err(with_thumbnail(NO_ROW_IN_WINDOW.into(), thumbnail)));
+            }
             _ => {}
         }
     }
@@ -938,11 +940,20 @@ pub fn locate_in(
     };
     match (look(tool, colour, &listed, &mut shot, note)?, thumbnail) {
         (Err(_), _) if !game() => Ok(Err(NO_GAME.into())),
-        (Err(why), Some((w, h))) => Ok(Err(format!(
+        (Err(why), thumbnail) => Ok(Err(with_thumbnail(why, thumbnail))),
+        (got, _) => Ok(got),
+    }
+}
+
+/// A search's reason, and what a game window that is a thumbnail (its size) means; `next_blank`
+/// reads the reason by its start.
+fn with_thumbnail(why: String, thumbnail: Option<(i64, i64)>) -> String {
+    match thumbnail {
+        Some((w, h)) => format!(
             "{why}: the game's window is a thumbnail ({w}x{h}), as in Stage Manager's side strip or \
              minimised; bring the game back on the screen"
-        ))),
-        (got, _) => Ok(got),
+        ),
+        None => why,
     }
 }
 

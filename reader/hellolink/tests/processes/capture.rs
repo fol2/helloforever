@@ -816,3 +816,46 @@ fn a_game_window_that_is_a_thumbnail_is_named_in_the_reason() {
         "the reason names the thumbnail and its size: {why}"
     );
 }
+
+#[test]
+fn a_thumbnail_that_gives_frames_with_no_row_is_named_and_still_counted() {
+    // review of #390: a thumbnail whose capture gives frames (with no row) ends the search early,
+    // as a loading screen does; its reason names the thumbnail too, and still counts towards the
+    // five searches in the window before a display (`next_blank` reads the reason by its start)
+    use hellolink::capture::{NO_ROW_IN_WINDOW, next_blank};
+    let dir = folder("window-thumbnail-frames");
+    let tool = dir.join("tool");
+    let blank = dir.join("blank.bin");
+    let mut data = b"HLC1".to_vec();
+    data.extend(2560u32.to_le_bytes());
+    data.extend(4u32.to_le_bytes());
+    data.extend(vec![0u8; 2560 * 4 * 4]);
+    fs::write(&blank, data).unwrap();
+    executable(
+        &tool,
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = --window ]; then\n  case \"$3\" in list) printf '0 201 161\\n' ;; stream) cat '{0}' ;; *) exit 1 ;; esac\n  exit 0\nfi\ncase \"$1\" in list) printf '0 2560 4\\n' ;; stream) cat '{0}' ;; *) exit 1 ;; esac\n",
+            blank.display()
+        ),
+    );
+    let got = hellolink::capture::locate_in(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        true,
+        &mut || true,
+        &mut |_| {},
+    );
+    let why = match &got {
+        Ok(Err(why)) => why.clone(),
+        other => panic!("no row found: {other:?}"),
+    };
+    assert!(
+        why.starts_with(NO_ROW_IN_WINDOW) && why.contains("thumbnail") && why.contains("201x161"),
+        "no row in the window, and the thumbnail named with its size: {why}"
+    );
+    assert_eq!(
+        next_blank(2, &got),
+        3,
+        "it counts as a search of the window with no row"
+    );
+}
