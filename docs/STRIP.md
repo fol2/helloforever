@@ -622,8 +622,8 @@ they were (the measurement is on #377). Three routes of the local API:
 - The reader gives the tool control lines on its standard input:
   `frames <fps> <scale> <until> <cap> <dir>` (`until` in Unix ms; the folder last: it may hold
   spaces) and `stop`. The end of that input (the reader left) ends the frames too.
-- ACCEPTED limit (review of #384): the tool takes the largest window of "Wow", as for the strip
-  (section 10 above), not the window of the process that the game check found.
+- ACCEPTED limit (review of #384): the tool takes the largest window of "Wow", as the strip's stream
+  does (#316), not the window of the process that the game check found.
 - The frames show other players' names: they are private. They stay in the caller's folder,
   never in a repository.
 
