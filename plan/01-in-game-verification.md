@@ -150,13 +150,13 @@ issue describing it.
 One visit on the companion's character, with 0.21.0 loaded and at least 15 min since the last
 request (`HelloForeverDB.auctionAsked`). Read the saved data after the companion's `/reload`.
 
-- [x] `HelloForeverDB.auction` has `done = true`, `listings` near Auctionator's own count of the
+- [ ] `HelloForeverDB.auction` has `done = true`, `listings` near Auctionator's own count of the
       list (about 30,800 on 28 Nov 2026), and `npc` the auctioneer's creature id.
       Seen on 29 Nov 2026 (the visit of 02:30, the saved data of 02:34): `done = true`, `npc = 15659`,
       `faction = "Alliance"`, 7,260 items, `listings = 342,182`, `bidOnly = 10`, `skipped = 0`;
-      every item's levels rise. The 30,800 above was a wrong figure: the house's list is 342,182
-      listings. The companion compared each item's minimum with Auctionator's newest summary minimum:
-      equal for 7,092 of 7,260 items (97.7 %; 96 lower, 72 higher, the two scans being at
+      every item's levels rise. Not seen: Auctionator's own count of the list to compare with (here
+      it sends no replicate request, so it keeps none); where the 30,800 came from is not known.
+      The companion compared each item's minimum with Auctionator's newest summary minimum: equal for 7,092 of 7,260 items (97.7 %; 96 lower, 72 higher, the two scans being at
       different moments). `realm` was `""`: `GetRealmName()` gave an empty name at that point.
 - [x] `at` minus the time the house opened is under 240 s (the request may go out up to 150 s
       after the open; the reply and the read must fit in the rest).
@@ -164,8 +164,11 @@ request (`HelloForeverDB.auctionAsked`). Read the saved data after the companion
       its `TimeOfLastBrowseScan`); the request went out at 02:31:02 (`asked`, from the timer: the
       client accepts `ReplicateItems` outside an event) and `at` was 02:31:34, about 88 s after the
       open.
-- [x] Auctionator's summary scan finished in the same visit: its saved `TimeOfLastBrowseScan` is
+- [ ] Auctionator's summary scan finished in the same visit: its saved `TimeOfLastBrowseScan` is
       the visit's, and its database holds that day's prices for items seen in the export.
-      Seen on 29 Nov 2026: `TimeOfLastBrowseScan` 02:30:08; the companion's cycle check found
-      Auctionator's summary saved as before (its comparison above used that summary).
+      Seen on 29 Nov 2026: `TimeOfLastBrowseScan` 02:30:08, which Auctionator writes when the scan
+      starts. Its price database of 02:34 holds entries for that day (day 2524 since 1 Jan 2020),
+      but earlier visits that day write the same day, so this does not show that this visit's scan
+      finished. Still to see: a sign of the scan's end in the same visit (Auctionator's "scan
+      complete" chat line, or a day entry that first appears after this visit).
 - [ ] `/hello debug` or the selftest shows no Lua error from `Snapshot.lua`.
