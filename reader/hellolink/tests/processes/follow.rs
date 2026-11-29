@@ -1447,11 +1447,14 @@ fn a_row_found_as_the_game_ends_is_not_streamed() {
 
 // --- #377: frames of the game's window on demand: `follow` gives the order to the stream ---
 
-/// A stream whose control lines are kept: `step(n, lines)` gives its n-th item.
+/// A stream's n-th item.
+type Step = Box<dyn FnMut(usize) -> Option<Result<Option<Bitmap>, Halt>>>;
+
+/// A stream whose control lines are kept: `step(n)` gives its n-th item.
 struct Told {
     n: usize,
     lines: Rc<RefCell<Vec<String>>>,
-    step: Box<dyn FnMut(usize) -> Option<Result<Option<Bitmap>, Halt>>>,
+    step: Step,
 }
 
 impl Iterator for Told {
@@ -1510,8 +1513,7 @@ fn told_lines(
         })
     });
     let _ = follow(&args(&["--json"]), &mut w);
-    let got = all.borrow().iter().map(|l| l.borrow().clone()).collect();
-    got
+    all.take().iter().map(|l| l.borrow().clone()).collect()
 }
 
 fn display_image(seq: u32) -> Bitmap {
