@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.21.0 — 2026-11-29 (the auction-house depth)
+
+**Added: the depth of the auction house, saved at each visit** (#368; for the companion's prices)
+
+- When the auction house opens, HelloForever waits until the browse results stop (Auctionator's
+  summary scan), then asks the server for the whole list once (at most every 15 min). It saves, for
+  each item, the units listed now, the lowest price a unit, the units at that price and up to four
+  more price levels. Only the newest complete scan is kept. Not on the strip.
+- Nothing is pressed, bought or posted: the request is a query, and the player opens the house.
+
 ## HelloLink 2.7.0 — 2026-11-28 (the probe asks what a per-pull record needs)
 
 - The API probe also asks the pet's threat on a unit and the scaled threat per cent of the player

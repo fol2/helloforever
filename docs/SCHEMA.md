@@ -497,6 +497,42 @@ after the item made are not recognised as profession casts.
 
 ---
 
+## Auction-house depth (0.21.0, #368)
+
+At the SV root, not per character: the auction house belongs to the realm. Only the newest
+complete scan is kept, so the key does not grow.
+
+```lua
+HelloForeverDB.auctionAsked = 1795900042 -- GetServerTime() of the last request (the 15 min gate)
+HelloForeverDB.auction = {
+  v = 1,                 -- this layout
+  asked = 1795900042,    -- GetServerTime() of the request
+  at = 1795900051,       -- GetServerTime() when the whole list had been read
+  npc = 8719,            -- the auctioneer's creature id, from UnitGUID("npc") at the open (nil if unknown)
+  faction = "Alliance",  -- UnitFactionGroup("player")
+  realm = "TestRealm",
+  listings = 30812,      -- listings in the list
+  bidOnly = 12,          -- listings with no buyout: in no level and not in the units
+  skipped = 0,           -- listings with a secret or missing item id, count or buyout
+  done = true,
+  items = { [2589] = "45,100,25;120:10;150:1;200:3;250:2", ... },
+}
+```
+
+`items[itemID]` is one string: `units,min,unitsAtMin` and then up to four `;price:units` levels,
+in rising price. `units` counts every unit with a buyout, the levels past the fifth included.
+A price is copper a unit: the listing's buyout divided by its count, rounded down (the house
+sells part of a listing). Items are keyed by item id only: two items with one id (gear with
+another suffix or item level) share an entry.
+
+When: at `AUCTION_HOUSE_SHOW`, one `C_AuctionHouse.ReplicateItems` request when no browse result
+has come for 10 s, 20 s after the open at the soonest and 150 s at the latest, and 15 min after
+the last request at the soonest. A visit with no request, or one that ends while the list is
+read, leaves the stored scan as it is. HelloForever reads the list on the first
+`REPLICATE_ITEM_LIST_UPDATE` after its own request, 2,000 listings a frame.
+
+---
+
 ## Matty Hunter (MH) observe
 
 HelloForever **never writes** to Matty7500Hunter / MHP-Hunter-Helper.

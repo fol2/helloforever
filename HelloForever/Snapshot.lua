@@ -1984,3 +1984,114 @@ ns.On("TIME_PLAYED_MSG", function(total, level)
         ns.SetFresh(c.snapshot, "timePlayed", "ok")
     end
 end)
+
+----------------------------------------------------------------------
+-- 7. Auction-house depth (#368; docs/SCHEMA.md, "Auction-house depth"). At a visit to the
+-- house, one replicate request once the browse results stop coming (Auctionator's summary
+-- scan sends browse queries); each item's units and its cheapest price levels are saved.
+-- Only the newest complete scan is kept: a visit that ends while the list is read keeps the
+-- one before.
+----------------------------------------------------------------------
+local AH_GATE = 900                 -- s between two requests (the server's own gate is 15 min)
+local AH_FIRST, AH_QUIET, AH_LAST = 20, 10, 150 -- ask 20 s after the open at the soonest,
+-- after 10 s with no browse result, and never later than 150 s (the save must be whole well
+-- within the 240 s after which the companion reloads)
+local AH_BATCH, AH_LEVELS = 2000, 5 -- listings read a frame; price levels saved an item
+local concat = table.concat
+local ah                            -- this visit: { opened, lastBrowse, npc, asked, reading }
+
+local function serverNow()
+    return call(_G.GetServerTime) or time()
+end
+
+-- The creature id from "Creature-0-<server>-<instance>-<zone>-<id>-<spawn>".
+local function npcId()
+    local g = call(_G.UnitGUID, "npc")
+    return type(g) == "string" and tonumber(g:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")) or nil
+end
+
+local function saveDepth(visit, acc, n)
+    local items = {}
+    for id, levels in pairs(acc.items) do
+        local prices, units = {}, 0
+        for p, k in pairs(levels) do
+            prices[#prices + 1] = p
+            units = units + k
+        end
+        sort(prices)
+        local parts = { units .. "," .. prices[1] .. "," .. levels[prices[1]] }
+        for i = 2, min(#prices, AH_LEVELS) do parts[i] = prices[i] .. ":" .. levels[prices[i]] end
+        items[id] = concat(parts, ";")
+    end
+    _G.HelloForeverDB.auction = {
+        v = 1, at = serverNow(), asked = visit.asked, npc = visit.npc,
+        faction = call(UnitFactionGroup, "player"), realm = call(GetRealmName),
+        listings = n, skipped = acc.skipped, bidOnly = acc.bidOnly, done = true, items = items,
+    }
+end
+
+local function readDepth(visit, i, n, acc)
+    if ah ~= visit then return end  -- the house closed: keep the previous complete scan
+    local get = _G.C_AuctionHouse.GetReplicateItemInfo
+    local stop = min(n, i + AH_BATCH)
+    while i < stop do
+        local t = callAll(get, i)  -- count [3], buyout of the whole listing [10], item id [17]
+        local count, buyout, id = t and t[3], t and t[10], t and t[17]
+        if type(id) ~= "number" or type(count) ~= "number" or count <= 0 or type(buyout) ~= "number" then
+            acc.skipped = acc.skipped + 1  -- a secret or missing value
+        elseif buyout <= 0 then        -- a listing with no buyout (bid only)
+            acc.bidOnly = acc.bidOnly + 1
+        else
+            local unit = floor(buyout / count)
+            local levels = acc.items[id]
+            if not levels then
+                levels = {}
+                acc.items[id] = levels
+            end
+            levels[unit] = (levels[unit] or 0) + count
+        end
+        i = i + 1
+    end
+    if i < n then
+        ns.After(0, function() readDepth(visit, i, n, acc) end)
+    else
+        saveDepth(visit, acc, n)
+    end
+end
+
+local function askDepth(visit)
+    if ah ~= visit or visit.asked then return end
+    local t = GetTime()
+    if t - visit.opened > AH_LAST then return end  -- the browse never went quiet: not this visit
+    local last = _G.HelloForeverDB.auctionAsked
+    if type(last) == "number" and serverNow() - last < AH_GATE then return end
+    if t - visit.opened >= AH_FIRST and t - visit.lastBrowse >= AH_QUIET then
+        if pcall(_G.C_AuctionHouse.ReplicateItems) then
+            visit.asked = serverNow()
+            _G.HelloForeverDB.auctionAsked = visit.asked
+        end
+        return
+    end
+    ns.After(2, function() askDepth(visit) end)
+end
+
+ns.On("AUCTION_HOUSE_SHOW", function()
+    local api = _G.C_AuctionHouse
+    if type(api) ~= "table" or type(api.ReplicateItems) ~= "function"
+        or type(_G.HelloForeverDB) ~= "table" then return end
+    local t = GetTime()
+    ah = { opened = t, lastBrowse = t, npc = npcId() }
+    local visit = ah
+    ns.After(2, function() askDepth(visit) end)
+end)
+ns.On("AUCTION_HOUSE_CLOSED", function() ah = nil end)
+local function browsed() if ah then ah.lastBrowse = GetTime() end end
+ns.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", browsed)
+ns.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", browsed)
+ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
+    if not (ah and ah.asked) or ah.reading then return end
+    local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
+    if type(n) ~= "number" or n <= 0 then return end  -- no list yet: wait for the next update
+    ah.reading = true
+    readDepth(ah, 0, n, { items = {}, skipped = 0, bidOnly = 0 })
+end)

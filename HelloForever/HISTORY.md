@@ -565,7 +565,16 @@ characters[key].baselineResetAt            -- now written by /hello baseline res
 **Untested in the game (0.10.0):** the line after a real fight (`plan/05-assistant-link.md`,
 section 7).
 
-## v0.20.1 — Advanced Combat Logging with the log (current)
+## v0.21.0 — the auction-house depth (current)
+
+- `Snapshot.lua`, section 7 (#368): at `AUCTION_HOUSE_SHOW`, one `C_AuctionHouse.ReplicateItems` request
+  when the browse results have stopped for 10 s (20 s after the open at the soonest, 150 s at the latest,
+  15 min after the last request at the soonest). On `REPLICATE_ITEM_LIST_UPDATE` the list is read 2,000
+  listings a frame and saved as `HelloForeverDB.auction` (`docs/SCHEMA.md`, "Auction-house depth"); the
+  request time is `HelloForeverDB.auctionAsked`. A visit that ends while the list is read keeps the
+  scan before. Only `Snapshot.lua` changes, with the version.
+
+## v0.20.1 — Advanced Combat Logging with the log
 
 - `Snapshot.lua`, section 3 (#356): before `LoggingCombat(true)`, `C_CVar.SetCVar` (or `SetCVar`)
   sets `advancedCombatLogging` to `"1"`, in a `pcall`. The header of the log file records the

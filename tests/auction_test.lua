@@ -82,6 +82,7 @@ listings = {
   { 2589, 7, 0 },       -- bid only
   { 4306, 1, 99 },
   { 4306, SECRET, 99 }, -- a secret count
+  { 4306, 2, SECRET },  -- a secret buyout
 }
 fire("AUCTION_HOUSE_SHOW")
 for _ = 1, 20 do advance(2); fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED") end
@@ -92,6 +93,12 @@ advance(3)
 check("one request after the browse went quiet", asks == 1)
 local asked = HelloForeverDB.auctionAsked
 check("the request time is saved", asked == server - 1 or asked == server - 2 or asked == server)
+local kept = listings
+listings = {}
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+check("an update with an empty list saves nothing and waits", HelloForeverDB.auction == nil)
+listings = kept
 fire("REPLICATE_ITEM_LIST_UPDATE")
 advance(1)
 local a = HelloForeverDB.auction
@@ -99,7 +106,7 @@ check("the scan is saved, done", type(a) == "table" and a.done == true and a.v =
 check("items by id: units now, the minimum, its units, then four levels",
   a and a.items[2589] == "45,100,25;120:10;150:1;200:3;250:2")
 check("an item with one level", a and a.items[4306] == "1,99,1")
-check("listings, bidOnly and skipped", a and a.listings == 10 and a.bidOnly == 1 and a.skipped == 1)
+check("listings, bidOnly and skipped", a and a.listings == 11 and a.bidOnly == 1 and a.skipped == 2)
 check("asked, at, npc, faction and realm", a and a.asked == asked and a.at >= asked
   and a.npc == 8719 and a.faction == "Alliance" and a.realm == "TestRealm")
 fire("REPLICATE_ITEM_LIST_UPDATE")
