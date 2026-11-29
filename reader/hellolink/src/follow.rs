@@ -8,6 +8,7 @@ use crate::capture::{
     self, Colour, Found, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture, Stream, Unrun,
     capture_tool, interrupted,
 };
+use crate::frames::{Orders, STOP};
 use crate::plates::Plates;
 use crate::pulls::{self, Pulls};
 use crate::record::Recorder;
@@ -20,7 +21,7 @@ use std::convert::Infallible;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 /// The options of `watch`, as `hellolink_strip.py watch` takes them.
@@ -193,6 +194,10 @@ pub trait Capture: Iterator<Item = Result<Option<Bitmap>, Halt>> {
     /// Leaves the stream: Err(Halt::Failed) when its capture failed by itself (not by being
     /// told to stop), with the capture's reason. Ok when the stream had already ended.
     fn close(self: Box<Self>) -> Result<(), Halt>;
+    /// Sends one control line to the capture tool (#377): false when the stream takes none.
+    fn control(&mut self, _line: &str) -> bool {
+        false
+    }
 }
 
 /// What a stream gives.
@@ -239,6 +244,9 @@ impl Capture for Live {
             _ => Ok(()),
         }
     }
+    fn control(&mut self, line: &str) -> bool {
+        self.0.tell(line)
+    }
 }
 pub type ToolFn = Box<dyn FnMut(Option<&str>) -> Result<PathBuf, String>>;
 pub type LocateFn = Box<dyn FnMut(&Path, Note) -> Result<Result<Found, String>, Halt>>;
@@ -266,6 +274,8 @@ pub struct World {
     /// Whether the game's process runs (#348): while it does not, no picture of any display or
     /// window is taken. Err: it could not be checked, which counts as not running.
     pub game: Box<dyn FnMut() -> Result<bool, String>>,
+    /// The order for frames of the game's window (#377), from the local API.
+    pub frames: Arc<Orders>,
 }
 
 impl World {
@@ -327,6 +337,7 @@ impl World {
             reader_left: capture::reader_left,
             tell: Box::new(|_| {}),
             game: Box::new(move || capture::game_runs_for(game_program.as_deref())),
+            frames: Arc::new(Orders::default()),
         }
     }
 }
@@ -755,7 +766,9 @@ impl Reader<'_> {
             let numbers = [display, left, upper, width, lines, self.args.fps];
             let command = self.args.colour.stream(tool, &numbers);
             let mut stream = (self.world.stream)(&command, 0.5);
-            let read = self.read_stream(&mut stream);
+            let window = display == crate::capture::GAME_WINDOW_INDEX;
+            let read = self.read_stream(&mut stream, window);
+            self.world.frames.set_streaming(false); // the frames end with their stream
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
             match (read, stream.close()) {
@@ -769,11 +782,49 @@ impl Reader<'_> {
         }
     }
 
-    /// Follows one stream until it ends or asks for a new search (Ok), or fails.
-    fn read_stream(&mut self, stream: &mut Frames) -> Result<(), Halt> {
+    /// Gives the frames order (#377) to a window stream when it changed since `sent` (the
+    /// generation the stream has, None: no order runs in it): the order with its end, or `stop`
+    /// once it ended. An order is given only after a fresh check that the game runs (#348): the
+    /// stream's own check comes only every GAME_PAUSE s. Err(()) when that check says the game
+    /// is not running (or could not be checked): the stream is left at once. Ok: what the stream
+    /// has now.
+    fn give_order(&mut self, stream: &mut Frames, sent: Option<u64>) -> Result<Option<u64>, ()> {
+        let orders = Arc::clone(&self.world.frames);
+        match orders.current() {
+            Some((generation, _, _)) if sent != Some(generation) => {
+                if self.no_game().is_some() {
+                    return Err(());
+                }
+                // the order again after the check, which may take 2 s: a stop or a new order
+                // that came meanwhile wins
+                match orders.current() {
+                    Some((now, order, until)) if now == generation => {
+                        let given = stream.control(&order.line(until));
+                        orders.set_streaming(given);
+                        Ok(given.then_some(generation))
+                    }
+                    _ => Ok(sent), // looked at again on the next turn
+                }
+            }
+            // a stop that cannot be handed on now is tried again on the next turn
+            None if sent.is_some() => match stream.control(STOP) {
+                true => {
+                    orders.set_streaming(false);
+                    Ok(None)
+                }
+                false => Ok(sent),
+            },
+            _ => Ok(sent),
+        }
+    }
+
+    /// Follows one stream until it ends or asks for a new search (Ok), or fails. `window`: it
+    /// is the game's window, which alone takes the frames order (#377).
+    fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<(), Halt> {
         let (began, mut answered) = (self.now(), false);
         let mut checked = began;
-        for item in stream.by_ref() {
+        let mut sent = None;
+        while let Some(item) = stream.next() {
             let frame = item?;
             let now = self.now();
             // the game's process every GAME_PAUSE s: the stream is left when the game has ended (#348)
@@ -781,6 +832,12 @@ impl Reader<'_> {
                 checked = now;
                 if self.no_game().is_some() {
                     return Ok(()); // the search that follows waits for the game
+                }
+            }
+            if window {
+                match self.give_order(stream, sent) {
+                    Ok(now) => sent = now,
+                    Err(()) => return Ok(()), // the game ended: the search that follows waits
                 }
             }
             if !answered {

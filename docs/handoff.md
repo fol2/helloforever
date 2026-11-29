@@ -77,7 +77,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   3. Send them to the simulator session (JevCompanion-Sim).
 
   They decide `--plates` v2: range bands, screen position, camera.
-- **#377**: frames of the game window on demand, for the movement session (JevCompanion-Walker). Step 1, the two-stream measurement, passed on 29 Nov 2026: the strip stayed at 29.9 frames a second with a 99th percentile gap of 54–55 ms, with and without the window stream. Next: the build.
+- **#377**: frames of the game window on demand, for the movement session (JevCompanion-Walker). Step 1, the two-stream measurement, passed on 29 Nov 2026 in one idle session: the strip stayed at about 30 frames a second with a 99th percentile gap of 54–55 ms, with and without the window stream. The build (`POST /frames/start`, `docs/STRIP.md` section 10) is merged when its PR is; it runs only after a reader install by the handshake. Then the in-game box (a 1 min start at 3 fps gives about 180 frames, measured during play), and tell Walker.
 - **The simulator's plates corpus**: on the MacBook Pro. Refresh it by replaying every record into an empty folder and replacing the copy, because appending duplicates lines.
 - **Dropped**: a live stream from the combat log. The client wrote the log only every ~300 s (the lead's measurement of 29 Nov 2026, 04:26 to 05:31, not recorded elsewhere in this repository).
 - **Owner questions still open** (asked in chat, not yet in `docs/owner-decisions.md`): zstd for closed combat logs; the auction rule for the level 1 test character.
@@ -87,9 +87,9 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"`.
 2. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
 3. At the next game close, in a window from the trading session: install the HelloLink 2.9.0 folder, then write the record PR.
-4. #377: the measurement is done (29 Nov 2026, the issue's comment): a 3 fps window stream does not change the strip. Build step 2 (the frames API), then the in-game box.
+4. #377: install the reader with the frames API by the handshake, run the in-game box, tell Walker.
 5. If the probe gives ranges: agree `--plates` v2, then build it.
-6. At the next HelloLink release (low priority, not a release of its own): move HelloLink to the shared 0.x version line (`docs/owner-decisions.md`, 29 Nov 2026). Its `.toc` on main says 2.9.0 today; the new number is HelloForever's version and a fourth number, for example `0.21.0.1`. No code compares HelloLink versions (checked 29 Nov 2026).
+6. At the next HelloLink release (low priority, not a release of its own): move HelloLink to the shared 0.x version line (`docs/owner-decisions.md`, 29 Nov 2026). Its `.toc` on main says 2.9.0 today. Follow the decision entry for the form (HelloForever's version, and a fourth number for a HelloLink-only release). No code compares HelloLink versions (checked 29 Nov 2026).
 
 ## Contacts
 

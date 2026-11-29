@@ -7,14 +7,14 @@
 use crate::bitmap::{Bitmap, frames_from};
 use crate::strip1::{Row, read_row};
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -423,7 +423,8 @@ impl Proc {
         let spawned = Command::new(program)
             .args(args)
             .process_group(group)
-            .stdin(Stdio::null())
+            // a stream takes control lines (#377: frames of the window); a command run whole none
+            .stdin(if whole { Stdio::null() } else { Stdio::piped() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn();
@@ -937,6 +938,25 @@ enum Item {
     End,
 }
 
+/// A thread that writes the lines it is given to a tool's stdin (#377), so that a tool that
+/// does not read never holds the reader: it ends when the sender is dropped or a write fails
+/// (the tool ended). A few lines may wait; more are refused (Stream::tell).
+fn writer(mut stdin: ChildStdin) -> SyncSender<String> {
+    let (tx, rx) = mpsc::sync_channel::<String>(4);
+    thread::spawn(move || {
+        for line in rx {
+            if stdin
+                .write_all(line.as_bytes())
+                .and_then(|_| stdin.flush())
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+    tx
+}
+
 /// Frames from a capture process, and None each time `idle` seconds pass without one (a
 /// stream gives a frame only when its rectangle changed). A thread reads the pipe. It ends
 /// (None) when the process ends cleanly; a process that fails, or output that is not frames,
@@ -944,6 +964,8 @@ enum Item {
 /// ended; dropping it does the same and drops the answer.
 pub struct Stream {
     proc: Proc,
+    /// Control lines for the tool (#377), which a thread writes to its stdin.
+    control: Option<SyncSender<String>>,
     frames: Option<Receiver<Item>>,
     idle: Duration,
     over: bool,
@@ -952,6 +974,7 @@ pub struct Stream {
 impl Stream {
     pub fn start(command: &[String], idle: f64) -> Result<Stream, String> {
         let (mut proc, stdout) = Proc::start(command, false)?;
+        let control = proc.child.stdin.take().map(writer);
         let (tx, frames) = mpsc::sync_channel(8);
         let (done, pump) = mpsc::channel::<()>();
         proc.readers.push(pump);
@@ -973,6 +996,7 @@ impl Stream {
         });
         Ok(Stream {
             proc,
+            control,
             frames: Some(frames),
             idle: Duration::from_secs_f64(idle),
             over: false,
@@ -982,6 +1006,23 @@ impl Stream {
     /// The process's id.
     pub fn pid(&self) -> u32 {
         self.proc.child.id()
+    }
+
+    /// Hands one control line to the tool (#377: `frames ...` or `stop`); never waits. False when
+    /// it cannot be handed on: the writer ended (the stdin closed), or it still waits on lines
+    /// the tool does not read.
+    pub fn tell(&mut self, line: &str) -> bool {
+        let Some(control) = self.control.as_ref() else {
+            return false;
+        };
+        match control.try_send(format!("{line}\n")) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => false,
+            Err(TrySendError::Disconnected(_)) => {
+                self.control = None;
+                false
+            }
+        }
     }
 
     /// Stops the process (`clean`: its output ended by itself) and its reader thread.
