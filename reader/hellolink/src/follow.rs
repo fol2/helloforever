@@ -4,11 +4,11 @@
 //! tests can give their own.
 
 use crate::bitmap::Bitmap;
-use crate::frames::{Orders, STOP};
 use crate::capture::{
     self, Colour, Found, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture, Stream, Unrun,
     capture_tool, interrupted,
 };
+use crate::frames::{Orders, STOP};
 use crate::plates::Plates;
 use crate::pulls::{self, Pulls};
 use crate::record::Recorder;

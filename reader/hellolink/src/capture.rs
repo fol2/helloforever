@@ -993,8 +993,12 @@ impl Stream {
     /// be sent (the stream ended, its stdin is closed). A line is sent only when the order
     /// changes, so the pipe's buffer never fills while the tool reads it.
     pub fn tell(&mut self, line: &str) -> bool {
-        let Some(stdin) = self.control.as_mut() else { return false };
-        let sent = stdin.write_all(format!("{line}\n").as_bytes()).and_then(|_| stdin.flush());
+        let Some(stdin) = self.control.as_mut() else {
+            return false;
+        };
+        let sent = stdin
+            .write_all(format!("{line}\n").as_bytes())
+            .and_then(|_| stdin.flush());
         if sent.is_err() {
             self.control = None;
         }

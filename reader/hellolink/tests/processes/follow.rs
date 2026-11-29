@@ -1519,7 +1519,10 @@ fn display_image(seq: u32) -> Bitmap {
 }
 
 fn an_order(seconds: u32) -> Order {
-    let q = format!("fps=3&scale=0.5&seconds={seconds}&dir={}", std::env::temp_dir().display());
+    let q = format!(
+        "fps=3&scale=0.5&seconds={seconds}&dir={}",
+        std::env::temp_dir().display()
+    );
     Order::parse(&q).unwrap()
 }
 
@@ -1539,7 +1542,11 @@ fn the_order_goes_to_the_window_stream_and_ends_with_stop() {
         vec![vec![want, "stop".to_string()]],
         "the order goes to the window stream once, and a stop once"
     );
-    assert_eq!(orders.status()["order"], Value::Null, "no order after the stop");
+    assert_eq!(
+        orders.status()["order"],
+        Value::Null,
+        "no order after the stop"
+    );
 }
 
 #[test]
@@ -1548,7 +1555,10 @@ fn a_new_stream_gets_the_order_again() {
     orders.start(an_order(600));
     let lines = told_lines(&orders, GAME_WINDOW_INDEX, 2, 3, |_, _| {});
     assert!(
-        lines.len() == 2 && lines.iter().all(|l| l.len() == 1 && l[0].starts_with("frames 3 0.5 ")),
+        lines.len() == 2
+            && lines
+                .iter()
+                .all(|l| l.len() == 1 && l[0].starts_with("frames 3 0.5 ")),
         "each new window stream gets the order, once ({lines:?})"
     );
 }
@@ -1574,8 +1584,16 @@ fn a_display_stream_never_takes_frames() {
     let orders = Arc::new(Orders::default());
     orders.start(an_order(600));
     let lines = told_lines(&orders, 0, 1, 4, |_, _| {});
-    assert_eq!(lines, vec![Vec::<String>::new()], "the window only, never a display");
-    assert_eq!(orders.status()["streaming"], false, "and no stream carries the order");
+    assert_eq!(
+        lines,
+        vec![Vec::<String>::new()],
+        "the window only, never a display"
+    );
+    assert_eq!(
+        orders.status()["streaming"],
+        false,
+        "and no stream carries the order"
+    );
 }
 
 #[test]
@@ -1594,5 +1612,9 @@ fn no_stream_and_no_frames_while_the_game_is_not_running() {
         Box::new(NoProcess(std::iter::once(Err(Halt::Stop))))
     });
     let _ = follow(&args(&["--json"]), &mut w);
-    assert_eq!(streams.get(), 0, "no stream, so no frames, while the game is not running (#348)");
+    assert_eq!(
+        streams.get(),
+        0,
+        "no stream, so no frames, while the game is not running (#348)"
+    );
 }

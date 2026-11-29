@@ -490,19 +490,31 @@ fn serve(
     if order {
         // a browser sends an Origin with every POST from a page; curl and programs do not
         if header("origin").is_some() {
-            return answer(&mut out, 403, "text/plain", b"no frames order from a web page\n");
+            return answer(
+                &mut out,
+                403,
+                "text/plain",
+                b"no frames order from a web page\n",
+            );
         }
         let status = match route {
             "/frames/stop" => orders.stop(),
             _ => match Order::parse(query) {
                 Ok(order) => orders.start(order),
-                Err(why) => return answer(&mut out, 400, "text/plain", format!("{why}\n").as_bytes()),
+                Err(why) => {
+                    return answer(&mut out, 400, "text/plain", format!("{why}\n").as_bytes());
+                }
             },
         };
         return answer(&mut out, 200, "application/json", dumps(&status).as_bytes());
     }
     if route == "/frames" {
-        return answer(&mut out, 200, "application/json", dumps(&orders.status()).as_bytes());
+        return answer(
+            &mut out,
+            200,
+            "application/json",
+            dumps(&orders.status()).as_bytes(),
+        );
     }
     if path == "/state" {
         let (objects, p) = {

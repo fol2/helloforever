@@ -48,8 +48,12 @@ fn number<T: std::str::FromStr + PartialOrd + Copy + std::fmt::Display>(
     given: Option<&str>,
     (low, default, high): (T, T, T),
 ) -> Result<T, String> {
-    let Some(text) = given else { return Ok(default) };
-    let n: T = text.parse().map_err(|_| format!("{name}: not a number: {text}"))?;
+    let Some(text) = given else {
+        return Ok(default);
+    };
+    let n: T = text
+        .parse()
+        .map_err(|_| format!("{name}: not a number: {text}"))?;
     if n < low || n > high {
         return Err(format!("{name}: {low} to {high}, not {text}"));
     }
@@ -81,12 +85,25 @@ impl Order {
         if !dir.is_dir() {
             return Err(format!("dir: no folder at {}", dir.display()));
         }
-        Ok(Order { fps, scale, seconds, cap, dir })
+        Ok(Order {
+            fps,
+            scale,
+            seconds,
+            cap,
+            dir,
+        })
     }
 
     /// The capture tool's line for it, with `left` seconds (the folder last: it may hold spaces).
     pub fn line(&self, left: u32) -> String {
-        format!("frames {} {} {} {} {}", self.fps, self.scale, left, self.cap, self.dir.display())
+        format!(
+            "frames {} {} {} {} {}",
+            self.fps,
+            self.scale,
+            left,
+            self.cap,
+            self.dir.display()
+        )
     }
 }
 
@@ -107,12 +124,18 @@ pub struct Orders(Mutex<Now>);
 
 impl Default for Orders {
     fn default() -> Self {
-        Orders(Mutex::new(Now { order: None, generation: 0, streaming: false }))
+        Orders(Mutex::new(Now {
+            order: None,
+            generation: 0,
+            streaming: false,
+        }))
     }
 }
 
 fn unix_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 impl Orders {
@@ -124,7 +147,11 @@ impl Orders {
     pub fn start(&self, order: Order) -> Value {
         let mut now = self.lock();
         let span = Duration::from_secs(order.seconds.into());
-        now.order = Some((order, Instant::now() + span, unix_ms() + span.as_millis() as u64));
+        now.order = Some((
+            order,
+            Instant::now() + span,
+            unix_ms() + span.as_millis() as u64,
+        ));
         now.generation += 1;
         status(&now)
     }
@@ -143,7 +170,10 @@ impl Orders {
     pub fn current(&self) -> Option<(u64, Order, u32)> {
         let mut now = self.lock();
         let (order, until, _) = now.order.clone()?;
-        let left = until.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u32;
+        let left = until
+            .saturating_duration_since(Instant::now())
+            .as_secs_f64()
+            .ceil() as u32;
         if left == 0 {
             now.order = None;
             now.generation += 1;
