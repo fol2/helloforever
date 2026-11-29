@@ -54,10 +54,27 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
                 })
             })
             .collect();
-        let written = json!({"clock": {"clock": 54321}, "target": {"level": 35, "flags": 129, "nameHash": 10475},
+        let mut written = json!({"clock": {"clock": 54321}, "target": {"level": 35, "flags": 129, "nameHash": 10475},
             "position": {"map": 1435, "x": 30000, "y": 40000, "facing": 64}});
+        // the time section (id 4, HelloLink 2.8.0) is the state's `time` group, {"ms": n}; a frame
+        // without it (an older addon) has no such group
+        let groups = if f["time"].is_null() {
+            16
+        } else {
+            written["time"] = json!({"ms": f["time"]});
+            17
+        };
         assert_eq!(Value::Object(state), written, "{name}");
-        assert_eq!(frame.fast.len(), 16, "{name}: all 16 groups");
+        assert_eq!(
+            frame.fast.len(),
+            groups,
+            "{name}: all 16 groups, and the time"
+        );
+        assert_eq!(
+            hellolink::rows::fast_json(&frame.fast)["time"],
+            written.get("time").cloned().unwrap_or(Value::Null),
+            "{name}: the state's JSON"
+        );
     }
 }
 
@@ -355,6 +372,94 @@ fn a_deflated_binary_object_reads_as_its_json() {
     assert_eq!((id, format), (26, 3));
     let json: Value = serde_json::from_str(&text.unwrap()).unwrap();
     assert_eq!(json["player"][0][0], "S:14320:26398");
+}
+
+/// Object 24 in shape revision 2 (HelloLink 2.8.0): object format 4, and 5 deflated, read as JSON
+/// with 11 values a unit; the bytes of tests/vectors/objects3.json's vector with g and the pet's
+/// threat. The old object format 2 of object 24 still reads, 9 values a unit.
+#[test]
+fn object_24_of_format_4_and_5_reads_with_g_and_the_pet_threat() {
+    use hellolink::strip1::{Chunk, check};
+    use hellolink::strip2::Joiner;
+    let v: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/vectors/objects3.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let vector = |name_has: &str| {
+        v["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == 24 && o["name"].as_str().unwrap().contains(name_has))
+            .unwrap()
+            .clone()
+    };
+    let read = |format: u8, payload: &[u8]| {
+        let mut obj = vec![format];
+        if format == 5 {
+            obj.extend(miniz_oxide::deflate::compress_to_vec(payload, 9));
+        } else {
+            obj.extend(payload);
+        }
+        let sum = check(&obj);
+        obj.extend(sum);
+        let mut three = Joiner::default();
+        three.strict = true;
+        let chunk = Chunk {
+            oid: 24,
+            version: 1,
+            index: 0,
+            count: 1,
+            data: obj,
+        };
+        let (id, f, text) = three.feed(&chunk, 0.0).expect("read whole");
+        assert_eq!((id, f), (24, format));
+        serde_json::from_str::<Value>(&text.unwrap()).unwrap()
+    };
+    let with_g = vector("each unit with g");
+    let payload = hex(with_g["payload"].as_str().unwrap());
+    assert_eq!(read(4, &payload), with_g["json"], "format 4");
+    assert_eq!(
+        read(5, &payload),
+        with_g["json"],
+        "format 5: the same, deflated"
+    );
+    assert_eq!(read(4, &payload)["nameplates"][0][9], 47236, "g");
+    assert_eq!(
+        read(4, &payload)["nameplates"][0][10],
+        1,
+        "the pet's threat"
+    );
+    let none = vector("both null");
+    assert_eq!(
+        read(4, &hex(none["payload"].as_str().unwrap())),
+        none["json"]
+    );
+    let old = vector("a party member and one nameplate");
+    assert_eq!(
+        read(2, &hex(old["payload"].as_str().unwrap())),
+        old["json"],
+        "format 2 as before"
+    );
+    // another object has no revision 2: a format-4 copy of it is a bad object, not a wrong reading
+    let mut three = Joiner::default();
+    three.strict = true;
+    let mut obj = vec![4, 0];
+    let sum = check(&obj);
+    obj.extend(sum);
+    let chunk = Chunk {
+        oid: 8,
+        version: 1,
+        index: 0,
+        count: 1,
+        data: obj,
+    };
+    assert_eq!(three.feed(&chunk, 0.0), None);
+    assert!(three.bad.is_some(), "object 8 in format 4 is said as bad");
 }
 
 /// A record line for a format-3 frame with an event ring section of these bytes.

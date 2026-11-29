@@ -135,7 +135,7 @@ them as zeros.
 | 2 | health | maximum health (3) | 3 |
 | 3 | power | maximum power (3), power type (1) | 4 |
 | 4 | level | level (1), XP (3), XP for the level (3) | 7 |
-| 5 | state | flags (2): in combat 128, dead or ghost 64, mounted 32, resting 16, AFK 8, casting or channelling 4, has target 2, has pet 1, loot window open 256, indoors 512, swimming 1024, flying 2048 (#101), on a flight path 4096 (HelloLink 2.1.0: `UnitOnTaxi("player")`; 0 from a client without it), a chat input open 8192 (#131: the client's active chat edit box; the whole group is unknown when the client cannot say). Indoors, swimming and flying are hints about where the player is, not a level: the client gives no height, and two floors indoors look the same. `flying` is `IsFlying()`: true on a flying mount; it was false on a flight path (15 Nov 2026), which is what 4096 tells. | 2 |
+| 5 | state | flags (2): in combat 128, dead or ghost 64, mounted 32, resting 16, AFK 8, casting or channelling 4, has target 2, has pet 1, loot window open 256, indoors 512, swimming 1024, flying 2048 (#101), on a flight path 4096 (HelloLink 2.1.0: `UnitOnTaxi("player")`; 0 from a client without it), a chat input open 8192 (#131: the client's active chat edit box; the whole group is unknown when the client cannot say), falling 16384 (HelloLink 2.8.0: `IsFalling()`, a jump, a fall or a knockback; a missing, failing or secret answer leaves the bit 0, and the group stays known; 0 from an older addon). Indoors, swimming and flying are hints about where the player is, not a level: the client gives no height, and two floors indoors look the same. `flying` is `IsFlying()`: true on a flying mount; it was false on a flight path (15 Nov 2026), which is what 4096 tells. | 2 |
 | 6 | cast | spell id (3), tenths of a second left, rounded up, 255 = more than 25.4 s (1). Unknown when not casting. | 4 |
 | 7 | target | level (1; 255 = hidden), flags (1): hostile 128, dead 64, elite 32, rare 16, tapped by another 8, a player 4, its target is the player 2, its target is the player's pet 1; name hash (2): the check of section 3 over the name's UTF-8 bytes | 4 |
 | 8 | pet | maximum health (3) | 3 |
@@ -193,8 +193,19 @@ The joined bytes: `format` (1 byte), the content, then the check of section 3 ov
 | 1 | Deflate of UTF-8 text (try a raw stream, then one with a zlib header) |
 | 2 | format 3 only: the object's binary form (`docs/specs/232.md`, part E); a reader gives its JSON |
 | 3 | format 3 only: format 2's binary form, deflated (try a raw stream, then one with a zlib header) |
+| 4 | format 3 only, object 24 only (HelloLink 2.8.0): the binary form of shape revision 2, its units longer (below) |
+| 5 | format 4's binary form, deflated, as format 3 |
 | 254 | none: the object is too large to send. Drop your copy. |
 | 255 | none: the addon cannot read the object now. Drop your copy. |
+
+Object 24 (the units, `docs/specs/213.md`, section 7) goes as format 4 or 5 from HelloLink 2.8.0
+(#372). Each unit has two more values at its end, 11 in all: `g`, the check of section 3 over the
+unit's GUID (its UTF-8 bytes) as one number 0 to 65535, and the pet's threat on the unit,
+`UnitThreatSituation("pet", unit)`, 0 to 3. Each is `null` when it cannot be read: the pet's threat
+with no pet, or a secret answer. A unit whose GUID cannot be read has no reference and is not sent at
+all, so a sent unit has its `g`. `g` tells two creatures of one kind apart (`docs/PULLS.md`). A reader
+older than 2.8.0 drops format 4 as unknown: install the reader first, then the addon. Formats 2 and 3
+stay as they are for every object.
 
 An object you have not seen whole for `3 × 23 × 12 × dwell` (82.8 s at the default) is stale:
 three rounds of the twenty-three objects, each as large as it may be. (Six objects and 21.6 s until 14 Nov 2026, #62; eight and 28.8 s until #64; nine and 32.4 s until #68; ten and 36 s until #74; eleven and 39.6 s until #109; twelve and 43.2 s until #127; thirteen and 46.8 s until #138; sixteen and 57.6 s until #141; seventeen and 61.2 s until #180; eighteen and 64.8 s until #191.)
@@ -283,6 +294,14 @@ HelloLink 1.1.0, and the only format HelloLink draws since 2.0.0 (the owner, 22 
 and 2 are legacy). The reader still reads all three, for the records of earlier play. A change of the layout, the finder, the bit order, a
 frame field or the meaning of an existing field is a new version, announced in
 `CHANGELOG.md`.
+
+**The time section** (format 3, section id 4, HelloLink 2.8.0, #372): 2 bytes, big-endian, the
+client's `GetTime()` in milliseconds, modulo 65536, when the addon built the frame:
+`floor(GetTime() × 1000) modulo 65536`. It comes after the other sections. It wraps every 65.536 s,
+so take the difference of two frames modulo 65536. With it, a frame changes each time it is built,
+and so does its `seq`. The reference reader refuses a time section not of 2 bytes, and gives it as
+a group of the state's `fast`: `"time": {"ms": 54919}`. A frame without it (an addon before 2.8.0)
+has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.md`, section 6).
 
 ### Format 3 with the computed palette (the digit 1)
 
@@ -397,7 +416,7 @@ More lanes are more room, not more squares painted: the chunk stays at most 128 
 budget, spec 232, section 4 B), so at the full width of a display a frame fits lane 1 and the lanes
 under it stay empty. The lanes fill only when the row is narrow (a game window, or the row placed
 far to the right). Before a chunk, a row keeps room for the rest of the frame at its longest
-(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0); when its place, size and lanes leave no byte for a chunk, no
+(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0); when its place, size and lanes leave no byte for a chunk, no
 object reaches a reader, and the addon says so while the strip is on (since HelloLink 1.25.0): in
 the reply to any `/hlink strip <setting>` and in the settings window. Seen on 22 Nov 2026 on a 2560-pixel display:
 at `/hlink strip at 2400 0` and 6 bits, 4 lanes held no frame at all; at `2300 0` they held a

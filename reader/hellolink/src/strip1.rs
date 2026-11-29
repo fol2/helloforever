@@ -288,25 +288,27 @@ pub fn unpack_object(obj: &[u8]) -> Result<(u8, Option<String>), String> {
 }
 
 /// `unpack_object` for object `oid`, which also reads format 3's binary objects (object format 2,
-/// docs/specs/232.md part E) as the JSON text format 2 sends for them.
+/// docs/specs/232.md part E) as the JSON text format 2 sends for them; object formats 4 and 5 (object 24
+/// in shape revision 2, HelloLink 2.8.0) as the same with its longer units.
 pub fn unpack_object_of(oid: u8, obj: &[u8]) -> Result<(u8, Option<String>), String> {
-    use hellolink_format::objects::{DEFLATED, FORMAT, to_json};
-    let kind = match obj.first() {
-        Some(&k) if k == FORMAT || k == DEFLATED => k,
+    use hellolink_format::objects::{DEFLATED, DEFLATED_REV2, FORMAT, FORMAT_REV2, to_json};
+    let (kind, rev) = match obj.first() {
+        Some(&k) if k == FORMAT || k == DEFLATED => (k, 1),
+        Some(&k) if k == FORMAT_REV2 || k == DEFLATED_REV2 => (k, 2),
         _ => return unpack_object(obj),
     };
     if obj.len() < 3 || check(&obj[..obj.len() - 2]) != obj[obj.len() - 2..] {
         return Err("object check failed".into());
     }
     let content = &obj[1..obj.len() - 2];
-    let text = if kind == DEFLATED {
+    let text = if kind == DEFLATED || kind == DEFLATED_REV2 {
         // as format 1: a raw Deflate stream, or one with a zlib header
         let raw = miniz_oxide::inflate::decompress_to_vec(content)
             .or_else(|_| miniz_oxide::inflate::decompress_to_vec_zlib(content))
             .map_err(|e| format!("object does not inflate: {e}"))?;
-        to_json(oid, &raw)?
+        to_json(oid, rev, &raw)?
     } else {
-        to_json(oid, content)?
+        to_json(oid, rev, content)?
     };
     Ok((kind, Some(text)))
 }

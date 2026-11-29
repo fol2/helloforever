@@ -2,6 +2,25 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 2.8.0 — 2026-11-29 (g and the pet's threat per unit, falling, the client's ms time)
+
+**Added, on the strip** (#372; for the per-pull record, the combat simulator and the movement lane)
+
+- Object 24's units have two more fields at their end: `g`, the check of `docs/STRIP.md` section 3
+  over the unit's GUID, and the pet's threat on the unit (`UnitThreatSituation("pet", unit)`). Each
+  is `null` when it cannot be read. The longer units go as object format 4 (binary, shape revision
+  2), and 5 when deflated; formats 2 and 3 stay as they are for every object.
+- The state flags have `falling` = 16384 (`IsFalling()`). A missing, failing or secret answer
+  leaves the bit 0: the state group stays known.
+- Each format-3 frame has section 4, "time": the client's `GetTime()` in milliseconds, modulo
+  65536, when the frame was built. The frame now changes each time it is built.
+
+**The reader** reads object formats 4 and 5 (object 24 with 11 values a unit) and gives section 4
+as the state's `time` group, `{"ms": n}`. `--pulls` takes `g` and the pet's threat from them.
+
+**Install the reader first, then the addon.** A reader older than this one drops object 24 of
+format 4 as unknown (`bad-object`); it skips section 4.
+
 ## HelloForever 0.21.0 — 2026-11-29 (the auction-house depth)
 
 **Added: the depth of the auction house, saved at each visit** (#368; for the companion's prices)

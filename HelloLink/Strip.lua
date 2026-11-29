@@ -262,18 +262,19 @@ do
 
     -- A unit's reference: a creature by its npc id; a player, or a player's pet, by a hash of its
     -- GUID with no name (decision 13).
-    -- Gives the reference's text, then its kind, id and hash (format 3's binary objects).
+    -- Gives the reference's text, then its kind, id and hash (format 3's binary objects). Last, the
+    -- check of section 3 over its GUID (object 24's `g`, HelloLink 2.8.0).
     local function who(r, unit, now)
         local guid = r.plain(r.get("UnitGUID", unit))
         if type(guid) ~= "string" then return nil end
         if guid:match("^Player%-") or guid:match("^Pet%-") then
             local h = r.nameHash(guid)
-            return ("P:%d:0"):format(h), "P", h, 0
+            return ("P:%d:0"):format(h), "P", h, 0, h
         end
         local cid = r.creatureId(guid)
         local id, hash, nameKey = S2.refParts(r, "C", cid, r.get("UnitName", unit), now)
         if not id then return nil end
-        return nameKey .. ":" .. hash, "C", id, hash
+        return nameKey .. ":" .. hash, "C", id, hash, r.nameHash(guid)
     end
 
     local UNITS = { "focus", "mouseover" }
@@ -291,9 +292,9 @@ do
     -- unit has no reference.
     local U = {}
     local function unitRead(r, unit, now, byGuid)
-        local id, kind, wid, whash = who(r, unit, now)
+        local id, kind, wid, whash, g = who(r, unit, now)
         if not id then return nil end
-        U.kind, U.wid, U.whash = kind, wid, whash
+        U.kind, U.wid, U.whash, U.g = kind, wid, whash, g
         local level = n(r, r.get("UnitLevel", unit))
         U.level = level and (level < 0 and -1 or floor(level)) or -1
         local okClass, classes = r.readInto(classValues, "UnitClass", unit)
@@ -314,6 +315,8 @@ do
         end
         local threat = n(r, r.get("UnitThreatSituation", "player", unit))
         U.threat = threat and floor(threat) or nil
+        local petThreat = n(r, r.get("UnitThreatSituation", "pet", unit))   -- nil: no pet, none, or secret
+        U.petThreat = petThreat and floor(petThreat) or nil
         local mark = n(r, r.get("GetRaidTargetIndex", unit))
         U.mark = mark and floor(mark) or nil
         local okCast, cast = r.readInto(castValues, "UnitCastingInfo", unit)
@@ -482,7 +485,8 @@ do
     end
 
     -- Object 24 in binary: a record of the 55 unit tokens and "nameplates" (56 presence bits in
-    -- 7 bytes), each unit as `unitRead` read it.
+    -- 7 bytes), each unit as `unitRead` read it. Shape revision 2 (HelloLink 2.8.0): each unit has
+    -- g and the pet's threat at its end, so the object goes as object format 4 (5 deflated).
     local UNIT_AT = {}
     for i, unit in ipairs(UNITS) do UNIT_AT[unit] = i - 1 end   -- a token's field, from 0
     local function whoB(b, at, kind, id, hash)
@@ -510,9 +514,16 @@ do
         at = optText(b, at, U.target)
         at = optInt(b, at, U.threat)
         at = optInt(b, at, U.mark)
-        if not U.sid then b[at + 1] = 0 return at + 1 end
-        b[at + 1] = 1
-        return whoB(b, at + 1, "S", U.sid, U.shash)
+        if U.sid then
+            b[at + 1] = 1
+            at = whoB(b, at + 1, "S", U.sid, U.shash)
+        else
+            at = at + 1
+            b[at] = 0
+        end
+        -- shape revision 2 (object format 4, HelloLink 2.8.0): g and the pet's threat at the end
+        at = optInt(b, at, U.g)
+        return optInt(b, at, U.petThreat)
     end
     local plateBuf = {}
     function S2.unitsBin(b)
@@ -686,7 +697,7 @@ do
     S2.SLOW_FPS, S2.slow, S2.rateAt = 20, false, 0
     -- The head before a chunk at most: the frame head, the fast section, a directory of S2.IDS
     -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
-    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 5 + 2 + 6 + 2
+    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 5 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0)
 
     -- The fast section's 67 bytes at bytes[at + 1]: the mask, then every group at full size, an
     -- unknown one as 0, so that every group is always at the same place. The place after it.
@@ -715,8 +726,9 @@ do
     -- `S2.fx + 1` and `S2.fx + 2` (Strip.lua's `show` writes them once the seq is set); the
     -- chunk's own check is written here. `ids` objects go in the directory. `ring` (S2.ringNow)
     -- gives the event ring, after the directory, less its first `skip` events; without it the
-    -- frame has none.
-    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip)
+    -- frame has none. `ms`, when given, is the time section (id 4, HelloLink 2.8.0): the
+    -- client's milliseconds modulo 65536, after the others.
+    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -746,6 +758,10 @@ do
             end
             bytes[at + 2] = m - at - 2
         end
+        if ms then
+            bytes[m + 1], bytes[m + 2] = 4, 2
+            m = put(bytes, m + 2, ms, 2)
+        end
         put(bytes, 6, m - 8, 2)
         S2.fx = m
         bytes[m + 1], bytes[m + 2] = 0, 0
@@ -768,12 +784,12 @@ do
     -- newest events and its counter: the reader says the rest lost, and the fast state still goes.
     -- When even the counter alone does not fit (a full directory on a short row), the frame has no
     -- ring; the next frame that has one says what came in between.
-    function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit)
+    function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
         local skip = 0
-        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip)
+        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
         while fit and len > fit and ring do
             if skip < #ring then skip = skip + 1 else ring = nil end
-            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip)
+            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
         end
         return len
     end
@@ -796,6 +812,8 @@ do
     function S2.refreshBin(o, now, check, limit, deflate)
         local ok, len, keyLen = pcall(o.bin, binBuf, keyBuf)
         local old, bytes = o.obj
+        -- the object format: 2, deflated 3; an object with a later shape revision names its own (24: 4, 5)
+        local plain = o.binFormat or 2
         if ok and type(len) == "number" then
             -- a writer that gives a key (the bags' and the gear's: the bytes without the ammunition's
             -- count, #44): no new version while the key is the newest version's
@@ -805,7 +823,7 @@ do
             if type(keyLen) == "number" then
                 local k = o.keyRaw
                 local rawLen = o.rawLen or 0
-                local suits = old and (old[1] == 2 and rawLen + 3 <= limit or old[1] == 3 and rawLen + 3 > limit)
+                local suits = old and (old[1] == plain and rawLen + 3 <= limit or old[1] == plain + 1 and rawLen + 3 > limit)
                 if suits and k and o.keyLen == keyLen then
                     local same = true
                     for i = 1, keyLen do
@@ -822,7 +840,7 @@ do
             -- (plain while it fits, deflated while it does not): nothing to build, no table
             local raw = o.raw
             local fits = len + 3 <= limit
-            if not keyChanged and old and (old[1] == 2 and fits or old[1] == 3 and not fits) and raw and o.rawLen == len then
+            if not keyChanged and old and (old[1] == plain and fits or old[1] == plain + 1 and not fits) and raw and o.rawLen == len then
                 local same = true
                 for i = 1, len do
                     if raw[i] ~= binBuf[i] then same = false break end
@@ -835,10 +853,10 @@ do
             -- deflated when it is too large for one version
             local z = len + 3 > limit and deflated(len, deflate)
             if z then
-                bytes = { 3 }
+                bytes = { plain + 1 }
                 for i = 1, #z do bytes[i + 1] = z:byte(i) end
             else
-                bytes = { 2 }
+                bytes = { plain }
                 for i = 1, len do bytes[i + 1] = binBuf[i] end
             end
         else
@@ -1213,6 +1231,10 @@ local function sample()
     -- on a flight path (4096, HelloLink 2.1.0): IsFlying is false there; a reader holds its planner
     -- for the whole ride by it
     flags = flagIfAny(flags, 4096, "UnitOnTaxi", "player")
+    -- falling (16384, HelloLink 2.8.0): a jump, a fall, a knockback. Only a readable true sets it:
+    -- missing, failing or secret, the bit is 0 and the group stays known (#372)
+    local okFall, falling = read("IsFalling")
+    if flags and okFall and falling then flags = flags + 16384 end
     -- A chat input is open (8192): the client's active chat edit box, or nil. Seen 15 Nov 2026:
     -- the box's IsShown and IsVisible stay true when it is closed; only the active window tells.
     -- Missing or failing, the whole group is unknown, not false: a program that types into the
@@ -3264,7 +3286,7 @@ local function drawFrame(now)
     local state = sample()
     S2.noteRing(state, now)
     local n = S2.frame3(body, session, db.dwell, (seq + 1) % 65536, state, sending, objects, S2.IDS,
-        S2.ringNow(now), floor(capacity * S2.bits() / 8))
+        S2.ringNow(now), floor(capacity * S2.bits() / 8), floor(now * 1000) % 65536)
     if unchanged(n) then return end                   -- nothing changed: the same seq stays up
     seq = (seq + 1) % 65536
     return S2.show(n)
@@ -3710,7 +3732,7 @@ local function start()
         [22] = { text = ahText, every = 2, gap = 2, dirty = true },
         [23] = { text = petText, every = 1, dirty = true },
         -- objects 24 to 27 (docs/specs/213.md, section 7)
-        [24] = { bin = function(b) return ns.Strip2.unitsBin(b) end, every = 0.5, dirty = true },
+        [24] = { bin = function(b) return ns.Strip2.unitsBin(b) end, binFormat = 4, every = 0.5, dirty = true },
         [25] = { text = function() return ns.Strip2.namesText() end, every = 5, dirty = true },
         [26] = { bin = function(b) return ns.Strip2.aurasBin(b) end, every = 1, dirty = true },
         [27] = { bin = function(b) return ns.Strip2.cooldownsBin(b) end, every = 1, dirty = true },

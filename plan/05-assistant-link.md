@@ -1579,3 +1579,18 @@ Read `HelloLinkDB.probe`, `eventsAtLogout` and `eventsSessions` after one play w
       units. In the `combat` runs, `SENT` gave the target's name (`nil` in one of the two
       runs), the cast's GUID and the spell id, and `UseAction` gave the slot, `nil`, the mouse button and a fourth
       value (`true` or `false`; its meaning is not known). No hook was `absent` or `refused`.
+
+## 30. g, the pet's threat, the falling flag and the time section (HelloLink 2.8.0, #372): the game check
+
+With the reader of #372 installed first, then HelloLink 2.8.0. Nobody drives the client for it:
+read a `--record` file and `/state` of a play with a fight, a jump and the pet out.
+
+- [ ] Object 24 comes as format 4 (5 in a raid), and each nameplate unit has 11 values: `g` a
+      number, and the pet's threat a number or null.
+- [ ] Two creatures of one kind in one fight have different `g`, and `replay --pulls` of that record
+      gives the pull `gclash = false`.
+- [ ] The pet's threat on a nameplate unit is a number at least once while the pet holds it, or
+      a note says what the client gave instead.
+- [ ] The state flags have 16384 in the frames of a jump (`IsFalling`), and not while standing.
+- [ ] `fast.time.ms` is in every frame and moves by about the dwell between frames; a note says
+      whether `GetTime()` matches the Mac's uptime clock.
