@@ -50,8 +50,9 @@ function UnitFactionGroup() return "Alliance", "Alliance" end
 local npcGuid = "Creature-0-18712-1-11274290-8719-2B7A5CD096"
 function UnitGUID(u) return u == "npc" and npcGuid or nil end
 
--- The replicate list: { itemID, count, buyout }. A secret value is a table the test marks.
-local SECRET = {}
+-- The replicate list: { itemID, count, buyout }. A secret value is a number the mock marks, so a
+-- missing secret check would count it as a real one.
+local SECRET = 777
 _G.issecretvalue = function(v) return v == SECRET end
 local listings, asks = {}, 0
 C_AuctionHouse = {
@@ -93,12 +94,6 @@ advance(3)
 check("one request after the browse went quiet", asks == 1)
 local asked = HelloForeverDB.auctionAsked
 check("the request time is saved", asked == server - 1 or asked == server - 2 or asked == server)
-local kept = listings
-listings = {}
-fire("REPLICATE_ITEM_LIST_UPDATE")
-advance(1)
-check("an update with an empty list saves nothing and waits", HelloForeverDB.auction == nil)
-listings = kept
 fire("REPLICATE_ITEM_LIST_UPDATE")
 advance(1)
 local a = HelloForeverDB.auction
@@ -154,6 +149,18 @@ check("4500 listings read whole", b ~= a and b.done == true and b.listings == 45
 local units = 0
 for _, s in pairs(b.items) do units = units + tonumber(s:match("^(%d+),")) end
 check("every unit counted once", units == 4500)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- 6. A house with no listings: a complete scan with no items.
+advance(1000)
+listings = {}
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local e = HelloForeverDB.auction
+check("an empty list is a complete scan with no items", asks == 4 and e ~= b and e.done == true
+  and e.listings == 0 and next(e.items) == nil)
 
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

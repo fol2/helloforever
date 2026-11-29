@@ -2091,7 +2091,7 @@ ns.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", browsed)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
     if not (ah and ah.asked) or ah.reading then return end
     local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
-    if type(n) ~= "number" or n <= 0 then return end  -- no list yet: wait for the next update
+    if type(n) ~= "number" then return end
     ah.reading = true
     readDepth(ah, 0, n, { items = {}, skipped = 0, bidOnly = 0 })
 end)
