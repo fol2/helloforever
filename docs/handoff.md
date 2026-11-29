@@ -78,7 +78,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   3. Send them to the simulator session (JevCompanion-Sim).
 
   They decide `--plates` v2: range bands, screen position, camera.
-- **#377**: done. Frames of the game's window on demand, installed on 29 Nov 2026 (reader `7adf482`); in the game 60 s at 3 fps gave 174 frames with the strip unchanged. Walker has the routes (`docs/STRIP.md`, section 10). The accepted limits are #385.
+- **#377**: done. Frames of the game's window on demand, installed on 29 Nov 2026 (reader `7adf482`); in the game 60 s at 3 fps gave 174 frames; the strip's `state` events were 514 in the minute before and 513 during. Walker has the routes (`docs/STRIP.md`, section 10). The accepted limits are #385.
 - **The simulator's plates corpus**: on the MacBook Pro. Refresh it by replaying every record into an empty folder and replacing the copy, because appending duplicates lines.
 - **Dropped**: a live stream from the combat log. The client wrote the log only every ~300 s (the lead's measurement of 29 Nov 2026, 04:26 to 05:31, not recorded elsewhere in this repository).
 - **Owner questions still open** (asked in chat, not yet in `docs/owner-decisions.md`): zstd for closed combat logs; the auction rule for the level 1 test character.
