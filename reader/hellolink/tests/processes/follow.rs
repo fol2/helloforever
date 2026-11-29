@@ -1483,7 +1483,7 @@ fn told_lines(
     display: i64,
     streams: usize,
     frames: usize,
-    mut at: impl FnMut(usize, usize) + 'static,
+    at: impl FnMut(usize, usize) + 'static,
 ) -> Vec<Vec<String>> {
     let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
     let mut w = world(&clock, &out, &err);
