@@ -153,6 +153,55 @@ _G.GetBindingKey = function(action)
     if action == "ACTIONBUTTON1" then return "1", "SHIFT-1" end
     if action == "MULTIACTIONBAR1BUTTON1" then return "F1" end
 end
+-- 2.9.0 (#375): range, the nameplate's frame and the camera; each answer is a value, nil, <secret>,
+-- absent (the globals IsItemInRange and GetPlayerFacing) or refused (a call that raises)
+local hostile = { nameplate3 = true }
+_G.UnitCanAttack = function(_, u)
+    if u == "nameplate4" then return SECRET end
+    return hostile[u] == true
+end
+_G.CheckInteractDistance = function(_, i)
+    if i == 1 then return true elseif i == 2 then return false elseif i == 3 then return SECRET
+    elseif i == 4 then return nil end
+    error("protected")
+end
+_G.C_Spell.GetSpellInfo = function(id)
+    if id == 75 then return { name = "Auto Shot", minRange = 8, maxRange = 35 } end
+    if id == 2974 then return { name = "Wing Clip", minRange = 0, maxRange = 5 } end
+    if id == 19503 then return SECRET end
+    if id == 1978 then error("no info") end
+    return nil
+end
+_G.C_Spell.IsSpellInRange = function(id)
+    if id == 75 then return 1 elseif id == 2974 then return 0 elseif id == 3044 then return SECRET
+    elseif id == 1978 then return nil end
+    error("protected")
+end
+local spellNames = {}
+_G.IsSpellInRange = function(name) spellNames[#spellNames + 1] = name; return name == "Auto Shot" and 1 or nil end
+_G.C_Item.IsItemInRange = function(id)
+    if id == 8149 or id == 8348 then return true elseif id == 17626 then return false elseif id == 10645 then return SECRET
+    elseif id == 835 then return nil end
+    error("protected")
+end
+_G.C_NamePlate = { GetNamePlateForUnit = function(u)
+    if u == "nameplate3" then
+        return { GetCenter = function() return 512.5, 300 end, GetEffectiveScale = function() error("forbidden") end }
+    end
+    if u == "nameplate5" then return SECRET end
+    if u == "nameplate6" then return {} end
+    if u == "nameplate7" then error("forbidden") end
+    return nil
+end }
+_G.UIParent = { GetWidth = function() return 1920 end, GetHeight = function() return SECRET end,
+    GetEffectiveScale = function() error("refused") end }
+_G.GetCameraZoom = function() return 15.5 end
+_G.GetCVar = function(name)
+    if name == "cameraDistanceMaxZoomFactor" then return "2.6" end
+    if name == "cameraPivot" then return SECRET end
+    if name == "test_cameraDynamicPitch" then error("no cvar") end
+    return nil
+end
 local ns = {}
 assert(loadfile("HelloLink/Probe.lua"))("HelloLink", ns)
 check(type(ns.ProbeApi) == "function", "the probe is exported")
@@ -163,7 +212,7 @@ local db = _G.HelloLinkDB
 check(type(db) == "table" and #db.probe == 1 and db.probe[1].why == "login" and db.probe[1].at == 1794516378,
     "a login run is kept, with its time")
 local r = db.probe[1].results
-check(#r == 51, "fifty-one probes answer (2.5.1: professions), got " .. #r)
+check(#r == 53, "fifty-three probes answer (2.9.0: range, camera), got " .. #r)
 local function line(name, rs)
     for _, l in ipairs(rs or r) do if l:sub(1, #name) == name then return l end end
     return ""
@@ -218,6 +267,27 @@ check(ab:find("C_ActionBar.HasAction used in slots 1-120: 4 | 2: C_ActionBar.Get
     .. "C_ActionBar.GetActionCooldown=(<secret>)", 1, true) and ab:find("C_ActionBar.GetActionUseCount=(7)", 1, true) and ab:find("| 7: ", 1, true) and not ab:find("| 9: ", 1, true),
     "the native action bar: four used, the first three read, a secret cooldown named: " .. ab)
 check(line("nameplates"):find("units n=1 | nameplate3 UnitExists=(true)", 1, true) ~= nil, "the first nameplate is read as a unit: " .. line("nameplates"))
+-- 2.9.0 (#375): each hostile nameplate's range answers and its frame; a raising call is refused, the run goes on
+local rg = line("range")
+check(rg:find("hostile n=1, secret or failed n=0, asked 1 (at most 5) | nameplate3: interact CheckInteractDistance=(true) "
+    .. "CheckInteractDistance=(false) CheckInteractDistance=(<secret>) CheckInteractDistance=(nil) CheckInteractDistance=refused ", 1, true) ~= nil
+    and rg:find("; spell 75 range 8-35 C_Spell.IsSpellInRange=(1) IsSpellInRange=(1); spell 3044 range nil C_Spell.IsSpellInRange=(<secret>) "
+    .. "IsSpellInRange=no name; spell 1978 range refused ", 1, true) ~= nil
+    and rg:find("C_Spell.IsSpellInRange=(nil) IsSpellInRange=no name; spell 2974 range 0-5 C_Spell.IsSpellInRange=(0) IsSpellInRange=(nil); "
+    .. "spell 19503 range <secret> C_Spell.IsSpellInRange=refused ", 1, true) ~= nil
+    and rg:find("; item 8149 C_Item.IsItemInRange=(true) IsItemInRange=(\"absent\"); item 17626 C_Item.IsItemInRange=(false) ", 1, true) ~= nil
+    and rg:find("; item 10645 C_Item.IsItemInRange=(<secret>) ", 1, true) ~= nil and rg:find("; item 835 C_Item.IsItemInRange=(nil) ", 1, true) ~= nil
+    and rg:find("; item 18904 C_Item.IsItemInRange=refused ", 1, true) ~= nil and rg:find("; item 8348 C_Item.IsItemInRange=(true) ", 1, true) ~= nil
+    and rg:find("; plate GetNamePlateForUnit=<frame> GetCenter=(512.5, 300) GetEffectiveScale=refused ", 1, true) ~= nil
+    and rg:find("forbidden", 1, true) ~= nil and not rg:find("ERROR", 1, true),
+    "2.9.0: a hostile plate's range, spell, item and frame answers, each alone: " .. rg)
+check(#spellNames == 2 and spellNames[1] == "Auto Shot" and spellNames[2] == "Wing Clip",
+    "2.9.0: the global IsSpellInRange is given a spell's name, never an id: " .. table.concat(spellNames, ","))
+local cam = line("camera")
+check(cam:find("UIParent GetWidth=(1920) GetHeight=(<secret>) GetEffectiveScale=refused ", 1, true) ~= nil
+    and cam:find(' | GetCameraZoom=(15.5) GetCVar=("2.6") GetCVar=(nil) GetCVar=refused ', 1, true) ~= nil
+    and cam:find("no cvar GetCVar=(<secret>) GetPlayerFacing=(\"absent\")", 1, true) ~= nil,
+    "2.9.0: the camera line: UIParent's size and scale, the zoom, the cvars and the facing: " .. cam)
 check(line("cooldowns"):find('| 75: C_Spell.GetSpellCooldown=({', 1, true) ~= nil and line("cooldowns"):find('| 1130: ', 1, true) ~= nil
     and line("hunter") ~= "" and line("addon cost") ~= "",
     "the cooldown, hunter and cost lines answer")
@@ -230,6 +300,23 @@ check(#bnPassed == 1 and line("account", db.probe[1].results):find(
     "the account line names a secret GUID and passes it to no call: " .. line("account", db.probe[1].results))
 guidSecret = false
 table.remove(db.probe, 1)
+do  -- at most 5 hostile plates are asked; a friendly or secret one is not; a plate frame that is nil, secret, bare or refused
+    local realExists = _G.UnitExists
+    _G.UnitExists = function(u) return realExists(u) or u:match("^nameplate[1-8]$") ~= nil end
+    for _, u in ipairs({ "nameplate1", "nameplate5", "nameplate6", "nameplate7", "nameplate8" }) do hostile[u] = true end
+    ns.ProbeApi("command")
+    local rl = line("range", db.probe[1].results)
+    _G.UnitExists = realExists
+    for _, u in ipairs({ "nameplate1", "nameplate5", "nameplate6", "nameplate7", "nameplate8" }) do hostile[u] = nil end
+    table.remove(db.probe, 1)
+    check(rl:find("hostile n=6, secret or failed n=1, asked 5 (at most 5) | nameplate1: ", 1, true) ~= nil
+        and not rl:find("nameplate2:", 1, true) and not rl:find("nameplate4:", 1, true) and not rl:find("nameplate8:", 1, true)
+        and rl:find("plate GetNamePlateForUnit=(nil) | nameplate3: ", 1, true) ~= nil
+        and rl:find("plate GetNamePlateForUnit=(<secret>) | nameplate6: ", 1, true) ~= nil
+        and rl:find('plate GetNamePlateForUnit=<frame> GetCenter=("absent") GetEffectiveScale=("absent") | nameplate7: ', 1, true) ~= nil
+        and rl:find("plate GetNamePlateForUnit=refused ", 1, true) ~= nil,
+        "2.9.0: the first 5 hostile plates are asked, the line says so: " .. rl)
+end
 -- review of #278: odd answers (a table for the tag, a value that fails to format, an error whose
 -- text holds the tag) give a type or the fixed word ERROR, never the tag, and the next call goes on
 do
@@ -347,7 +434,7 @@ end
 local updates = memoryUpdates
 check(updates > 0, "a login or command run updates the addons' memory")
 -- 0.8.3: no `addon cost` in these runs: UpdateAddOnMemoryUsage took 55 to 78 ms in the game (20 Nov 2026)
-local function f2run(why) return db.probe[1].why == why and #db.probe[1].results == 22 and line("unit target", db.probe[1].results) ~= ""
+local function f2run(why) return db.probe[1].why == why and #db.probe[1].results == 24 and line("unit target", db.probe[1].results) ~= ""
     and line("addon cost", db.probe[1].results) == "" and memoryUpdates == updates
     and line("taxi", db.probe[1].results) == "" end
 -- the events counted for format 3 (#232, part D): counted only, no run; an event this client lacks
@@ -469,9 +556,9 @@ local realPairs = pairs
 pairs = function(t) if getmetatable(t) and getmetatable(t).__pairs then error("cannot format") end return realPairs(t) end
 ns.ProbeApi("command")
 pairs = realPairs
-check(db.probe[1].why == "command" and db.probe[1].level == "ERROR" and #db.probe[1].results == 51,
+check(db.probe[1].why == "command" and db.probe[1].level == "ERROR" and #db.probe[1].results == 53,
     "a metadata value that cannot be formatted is ERROR, and the run is kept")
 for _ = 1, 10 do ns.ProbeApi("command") end
-check(#db.probe == 8 and db.probe[1].why == "command" and #db.probe[1].results == 51, "the last 8 runs are kept, newest first")
+check(#db.probe == 8 and db.probe[1].why == "command" and #db.probe[1].results == 53, "the last 8 runs are kept, newest first")
 print(("== %d checks, %d failed"):format(checks, fails))
 os.exit(fails == 0 and 0 or 1)
