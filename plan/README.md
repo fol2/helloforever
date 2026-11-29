@@ -41,7 +41,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     backed up in `dist/`, the HelloForever folder was replaced whole (each file equal to the repository by `cmp`;
     the `.toc` now 0.21.0), and `hellolink install` put HelloLink 2.8.0 and 200 slots in the AddOns (`diff -rq`
     against the repository: no difference). After the owner's login, at 04:26:54, `/state` showed `fast.time.ms`
-    in each frame and object 24 in format 4, a unit with its 11 values (`g` present, the pet's threat `null`).
+    (two reads 20 s apart, each with a new value) and object 24 in format 4, a unit with its 11 values (`g` present, the pet's threat `null`).
     Still to see: `plan/05` section 30 (a fight, a jump, the pet out).
   - The reader of main 3e9121c (#362: a record of each pull, `--pulls DIR`; #364: replay timing), HelloForever 0.20.1 and
     HelloLink 2.7.0 (#360: the probe asks what a per-pull record needs): on 28 Nov 2026 the game closed at 14:43
