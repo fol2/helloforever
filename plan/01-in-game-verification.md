@@ -144,3 +144,16 @@ With 0.20.0 installed (the account held `"auto"` before). Boxes 1 and 3 on the l
 **Done when.** The selftest output is recorded, every box above is ticked or has a note
 saying what the client did instead, and any event or API that turned out different has an
 issue describing it.
+
+## 11. The auction-house depth (0.21.0, #368)
+
+One visit on the companion's character, with 0.21.0 loaded and at least 15 min since the last
+request (`HelloForeverDB.auctionAsked`). Read the saved data after the companion's `/reload`.
+
+- [ ] `HelloForeverDB.auction` has `done = true`, `listings` near Auctionator's own count of the
+      list (about 30,800 on 28 Nov 2026), and `npc` the auctioneer's creature id.
+- [ ] `at` minus the time the house opened is under 240 s (the request may go out up to 150 s
+      after the open; the reply and the read must fit in the rest).
+- [ ] Auctionator's summary scan finished in the same visit: its saved `TimeOfLastBrowseScan` is
+      the visit's, and its database holds that day's prices for items seen in the export.
+- [ ] `/hello debug` or the selftest shows no Lua error from `Snapshot.lua`.
