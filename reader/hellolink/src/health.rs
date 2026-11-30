@@ -150,22 +150,21 @@ pub fn objects(events: &[(f64, Value)], end: f64, from: f64, to: f64) -> BTreeMa
 }
 
 /// One run's new frames (`frame` events) in the span: how many, the seq missed within one session
-/// (the seq is 16 bits and wraps), and the gaps over 0.5 s between new frames.
+/// (the seq is 16 bits and wraps), and the gaps over 0.5 s between new frames. The whole run is
+/// walked, so a frame before the span starts the first gap and miss; a gap is cut to the span.
 pub fn frames(events: &[(f64, Value)], from: f64, to: f64) -> Value {
     let (mut new, mut missed, mut gaps, mut largest) = (0u64, 0u64, 0u64, 0.0f64);
     let mut last: Option<(Option<u64>, u64, f64)> = None;
-    let new_frames = events
-        .iter()
-        .filter(|(t, e)| e["kind"] == "frame" && (from..=to).contains(t));
-    for (t, e) in new_frames {
+    for (t, e) in events.iter().filter(|(_, e)| e["kind"] == "frame") {
         let (session, seq) = (e["session"].as_u64(), e["seq"].as_u64().unwrap_or(0));
-        new += 1;
+        let inside = (from..=to).contains(t);
+        new += u64::from(inside);
         if let Some((ps, pseq, pt)) = last {
-            if ps == session {
+            if ps == session && inside {
                 // the next seq after pseq, modulo 2^16: none missed when it is pseq + 1
                 missed += ((seq + 65536 - pseq) % 65536).saturating_sub(1);
             }
-            let gap = t - pt;
+            let gap = t.min(to) - pt.max(from);
             if gap > 0.5 {
                 gaps += 1;
                 largest = largest.max(gap);

@@ -220,10 +220,10 @@ fn a_frame_read_again_with_other_bytes_is_no_new_frame() {
 #[test]
 fn runs_whose_unix_times_overlap_are_judged_each_on_its_own() {
     // run 1 holds the secret object 26 from 2100.1 to its last capture at 2150; run 2's clock
-    // was moved back (it starts at 2050)
+    // was moved back: it runs from 2050 to 2125, over run 1's first 25 s
     let first = run3(2100.0, &[(0.0, 0), (0.1, 1)], 50.0);
     let alone = health(&first, 2000.0, 2200.0, false).unwrap();
-    let both = format!("{first}{}", run3(2050.0, &[(0.0, 0)], 1.0));
+    let both = format!("{first}{}", run3(2050.0, &[(0.0, 0)], 75.0));
     let got = health(&both, 2000.0, 2200.0, false).unwrap();
     let longest = |v: &Value| v["objects"]["26"]["longest_stale"].as_f64();
     assert!(
@@ -246,5 +246,28 @@ fn no_rate_is_said_for_a_span_no_capture_covers() {
         got["frames"]["per_second"],
         Value::Null,
         "0 s covered: not known"
+    );
+}
+
+#[test]
+fn a_gap_that_crosses_the_span_start_is_found_on_the_whole_run_then_cut() {
+    // seq 100 at 0 and again at 1 (no new frame), 101 at 2: a gap of 2 s, 1.5 s of it in the span
+    let events = vec![frame(0.0, 7, 100), frame(2.0, 7, 101), frame(3.0, 7, 103)];
+    let f = frames(&events, 0.5, 2.5);
+    assert_eq!(f["new"], 1, "only the frame of t 2 is in the span");
+    assert_eq!(f["gaps"], 1, "the gap from t 0 to 2, cut to 0.5 to 2");
+    assert_eq!(f["largest_gap"], 1.5);
+    assert_eq!(
+        f["missed"], 0,
+        "101 follows 100; 103's miss is after the span"
+    );
+    let late = frames(&events, 2.5, 10.0);
+    assert_eq!(
+        late["missed"], 1,
+        "102 missed, found against 101 before the span"
+    );
+    assert_eq!(
+        late["gaps"], 0,
+        "0.5 s of the 1 s gap is in the span: not over 0.5 s"
     );
 }
