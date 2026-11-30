@@ -529,25 +529,25 @@ do
     -- false or nil (the client gave nil, an error or a secret, or has no such function), in the order
     -- CheckInteractDistance 3, 2, 1, 4; Auto Shot (75); the item 18904 (35 yd). In binary a Packed
     -- of six Opt(Bool): a byte of present bits (bit 0 the first), then a byte for each answer there.
-    local A = {}   -- kept: one plate's answers (#175)
+    local ANS = {}   -- kept: one plate's answers (#175)
     local function answer(v) if v == true or v == false then return v end return nil end
     local function rangeBin(b, at, r, unit, asked)
         if asked then
-            A[1] = answer(r.get("CheckInteractDistance", unit, 3))
-            A[2] = answer(r.get("CheckInteractDistance", unit, 2))
-            A[3] = answer(r.get("CheckInteractDistance", unit, 1))
-            A[4] = answer(r.get("CheckInteractDistance", unit, 4))
-            A[5] = answer(r.get("C_Spell.IsSpellInRange", 75, unit))
-            A[6] = answer(r.get("C_Item.IsItemInRange", 18904, unit))
+            ANS[1] = answer(r.get("CheckInteractDistance", unit, 3))
+            ANS[2] = answer(r.get("CheckInteractDistance", unit, 2))
+            ANS[3] = answer(r.get("CheckInteractDistance", unit, 1))
+            ANS[4] = answer(r.get("CheckInteractDistance", unit, 4))
+            ANS[5] = answer(r.get("C_Spell.IsSpellInRange", 75, unit))
+            ANS[6] = answer(r.get("C_Item.IsItemInRange", 18904, unit))
         else
-            for i = 1, 6 do A[i] = nil end
+            for i = 1, 6 do ANS[i] = nil end
         end
         local bits = 0
-        for i = 1, 6 do if A[i] ~= nil then bits = bits + 2 ^ (i - 1) end end
+        for i = 1, 6 do if ANS[i] ~= nil then bits = bits + 2 ^ (i - 1) end end
         at = at + 1
         b[at] = bits
         for i = 1, 6 do
-            if A[i] ~= nil then at = at + 1; b[at] = A[i] and 1 or 0 end
+            if ANS[i] ~= nil then at = at + 1; b[at] = ANS[i] and 1 or 0 end
         end
         return at
     end
@@ -571,8 +571,8 @@ do
             local unit = present[i]
             if unitRead(r, unit, now, byGuid) then
                 local field = UNIT_AT[unit]
-                local k = 1 + floor(field / 8)
-                b[k] = b[k] + 2 ^ (field % 8)
+                local byte = 1 + floor(field / 8)
+                b[byte] = b[byte] + 2 ^ (field % 8)
                 at = unitBin(b, at)
             end
         end

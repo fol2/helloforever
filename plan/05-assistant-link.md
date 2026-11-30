@@ -1634,3 +1634,23 @@ reader with the other flags. Still to see in the game, after the install:
 - [ ] Open an auction house: within about 1 s, `/state`'s `fast.state.flags` holds 32768.
 - [ ] Close it (the close button, or walk away): within about 1 s, 32768 is clear.
 - [ ] After a `/reload` with no auction house open, 32768 is clear.
+
+## 33. Range answers per hostile plate, `--plates` format 2 (HelloLink 0.21.0.2, #401): the game check
+
+Checked in the mock client (`tests/strip1_addon_test.lua`, `tests/strip_perf_test.lua`): the six asks go to a
+hostile creature plate only; a refused, nil, secret or absent answer is null; `seq`, `clock` and the position
+alone make no new version; object 24 is written byte for byte as `tests/vectors/objects3.json`'s 32nd object.
+After the installs (the reader first, `docs/specs/401.md` section 5), still to see in the game:
+
+- [ ] After the install: object 24 arrives as object format 6 or 7 on both Macs (`/state`), and the reader's
+      `--plates` lines say `"v": 2`.
+- [ ] Out of combat, a hostile plate in sight: its line's `band`, and which of the six checks are `null`.
+- [ ] In combat: the same.
+- [ ] A walk up to a hostile creature: each check's turns from `false` to `true` as the lines show them, with
+      the line's `seen`; ties, `null` answers and missing turns written as such. A record for the simulator, not
+      a pass or a fail.
+- [ ] The delay: `t - asked` over the play's lines, the smallest and largest, live and through `replay` of the
+      same record; the lines with `asked` `null` counted apart.
+- [ ] How often object 24 gets a new version in real play, and the squares painted a second, beside the perf
+      test's raid (`tests/strip_perf_test.lua`: 936 a second with the answers changing every 5 s, 1,233 with them
+      changing every 2 s, against the bar of 944).

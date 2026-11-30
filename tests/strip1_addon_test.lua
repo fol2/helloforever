@@ -2689,6 +2689,8 @@ do
     check("format 3: a player's plate is not asked", asks.nameplate1 == nil)
     GUID.nameplate1 = GUID.nameplate2
     -- a check that raises, answers nil, or a secret: null; an absent C_Spell.IsSpellInRange: null, no error
+    -- (interact3 raises, interact2 nil, interact1 secret, interact4 true, Auto Shot absent, the item true:
+    -- present bits 3 and 5, 0x28, then 01 01; with no Auto Shot range, autoMin and autoMax null)
     CheckInteractDistance = function(u, i)
       if i == 3 then error("refused") elseif i == 2 then return nil elseif i == 1 then return SECRET end
       return true
@@ -2696,7 +2698,7 @@ do
     C_Spell = setmetatable({ GetSpellInfo = keptSpell and keptSpell.GetSpellInfo or function() end }, { __index = function() return nil end })
     local ok, got = pcall(bin)
     check("format 3: answers refused, nil, secret or absent are null, and the build goes on (" .. tostring(got) .. ")",
-      ok and got:find("3828e2050102", 1, true) ~= nil)
+      ok and got:find("0188e2050102280101", 1, true) ~= nil and got:find("000001b406", 1, true) ~= nil)
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
     C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
       GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
@@ -3286,10 +3288,10 @@ do
     local o = seen[24]
     check(("format 3: a raid's units go as deflated binary when their binary is too large (format %s, %d bytes)")
       :format(tostring(o and o.obj and o.obj[1]), o and o.obj and #o.obj or 0),
-      o and o.obj and o.obj[1] == 5 and #o.obj <= 12 * 128)
+      o and o.obj and o.obj[1] == 7 and #o.obj <= 12 * 128)
     for _, k in ipairs(names) do _G[k] = kept[k] end
     for _ = 1, 420 do tick(1 / 60) end   -- the raid gone: binary again
-    check("format 3: with the raid gone, object 24 goes in binary again", seen[24].obj and seen[24].obj[1] == 4)
+    check("format 3: with the raid gone, object 24 goes in binary again", seen[24].obj and seen[24].obj[1] == 6)
   end
   slash("strip depth " .. tostring(wasDepth))
   C_UnitAuras = realAuras
@@ -3649,6 +3651,21 @@ do
     return last
   end
   local ev = play(120)
+  -- #401: object 24's `range` me is the position the last drawn frame sampled; a newer place the
+  -- client would give now is not it until a frame samples it (the carousel builds before drawFrame)
+  do
+    local _, x = ns.Strip2.lastPosition()
+    local realPos = C_Map.GetPlayerMapPosition
+    C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.75, 0.25 end } end
+    local _, x2 = ns.Strip2.lastPosition()
+    check(("#401: range's me is the last drawn frame's position, not the client's newer one (%s, %s)"):format(tostring(x), tostring(x2)),
+      x ~= nil and x2 == x and x ~= 49151)
+    tick(0.2)
+    local _, x3 = ns.Strip2.lastPosition()
+    check(("#401: after a frame samples the new place, range's me is it (%s)"):format(tostring(x3)), x3 == 49151)
+    C_Map.GetPlayerMapPosition = realPos
+    tick(0.2)
+  end
   local units, namesObj, auras, cds = object(ev, 24), object(ev, 25), object(ev, 26), object(ev, 27)
   -- object 25 goes by the refresh only (a round is about a minute): its text, as built now
   namesObj = ns.Strip2.namesText():gsub('"', '\\"')
