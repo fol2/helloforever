@@ -132,16 +132,20 @@ function HelloTrade_Press()
     if not open then return end
     local s, api, p = db().settings, C_AuctionHouse, pending
     if p and p.priced then
-        local live = api.GetQuoteDurationRemaining() > 0
-        if live and p.total <= p.qty * p.vendor - s.gate and p.total <= GetMoney() - s.keep then
+        local live, ok = api.GetQuoteDurationRemaining() > 0, not s.ban[p.id]
+        if live and ok and p.total <= p.qty * p.vendor - s.gate and p.total <= GetMoney() - s.keep then
             p.priced, p.confirmed, p.since = false, true, GetTime()
             api.ConfirmCommoditiesPurchase(p.id, p.qty)
             log("confirm %d x%d for %d (gain %d)", p.id, p.qty, p.total, p.qty * p.vendor - p.total)
         else
             pending = nil
             api.CancelCommoditiesPurchase()
-            log("cancel %d: price %d for %d%s", p.id, p.total, p.qty, live and "" or ", the quote expired")
+            log("cancel %d: price %d for %d%s%s", p.id, p.total, p.qty, live and "" or ", the quote expired",
+                ok and "" or ", banned")
         end
+    elseif p and p.bids and not p.bidding and s.ban[p.id] then
+        pending = nil
+        log("%d is banned: no buyout", p.id)
     elseif p and p.bids and not p.bidding then
         local b = table.remove(p.bids, 1)
         if b.buyout <= GetMoney() - s.keep then
@@ -164,7 +168,9 @@ function HelloTrade_Press()
     else
         while #candidates > 0 do
             local c = table.remove(candidates, 1)
-            if c.cost <= GetMoney() - s.keep then
+            if s.ban[c.id] then
+                log("%d is banned: skipped", c.id)
+            elseif c.cost <= GetMoney() - s.keep then
                 pending = { id = c.id, qty = c.qty, vendor = c.vendor, gear = c.gear, since = GetTime() }
                 if c.gear then
                     pending.key = api.MakeItemKey(c.id)
@@ -176,8 +182,9 @@ function HelloTrade_Press()
                     log("start %d x%d (listed %d)", c.id, c.qty, c.cost)
                 end
                 return
+            else
+                log("skip %d: cost %d, the purse keeps %d", c.id, c.cost, s.keep)
             end
-            log("skip %d: cost %d, the purse keeps %d", c.id, c.cost, s.keep)
         end
         log("no candidate")
     end
@@ -215,7 +222,7 @@ f:SetScript("OnEvent", function(_, e, a1, a2)
     elseif not p then
         return
     elseif p.gear then
-        if e == "ITEM_SEARCH_RESULTS_UPDATED" and not p.bids and sameKey(a1, p.key) then
+        if e == "ITEM_SEARCH_RESULTS_UPDATED" and not p.bids and sameKey(a1, p.key) and GetTime() - p.since < WAIT then
             takeResults(p, a1)
         elseif e == "AUCTION_HOUSE_PURCHASE_COMPLETED" and p.bidding and a1 == p.bidding then
             bidDone(p, "bought")
@@ -224,10 +231,11 @@ f:SetScript("OnEvent", function(_, e, a1, a2)
         end
     elseif e == "COMMODITY_PRICE_UPDATED" then
         if not p.confirmed and type(a2) == "number" and GetTime() - p.since < WAIT then
-            p.priced, p.total = true, a2
+            -- a second price never lowers the first: the buy is judged on the higher one
+            p.priced, p.total = true, math.max(p.total or 0, a2)
             log("priced %d: unit %s total %d", p.id, tostring(a1), a2)
         end
-    elseif e == "COMMODITY_PURCHASE_SUCCEEDED" then
+    elseif e == "COMMODITY_PURCHASE_SUCCEEDED" and p.confirmed then  -- a buy only after the confirm
         log("bought %d x%d", p.id, p.qty)
         pending = nil
     elseif e == "COMMODITY_PURCHASE_FAILED" or e == "COMMODITY_PRICE_UNAVAILABLE" then
