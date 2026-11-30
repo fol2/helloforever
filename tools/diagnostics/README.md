@@ -6,6 +6,7 @@ Tools that found the causes of the reader's faults on 29 Nov 2026 (#390, #392, #
 
 - **Never run a second reader** beside the live one (`LESSONS.md`). The capture tools here take one short frame; tell the session that holds the reader (the companion's app session) before you use them on a live machine, and never loop them.
 - **No heavy build or test on a machine whose reader is live** (`LESSONS.md`; `docs/code-standards.md`, rule 9). `mbp-suite.sh` refuses when a reader runs on the MacBook Pro.
+- **A tool's verdict needs its positive evidence** (the redesign of #397, after two review rounds): success, RED, "no order" or a row read is stated only when the output shows it; every other outcome is "no verdict" with a non-zero exit and the evidence shown. Write new tools the same way.
 - **A cause goes into a document only with evidence** (`docs/code-standards.md`, rule 10). These tools give the evidence; until it is there, write "not known" and what was seen.
 - Frames and screenshots show the character and other players: keep them in the session's scratchpad or an ignored folder, never in the repository, and delete them after. **The reader's play records are the owner's data and are kept** (`docs/owner-decisions.md`, 2026-11-23): read them in place or from a copy, never change or delete an original; a copy in the scratchpad is yours to delete.
 - No code here presses a key or clicks in the game. The scripts that type into the game over `agent-desktop` stay outside the repository (see "Outside the repository").
@@ -23,7 +24,7 @@ Tools that found the causes of the reader's faults on 29 Nov 2026 (#390, #392, #
 | `game-windows.swift` | The game's windows as the window server sees them (number, layer, on screen, bounds in points). `swift game-windows.swift` | #390: the game as a 201 x 161 Stage Manager thumbnail |
 | `twostream.swift` | Measures the strip stream with and without a second whole-window stream in one process. Build with `swiftc`; run with no reader and no capture running. | #377 step 1: the frames order costs the strip nothing |
 | `frames-check.sh DIR` | The strip's state events a minute before and during a one-minute frames order (an absolute, empty folder; refuses while another order runs). | #377's game check |
-| `mutate.sh FILE SUB LABEL ARGS` | One mutation: a perl substitution, a cargo test filter, RED (with the failing assertion), GREEN or DID NOT BUILD by cargo's exit status, the file restored from its copy also on Ctrl-C. | Every fix's red run (`docs/code-standards.md`, rule 7) |
+| `mutate.sh FILE SUB LABEL ARGS` | One mutation: a perl substitution, a cargo test filter, RED (cargo failed with `test result: FAILED` and a `panicked at`), GREEN (exit 0 with `test result: ok`), DID NOT BUILD, or NO VERDICT for anything else; the file restored from its copy also on Ctrl-C. | Every fix's red run (`docs/code-standards.md`, rule 7) |
 | `mbp-suite.sh BRANCH [COMMAND]` | The suite (or a command) in a fresh clone on the MacBook Pro, the clone deleted after. Refuses while a reader runs there, and stops when ssh or the copy fails. | When the mini cannot build |
 
 ## How to build and run the Rust tools

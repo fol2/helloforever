@@ -20,3 +20,4 @@ scp -q "$bundle" macbookpro:/tmp/hf-ci.bundle || { echo "the bundle was not copi
 rm -f "$bundle"
 # one clone and one shared target (/tmp/hf-target, incremental); /tmp/hf-bin holds lua5.1 -> luajit
 ssh macbookpro "export PATH=/tmp/hf-bin:\$HOME/.cargo/bin:/opt/homebrew/bin:\$PATH RUSTUP_TOOLCHAIN=1.98.1; rm -rf /tmp/hf-ci; git clone -q -b $branch /tmp/hf-ci.bundle /tmp/hf-ci && cd /tmp/hf-ci && ln -s /tmp/hf-target reader/target && { $command; }; s=\$?; cd /; rm -rf /tmp/hf-ci /tmp/hf-ci.bundle; exit \$s"
+s=$?; echo "the command on the MacBook Pro exited $s"; exit $s

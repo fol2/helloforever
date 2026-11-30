@@ -22,5 +22,8 @@ bound "$tool" --window Wow stream 0 "$1" "$2" "$3" "$4" 2 1 > "$raw" || {
   echo "no frame in 10 s (the capture may be refused under load: try again later)" >&2; rm -f "$raw"; exit 2; }
 perl "$here/hlc2bmp.pl" < "$raw" > "$out" || { rm -f "$raw"; exit 2; }
 rm -f "$raw"
-"$reader" rows "$out" | grep -oE '"(row|square|why|seq|depth)": [^,]*' | tr '\n' ' '; echo
+read=$("$reader" rows "$out") || { echo "hellolink rows failed" >&2; exit 2; }
+echo "$read" | grep -oE '"(row|square|why|seq|depth)": [^,]*' | tr '\n' ' '; echo
 echo "frame: $out (delete it after: it shows the game)"
+# a verdict needs its evidence: a row read
+echo "$read" | grep -q '"row": true' || { echo "no row in the frame" >&2; exit 3; }
