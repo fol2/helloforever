@@ -79,7 +79,15 @@ impl Plates {
                         // ponytail: a sweep when the map grows past 4 × 30 minutes at 10 a second
                         self.observed.retain(|_, t| at - *t <= KEEP);
                     }
-                    self.observed.entry((seq, clock)).or_insert(at);
+                    // the first observation of the pair, unless that one is past KEEP: then this one
+                    self.observed
+                        .entry((seq, clock))
+                        .and_modify(|t| {
+                            if at - *t > KEEP {
+                                *t = at
+                            }
+                        })
+                        .or_insert(at);
                 }
                 let p = &fast["position"];
                 self.me = if p.is_object() {

@@ -471,36 +471,84 @@ fn two_plates_alike_but_for_their_answers_give_one_line_in_either_order() {
         .take(&plates3(json!([a, b]), range.clone()), 10.0)
         .unwrap();
     assert_eq!(
+        first["plates"],
+        json!([
+            [
+                7,
+                1999,
+                12,
+                "normal",
+                6,
+                [false, false, false, false, false, false]
+            ],
+            [
+                7,
+                1999,
+                12,
+                "normal",
+                6,
+                [true, true, true, true, true, true]
+            ]
+        ]),
+        "both plates, each with its own answers, in one order"
+    );
+    assert_eq!(
         p.take(&plates3(json!([b, a]), range), 10.5),
         None,
         "{first}"
     );
 }
 
-/// `replay --plates` on a record whose frames carry object 24 in object format 7 (revision 3,
-/// deflated), built from the strip's packers and the format crate's encoder (held to the
-/// hand-written vectors): `asked` is the replay's time of the build's frame.
 #[test]
-fn the_replay_command_reads_format_7_and_gives_asked() {
+fn an_expired_observation_gives_way_to_a_new_one_of_the_same_pair() {
+    let mut p = Plates::new();
+    p.take(&frame_state(10, 500), 0.0);
+    // the same (seq, clock) again, past the 1900 s an observation is kept: this one counts
+    p.take(&frame_state(10, 500), 2000.0);
+    let line = p
+        .take(
+            &plates3(
+                json!([unit3("C:1999:7", 7, json!(ANSWERS))]),
+                json!([null, null, null, 10, 500, null]),
+            ),
+            2000.5,
+        )
+        .unwrap();
+    assert_eq!(line["asked"], 2000.0);
+}
+
+/// The `--plates` lines of `hellolink replay` on a record of format-3 frames, a frame each 0.1 s
+/// from `started`, whose chunks carry object 24 of `units` in shape revision `rev`, as object
+/// format `format` (deflated when it is odd). Frame `i` has seq `i + 1` and the clock of its
+/// second. Gives the lines and the time from the first frame to the last.
+fn replay_plates(
+    name: &str,
+    units: &Value,
+    rev: u8,
+    format: u8,
+    started: f64,
+) -> (Vec<Value>, f64) {
     use hellolink::strip1::{check, chunks_of};
     use hellolink_format::three::{self, Chunk, DIRECTORY, FAST};
     let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let (path, dir) = (tmp.join("plates3-record.jsonl"), tmp.join("plates3-out"));
+    let (path, dir) = (
+        tmp.join(format!("{name}-record.jsonl")),
+        tmp.join(format!("{name}-out")),
+    );
     let _ = std::fs::remove_dir_all(&dir);
-    let started = 1795189523.0;
-    let clock = |t: f64| (started + t) as i64 % 65536;
-    // the build's frame is the first (seq 1, t 0)
-    let units = json!({"nameplates": [unit3("C:1999:4660", 4660, json!(ANSWERS))],
-        "range": [8.0, 35.0, 41.0, 1, clock(0.0), [1429, 30000, 40000]]});
     let mut payload = vec![];
     hellolink_format::encode(
-        &hellolink_format::objects::shape_rev(24, 3).unwrap(),
-        &units,
+        &hellolink_format::objects::shape_rev(24, rev).unwrap(),
+        units,
         &mut payload,
     )
     .unwrap();
-    let mut obj = vec![7u8];
-    obj.extend(miniz_oxide::deflate::compress_to_vec(&payload, 9));
+    let mut obj = vec![format];
+    if format % 2 == 1 {
+        obj.extend(miniz_oxide::deflate::compress_to_vec(&payload, 9));
+    } else {
+        obj.extend(payload);
+    }
     let sum = check(&obj);
     obj.extend(sum);
     let parts = chunks_of(&obj, 20);
@@ -510,7 +558,7 @@ fn the_replay_command_reads_format_7_and_gives_asked() {
         // a format-3 frame: its fast section with group 1 (the clock) known
         let mut fast = [0u8; 67];
         fast[0] = 0x80;
-        fast[3..5].copy_from_slice(&(clock(t) as u16).to_be_bytes());
+        fast[3..5].copy_from_slice(&(((started + t) as i64 % 65536) as u16).to_be_bytes());
         let chunk = Chunk {
             oid: 24,
             version: 1,
@@ -541,25 +589,76 @@ fn the_replay_command_reads_format_7_and_gives_asked() {
         30.0,
     );
     assert!(status.success());
-    let last = started + (parts.len() - 1) as f64 / 10.0;
-    let text = std::fs::read_to_string(file_for(&dir, last)).expect("the plates file");
-    let got: Vec<Value> = text
+    let span = (parts.len() - 1) as f64 / 10.0;
+    let text = std::fs::read_to_string(file_for(&dir, started + span)).expect("the plates file");
+    let got = text
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(got.len(), 1, "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+    (got, span)
+}
+
+/// `replay --plates` reads object format 7 (revision 3, deflated): `asked` is the replay's time
+/// of the build's frame (the first, seq 1), so `t - asked` is the time to the object's last chunk.
+#[test]
+fn the_replay_command_reads_format_7_and_gives_asked() {
+    let started = 1795189523.0;
+    let clock = started as i64 % 65536;
+    let units = json!({"nameplates": [unit3("C:1999:4660", 4660, json!(ANSWERS))],
+        "range": [8.0, 35.0, 41.0, 1, clock, [1429, 30000, 40000]]});
+    let (got, span) = replay_plates("plates3", &units, 3, 7, started);
+    assert_eq!(got.len(), 1, "{got:?}");
     let (t, asked) = (
         got[0]["t"].as_f64().unwrap(),
         got[0]["asked"].as_f64().unwrap(),
     );
     assert!(
-        asked <= t && t - asked >= (parts.len() - 1) as f64 / 10.0 - 0.011,
-        "asked {asked}, t {t}"
+        (t - asked - span).abs() <= 0.011,
+        "asked {asked}, t {t}: the build's frame is {span} s before the last chunk"
     );
     assert_eq!(
         got[0]["plates"],
         json!([[4660, 1999, 12, "normal", 6, ANSWERS]])
     );
     assert_eq!(got[0]["seen"], json!([1429, 30000, 40000]));
-    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Through `replay` too: `asked` is null when the build's frame is not in the record, or when a
+/// frame of its seq has another clock (a wrapped seq).
+#[test]
+fn the_replay_command_gives_no_asked_for_a_frame_it_did_not_observe() {
+    let started = 1795189523.0;
+    let clock = started as i64 % 65536;
+    for (name, seq, c) in [
+        ("plates3-missed", 999, clock),
+        ("plates3-wrapped", 1, (clock + 7) % 65536),
+    ] {
+        let units = json!({"nameplates": [unit3("C:1999:4660", 4660, json!(ANSWERS))],
+            "range": [8.0, 35.0, 41.0, seq, c, [1429, 30000, 40000]]});
+        let (got, _) = replay_plates(name, &units, 3, 6, started);
+        assert_eq!(got.len(), 1, "{name}: {got:?}");
+        assert_eq!(got[0]["asked"], Value::Null, "{name}");
+        assert_eq!(got[0]["plates"][0][5], json!(ANSWERS), "{name}");
+    }
+}
+
+/// An addon before #401: object 24 in object format 5 (revision 2, deflated) gives a line of
+/// format 2 with `bands`, `band`, `seen` and `asked` null.
+#[test]
+fn the_replay_command_gives_nulls_for_revision_2() {
+    let units = json!({"nameplates": [unit("C:1999:4660", 12, "normal", 6, json!(4660))]});
+    let (got, _) = replay_plates("plates2", &units, 2, 5, 1795189523.0);
+    assert_eq!(got.len(), 1, "{got:?}");
+    let l = &got[0];
+    assert_eq!(
+        (&l["v"], &l["bands"], &l["seen"], &l["asked"], &l["plates"]),
+        (
+            &json!(2),
+            &Value::Null,
+            &Value::Null,
+            &Value::Null,
+            &json!([[4660, 1999, 12, "normal", 6, null]])
+        )
+    );
 }
