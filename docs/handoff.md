@@ -39,7 +39,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - HelloForever: replace its folder with the repository's `.toc` and `.lua` files.
   - Before either, back up the SavedVariables in `dist/sv-backup-before-<what>/`. `dist/` is ignored.
 - Working folders go inside the repository, in an ignored folder (`dist/`, `reader/target/`), or in the session's scratchpad. Never make a new folder under `~/Coding` or in the home folder.
-- The strip's health over a span of a record: `hellolink health RECORD FROM TO` (#398, #403). Only records of a reader of main `a60922d` or later carry its time anchor `at` (none installed yet on 30 Nov 2026); for an older record take `--clock t`: `FROM` and `TO` are then the run's own `t`, and the record must hold one run with captures.
+- The strip's health over a span of a record: `hellolink health RECORD FROM TO` (#398, #403). Only records of a reader of main `a60922d` or later carry its time anchor `at` (installed on 30 Nov 2026: the MacBook Pro at 06:05, its record has `at`; the mini at 06:06, no capture there yet); for an older record take `--clock t`: `FROM` and `TO` are then the run's own `t`, and the record must hold one run with captures.
 - Diagnostics: tools that print facts (record chunks, reader-log spans, BMP and window tools) and four procedures by hand (one frame of the window, an object's health from the reader's replay, a mutation, the MacBook Pro suite and install build), with the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
 - The MacBook Pro, the second game machine (access, display, strip settings, Stage Manager, builds, checks, installs): `docs/code-standards.md`, "The MacBook Pro".
 - The owner's decisions, each quoted or marked as paraphrased: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane: `~/.claude/projects/<this project>/*.jsonl`).
@@ -48,10 +48,10 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 
 ## State now
 
-- **Reader on the mini**: main `4f77282` (it holds #396: after 60 s on a display the reader tries the window once, and stays there when it gives a row), installed on 30 Nov 2026 at 03:21 by the handshake (`VERSION` 4f77282da954; `reader-previous-7` is 7adf482101bb). The app started it at 03:21:39 and again at 04:03:41; the game has not run there since, so its stream is not seen yet. The companion's app starts `watch` with `--record`, `--names`, `--pulls`, `--plates` and `--remember`.
+- **Reader on the mini**: main `28b364d` (#403: records carry the time anchor `at`; it holds #396: after 60 s on a display the reader tries the window once, and stays there when it gives a row), installed on 30 Nov 2026 at 06:06 by the handshake (`VERSION` 28b364d2a1e6; `reader-previous-8` is 4f77282da954). The app started it at 06:06:34; the game has not run there since, so its stream is not seen yet. The companion's app starts `watch` with `--record`, `--names`, `--pulls`, `--plates` and `--remember`.
 - **The MacBook Pro** (a second bank character, the owner's request of 29 Nov 2026; its settings and how to check it: `docs/code-standards.md`, "The MacBook Pro"):
   - HelloLink 2.9.0 with 200 slots and HelloForever 0.21.0 (#386).
-  - The reader of main `fb66c3a` (the same reader code as the mini's `4f77282`), installed on 30 Nov 2026 at 04:11 (`VERSION` fb66c3a78d83; `reader-previous-2` is a02e4f02e342, `reader-previous-1` 7adf482101bb).
+  - The reader of main `28b364d` (the same as the mini's), installed on 30 Nov 2026 at 06:05 (`VERSION` 28b364d2a1e6; `reader-previous-3` is fb66c3a78d83, `reader-previous-2` a02e4f02e342). Seen at 06:06: `--window Wow stream 0 0 0 1920 4 60`, `live`, and the new record's first capture line has `at`.
   - The rule of #396: after 60 s on a display the reader tries the game's window once; it stays there when the window gives a row. Seen on 30 Nov: the reader fell to display 0 three times (about 04:33, 04:41 and 04:44), and was back on the window at 04:45:46. It also had capture stalls of 24 to 28 s. Both are #395's evidence; the cause is not proven.
   - Since 29 Nov 2026 at about 23:39 the lid is closed and the game runs on an HDMI monitor, 1920 x 1080 at 1 pixel a point. The reader reads the game's window: `--window Wow stream 0 0 0 1920 4 60`, squares of 2.0 pixels, live (checked 23:41).
   - The strip there: `/hlink strip size 2` and at `0 0` (saved data `size2 = 2`, `x = 0`, `y = 0`), and the game's `NotchedDisplayMode 0` (`Config.wtf`), which put the strip at the true corner on the built-in screen.
@@ -63,8 +63,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - **Open PRs**: none (30 Nov 2026, after #403 and #404).
 - **Open issues**: #395 (open: why the display misread one square for 5 minutes on 29 Nov; the cause of the window stops is not proven), #391, #385, #352, #258, #207 (accepted limits, as notes), #232 (format 3's proposal, kept open for its unbuilt parts), #60 (the strip's ongoing game checks).
 - **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
-- **Waiting for the mini's next game start**: its reader (`4f77282`, with #396) is installed, but its stream is not seen yet. Check `/state` and the stream's arguments (`--window Wow`), and add them to the install record.
-- **Waiting for an app close** (the companion closes and reopens its app): the reader of main `a60922d` or later (#403: records carry the time anchor `at`), the MacBook Pro first, by the handshake. After each: check `/state` and the stream's arguments, then write the install record.
+- **Waiting for the mini's next game start**: its reader (`28b364d`, with #396 and #403) is installed, but its stream is not seen yet. Check `/state` and the stream's arguments (`--window Wow`), and add them to the install record.
 
 ## Standing rules
 
@@ -113,7 +112,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
    - `git fetch --prune && git status && gh pr list`
    - the installed readers: `cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"` and `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"'` (each a 40-character sha);
    - each reader's state, on the mini and with `ssh macbookpro '...'`: `curl -s -m 3 127.0.0.1:8787/state | grep -oE '"(condition|age)": [^,}]*'`. Both lines must be there: `condition` "live" and an `age` under about 1 s. They come after the whole state and the objects, so never cut the answer short; `state` alone can be an old one.
-2. At the mini's next game start: check `/state` and the stream's arguments of its reader (`4f77282`, installed 30 Nov 2026), and add them to its install record (`plan/README.md`, this file).
+2. At the mini's next game start: check `/state` and the stream's arguments of its reader (`28b364d`, installed 30 Nov 2026), and add them to its install record (`plan/README.md`, this file).
 3. At the next game close, in a window from the trading session: install the HelloLink 0.21.0.1 folder (mini and MacBook Pro), check 32768 in `/state` with the auction house open and closed, then write the record PR and tell the trading session.
 4. After the owner's next play: read the probe again for an out-of-combat run with a hostile plate (`plan/05`, section 31), and the 2.8.0 checks (section 30); write them in and tell the simulator session.
 5. After #395, point 2 (the owner's order of 30 Nov 2026; #398 is done, #403): `--plates` v2 range bands (#401): a spec first, the line agreed with the simulator session, then build it test-first.
