@@ -625,3 +625,66 @@ fn a_format_3_row_asks_for_one_step_fewer_bits() {
         "a 3-bit row never asks: there is no step below it"
     );
 }
+
+/// Object 24 in shape revision 3 (#401, docs/specs/401.md): object format 6, and 7 deflated, read
+/// as JSON with a nameplate's six range answers as its 12th value and the record's `range`; the
+/// units by token keep 11 values.
+#[test]
+fn object_24_of_format_6_and_7_reads_with_the_range_answers() {
+    use hellolink::strip1::{Chunk, check};
+    use hellolink::strip2::Joiner;
+    let v: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/vectors/objects3.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let vectors: Vec<Value> = v["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| o["format"] == 6)
+        .cloned()
+        .collect();
+    assert_eq!(vectors.len(), 2, "the two vectors of revision 3");
+    let read = |format: u8, payload: &[u8]| {
+        let mut obj = vec![format];
+        if format == 7 {
+            obj.extend(miniz_oxide::deflate::compress_to_vec(payload, 9));
+        } else {
+            obj.extend(payload);
+        }
+        let sum = check(&obj);
+        obj.extend(sum);
+        let mut three = Joiner::default();
+        three.strict = true;
+        let chunk = Chunk {
+            oid: 24,
+            version: 1,
+            index: 0,
+            count: 1,
+            data: obj,
+        };
+        let (id, f, text) = three.feed(&chunk, 0.0).expect("read whole");
+        assert_eq!((id, f), (24, format));
+        serde_json::from_str::<Value>(&text.unwrap()).unwrap()
+    };
+    for o in &vectors {
+        let payload = hex(o["payload"].as_str().unwrap());
+        assert_eq!(read(6, &payload), o["json"], "format 6");
+        assert_eq!(read(7, &payload), o["json"], "format 7: the same, deflated");
+    }
+    let got = read(6, &hex(vectors[0]["payload"].as_str().unwrap()));
+    assert_eq!(
+        got["focus"].as_array().unwrap().len(),
+        11,
+        "a unit by token: no range"
+    );
+    assert_eq!(
+        got["nameplates"][0][11],
+        serde_json::json!([false, false, true, true, true, true])
+    );
+    assert_eq!(got["range"][3], 4660, "seq");
+}

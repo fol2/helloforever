@@ -2,6 +2,21 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-11-30 (`--plates` format 2; object 24 in shape revision 3)
+
+**Added: object formats 6 and 7** (#401, `docs/specs/401.md`): object 24 in shape revision 3. Each nameplate
+has its six range answers, and the record has a new field, `range`. Formats 2 to 5 still read. Install this
+reader before HelloLink 0.21.0.2.
+
+**Changed: `--plates` writes format 2** (`docs/PLATES.md`):
+
+- `band`: each plate's six answers. `bands`: the nominal edges in yards.
+- `seen`: where the answers were asked.
+- `asked`: when this reader observed the build's frame, by its `seq` and `clock`.
+- The plates sort with `band` too. A change of an answer or an edge makes a line.
+- From an older addon the four are `null`, and a line is format 1's with `"v": 2`. Over all the records
+  of this Mac, the lines equal format 1's in every other key.
+
 ## The reader — 2026-11-30 (a record's time anchor; `hellolink health`)
 
 **Added: `at` on each run's first capture line of `--record`** (#398): the Unix time of that capture, so a line's Unix time is `at + t`. Before, `started` (when the record was opened) was the only Unix time, and the reader may wait before its first capture.
