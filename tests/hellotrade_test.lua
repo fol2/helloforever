@@ -1,0 +1,255 @@
+-- HelloTrade (#414, docs/specs/414.md): a mock client saves a scan in HelloForeverDB.auction,
+-- HelloTrade reads it while the house is open, lists the commodities under their NPC price and
+-- works them one key press a step.
+-- Run: lua5.1 tests/hellotrade_test.lua
+local results, failed = 0, 0
+local function out(s) io.write(s, "\n") end
+local function check(name, cond)
+  results = results + 1
+  if not cond then failed = failed + 1 end
+  out((cond and "PASS " or "FAIL ") .. name)
+end
+
+local now, server = 100.0, 1795900000
+GetTime = function() return now end
+GetServerTime = function() return server end
+local frames = {}
+CreateFrame = function()
+  local f = { scripts = {}, events = {} }
+  function f:SetScript(k, fn) self.scripts[k] = fn end
+  function f:RegisterEvent(e) self.events[e] = true end
+  function f:UnregisterEvent(e) self.events[e] = nil end
+  frames[#frames + 1] = f
+  return f
+end
+-- Timers and tickers run when the test moves the clock.
+local timers = {}
+C_Timer = {
+  After = function(sec, fn) timers[#timers + 1] = { at = now + sec, fn = fn } end,
+  NewTicker = function(sec, fn)
+    local t = { at = now + sec, every = sec, fn = fn }
+    function t.Cancel() t.cancelled = true end
+    timers[#timers + 1] = t
+    return t
+  end,
+}
+local function advance(sec)
+  local stop = now + sec
+  while true do
+    local nextI
+    for i, t in ipairs(timers) do
+      if not t.cancelled and t.at <= stop and (not nextI or t.at < timers[nextI].at) then nextI = i end
+    end
+    if not nextI then break end
+    local t = timers[nextI]
+    if t.at > now then server = server + (t.at - now); now = t.at end
+    if t.every then t.at = t.at + t.every else table.remove(timers, nextI) end
+    t.fn()
+  end
+  server = server + (stop - now); now = stop
+end
+
+local lines = {}
+print = function(s) lines[#lines + 1] = s end  -- luacheck: ignore 121
+local function said(pat)
+  for _, l in ipairs(lines) do if l:find(pat) then return true end end
+  return false
+end
+
+-- Items: id -> NPC sell price (nil: the client has no price yet). 9 is gear (a single listing).
+local vendor = { [1] = 100, [2] = 50, [3] = nil, [4] = 1000, [5] = 100, [6] = 100, [9] = 500 }
+function GetItemInfo(id)
+  if vendor[id] == nil and id ~= 3 then return nil end
+  return "Item" .. id, nil, 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 0, vendor[id]
+end
+local money = 100000
+function GetMoney() return money end
+Enum = { ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 } }
+local calls = {}
+C_AuctionHouse = {
+  GetItemCommodityStatus = function(id) return id == 9 and 1 or 2 end,
+  StartCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "start " .. id .. " " .. qty end,
+  ConfirmCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "confirm " .. id .. " " .. qty end,
+  CancelCommoditiesPurchase = function() calls[#calls + 1] = "cancel" end,
+}
+local bindings, saved = { F7 = "" }, 0
+function GetBindingAction(key) return bindings[key] or "" end
+function SetBinding(key, action) bindings[key] = action; return true end
+function SaveBindings() saved = saved + 1 end
+function GetCurrentBindingSet() return 2 end
+
+-- HelloForever's saved data: written by HelloForever only. The test compares its serialised form
+-- before and after, and a new key raises.
+local function dump(v)
+  if type(v) ~= "table" then return tostring(v) end
+  local keys = {}
+  for k in pairs(v) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  local parts = {}
+  for _, k in ipairs(keys) do parts[#parts + 1] = tostring(k) .. "=" .. dump(v[k]) end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
+local function guard(t)
+  return setmetatable(t, { __newindex = function(_, k) error("write to HelloForeverDB: " .. tostring(k)) end })
+end
+local function scan(at, items, done)
+  HelloForeverDB = guard({ auctionAsked = at - 9, auction = guard({ v = 1, at = at, asked = at - 9,
+    done = done ~= false, listings = 30, skipped = 0, bidOnly = 0, items = guard(items) }) })
+end
+scan(server - 1000, { [1] = "5,10,5" })   -- a scan from the saved data, too old to act on
+local before = dump(HelloForeverDB)
+
+HelloTradeDB = nil
+assert(loadfile("./HelloTrade/HelloTrade.lua"))("HelloTrade", {})
+local f = frames[1]
+local function fire(event, ...) f.scripts.OnEvent(f, event, ...) end
+local press = function() HelloTrade_Press() end
+local function last() return calls[#calls] end
+
+-- 1. The binding: F7 is free, so HelloTrade takes it.
+fire("PLAYER_LOGIN")
+check("F7 bound to HELLOTRADE_BUY when free", bindings.F7 == "HELLOTRADE_BUY" and saved == 1)
+check("the settings get their defaults", HelloTradeDB.settings.gate == 200 and HelloTradeDB.settings.keep == 3000)
+
+-- 2. A press with the house closed does nothing.
+press()
+check("a press with the house closed calls nothing", #calls == 0)
+
+-- 3. The house opens with an old scan: no candidate.
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+press()
+check("a scan older than 300 s is not used", #calls == 0)
+check("old scan: HelloForeverDB unchanged", dump(HelloForeverDB) == before)
+
+-- 4. A scan in progress (not done): not used.
+scan(server, { [1] = "5,10,5" }, false)
+advance(2)
+press()
+check("a scan not done is not used", #calls == 0)
+
+-- 5. A new complete scan.
+--  1: 100 NPC; 10x5 and 60x3 under, 120 over: qty 8, cost 230, gain 570.
+--  2: 50 NPC; 49x100 under: gain 100 < 200: below the gate.
+--  3: no NPC price: skipped.
+--  4: 1000 NPC; 500x200: cost 100000 > purse - keep: skipped.
+--  5: 100 NPC; 1x10: gain 990: best.
+--  6: 100 NPC; 100x50 not under (equal): nothing.
+--  9: gear, a single listing: skipped.
+scan(server, {
+  [1] = "10,10,5;60:3;120:2", [2] = "100,49,100", [3] = "4,1,4", [4] = "200,500,200",
+  [5] = "10,1,10", [6] = "50,100,50", [9] = "1,1,1",
+})
+before = dump(HelloForeverDB)
+lines = {}
+advance(2)
+check("candidates printed: 2, the best first",
+  said("2 candidates") and said("5 Item5 x10 cost 10 gain 990") and said("1 Item1 x8 cost 230 gain 570"))
+check("item 2 under the gate, 3 with no price, 4 over the purse, 9 gear: none listed",
+  not said(" Item2 ") and not said(" Item3 ") and not said(" Item4 ") and not said(" Item9 "))
+
+-- 6. The press steps: start, priced, confirm.
+press()
+check("press 1 starts the best candidate", last() == "start 5 10")
+press()
+check("a press while the price is awaited starts nothing more", #calls == 1)
+fire("COMMODITY_PRICE_UPDATED", 1, 10)
+press()
+check("press with the price under the gate confirms", last() == "confirm 5 10")
+press()
+check("a press while the confirm is awaited does nothing", #calls == 2)
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+check("the buy is logged", said("bought 5"))
+
+-- 7. The price moved: cancel.
+press()
+check("the next press starts the next candidate", last() == "start 1 8")
+fire("COMMODITY_PRICE_UPDATED", 80, 640)   -- gain 160 < 200
+press()
+check("a price that moved past the gate is cancelled", last() == "cancel")
+press()
+check("no candidate left: nothing called", #calls == 4)
+
+-- 8. One scan is acted on once.
+advance(10)
+press()
+check("the same scan gives no new candidates", #calls == 4)
+
+-- 9. The 10 s limit: a start with no answer is cancelled.
+scan(server, { [5] = "10,1,10" })
+advance(2)
+press()
+check("a new scan gives a new candidate", last() == "start 5 10")
+advance(9)
+press()
+check("still waiting before 10 s", #calls == 5)
+advance(2)
+press()
+check("after 10 s with no price the start is cancelled", last() == "cancel" and said("no answer"))
+
+-- 10. The purse: it fell under the cost since the scan.
+scan(server, { [1] = "10,10,5;60:3" })
+advance(2)
+money = 3100   -- 3100 - 3000 keep = 100 < 230
+press()
+check("a candidate the purse no longer pays is skipped", #calls == 6 and said("skip 1"))
+money = 100000
+
+-- 11. A confirm that the purse cannot pay at the price is cancelled.
+scan(server, { [1] = "10,10,5;60:3" })
+advance(2)
+press()
+check("start again", last() == "start 1 8")
+fire("COMMODITY_PRICE_UPDATED", 30, 230)
+money = 3200
+press()
+check("a priced buy over the purse is cancelled", last() == "cancel")
+money = 100000
+
+-- 12. The house closes: the state is cleared, the ticker stops.
+scan(server, { [5] = "10,1,10" })
+advance(2)
+press()
+check("start before the close", last() == "start 5 10")
+fire("AUCTION_HOUSE_CLOSED")
+fire("COMMODITY_PRICE_UPDATED", 1, 10)
+press()
+check("after the close a press calls nothing", #calls == 9)
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+press()
+check("a reopened house has no pending buy and no old candidate", #calls == 9)
+
+-- 13. A failed purchase and a price that is unavailable end the pending buy.
+scan(server, { [5] = "10,1,10", [1] = "10,10,5;60:3" })
+advance(2)
+press()
+fire("COMMODITY_PURCHASE_FAILED")
+press()
+check("after a failure the next press starts the next candidate", last() == "start 1 8")
+fire("COMMODITY_PRICE_UNAVAILABLE")
+press()
+check("after an unavailable price nothing is pending and no candidate is left", #calls == 11)
+
+-- 14. No write to HelloForeverDB, the whole run.
+check("HelloForeverDB unchanged", dump(HelloForeverDB) == before)
+
+-- 15. The log is kept and capped.
+check("the log is kept", #HelloTradeDB.log > 10)
+for _ = 1, 600 do press() end
+check("the log keeps 500 lines at most", #HelloTradeDB.log == 500)
+
+-- 16. F7 taken by another action: kept.
+bindings.F7 = "TOGGLEBACKPACK"
+fire("PLAYER_LOGIN")
+check("F7 taken: left as it is", bindings.F7 == "TOGGLEBACKPACK" and saved == 1)
+
+-- 17. A missing commodity-status API keeps the item.
+C_AuctionHouse.GetItemCommodityStatus = nil
+scan(server, { [9] = "1,1,1" })
+advance(2)
+press()
+check("no commodity-status API: the item is kept", last() == "start 9 1")
+
+out(("== %d checks, %d failed"):format(results, failed))
+os.exit(failed == 0 and 0 or 1)
