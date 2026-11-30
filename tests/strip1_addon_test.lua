@@ -2607,23 +2607,26 @@ do
     C_UnitAuras = realAuras
   end
 
-  -- Object 24 in binary, shape revision 2 (object format 4, HelloLink 2.8.0): the bytes of
-  -- tests/vectors/objects3.json's 28th object, written by the addon from the third object's units, each
-  -- with g (the check over its GUID) and the pet's threat; the values they read as are those of the reads
+  -- Object 24 in binary, shape revision 3 (object format 6, #401, docs/specs/401.md): the bytes of
+  -- tests/vectors/objects3.json's 32nd object, written by the addon from the 28th object's units (each
+  -- with g and the pet's threat), a second plate of that creature that cannot be attacked, each plate's
+  -- six range answers, and `range`; the values they read as are those of the reads
   do
     local payloads = {}
     for hex in io.open("tests/vectors/objects3.json"):read("*a"):gmatch('"payload": "(%x+)"') do payloads[#payloads + 1] = hex:lower() end
     local names = { "UnitExists", "UnitGUID", "UnitName", "UnitLevel", "UnitClass", "UnitClassification", "UnitIsDead",
       "UnitAffectingCombat", "UnitCanAttack", "UnitIsConnected", "UnitThreatSituation", "GetRaidTargetIndex",
-      "UnitCastingInfo", "UnitChannelInfo" }
+      "UnitCastingInfo", "UnitChannelInfo", "CheckInteractDistance", "GetCVar", "time" }
     local kept = {}
     for _, k in ipairs(names) do kept[k] = _G[k] end
+    local keptSpell, keptItem = C_Spell, C_Item
+    local keptFrame, keptPos = S2.lastFrame, S2.lastPosition
     local GUID = { player = "Player-1-0000AAAA", pet = "Pet-0-1-2-3-111-00000001", party1 = "Player-1-0000ABCD",
       party1target = "Creature-0-1-2-3-740-00000000AB", nameplate1 = "Creature-0-1-2-3-740-00000000CD" }
-    GUID.nameplate1target = GUID.pet
-    UnitExists = function(u) return u == "party1" or u == "nameplate1" end
+    GUID.nameplate1target, GUID.nameplate2, GUID.nameplate2target = GUID.pet, GUID.nameplate1, GUID.pet
+    UnitExists = function(u) return u == "party1" or u == "nameplate1" or u == "nameplate2" end
     UnitGUID = function(u) return GUID[u] end
-    UnitName = function(u) if u == "party1target" or u == "nameplate1" then return "Adolescent Whelp" end end
+    UnitName = function(u) if u == "party1target" or u == "nameplate1" or u == "nameplate2" then return "Adolescent Whelp" end end
     UnitLevel = function(u) return u == "party1" and 38 or 35 end
     UnitClass = function(u) if u == "party1" then return "Priest", "PRIEST" end return "Mage", "MAGE" end
     UnitClassification = function() return "normal" end
@@ -2631,40 +2634,148 @@ do
     UnitAffectingCombat = function() return true end
     UnitCanAttack = function(_, u) return u == "nameplate1" end
     UnitIsConnected = function(u) return u == "party1" end
-    -- the player's threat: party1 0, the plate 3; the pet's: none on party1, 1 on the plate
+    -- the player's threat: party1 0, the plates 3; the pet's: none on party1, 1 on the plates
     UnitThreatSituation = function(who, u)
-      if who == "pet" then return u == "nameplate1" and 1 or nil end
+      if who == "pet" then return u ~= "party1" and 1 or nil end
       return u == "party1" and 0 or 3
     end
     GetRaidTargetIndex = function() return nil end
     UnitCastingInfo = function() return nil end
     UnitChannelInfo = function() return nil end
-    local function bin()
+    -- the range checks (#401): 28 yd in, 11.11 yd out; asks counted by unit
+    local asks = {}
+    local function asked(u) asks[u] = (asks[u] or 0) + 1 end
+    CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
+      GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
+    C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
+    GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
+    time = function() return 1200 end
+    S2.lastFrame = function() return 4660, 1200, GetTime() end
+    S2.lastPosition = function() return 1429, 30000, 40000 end
+    local function bin(k)
       local b = {}
-      local len = S2.unitsBin(b)
+      local len, keyLen = S2.unitsBin(b, k)
       local t = {}
       for i = 1, len do t[i] = ("%02x"):format(b[i]) end
-      return table.concat(t)
+      return table.concat(t), keyLen
     end
-    check("format 3: object 24 in binary (revision 2), byte for byte as written by hand", bin() == payloads[28], bin())
-    check("format 3: object 24's bytes from the same reads say the same units, g and the pet's threat",
-      readsAs(28, '{"party1": ["P:50919:0", 38, "PRIEST", "normal", 10, "C:740:10475", 0, null, null, 50919, null], '
-        .. '"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, 47236, 1]]}'))
-    -- a secret pet's threat is null (the 28th vector's party1 has none at all)
+    local function keyOf()
+      local k = {}
+      local _, keyLen = bin(k)
+      local t = {}
+      for i = 1, keyLen do t[i] = tostring(k[i]) end
+      return table.concat(t, ",")
+    end
+    check("format 3: object 24 in binary (revision 3), byte for byte as written by hand", bin() == payloads[32], bin())
+    check("format 3: object 24's bytes from the same reads say the same units, answers and range",
+      readsAs(32, '{"party1": ["P:50919:0", 38, "PRIEST", "normal", 10, "C:740:10475", 0, null, null, 50919, null], '
+        .. '"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, 47236, 1, [false, false, true, true, true, true]], '
+        .. '["C:740:10475", 35, "MAGE", "normal", 2, "pet", 3, null, null, 47236, 1, [null, null, null, null, null, null]]], '
+        .. '"range": [8.0, 35.0, 41.0, 4660, 1200, [1429, 30000, 40000]]}'))
+    asks = {}
+    bin()
+    check("format 3: the six range asks go to the hostile creature plate only (" .. tostring(asks.nameplate1) .. ", "
+      .. tostring(asks.nameplate2) .. ", " .. tostring(asks.party1) .. ")", asks.nameplate1 == 6 and asks.nameplate2 == nil and asks.party1 == nil)
+    -- a dead plate, and a player's: no ask
+    UnitIsDead = function(u) return u == "nameplate1" end
+    asks = {}
+    bin()
+    check("format 3: a dead plate is not asked", asks.nameplate1 == nil)
+    UnitIsDead = function() return false end
+    GUID.nameplate1 = "Player-1-0000BBBB"
+    asks = {}
+    bin()
+    check("format 3: a player's plate is not asked", asks.nameplate1 == nil)
+    GUID.nameplate1 = GUID.nameplate2
+    -- a check that raises, answers nil, or a secret: null; an absent C_Spell.IsSpellInRange: null, no error
+    -- (interact3 raises, interact2 nil, interact1 a secret `true`, interact4 true, Auto Shot absent, the item
+    -- true: present bits 3 and 5, 0x28, then 01 01; with no Auto Shot range, autoMin and autoMax null). The
+    -- secret is a `true` the client marks secret, so only the guard (issecretvalue) can make it null.
+    local realSecret, secretNext, secretAsked = issecretvalue, false, 0
+    issecretvalue = function(v)
+      if secretNext then secretNext, secretAsked = false, secretAsked + 1 return true end
+      return realSecret(v)
+    end
+    CheckInteractDistance = function(u, i)
+      if i == 3 then error("refused") elseif i == 2 then return nil elseif i == 1 then secretNext = true return true end
+      return true
+    end
+    C_Spell = setmetatable({ GetSpellInfo = keptSpell and keptSpell.GetSpellInfo or function() end }, { __index = function() return nil end })
+    local ok, got = pcall(bin)
+    issecretvalue = realSecret
+    -- the 32nd vector with the hostile plate's answers and Auto Shot's range so (hex has no pattern
+    -- characters, so gsub replaces the text as it is)
+    local want = (payloads[32]:gsub("3f000001010101", "280101"):gsub("01a00101bc05", "0000"))
+    check(("format 3: answers refused, nil, secret or absent are null, and the build goes on (guard took %d) (%s)"):format(
+      secretAsked, tostring(got)), ok and secretAsked == 1 and got == want)
+    -- sparse answers and no reads in `range`: byte for byte the 33rd vector, written by hand
+    UnitExists = function(u) return u == "nameplate1" end
+    CheckInteractDistance = function(u, i) if i == 3 or i == 1 then return true end end
+    C_Spell = setmetatable({ IsSpellInRange = function() return false end, GetSpellInfo = function() end }, { __index = keptSpell })
+    C_Item = setmetatable({ IsItemInRange = function() return nil end }, { __index = keptItem })
+    GetCVar = function() return nil end
+    time = function() return 1201 end
+    S2.lastFrame = function() return 4661, 1201, GetTime() end
+    S2.lastPosition = function() return nil end
+    check("format 3: object 24 with sparse answers, no range read and no position, byte for byte the 33rd vector",
+      bin() == payloads[33], bin())
+    check("format 3: the 33rd vector reads as the sparse answers and a null me", readsAs(33,
+      '{"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, 47236, 1, [true, null, true, null, false, null]]], '
+        .. '"range": [null, null, null, 4661, 1201, null]}'))
+    UnitExists = function(u) return u == "party1" or u == "nameplate1" or u == "nameplate2" end
+    C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
+    GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
+    time = function() return 1200 end
+    S2.lastFrame = function() return 4660, 1200, GetTime() end
+    S2.lastPosition = function() return 1429, 30000, 40000 end
+    CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
+      GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
+    -- the version key: seq, clock and me alone keep it; an answer or the half-hour changes it
+    local key = keyOf()
+    S2.lastFrame = function() return 4700, 1210, GetTime() end
+    S2.lastPosition = function() return 1429, 30500, 40000 end
+    time = function() return 1210 end
+    check("format 3: object 24's key stays while only seq, clock and me move", keyOf() == key)
+    S2.lastFrame = function() return 4710, 1800, GetTime() end
+    time = function() return 1800 end
+    check("format 3: object 24's key changes at a new half-hour of the clock", keyOf() ~= key)
+    S2.lastFrame = function() return 4700, 1210, GetTime() end
+    time = function() return 1210 end
+    CheckInteractDistance = function(u, i) return true end
+    check("format 3: object 24's key changes with an answer", keyOf() ~= key)
+    CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    -- the last frame that went up is over S2.ANCHOR_AGE s old on the client's monotonic clock (a row too
+    -- narrow for long): no anchor, seq and clock 0 and me null, and the key says so, so a fresh frame
+    -- after it makes a new version. Its wall clock (1210, now 1210) cannot make it look fresh.
+    S2.lastFrame = function() return 4700, 1210, GetTime() - S2.ANCHOR_AGE - 1 end
+    local stale = keyOf()
+    local staleBytes = bin()
+    check("format 3: an old frame is no anchor: seq 0, clock 0, me null (" .. staleBytes:sub(-12) .. ")",
+      staleBytes:sub(-12) == "01b406" .. "00" .. "00" .. "00")
+    S2.lastFrame = function() return 4700, 1210, GetTime() end
+    check("format 3: object 24's key differs with an anchor and without one", keyOf() ~= stale)
+    -- a secret pet's threat is null (the 32nd vector's plates with none)
+    S2.lastFrame = function() return 4660, 1200, GetTime() end
+    S2.lastPosition = function() return 1429, 30000, 40000 end
+    time = function() return 1200 end
     UnitThreatSituation = function(who, u)
       if who == "pet" then return SECRET end
       return u == "party1" and 0 or 3
     end
     check("format 3: object 24 with a secret pet's threat: null, the rest as before",
-      bin() == payloads[28]:gsub("0188e2050102$", "0188e20500"), bin())
-    -- a secret GUID: no reference, so the plate is not sent at all, never with a wrong g (the reference
-    -- needs the GUID, so a sent unit always has its g; the 29th vector, g null, is for the reader)
+      bin() == payloads[32]:gsub("0188e2050102", "0188e20500"), bin())
+    -- a secret GUID: no reference, so the plate is not sent at all, never with a wrong g; with no plate
+    -- asked, `range`'s me is null
     UnitExists = function(u) return u == "nameplate1" end
     UnitGUID = function(u) if u == "nameplate1" then return SECRET end return GUID[u] end
-    check("format 3: a plate whose GUID is secret is left out: no plate, no g", bin() == "0000000000008000", bin())
+    check("format 3: a plate whose GUID is secret is left out: no plate, no g, no me",
+      bin() == "000000000000800100" .. "01a00101bc0501b406e848e01200", bin())
     check("format 3: object 24 without g and the pet's threat reads as both null", readsAs(29,
       '{"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, null, null]]}'))
     for _, k in ipairs(names) do _G[k] = kept[k] end
+    C_Spell, C_Item, S2.lastFrame, S2.lastPosition = keptSpell, keptItem, keptFrame, keptPos
   end
 
   -- Object 27 in binary: the bytes of tests/vectors/objects3.json's fourth object, written by the
@@ -3219,10 +3330,10 @@ do
     local o = seen[24]
     check(("format 3: a raid's units go as deflated binary when their binary is too large (format %s, %d bytes)")
       :format(tostring(o and o.obj and o.obj[1]), o and o.obj and #o.obj or 0),
-      o and o.obj and o.obj[1] == 5 and #o.obj <= 12 * 128)
+      o and o.obj and o.obj[1] == 7 and #o.obj <= 12 * 128)
     for _, k in ipairs(names) do _G[k] = kept[k] end
     for _ = 1, 420 do tick(1 / 60) end   -- the raid gone: binary again
-    check("format 3: with the raid gone, object 24 goes in binary again", seen[24].obj and seen[24].obj[1] == 4)
+    check("format 3: with the raid gone, object 24 goes in binary again", seen[24].obj and seen[24].obj[1] == 6)
   end
   slash("strip depth " .. tostring(wasDepth))
   C_UnitAuras = realAuras
@@ -3582,6 +3693,138 @@ do
     return last
   end
   local ev = play(120)
+  -- #401: object 24's `range` me is the position the last drawn frame sampled; a newer place the
+  -- client would give now is not it until a frame samples it (the carousel builds before drawFrame)
+  do
+    local _, x = ns.Strip2.lastPosition()
+    local realPos = C_Map.GetPlayerMapPosition
+    C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.75, 0.25 end } end
+    local _, x2 = ns.Strip2.lastPosition()
+    check(("#401: range's me is the last drawn frame's position, not the client's newer one (%s, %s)"):format(tostring(x), tostring(x2)),
+      x ~= nil and x2 == x and x ~= 49151)
+    tick(0.2)
+    local _, x3 = ns.Strip2.lastPosition()
+    check(("#401: after a frame samples the new place, range's me is it (%s)"):format(tostring(x3)), x3 == 49151)
+    C_Map.GetPlayerMapPosition = realPos
+    tick(0.2)
+  end
+  -- #401 through the real carousel and frame loop, as the reader gets it (the redesign after round 2 of
+  -- #411): one hostile plate whose answers the test sets, the player walking a step each frame. The
+  -- reader's replay of the frames gives object 24 and each frame's seq, clock and position. `range`'s
+  -- seq, clock and me are all of one frame that went up (the build's frame); the frame that completed
+  -- the object is later and elsewhere. Object 24's versions and payloads: walking alone changes neither;
+  -- an answer gives a version with that answer; a new half-hour of the clock gives a version with the
+  -- same answers and a newer frame.
+  do
+    local names = { "UnitExists", "UnitGUID", "UnitName", "UnitCanAttack", "UnitIsDead", "UnitIsConnected",
+      "CheckInteractDistance", "GetCVar", "time" }
+    local kept = {}
+    for _, k in ipairs(names) do kept[k] = _G[k] end
+    local keptSpell, keptItem, realPos, realNext = C_Spell, C_Item, C_Map.GetPlayerMapPosition, ns.Strip2.nextSend
+    local realExists, realGUID, realName, realTime = UnitExists, UnitGUID, UnitName, time
+    UnitExists = function(u) if u == "nameplate1" then return true end return realExists(u) end
+    UnitGUID = function(u) if u == "nameplate1" then return "Creature-0-1-2-3-740-00000000CD" end return realGUID(u) end
+    UnitName = function(u) if u == "nameplate1" then return "Adolescent Whelp" end return realName(u) end
+    UnitCanAttack = function(_, u) return u == "nameplate1" end
+    UnitIsDead = function() return false end
+    UnitIsConnected = function() return true end
+    local near = true
+    CheckInteractDistance = function(_, i) return i == 1 or i == 4 or (near and i == 2) end
+    C_Spell = setmetatable({ IsSpellInRange = function() return true end,
+      GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
+    C_Item = setmetatable({ IsItemInRange = function() return true end }, { __index = keptItem })
+    GetCVar = function(n) if n == "nameplateMaxDistance" then return "41" end end
+    local step = 0
+    C_Map.GetPlayerMapPosition = function()
+      return { GetXY = function() return 0.1 + step / 1000, 0.2 + step / 2000 end }
+    end
+    local offset = 0
+    time = function() return realTime() + offset end
+    local objs
+    ns.Strip2.nextSend = function(sending, ids, objects, ...)
+      objs = objects
+      return realNext(sending, ids, objects, ...)
+    end
+    -- the test's own record, apart from the addon's: each frame that went up (noteFrame) with the clock
+    -- and place the test gave it, and at each build of object 24 the seq of the last frame that went up
+    local realNote, realUnits = ns.Strip2.noteFrame, ns.Strip2.unitsBin
+    local drawnAt, lastDrawn, builtOn = {}, nil, {}
+    local function xy() return math.floor((0.1 + step / 1000) * 65535 + 0.5), math.floor((0.2 + step / 2000) * 65535 + 0.5) end
+    ns.Strip2.noteFrame = function(db, seq, session)
+      local x, y = xy()
+      drawnAt[seq], lastDrawn = { clock = time() % 65536, x = x, y = y }, seq
+      return realNote(db, seq, session)
+    end
+    ns.Strip2.unitsBin = function(b, k)
+      if lastDrawn then builtOn[lastDrawn] = true end
+      return realUnits(b, k)
+    end
+    -- whether the decoded object's range names, exactly, a frame that was the last to go up at a build
+    local function anchored(r)
+      local seq, clock, x, y = r:match('"r":%[[^,]+,[^,]+,[^,]+,(%d+),(%d+),%[%d+,(%d+),(%d+)%]%]')
+      seq = tonumber(seq)
+      local d = seq and drawnAt[seq]
+      return d ~= nil and builtOn[seq] == true and d.clock == tonumber(clock) and d.x == tonumber(x) and d.y == tonumber(y)
+    end
+    -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line
+    local phase = 0
+    local function walk(frames)
+      phase = phase + 1
+      local paths = {}
+      for _ = 1, frames do step = step + 1; tick(0.1); paths[#paths + 1] = dump() end
+      local path = ("%s/range401_%d.jsonl"):format(DIR, phase)
+      local f = assert(io.open(path, "w")); f:write((replay(read(paths, 0.1)))); f:close()
+      return sh(("jq -s -c '. as $all | ($all | to_entries | map(select(.value.kind == \"object\" and .value.id == 24)) | last) as $o "
+        .. "| if $o == null then \"none\" else ($o.value.text | fromjson) as $u | $u.range as $r "
+        .. "| ($all | map(select(.kind == \"state\" and .seq == $r[3])) | first) as $b "
+        .. "| ($all[:$o.key] | map(select(.kind == \"state\")) | last) as $c "
+        .. "| {answers: $u.nameplates[0][11], seq: $r[3], build: ($b != null), clock: ($b.fast.clock.clock == $r[4]), "
+        .. "seen: ($r[5] == [$b.fast.position.map, $b.fast.position.x, $b.fast.position.y]), "
+        .. "later: ((($c.seq - $b.seq + 65536) %% 65536) > 0 and (($c.seq - $b.seq + 65536) %% 65536) < 1000 "
+        .. "and $c.fast.position.x != $r[5][1]), r: $r} end' %s"):format(path)):gsub("\n", "")
+    end
+    local function obj24() local t = {} for i, v in ipairs(objs[24].obj) do t[i] = v end return table.concat(t, ",") end
+    local first = walk(40)
+    check("#401, the real carousel: range's seq, clock and me are of one frame that went up, and the frame that "
+      .. "completed the object is later and elsewhere (" .. first .. ")",
+      first:find('"answers":[false,true,true,true,true,true]', 1, true) and first:find('"build":true', 1, true)
+        and first:find('"clock":true', 1, true) and first:find('"seen":true', 1, true) and first:find('"later":true', 1, true) and anchored(first))
+    local v0, p0 = objs[24].version, obj24()
+    for _ = 1, 20 do step = step + 1; tick(0.1) end
+    check(("#401, the real carousel: walking alone makes no new version (%s, %s) and keeps the payload"):format(
+      tostring(v0), tostring(objs[24].version)), objs[24].version == v0 and obj24() == p0)
+    near = false
+    local answer = walk(20)
+    local v2 = objs[24].version
+    check("#401, the real carousel: an answer makes a version with that answer, of a frame that went up (" .. answer .. ")",
+      v2 ~= v0 and answer:find('"answers":[false,false,true,true,true,true]', 1, true) and answer:find('"seen":true', 1, true)
+        and answer:find('"clock":true', 1, true) and answer:find('"later":true', 1, true) and anchored(answer))
+    offset = 1800
+    local half = walk(20)
+    local seqOf = function(s) return tonumber(s:match('"seq":(%d+)')) end
+    check("#401, the real carousel: a new half-hour makes a version with the same answers and a newer frame (" .. half .. ")",
+      objs[24].version ~= v2 and half:find('"answers":[false,false,true,true,true,true]', 1, true)
+        and half:find('"seen":true', 1, true) and seqOf(half) ~= nil and seqOf(half) ~= seqOf(answer)
+        and half:find('"clock":true', 1, true) and half:find('"later":true', 1, true) and anchored(half))
+    -- a game too narrow for the frame: it is not drawn, so the build's frame stays the last one drawn
+    local seqBefore = ns.Strip2.lastFrame()
+    local _, xBefore = ns.Strip2.lastPosition()
+    local realSize = GetPhysicalScreenSize
+    GetPhysicalScreenSize = function() return 160, 1440 end
+    events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+    for _ = 1, 10 do step = step + 1; tick(0.1) end
+    local seqAfter = ns.Strip2.lastFrame()
+    local _, xAfter = ns.Strip2.lastPosition()
+    check(("#401: frames too large for the row are not drawn and are no build's frame: seq %s (%s), x %s (%s)"):format(
+      tostring(seqBefore), tostring(seqAfter), tostring(xBefore), tostring(xAfter)),
+      seqBefore ~= nil and seqAfter == seqBefore and xBefore ~= nil and xAfter == xBefore)
+    GetPhysicalScreenSize = realSize
+    events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+    for _, k in ipairs(names) do _G[k] = kept[k] end
+    C_Spell, C_Item, C_Map.GetPlayerMapPosition, ns.Strip2.nextSend = keptSpell, keptItem, realPos, realNext
+    ns.Strip2.noteFrame, ns.Strip2.unitsBin = realNote, realUnits
+    tick(0.2)
+  end
   local units, namesObj, auras, cds = object(ev, 24), object(ev, 25), object(ev, 26), object(ev, 27)
   -- object 25 goes by the refresh only (a round is about a minute): its text, as built now
   namesObj = ns.Strip2.namesText():gsub('"', '\\"')

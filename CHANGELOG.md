@@ -59,6 +59,19 @@ its side strip; the reader said only "no row on any display" for 8 minutes)
   says so: "the game's window is a thumbnail (W x H), as in Stage Manager's side strip or
   minimised; bring the game back on the screen". Where the search looks does not change.
 
+## HelloLink 0.21.0.2 — 2026-11-30 (range answers per hostile plate, #401)
+
+**Added: object 24 in shape revision 3, object formats 6 and 7** (`docs/specs/401.md`, `docs/STRIP.md`)
+
+- Each hostile creature nameplate (can attack, not dead) is asked six range checks:
+  `CheckInteractDistance` 3, 2, 1 and 4, Auto Shot's `C_Spell.IsSpellInRange`, and
+  `C_Item.IsItemInRange(18904)`. Each answer is true, false or null. Any other plate costs no call.
+- The record's new field `range` holds Auto Shot's range and the cvar `nameplateMaxDistance`; the
+  `seq` and `clock` of the build's frame; and the position of the last frame before the build.
+- A change of `seq`, `clock` or that position alone makes no new version. A version is never older
+  than 30 minutes.
+- Install the reader of #401 first: an older reader drops object formats 6 and 7.
+
 ## HelloLink 0.21.0.1 — 2026-11-29 (the auction house frame open; back to the 0.x line)
 
 **Version**: HelloLink leaves its 2.x numbers and takes HelloForever's version with a fourth

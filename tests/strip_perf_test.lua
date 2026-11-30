@@ -34,7 +34,11 @@
 -- 1993121590.
 -- 1291469052 until 2.8.0: each frame has the time section (id 4), and object 24 goes as object format 4,
 -- each unit with g and the pet's threat. With those left out the sum is still 1291469052.
-local PICTURE = "949710306"
+-- 949710306 until #401: object 24 goes as object format 6 (shape revision 3), each nameplate with its six
+-- range answers and the record's `range` (outside the raid the stub has no UnitIsConnected, so the units' flags are unknown and no plate is asked).
+-- 1106220927 until the redesign of #411: `range`'s seq and clock are the last drawn frame's, and the raid's
+-- measured time adds a bag item (54321).
+local PICTURE = "669604912"
 local BUDGET_KB = 20          -- a second of play; before #175 the strip asked for 133 (LuaJIT, no JIT), 449 (Lua 5.5)
 local FPS, SECONDS = 60, 30
 
@@ -363,9 +367,10 @@ do
   -- the raid's levels change every 5 s: object 24 has new versions to send in the measured time
   UnitLevel = function(u) if raid[u] then return 60 + math.floor(now / 5) % 2 end return realLevel(u) end
   C_EncodingUtil = { CompressString = function(text) return text:sub(1, math.ceil(#text / 6)) end }
-  local realNext = ns.Strip2.nextSend
-  ns.Strip2.nextSend = function(...)
-    local s = realNext(...)
+  local realNext, bags, objsRef, startBags, keptSlot = ns.Strip2.nextSend, {}, nil, nil, nil
+  ns.Strip2.nextSend = function(sending, ids, objects, ...)
+    objsRef = objects
+    local s = realNext(sending, ids, objects, ...)
     if s and s.id == 24 then   -- each version's object format, chunk count and the chunks drawn
       local v = sent[s.version] or { format = s.chunks[1][1], count = #s.chunks, drawn = {}, n = 0 }
       if not v.drawn[s.index] then v.drawn[s.index], v.n = true, v.n + 1 end
@@ -373,6 +378,47 @@ do
     end
     return s
   end
+  -- the bags (#401): a chunk counts only when the frame that carries it goes up. frame3 builds a frame
+  -- with the chunk being sent; noteFrame comes only for a frame that went up (review of #411)
+  local realFrame3, realNote, carried = ns.Strip2.frame3, ns.Strip2.noteFrame, nil
+  ns.Strip2.frame3 = function(bytes, session, dwell, seq, state, sending, objects, ...)
+    carried = nil
+    if sending and sending.id == 4 and sending.chunks and sending.chunks[sending.index] then
+      local o = objects[4]
+      carried = { version = sending.version, index = sending.index, count = #sending.chunks,
+        chunk = sending.chunks[sending.index], obj = o and o.version == sending.version and o.obj or nil }
+    end
+    return realFrame3(bytes, session, dwell, seq, state, sending, objects, ...)
+  end
+  ns.Strip2.noteFrame = function(...)
+    local c = carried
+    if c then
+      local v = bags[c.version] or { count = c.count, chunks = {}, n = 0, obj = c.obj }
+      if not v.chunks[c.index] then v.chunks[c.index], v.n = c.chunk, v.n + 1 end
+      bags[c.version] = v
+    end
+    return realNote(...)
+  end
+  -- #401: the twelve plates are hostile creatures (UnitIsConnected given, so their flags are known)
+  -- and are asked their six range answers, which change every 5 s (with the raid's levels) while the
+  -- player walks
+  local realConnected, realCID, realGetCVar = UnitIsConnected, CheckInteractDistance, GetCVar
+  local realInRange, realItemInRange, realSpellInfo = C_Spell.IsSpellInRange, C_Item and C_Item.IsItemInRange, C_Spell.GetSpellInfo
+  local rangeAsks = {}
+  -- each plate's asks by check: the four interaction distances, the spell, the item
+  local function asked(u, what)
+    local a = rangeAsks[u] or {}
+    rangeAsks[u] = a
+    a[what] = true
+  end
+  UnitIsConnected = function() return true end
+  CheckInteractDistance = function(u, i) asked(u, i) return (math.floor(now / 5) + i) % 2 == 0 end
+  C_Spell.IsSpellInRange = function(_, u) asked(u, "spell") return math.floor(now / 5) % 2 == 0 end
+  local autoShot = { minRange = 8, maxRange = 35 }   -- kept: the stub makes no table a call
+  C_Spell.GetSpellInfo = function(id) if id == 75 then return autoShot end end
+  C_Item = C_Item or {}
+  C_Item.IsItemInRange = function(_, u) asked(u, "item") return true end
+  GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
   UnitExists = function(u) return raid[u] or realExists(u) end
   UnitGUID = function(u)
     local r, p = u:match("^raid(%d+)$"), u:match("^nameplate(%d+)$")
@@ -387,19 +433,52 @@ do
   end
   UnitHealthPercent = function(u, a, curve) calls = calls + 1 return realPercent(raid[u] and "player" or u, a, curve) end
   -- the run reads the 40th member and the 12th nameplate, and sends object 24 whole, deflated binary
-  local raidKb, raidMs, raidPaints, raidSlow = measure(400 * FPS, function() calls, reads, sent = 0, {}, {} end)
+  local raidKb, raidMs, raidPaints, raidSlow = measure(400 * FPS, function()
+    calls, reads, sent, bags, rangeAsks = 0, {}, {}, {}, {}
+    startBags = objsRef and objsRef[4] and objsRef[4].version
+    -- a bag change made in the measured time: an item no earlier version holds (54321, 77 of it)
+    keptSlot, BAG[16] = BAG[16], { itemID = 54321, stackCount = 77 }
+  end)
+  BAG[16] = keptSlot
   local raidCalls = calls / SECONDS
   local formats, whole, refused = {}, false, false
   for _, v in pairs(sent) do
     formats[#formats + 1] = v.format .. ":" .. v.n .. "/" .. v.count
-    whole = whole or (v.n == v.count and v.format == 5)   -- object 24 deflated (3 before HelloLink 2.8.0)
+    whole = whole or (v.n == v.count and v.format == 7)   -- object 24 deflated (format 7 from #401; 5, 3 before)
     refused = refused or v.format == 254
   end
   check(("in a raid of 40, the strip reads the 40th member and the 12th nameplate (%d, %d)")
     :format(reads.raid40 or 0, reads.nameplate12 or 0), (reads.raid40 or 0) > 0 and (reads.nameplate12 or 0) > 0)
   check(("in a raid of 40, the strip draws a version of object 24 whole, every chunk, deflated (format:drawn/chunks %s)")
     :format(table.concat(formats, " ")), whole and not refused)
+  local platesAsked = 0
+  for i = 1, 12 do
+    local a, all = rangeAsks["nameplate" .. i] or {}, true
+    for _, what in ipairs({ 1, 2, 3, 4, "spell", "item" }) do all = all and a[what] == true end
+    if all then platesAsked = platesAsked + 1 end
+  end
+  check(("in a raid of 40, each of the 12 hostile plates is asked all six range checks (%d of 12, #401)"):format(platesAsked),
+    platesAsked == 12)
+  local bagsWhole = 0
+  for ver, v in pairs(bags) do
+    -- a version of the measured time's change, every chunk on a frame that went up, the chunks joined
+    -- its bytes: they hold item 54321 and its 77 (zigzag LEB128: e2 d0 06, then 9a 01)
+    if ver ~= startBags and v.n == v.count and v.obj then
+      local same, at, bytes = true, 0, {}
+      for k = 1, v.count do
+        local c = v.chunks[k]
+        for i = 1, #c do at = at + 1; same = same and c[i] == v.obj[at]; bytes[at] = ("%02x"):format(c[i]) end
+      end
+      if same and at == #v.obj and table.concat(bytes):find("e2d0069a01", 1, true) then bagsWhole = bagsWhole + 1 end
+    end
+  end
+  check(("in a raid of 40 with changing range answers, a bags version of a change made in it still goes whole (%d, #401)"):format(bagsWhole),
+    bagsWhole > 0)
   UnitGUID, UnitName, C_EncodingUtil, ns.Strip2.nextSend, UnitLevel = realGUID, realName, realZip, realNext, realLevel
+  ns.Strip2.frame3, ns.Strip2.noteFrame = realFrame3, realNote
+  UnitIsConnected, CheckInteractDistance, GetCVar = realConnected, realCID, realGetCVar
+  C_Spell.IsSpellInRange, C_Spell.GetSpellInfo = realInRange, realSpellInfo
+  if C_Item then C_Item.IsItemInRange = realItemInRange end
   print(("a raid of 40: %.1f KB, %.2f ms, %.0f squares, %.0f curve calls a second, slowest update %.2f ms")
     :format(raidKb, raidMs, raidPaints, raidCalls, raidSlow))
   check(("in a raid of 40, a second asks for at most %.1f KB (rule 4)"):format(RAID_KB), raidKb <= RAID_KB, ("%.1f KB"):format(raidKb))
