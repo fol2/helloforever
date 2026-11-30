@@ -36,7 +36,9 @@
 -- each unit with g and the pet's threat. With those left out the sum is still 1291469052.
 -- 949710306 until #401: object 24 goes as object format 6 (shape revision 3), each nameplate with its six
 -- range answers and the record's `range` (outside the raid the stub has no UnitIsConnected, so the units' flags are unknown and no plate is asked).
-local PICTURE = "1106220927"
+-- 1106220927 until the redesign of #411: `range`'s seq and clock are the last drawn frame's, and the raid's
+-- measured time adds a bag item (54321).
+local PICTURE = "669604912"
 local BUDGET_KB = 20          -- a second of play; before #175 the strip asked for 133 (LuaJIT, no JIT), 449 (Lua 5.5)
 local FPS, SECONDS = 60, 30
 
@@ -365,7 +367,7 @@ do
   -- the raid's levels change every 5 s: object 24 has new versions to send in the measured time
   UnitLevel = function(u) if raid[u] then return 60 + math.floor(now / 5) % 2 end return realLevel(u) end
   C_EncodingUtil = { CompressString = function(text) return text:sub(1, math.ceil(#text / 6)) end }
-  local realNext, bags, objsRef, startBags = ns.Strip2.nextSend, {}, nil, nil
+  local realNext, bags, objsRef, startBags, keptSlot = ns.Strip2.nextSend, {}, nil, nil, nil
   ns.Strip2.nextSend = function(sending, ids, objects, ...)
     objsRef = objects
     local s = realNext(sending, ids, objects, ...)
@@ -420,7 +422,10 @@ do
   local raidKb, raidMs, raidPaints, raidSlow = measure(400 * FPS, function()
     calls, reads, sent, bags, rangeAsks = 0, {}, {}, {}, {}
     startBags = objsRef and objsRef[4] and objsRef[4].version
+    -- a bag change made in the measured time: an item no earlier version holds (54321, 77 of it)
+    keptSlot, BAG[16] = BAG[16], { itemID = 54321, stackCount = 77 }
   end)
+  BAG[16] = keptSlot
   local raidCalls = calls / SECONDS
   local formats, whole, refused = {}, false, false
   for _, v in pairs(sent) do
@@ -442,16 +447,17 @@ do
     platesAsked == 12)
   local bagsWhole = 0
   for ver, v in pairs(bags) do
-    -- a version made in the measured time, every chunk drawn, the chunks joined its bytes
+    -- a version of the measured time's change, every chunk drawn, the chunks joined its bytes: they
+    -- hold item 54321 and its 77 (zigzag LEB128: e2 d0 06, then 9a 01)
     if ver ~= startBags and v.n == v.count and v.obj then
-      local same, at = true, 0
+      local same, at, bytes = true, 0, {}
       for _, c in ipairs(v.chunks) do
-        for i = 1, #c do at = at + 1; same = same and c[i] == v.obj[at] end
+        for i = 1, #c do at = at + 1; same = same and c[i] == v.obj[at]; bytes[at] = ("%02x"):format(c[i]) end
       end
-      if same and at == #v.obj then bagsWhole = bagsWhole + 1 end
+      if same and at == #v.obj and table.concat(bytes):find("e2d0069a01", 1, true) then bagsWhole = bagsWhole + 1 end
     end
   end
-  check(("in a raid of 40 with changing range answers, the bags' versions made in it still go whole (%d, #401)"):format(bagsWhole),
+  check(("in a raid of 40 with changing range answers, a bags version of a change made in it still goes whole (%d, #401)"):format(bagsWhole),
     bagsWhole > 0)
   UnitGUID, UnitName, C_EncodingUtil, ns.Strip2.nextSend, UnitLevel = realGUID, realName, realZip, realNext, realLevel
   UnitIsConnected, CheckInteractDistance, GetCVar = realConnected, realCID, realGetCVar

@@ -54,12 +54,12 @@ keys in any order (the reader writes them in its JSON library's order).
   Shot's `[minRange, maxRange]` as the addon read them (`null` each when it read none); `item18904`:
   `C_Item.IsItemInRange(18904)`; `plate`: the cvar `nameplateMaxDistance` as the addon read it.
   `null` when the object 24 came from an addon before #401 (object formats 2 to 5).
-- `seen`: `[map, x, y]`, on the scale of `me`: the player's position at the last frame before the build
-  that asked the answers (at most one frame older than the asks). Draw a plate's edges round `seen`,
+- `seen`: `[map, x, y]`, on the scale of `me`: the player's position at the build's frame: the last
+  frame that went up before the build that asked the answers (at most one frame older than the asks). Draw a plate's edges round `seen`,
   not `me`: `me` is later, by the time the object's chunks took. `null` from an older addon, or when
   the build had no position or no hostile plate.
-- `asked`: Unix seconds, two decimals, on the clock of `t`: when this reader first observed the frame
-  that followed the build (by its `seq` and the fast block's `clock`, which object 24 carries). It is
+- `asked`: Unix seconds, two decimals, on the clock of `t`: when this reader first observed the build's
+  frame, the frame of `seen` (by its `seq` and the fast block's `clock`, which object 24 carries). It is
   the reader's observation, not the draw. `null` from an older addon, or when this reader did not
   observe that frame (no estimate). `t - asked` is the time from that frame to the line. Live and
   `replay` observe captures differently, so they need not agree to the hundredth.

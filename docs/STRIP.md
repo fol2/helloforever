@@ -216,9 +216,9 @@ in binary a `Packed` of six `Opt(Bool)` (one byte of present bits, then a byte f
 They are asked only for a plate that can attack, is not dead and is a creature; any other plate has six
 `null`. The units by token keep 11 values. The record has a 57th field, `range`, always present:
 `[autoMin, autoMax, plateMax, seq, clock, me]`: Auto Shot's range and the cvar `nameplateMaxDistance`
-in yards (one decimal, `null` when not read); the `seq` of the first frame drawn after the build and the
-fast block's `clock` as the build read it (together they name that frame); `me`, `[map, x, y]` of the
-last frame before the build (`null` with no position or no hostile plate). A change of `seq`, `clock` or
+in yards (one decimal, `null` when not read); the `seq`, the fast block's `clock` and `me`, `[map, x, y]`,
+all of the build's frame: the last frame that went up before the build (`seq` and `clock` 0 before the
+first; `me` `null` with no position or no hostile plate). A change of `seq`, `clock` or
 `me` alone makes no new version, and a version is never older than 30 minutes. A reader older than
 #401 drops format 6 as unknown: install the reader first, then the addon.
 

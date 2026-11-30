@@ -2620,7 +2620,7 @@ do
     local kept = {}
     for _, k in ipairs(names) do kept[k] = _G[k] end
     local keptSpell, keptItem = C_Spell, C_Item
-    local keptSeq, keptPos = S2.nextSeq, S2.lastPosition
+    local keptFrame, keptPos = S2.lastFrame, S2.lastPosition
     local GUID = { player = "Player-1-0000AAAA", pet = "Pet-0-1-2-3-111-00000001", party1 = "Player-1-0000ABCD",
       party1target = "Creature-0-1-2-3-740-00000000AB", nameplate1 = "Creature-0-1-2-3-740-00000000CD" }
     GUID.nameplate1target, GUID.nameplate2, GUID.nameplate2target = GUID.pet, GUID.nameplate1, GUID.pet
@@ -2651,7 +2651,7 @@ do
     C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
     GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
     time = function() return 1200 end
-    S2.nextSeq = function() return 4660 end
+    S2.lastFrame = function() return 4660, 1200 end
     S2.lastPosition = function() return 1429, 30000, 40000 end
     local function bin(k)
       local b = {}
@@ -2716,7 +2716,7 @@ do
     C_Item = setmetatable({ IsItemInRange = function() return nil end }, { __index = keptItem })
     GetCVar = function() return nil end
     time = function() return 1201 end
-    S2.nextSeq = function() return 4661 end
+    S2.lastFrame = function() return 4661, 1201 end
     S2.lastPosition = function() return nil end
     check("format 3: object 24 with sparse answers, no range read and no position, byte for byte the 33rd vector",
       bin() == payloads[33], bin())
@@ -2727,14 +2727,14 @@ do
     C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
     GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
     time = function() return 1200 end
-    S2.nextSeq = function() return 4660 end
+    S2.lastFrame = function() return 4660, 1200 end
     S2.lastPosition = function() return 1429, 30000, 40000 end
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
     C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
       GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
     -- the version key: seq, clock and me alone keep it; an answer or the half-hour changes it
     local key = keyOf()
-    S2.nextSeq = function() return 4700 end
+    S2.lastFrame = function() return 4700, 1210 end
     S2.lastPosition = function() return 1429, 30500, 40000 end
     time = function() return 1210 end
     check("format 3: object 24's key stays while only seq, clock and me move", keyOf() == key)
@@ -2744,14 +2744,8 @@ do
     CheckInteractDistance = function(u, i) return true end
     check("format 3: object 24's key changes with an answer", keyOf() ~= key)
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
-    -- a frame the row was too narrow to draw (S2.undrawn) changes the key: a build whose next seq such a
-    -- frame took is built again (review of #411)
-    local undrawn = S2.undrawn
-    S2.undrawn = (undrawn + 1) % 256
-    check("format 3: object 24's key changes with a frame not drawn", keyOf() ~= key)
-    S2.undrawn = undrawn
     -- a secret pet's threat is null (the 32nd vector's plates with none)
-    S2.nextSeq = function() return 4660 end
+    S2.lastFrame = function() return 4660, 1200 end
     S2.lastPosition = function() return 1429, 30000, 40000 end
     time = function() return 1200 end
     UnitThreatSituation = function(who, u)
@@ -2769,7 +2763,7 @@ do
     check("format 3: object 24 without g and the pet's threat reads as both null", readsAs(29,
       '{"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, null, null]]}'))
     for _, k in ipairs(names) do _G[k] = kept[k] end
-    C_Spell, C_Item, S2.nextSeq, S2.lastPosition = keptSpell, keptItem, keptSeq, keptPos
+    C_Spell, C_Item, S2.lastFrame, S2.lastPosition = keptSpell, keptItem, keptFrame, keptPos
   end
 
   -- Object 27 in binary: the bytes of tests/vectors/objects3.json's fourth object, written by the
@@ -3702,11 +3696,13 @@ do
     C_Map.GetPlayerMapPosition = realPos
     tick(0.2)
   end
-  -- #401 through the real carousel and frame loop (review of #411): one hostile plate whose answers the
-  -- test sets, the player walking a step each frame. The reader's replay of the frames gives object 24 and
-  -- each frame's seq, clock and position: `range`'s seq is a frame that went up, its clock that frame's
-  -- (or one less), its me the frame before it, and the frame of its seq is already further on. Object 24's
-  -- versions: none from walking alone; one from an answer; one from a new half-hour of the clock.
+  -- #401 through the real carousel and frame loop, as the reader gets it (the redesign after round 2 of
+  -- #411): one hostile plate whose answers the test sets, the player walking a step each frame. The
+  -- reader's replay of the frames gives object 24 and each frame's seq, clock and position. `range`'s
+  -- seq, clock and me are all of one frame that went up (the build's frame); the frame that completed
+  -- the object is later and elsewhere. Object 24's versions and payloads: walking alone changes neither;
+  -- an answer gives a version with that answer; a new half-hour of the clock gives a version with the
+  -- same answers and a newer frame.
   do
     local names = { "UnitExists", "UnitGUID", "UnitName", "UnitCanAttack", "UnitIsDead", "UnitIsConnected",
       "CheckInteractDistance", "GetCVar", "time" }
@@ -3728,7 +3724,7 @@ do
     GetCVar = function(n) if n == "nameplateMaxDistance" then return "41" end end
     local step = 0
     C_Map.GetPlayerMapPosition = function()
-      return { GetXY = function() return 0.1 + step / 1000, 0.25 end }
+      return { GetXY = function() return 0.1 + step / 1000, 0.2 + step / 2000 end }
     end
     local offset = 0
     time = function() return realTime() + offset end
@@ -3737,38 +3733,55 @@ do
       objs = objects
       return realNext(sending, ids, objects, ...)
     end
-    local paths = {}
-    for _ = 1, 40 do step = step + 1; tick(0.1); paths[#paths + 1] = dump() end
-    local ev = replay(read(paths, 0.1))
-    local path = DIR .. "/range401.jsonl"
-    local f = assert(io.open(path, "w")); f:write(ev); f:close()
-    local q = sh(("jq -s -c '[.[] | select(.kind == \"state\")] as $st | ([.[] | select(.kind == \"object\" and .id == 24)] | last | .text | fromjson | .range) as $r | ($st | map(select(.seq == $r[3])) | first) as $b | ($st | map(select(.seq == $r[3] - 1)) | first) as $p | [($b != null), ((($b.fast.clock.clock - $r[4]) + 65536) %% 65536), ($r[5][1] == $p.fast.position.x), ($r[5][1] != $b.fast.position.x)]' %s"):format(path))
-    check("#401, the real carousel: range's seq is a frame that went up, its clock that frame's or one less, its me "
-      .. "the frame before it, not the build frame's own (" .. q:gsub("\n", "") .. ")", q == "[true,0,true,true]\n" or q == "[true,1,true,true]\n")
-    -- the versions: walking alone makes none; an answer makes one; a new half-hour makes one
-    local v0 = objs and objs[24] and objs[24].version
+    -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line
+    local phase = 0
+    local function walk(frames)
+      phase = phase + 1
+      local paths = {}
+      for _ = 1, frames do step = step + 1; tick(0.1); paths[#paths + 1] = dump() end
+      local path = ("%s/range401_%d.jsonl"):format(DIR, phase)
+      local f = assert(io.open(path, "w")); f:write((replay(read(paths, 0.1)))); f:close()
+      return sh(("jq -s -c '. as $all | ($all | to_entries | map(select(.value.kind == \"object\" and .value.id == 24)) | last) as $o "
+        .. "| if $o == null then \"none\" else ($o.value.text | fromjson) as $u | $u.range as $r "
+        .. "| ($all | map(select(.kind == \"state\" and .seq == $r[3])) | first) as $b "
+        .. "| ($all[:$o.key] | map(select(.kind == \"state\")) | last) as $c "
+        .. "| {answers: $u.nameplates[0][11], seq: $r[3], build: ($b != null), clock: ($b.fast.clock.clock == $r[4]), "
+        .. "seen: ($r[5] == [$b.fast.position.map, $b.fast.position.x, $b.fast.position.y]), "
+        .. "later: ($c.seq != $b.seq and $c.fast.position.x != $r[5][1])} end' %s"):format(path)):gsub("\n", "")
+    end
+    local function obj24() local t = {} for i, v in ipairs(objs[24].obj) do t[i] = v end return table.concat(t, ",") end
+    local first = walk(40)
+    check("#401, the real carousel: range's seq, clock and me are of one frame that went up, and the frame that "
+      .. "completed the object is later and elsewhere (" .. first .. ")",
+      first:find('"answers":[false,true,true,true,true,true]', 1, true) and first:find('"build":true', 1, true)
+        and first:find('"clock":true', 1, true) and first:find('"seen":true', 1, true) and first:find('"later":true', 1, true))
+    local v0, p0 = objs[24].version, obj24()
     for _ = 1, 20 do step = step + 1; tick(0.1) end
-    local v1 = objs[24].version
+    check(("#401, the real carousel: walking alone makes no new version (%s, %s) and keeps the payload"):format(
+      tostring(v0), tostring(objs[24].version)), objs[24].version == v0 and obj24() == p0)
     near = false
-    for _ = 1, 10 do step = step + 1; tick(0.1) end
+    local answer = walk(20)
     local v2 = objs[24].version
+    check("#401, the real carousel: an answer makes a version with that answer, of a frame that went up (" .. answer .. ")",
+      v2 ~= v0 and answer:find('"answers":[false,false,true,true,true,true]', 1, true) and answer:find('"seen":true', 1, true))
     offset = 1800
-    for _ = 1, 10 do step = step + 1; tick(0.1) end
-    local v3 = objs[24].version
-    check(("#401, the real carousel: object 24's versions: walking %s to %s, an answer %s, a half-hour %s"):format(
-      tostring(v0), tostring(v1), tostring(v2), tostring(v3)),
-      v0 ~= nil and v1 == v0 and v2 ~= v1 and v3 ~= v2)
-    -- a game too narrow for the frame: it is not drawn, so me keeps the last drawn frame's place (not the
-    -- undrawn frame's sample), and the count of undrawn frames, in object 24's key, makes a new version
+    local half = walk(20)
+    local seqOf = function(s) return tonumber(s:match('"seq":(%d+)')) end
+    check("#401, the real carousel: a new half-hour makes a version with the same answers and a newer frame (" .. half .. ")",
+      objs[24].version ~= v2 and half:find('"answers":[false,false,true,true,true,true]', 1, true)
+        and half:find('"seen":true', 1, true) and seqOf(half) ~= nil and seqOf(half) ~= seqOf(answer))
+    -- a game too narrow for the frame: it is not drawn, so the build's frame stays the last one drawn
+    local seqBefore = ns.Strip2.lastFrame()
     local _, xBefore = ns.Strip2.lastPosition()
-    local u0, realSize = ns.Strip2.undrawn, GetPhysicalScreenSize
+    local realSize = GetPhysicalScreenSize
     GetPhysicalScreenSize = function() return 160, 1440 end
     events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
     for _ = 1, 10 do step = step + 1; tick(0.1) end
+    local seqAfter = ns.Strip2.lastFrame()
     local _, xAfter = ns.Strip2.lastPosition()
-    check(("#401: frames too large for the row are not drawn: me stays %s (%s), %d undrawn"):format(
-      tostring(xBefore), tostring(xAfter), (ns.Strip2.undrawn - u0) % 256),
-      xBefore ~= nil and xAfter == xBefore and ns.Strip2.undrawn ~= u0)
+    check(("#401: frames too large for the row are not drawn and are no build's frame: seq %s (%s), x %s (%s)"):format(
+      tostring(seqBefore), tostring(seqAfter), tostring(xBefore), tostring(xAfter)),
+      seqBefore ~= nil and seqAfter == seqBefore and xBefore ~= nil and xAfter == xBefore)
     GetPhysicalScreenSize = realSize
     events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
     for _, k in ipairs(names) do _G[k] = kept[k] end
