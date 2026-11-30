@@ -29,6 +29,21 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - The reader of main 4f77282 on the mini (it holds #396: after 60 s on a display the reader tries the game's
+    window once, and stays there when it gives a row), on 30 Nov 2026 by the handshake: `install-reader` at 03:21 (`VERSION` 4f77282da954; the earlier
+    one, 7adf482101bb, kept as `reader-previous-7`), and the app started it at 03:21:39 and again at 04:03:41 with
+    the same command line. Seen: `hellolink 4f77282da954` in the reader's log; the game has not run there since
+    (`waiting`, the game is not running), so its stream is not seen yet.
+  - The MacBook Pro's reader of main fb66c3a (the same reader code as 4f77282), on 30 Nov 2026 by the handshake:
+    `install-reader` at 04:11 (`VERSION` fb66c3a78d83; the earlier one, a02e4f02e342, kept as `reader-previous-2`),
+    and the app started it at 04:17:59. Seen (its log, `/state` and the capture tool's arguments): capture stalls of
+    24 to 28 s at about 04:20, 04:23 and 04:24 (the log: "no list of the displays in 15 s" and "capture failed: The
+    user declined TCCs for application, window, display capture"; the frame seq kept rising, so the addon sent on);
+    the row read from display 0 at 04:33, 04:41 and 04:44; then, sampled each 10 s from 04:45:15 to 04:47:07:
+    `stream 0 0 0 1920 4 60` (display 0) until 04:45:36, `--window Wow stream 0 0 0 1920 4 60` from 04:45:46 (#396
+    looked at the window again), one search `--window Wow stream 0 0 0 1920 64 30 1` at 04:46:16 (`stale`, 11 s),
+    and `live` again from 04:46:26. The stalls and the falls to the display are #395's evidence; their cause is not
+    proven.
   - The reader of main 7adf482 (#384: frames of the game's window on demand), on 29 Nov 2026 by the handshake:
     JevCompanion quit its app at 14:08:41, `hellolink install-reader` put the build of clean main in
     `~/Library/Application Support/HelloLink/reader` (`VERSION` begins 7adf482101bb; the earlier one kept as
