@@ -214,7 +214,7 @@ fn pack_refuses_lengths_the_wire_cannot_hold() {
 
 #[test]
 fn the_hand_written_binary_objects() {
-    use hellolink_format::objects::{FORMAT_REV2, shape_rev, to_json};
+    use hellolink_format::objects::{FORMAT_REV2, FORMAT_REV3, shape_rev, to_json};
     let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let v: Value = serde_json::from_str(
         &std::fs::read_to_string(top.join("tests/vectors/objects3.json")).unwrap(),
@@ -224,8 +224,15 @@ fn the_hand_written_binary_objects() {
         let name = o["name"].as_str().unwrap();
         let id = o["id"].as_u64().unwrap() as u8;
         let payload = hex(o["payload"].as_str().unwrap());
-        // object format 4 (HelloLink 2.8.0): object 24 in shape revision 2; else revision 1
-        let rev = if o["format"] == FORMAT_REV2 { 2 } else { 1 };
+        // object format 4 (HelloLink 2.8.0): object 24 in shape revision 2; format 6 (#401): revision 3;
+        // else revision 1
+        let rev = if o["format"] == FORMAT_REV3 {
+            3
+        } else if o["format"] == FORMAT_REV2 {
+            2
+        } else {
+            1
+        };
         let json: Value = serde_json::from_str(&to_json(id, rev, &payload).unwrap()).unwrap();
         assert_eq!(json, o["json"], "{name}: reads as written");
         let mut out = vec![];

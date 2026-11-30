@@ -195,6 +195,8 @@ The joined bytes: `format` (1 byte), the content, then the check of section 3 ov
 | 3 | format 3 only: format 2's binary form, deflated (try a raw stream, then one with a zlib header) |
 | 4 | format 3 only, object 24 only (HelloLink 2.8.0): the binary form of shape revision 2, its units longer (below) |
 | 5 | format 4's binary form, deflated, as format 3 |
+| 6 | format 3 only, object 24 only (#401): the binary form of shape revision 3, each nameplate with its range answers and the record's `range` (below) |
+| 7 | format 6's binary form, deflated, as format 3 |
 | 254 | none: the object is too large to send. Drop your copy. |
 | 255 | none: the addon cannot read the object now. Drop your copy. |
 
@@ -206,6 +208,19 @@ with no pet, or a secret answer. A unit whose GUID cannot be read has no referen
 all, so a sent unit has its `g`. `g` tells two creatures of one kind apart (`docs/PULLS.md`). A reader
 older than 2.8.0 drops format 4 as unknown: install the reader first, then the addon. Formats 2 and 3
 stay as they are for every object.
+
+From the release of #401 (`docs/specs/401.md`, section 3) object 24 goes as format 6 or 7: shape revision 3.
+Each nameplate unit has a 12th value, `range`: six range answers (`CheckInteractDistance` 3, 2, 1, 4;
+`C_Spell.IsSpellInRange(75)`, Auto Shot; `C_Item.IsItemInRange(18904)`), each `true`, `false` or `null`,
+in binary a `Packed` of six `Opt(Bool)` (one byte of present bits, then a byte for each answer present).
+They are asked only for a plate that can attack, is not dead and is a creature; any other plate has six
+`null`. The units by token keep 11 values. The record has a 57th field, `range`, always present:
+`[autoMin, autoMax, plateMax, seq, clock, me]`: Auto Shot's range and the cvar `nameplateMaxDistance`
+in yards (one decimal, `null` when not read); the `seq` of the first frame drawn after the build and the
+fast block's `clock` as the build read it (together they name that frame); `me`, `[map, x, y]` of the
+last frame before the build (`null` with no position or no hostile plate). A change of `seq`, `clock` or
+`me` alone makes no new version, and a version is never older than 30 minutes. A reader older than
+#401 drops format 6 as unknown: install the reader first, then the addon.
 
 An object you have not seen whole for `3 × 23 × 12 × dwell` (82.8 s at the default) is stale:
 three rounds of the twenty-three objects, each as large as it may be. (Six objects and 21.6 s until 14 Nov 2026, #62; eight and 28.8 s until #64; nine and 32.4 s until #68; ten and 36 s until #74; eleven and 39.6 s until #109; twelve and 43.2 s until #127; thirteen and 46.8 s until #138; sixteen and 57.6 s until #141; seventeen and 61.2 s until #180; eighteen and 64.8 s until #191.)

@@ -16,6 +16,10 @@ pub const DEFLATED: u8 = 3;
 /// the end of each unit), plain and deflated. Formats 2 and 3 keep revision 1 for every object.
 pub const FORMAT_REV2: u8 = 4;
 pub const DEFLATED_REV2: u8 = 5;
+/// The object format bytes of object 24 in shape revision 3 (#401: each nameplate's six range answers,
+/// and the record's `range`), plain and deflated.
+pub const FORMAT_REV3: u8 = 6;
+pub const DEFLATED_REV3: u8 = 7;
 
 /// The unit tokens of object 24, in the order the addon reads them (Strip.lua, `UNITS`).
 pub fn unit_tokens() -> Vec<String> {
@@ -36,12 +40,12 @@ fn opt(s: Shape) -> Shape {
 pub fn shape_rev(oid: u8, rev: u8) -> Option<Shape> {
     match rev {
         1 => shape(oid),
-        2 if oid == 24 => Some(units(2)),
+        2 | 3 if oid == 24 => Some(units(rev)),
         _ => None,
     }
 }
 
-/// Object 24, `units`: each unit that exists by its token, then "nameplates"; a unit is [who, level,
+/// Object 24, `units`: each unit that exists by its token, then "nameplates" (and in revision 3 "range"); a unit is [who, level,
 /// class, classification, flags, target, threat, mark, cast], and in revision 2 also [g, the pet's
 /// threat] (docs/specs/213.md, section 7; docs/STRIP.md).
 fn units(rev: u8) -> Shape {
@@ -56,15 +60,34 @@ fn units(rev: u8) -> Shape {
         opt(Int),
         opt(Who),
     ];
-    if rev == 2 {
+    if rev >= 2 {
         unit.extend([opt(Int), opt(Int)]);
+    }
+    let mut plate = unit.clone();
+    if rev >= 3 {
+        // a nameplate's six range answers (docs/specs/401.md, section 3)
+        plate.push(Packed(vec![opt(Bool); 6]));
     }
     let unit = Tuple(unit);
     let mut fields: Vec<(String, Shape)> = unit_tokens()
         .into_iter()
         .map(|t| (t, unit.clone()))
         .collect();
-    fields.push(("nameplates".into(), List(Box::new(unit))));
+    fields.push(("nameplates".into(), List(Box::new(Tuple(plate)))));
+    if rev >= 3 {
+        // [autoMin, autoMax, plateMax, seq, clock, me [map, x, y]]
+        fields.push((
+            "range".into(),
+            Tuple(vec![
+                opt(Tenths),
+                opt(Tenths),
+                opt(Tenths),
+                Int,
+                Int,
+                opt(Tuple(vec![Int, Int, Int])),
+            ]),
+        ));
+    }
     Record(fields)
 }
 

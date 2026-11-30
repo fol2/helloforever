@@ -47,8 +47,8 @@ fn a_line_on_a_change_of_the_set_or_the_flags_and_none_on_a_reorder() {
     let line = p
         .take(&plates(json!([a, b])), t)
         .expect("the first list is a change");
-    let want = json!({"v": 1, "t": t, "char": "Player-1-0000ABCD",
-        "me": [1437, 10, 200, 64, 2], "bands": null,
+    let want = json!({"v": 2, "t": t, "char": "Player-1-0000ABCD",
+        "me": [1437, 10, 200, 64, 2], "bands": null, "seen": null, "asked": null,
         "plates": [[3, 741, 36, "elite", 12, null], [12, 740, 35, "normal", 4, null]]});
     assert_eq!(line, want, "\n got {line}\nwant {want}");
     assert_eq!(
@@ -304,8 +304,8 @@ fn the_replay_command_writes_the_plates_line() {
     assert!((last..=last + 1.0).contains(&t), "t {t}, last chunk {last}");
     assert_eq!(
         got[0],
-        json!({"v": 1, "t": null, "char": null, "me": [1437, 100, 200, 64, 2],
-            "bands": null, "plates": [[null, 740, 35, "normal", 4, null]]})
+        json!({"v": 2, "t": null, "char": null, "me": [1437, 100, 200, 64, 2],
+            "bands": null, "seen": null, "asked": null, "plates": [[null, 740, 35, "normal", 4, null]]})
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -315,4 +315,251 @@ fn watch_takes_plates_dir() {
     let args = hellolink::follow::parse_watch(&["--plates".into(), "/tmp/p".into()]).unwrap();
     assert_eq!(args.plates, Some("/tmp/p".into()));
     assert!(hellolink::follow::WATCH_HELP.contains("--plates DIR"));
+}
+
+/// A `state` event of frame `seq` whose fast block's clock is `clock`.
+fn frame_state(seq: i64, clock: i64) -> Value {
+    let mut s = state(seq, 2);
+    s["fast"]["clock"]["clock"] = json!(clock);
+    s
+}
+
+/// Object 24 of shape revision 3 (docs/specs/401.md): nameplates of 12 values and `range`.
+fn plates3(list: Value, range: Value) -> Value {
+    json!({"kind": "object", "id": 24, "format": 6,
+        "text": json!({"nameplates": list, "range": range}).to_string()})
+}
+
+/// A nameplate unit of revision 3: `unit`'s 11 values and the six range answers.
+fn unit3(who: &str, g: i64, answers: Value) -> Value {
+    let mut u = unit(who, 12, "normal", 6, json!(g));
+    u.as_array_mut().unwrap().push(answers);
+    u
+}
+
+const ANSWERS: [bool; 6] = [false, false, true, true, true, true];
+
+#[test]
+fn format_2_gives_each_plates_answers_the_edges_where_and_when_they_were_asked() {
+    let mut p = Plates::new();
+    // the reader observes frame 4660 (clock 1200) at 1000.0, and 4661 at 1000.1
+    assert_eq!(p.take(&frame_state(4660, 1200), 1000.0), None);
+    p.take(&frame_state(4661, 1200), 1000.1);
+    let range = json!([8.0, 35.0, 41.0, 4660, 1200, [1429, 30000, 40000]]);
+    let line = p
+        .take(
+            &plates3(
+                json!([unit3("C:1999:4660", 4660, json!(ANSWERS))]),
+                range.clone(),
+            ),
+            1000.75,
+        )
+        .expect("the first list");
+    let want = json!({"v": 2, "t": 1000.75, "char": null, "me": [1437, 4661, 200, 64, 2],
+        "bands": {"interact3": 9.9, "interact2": 11.11, "interact1": 28, "interact4": 28,
+            "auto": [8.0, 35.0], "item18904": 35, "plate": 41.0},
+        "seen": [1429, 30000, 40000], "asked": 1000.0,
+        "plates": [[4660, 1999, 12, "normal", 6, ANSWERS]]});
+    assert_eq!(line, want, "\n got {line}\nwant {want}");
+    // one answer changes: a line
+    let mut other = ANSWERS;
+    other[0] = true;
+    let line = p
+        .take(
+            &plates3(
+                json!([unit3("C:1999:4660", 4660, json!(other))]),
+                range.clone(),
+            ),
+            1001.0,
+        )
+        .expect("an answer changed");
+    assert_eq!(line["plates"][0][5], json!(other));
+    // seq, clock and me alone: no line
+    p.take(&frame_state(4700, 1204), 1004.0);
+    let moved = json!([8.0, 35.0, 41.0, 4700, 1204, [1429, 30500, 40000]]);
+    assert_eq!(
+        p.take(
+            &plates3(
+                json!([unit3("C:1999:4660", 4660, json!(other))]),
+                moved.clone()
+            ),
+            1004.5
+        ),
+        None,
+        "seq, clock and me alone make no line"
+    );
+    // plateMax alone: a line
+    let mut wider = moved;
+    wider[2] = json!(60.0);
+    let line = p
+        .take(
+            &plates3(json!([unit3("C:1999:4660", 4660, json!(other))]), wider),
+            1005.0,
+        )
+        .expect("the edges changed");
+    assert_eq!(line["bands"]["plate"], 60.0);
+    assert_eq!(line["asked"], 1004.0, "the frame of 4700 at clock 1204");
+}
+
+#[test]
+fn asked_is_null_unless_this_reader_observed_the_builds_frame_by_seq_and_clock() {
+    let range = |seq: i64, clock: i64| json!([null, null, null, seq, clock, null]);
+    let one = |answers: Value| json!([unit3("C:1999:4660", 4660, answers)]);
+    let mut p = Plates::new();
+    // a late reader: it never saw frame 4660 of clock 1200, only a newer 4660 of another clock
+    p.take(&frame_state(4660, 7754), 2000.0);
+    let line = p
+        .take(&plates3(one(json!(ANSWERS)), range(4660, 1200)), 2000.5)
+        .unwrap();
+    assert_eq!(
+        line["asked"],
+        Value::Null,
+        "a wrapped seq with another clock is not the build's frame"
+    );
+    assert_eq!(line["seen"], Value::Null);
+    assert_eq!(
+        line["bands"]["auto"],
+        json!([null, null]),
+        "no Auto Shot range read"
+    );
+    // the frame's clock one more than the build's (the second turned between them): matched
+    p.take(&frame_state(4800, 7761), 2010.0);
+    let line = p
+        .take(
+            &plates3(
+                one(json!([true, null, true, null, false, null])),
+                range(4800, 7760),
+            ),
+            2010.4,
+        )
+        .unwrap();
+    assert_eq!(line["asked"], 2010.0);
+    // a frame the reader missed: null, no estimate
+    let line = p
+        .take(
+            &plates3(one(json!([true; 6].to_vec())), range(4900, 7770)),
+            2020.0,
+        )
+        .unwrap();
+    assert_eq!(line["asked"], Value::Null);
+    // a new strip session forgets the frames of the last
+    let mut s = frame_state(5000, 7780);
+    p.take(&s, 2030.0);
+    s["session"] = json!(2);
+    s["seq"] = json!(1);
+    p.take(&s, 2031.0);
+    let line = p
+        .take(
+            &plates3(one(json!([false; 6].to_vec())), range(5000, 7780)),
+            2031.5,
+        )
+        .unwrap();
+    assert_eq!(
+        line["asked"],
+        Value::Null,
+        "frame 5000 was of the old session"
+    );
+}
+
+#[test]
+fn two_plates_alike_but_for_their_answers_give_one_line_in_either_order() {
+    let mut p = Plates::new();
+    let range = json!([null, null, null, 1, 1, null]);
+    let a = unit3("C:1999:7", 7, json!([true; 6].to_vec()));
+    let b = unit3("C:1999:7", 7, json!([false; 6].to_vec()));
+    let first = p
+        .take(&plates3(json!([a, b]), range.clone()), 10.0)
+        .unwrap();
+    assert_eq!(
+        p.take(&plates3(json!([b, a]), range), 10.5),
+        None,
+        "{first}"
+    );
+}
+
+/// `replay --plates` on a record whose frames carry object 24 in object format 7 (revision 3,
+/// deflated), built from the strip's packers and the format crate's encoder (held to the
+/// hand-written vectors): `asked` is the replay's time of the build's frame.
+#[test]
+fn the_replay_command_reads_format_7_and_gives_asked() {
+    use hellolink::strip1::{check, chunks_of};
+    use hellolink_format::three::{self, Chunk, DIRECTORY, FAST};
+    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let (path, dir) = (tmp.join("plates3-record.jsonl"), tmp.join("plates3-out"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let started = 1795189523.0;
+    let clock = |t: f64| (started + t) as i64 % 65536;
+    // the build's frame is the first (seq 1, t 0)
+    let units = json!({"nameplates": [unit3("C:1999:4660", 4660, json!(ANSWERS))],
+        "range": [8.0, 35.0, 41.0, 1, clock(0.0), [1429, 30000, 40000]]});
+    let mut payload = vec![];
+    hellolink_format::encode(
+        &hellolink_format::objects::shape_rev(24, 3).unwrap(),
+        &units,
+        &mut payload,
+    )
+    .unwrap();
+    let mut obj = vec![7u8];
+    obj.extend(miniz_oxide::deflate::compress_to_vec(&payload, 9));
+    let sum = check(&obj);
+    obj.extend(sum);
+    let parts = chunks_of(&obj, 20);
+    let mut lines = format!("{}\n", json!({"record": 1, "started": started}));
+    for (i, data) in parts.iter().enumerate() {
+        let t = i as f64 / 10.0;
+        // a format-3 frame: its fast section with group 1 (the clock) known
+        let mut fast = [0u8; 67];
+        fast[0] = 0x80;
+        fast[3..5].copy_from_slice(&(clock(t) as u16).to_be_bytes());
+        let chunk = Chunk {
+            oid: 24,
+            version: 1,
+            index: i as u8,
+            count: parts.len() as u8,
+            data,
+        };
+        let frame = three::pack(
+            4711,
+            10,
+            i as u16 + 1,
+            &[(FAST, &fast), (DIRECTORY, &[])],
+            Some(&chunk),
+        )
+        .unwrap();
+        let hex: String = frame.iter().map(|b| format!("{b:02x}")).collect();
+        lines += &format!(
+            "{}\n",
+            json!({"t": t, "frame": hex, "depth": 4, "levels": [100, 100, null, 100]})
+        );
+    }
+    std::fs::write(&path, lines).unwrap();
+    let status = common::run_within(
+        std::process::Command::new(env!("CARGO_BIN_EXE_hellolink"))
+            .args(["replay", path.to_str().unwrap(), "--plates"])
+            .arg(&dir)
+            .stdout(std::process::Stdio::null()),
+        30.0,
+    );
+    assert!(status.success());
+    let last = started + (parts.len() - 1) as f64 / 10.0;
+    let text = std::fs::read_to_string(file_for(&dir, last)).expect("the plates file");
+    let got: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(got.len(), 1, "{text}");
+    let (t, asked) = (
+        got[0]["t"].as_f64().unwrap(),
+        got[0]["asked"].as_f64().unwrap(),
+    );
+    assert!(
+        asked <= t && t - asked >= (parts.len() - 1) as f64 / 10.0 - 0.011,
+        "asked {asked}, t {t}"
+    );
+    assert_eq!(
+        got[0]["plates"],
+        json!([[4660, 1999, 12, "normal", 6, ANSWERS]])
+    );
+    assert_eq!(got[0]["seen"], json!([1429, 30000, 40000]));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
