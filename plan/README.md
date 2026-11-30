@@ -29,15 +29,23 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloLink 0.21.0.2 (#411: the range answers per hostile plate; with 0.21.0.1's auction house flag 32768) on the
+    mini, on 30 Nov 2026 at about 11:52, with the game closed (`pgrep -x` empty just before): HelloLink's saved data
+    backed up in `dist/` first, then `hellolink install` (HelloLink and 200 slots); the five files' SHA-256 equal the
+    repository's at c0b53a5. The mini had 2.8.0 before. The MacBook Pro waits for its close (`docs/handoff.md`).
   - The reader of main 8b69962 (#410: object formats 6 and 7, `--plates` format 2), on 30 Nov 2026 by the handshake, on
     both Macs. The mini: the app closed at 10:31:52, `install-reader` from clean main (`VERSION` 8b6996224024, the
     earlier 28b364d2a1e6 kept as `reader-previous-9`), and the app started it at 10:32:27; the game was closed there
-    (`waiting`), so its stream is not seen yet. The MacBook Pro: built ahead in a clean clone with `cargo +1.98.1` at
-    background QoS (its default stable, 1.88, cannot build this code), the app closed at 11:36:08, `install-reader` at
-    11:39:37 (`VERSION` 8b6996224024), and the app started it at 11:40:17. Seen at 11:40:47: `--window Wow stream 0 0
-    0 1920 4 60`, `/state` live (age 0.05 s, no object stale), the record `2026-11-30-1140.jsonl` with `at`, 9.93 new
-    frames a second over a minute, and `--plates` lines of `"v": 2` with `bands`, `seen` and `asked` `null` (HelloLink
-    0.21.0.2 not installed yet).
+    (`waiting`), so its stream is not seen yet. The MacBook Pro: built by this lane in a clean clone (`/tmp/hf-ci`)
+    while the reader there still ran, at background QoS with 2 to 4 jobs: a departure from `docs/code-standards.md`
+    ("This lane runs no suite or build there while its reader runs"), agreed with the companion's session after a
+    missed install window (it set the times: stopped at 10:57 before the banker and Walker, resumed after Walker's tests
+    at 11:09, done at 11:21). The first build failed: it skipped the procedure of `tools/diagnostics/README.md`, which
+    sets `RUSTUP_TOOLCHAIN=1.98.1` (the default 1.88 cannot build this code); built again with 1.98.1. Then the app closed
+    at 11:36:08, `install-reader` at 11:39:37 (`VERSION` 8b6996224024), and the app started it at 11:40:17. Seen at
+    11:40:47: `--window Wow stream 0 0 0 1920 4 60`, `/state` live (age 0.05 s, no object stale), the record
+    `2026-11-30-1140.jsonl` with `at`; over its first 30 s (11:40:17 to 11:40:47) 9.93 new frames a second; and
+    `--plates` lines of `"v": 2` with `bands`, `seen` and `asked` `null` (HelloLink 0.21.0.2 not installed there yet).
   - The reader of main 28b364d (#403: each run's first capture line has `at`, the Unix time of that capture), on 30 Nov 2026
     by the handshake, on both Macs from clean main (a60922d and docs only after it). The MacBook Pro: the app closed
     at 06:04:28, `install-reader` from a clean clone (deleted after; `VERSION` 28b364d2a1e6, the earlier fb66c3a78d83
