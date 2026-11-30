@@ -557,6 +557,7 @@ do
         return tenths(b, at + 1, v)
     end
     S2.RANGE_SPELL, S2.RANGE_ITEM = 75, 18904
+    S2.ANCHOR_AGE = 5   -- seconds: the build's frame may be this old at most (it is one frame old, 0.1 s, in play)
 
     local plateBuf = {}
     -- Object 24 in shape revision 3 (object format 6, #401). `k`, when given, gets the key of the
@@ -602,14 +603,19 @@ do
         at = optTenths(b, at, info and n(r, rawget(info, "maxRange")))
         local cvar = r.get("GetCVar", "nameplateMaxDistance")
         at = optTenths(b, at, n(r, type(cvar) == "string" and tonumber(cvar) or cvar))
+        -- seq, clock and me of one frame: the last that went up. None (0, 0 and null) before the
+        -- first, or when that frame is over S2.ANCHOR_AGE s old (a row too narrow to draw for long):
+        -- an old frame is no anchor. Whether there is one is in the key, so a fresh frame after none
+        -- makes a new version (review of #411)
+        local nowClock = _G.time() % 65536
+        local seqNow, clock = S2.lastFrame()
+        if clock and (nowClock - clock) % 65536 > S2.ANCHOR_AGE then seqNow, clock = nil, nil end
         local keyLen
         if k then
             for i = 1, at do k[i] = b[i] end
-            k[at + 1] = floor(_G.time() % 65536 / 1800)
-            keyLen = at + 1
+            k[at + 1], k[at + 2] = floor(nowClock / 1800), seqNow and 1 or 0
+            keyLen = at + 2
         end
-        -- seq, clock and me of one frame: the last that went up (0, 0 and null before the first)
-        local seqNow, clock = S2.lastFrame()
         at = svar(b, at, seqNow or 0)
         at = svar(b, at, clock or 0)
         local map, x, y

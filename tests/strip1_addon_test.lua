@@ -2738,12 +2738,23 @@ do
     S2.lastPosition = function() return 1429, 30500, 40000 end
     time = function() return 1210 end
     check("format 3: object 24's key stays while only seq, clock and me move", keyOf() == key)
+    S2.lastFrame = function() return 4710, 1800 end
     time = function() return 1800 end
     check("format 3: object 24's key changes at a new half-hour of the clock", keyOf() ~= key)
+    S2.lastFrame = function() return 4700, 1210 end
     time = function() return 1210 end
     CheckInteractDistance = function(u, i) return true end
     check("format 3: object 24's key changes with an answer", keyOf() ~= key)
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    -- the last frame that went up is over S2.ANCHOR_AGE s old (a row too narrow for long): no anchor,
+    -- seq and clock 0 and me null, and the key says so, so a fresh frame after it makes a new version
+    time = function() return 1210 + S2.ANCHOR_AGE + 1 end
+    local stale = keyOf()
+    local staleBytes = bin()
+    check("format 3: an old frame is no anchor: seq 0, clock 0, me null (" .. staleBytes:sub(-8) .. ")",
+      staleBytes:sub(-12) == "01b406" .. "00" .. "00" .. "00")
+    time = function() return 1210 end
+    check("format 3: object 24's key differs with an anchor and without one", keyOf() ~= stale)
     -- a secret pet's threat is null (the 32nd vector's plates with none)
     S2.lastFrame = function() return 4660, 1200 end
     S2.lastPosition = function() return 1429, 30000, 40000 end
@@ -3733,6 +3744,27 @@ do
       objs = objects
       return realNext(sending, ids, objects, ...)
     end
+    -- the test's own record, apart from the addon's: each frame that went up (noteFrame) with the clock
+    -- and place the test gave it, and at each build of object 24 the seq of the last frame that went up
+    local realNote, realUnits = ns.Strip2.noteFrame, ns.Strip2.unitsBin
+    local drawnAt, lastDrawn, builtOn = {}, nil, {}
+    local function xy() return math.floor((0.1 + step / 1000) * 65535 + 0.5), math.floor((0.2 + step / 2000) * 65535 + 0.5) end
+    ns.Strip2.noteFrame = function(db, seq, session)
+      local x, y = xy()
+      drawnAt[seq], lastDrawn = { clock = time() % 65536, x = x, y = y }, seq
+      return realNote(db, seq, session)
+    end
+    ns.Strip2.unitsBin = function(b, k)
+      if lastDrawn then builtOn[lastDrawn] = true end
+      return realUnits(b, k)
+    end
+    -- whether the decoded object's range names, exactly, a frame that was the last to go up at a build
+    local function anchored(r)
+      local seq, clock, x, y = r:match('"r":%[[^,]+,[^,]+,[^,]+,(%d+),(%d+),%[%d+,(%d+),(%d+)%]%]')
+      seq = tonumber(seq)
+      local d = seq and drawnAt[seq]
+      return d ~= nil and builtOn[seq] == true and d.clock == tonumber(clock) and d.x == tonumber(x) and d.y == tonumber(y)
+    end
     -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line
     local phase = 0
     local function walk(frames)
@@ -3747,14 +3779,15 @@ do
         .. "| ($all[:$o.key] | map(select(.kind == \"state\")) | last) as $c "
         .. "| {answers: $u.nameplates[0][11], seq: $r[3], build: ($b != null), clock: ($b.fast.clock.clock == $r[4]), "
         .. "seen: ($r[5] == [$b.fast.position.map, $b.fast.position.x, $b.fast.position.y]), "
-        .. "later: ($c.seq != $b.seq and $c.fast.position.x != $r[5][1])} end' %s"):format(path)):gsub("\n", "")
+        .. "later: ((($c.seq - $b.seq + 65536) %% 65536) > 0 and (($c.seq - $b.seq + 65536) %% 65536) < 1000 "
+        .. "and $c.fast.position.x != $r[5][1]), r: $r} end' %s"):format(path)):gsub("\n", "")
     end
     local function obj24() local t = {} for i, v in ipairs(objs[24].obj) do t[i] = v end return table.concat(t, ",") end
     local first = walk(40)
     check("#401, the real carousel: range's seq, clock and me are of one frame that went up, and the frame that "
       .. "completed the object is later and elsewhere (" .. first .. ")",
       first:find('"answers":[false,true,true,true,true,true]', 1, true) and first:find('"build":true', 1, true)
-        and first:find('"clock":true', 1, true) and first:find('"seen":true', 1, true) and first:find('"later":true', 1, true))
+        and first:find('"clock":true', 1, true) and first:find('"seen":true', 1, true) and first:find('"later":true', 1, true) and anchored(first))
     local v0, p0 = objs[24].version, obj24()
     for _ = 1, 20 do step = step + 1; tick(0.1) end
     check(("#401, the real carousel: walking alone makes no new version (%s, %s) and keeps the payload"):format(
@@ -3763,13 +3796,15 @@ do
     local answer = walk(20)
     local v2 = objs[24].version
     check("#401, the real carousel: an answer makes a version with that answer, of a frame that went up (" .. answer .. ")",
-      v2 ~= v0 and answer:find('"answers":[false,false,true,true,true,true]', 1, true) and answer:find('"seen":true', 1, true))
+      v2 ~= v0 and answer:find('"answers":[false,false,true,true,true,true]', 1, true) and answer:find('"seen":true', 1, true)
+        and answer:find('"clock":true', 1, true) and answer:find('"later":true', 1, true) and anchored(answer))
     offset = 1800
     local half = walk(20)
     local seqOf = function(s) return tonumber(s:match('"seq":(%d+)')) end
     check("#401, the real carousel: a new half-hour makes a version with the same answers and a newer frame (" .. half .. ")",
       objs[24].version ~= v2 and half:find('"answers":[false,false,true,true,true,true]', 1, true)
-        and half:find('"seen":true', 1, true) and seqOf(half) ~= nil and seqOf(half) ~= seqOf(answer))
+        and half:find('"seen":true', 1, true) and seqOf(half) ~= nil and seqOf(half) ~= seqOf(answer)
+        and half:find('"clock":true', 1, true) and half:find('"later":true', 1, true) and anchored(half))
     -- a game too narrow for the frame: it is not drawn, so the build's frame stays the last one drawn
     local seqBefore = ns.Strip2.lastFrame()
     local _, xBefore = ns.Strip2.lastPosition()
@@ -3786,6 +3821,7 @@ do
     events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
     for _, k in ipairs(names) do _G[k] = kept[k] end
     C_Spell, C_Item, C_Map.GetPlayerMapPosition, ns.Strip2.nextSend = keptSpell, keptItem, realPos, realNext
+    ns.Strip2.noteFrame, ns.Strip2.unitsBin = realNote, realUnits
     tick(0.2)
   end
   local units, namesObj, auras, cds = object(ev, 24), object(ev, 25), object(ev, 26), object(ev, 27)

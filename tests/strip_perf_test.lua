@@ -376,14 +376,28 @@ do
       if not v.drawn[s.index] then v.drawn[s.index], v.n = true, v.n + 1 end
       sent[s.version] = v
     end
-    if s and s.id == 4 then    -- the bags (a new version each second): its versions drawn whole (#401)
-      local o = objects[4]
-      local v = bags[s.version] or { count = #s.chunks, chunks = s.chunks, drawn = {}, n = 0,
-        obj = o and o.version == s.version and o.obj or nil }
-      if not v.drawn[s.index] then v.drawn[s.index], v.n = true, v.n + 1 end
-      bags[s.version] = v
-    end
     return s
+  end
+  -- the bags (#401): a chunk counts only when the frame that carries it goes up. frame3 builds a frame
+  -- with the chunk being sent; noteFrame comes only for a frame that went up (review of #411)
+  local realFrame3, realNote, carried = ns.Strip2.frame3, ns.Strip2.noteFrame, nil
+  ns.Strip2.frame3 = function(bytes, session, dwell, seq, state, sending, objects, ...)
+    carried = nil
+    if sending and sending.id == 4 and sending.chunks and sending.chunks[sending.index] then
+      local o = objects[4]
+      carried = { version = sending.version, index = sending.index, count = #sending.chunks,
+        chunk = sending.chunks[sending.index], obj = o and o.version == sending.version and o.obj or nil }
+    end
+    return realFrame3(bytes, session, dwell, seq, state, sending, objects, ...)
+  end
+  ns.Strip2.noteFrame = function(...)
+    local c = carried
+    if c then
+      local v = bags[c.version] or { count = c.count, chunks = {}, n = 0, obj = c.obj }
+      if not v.chunks[c.index] then v.chunks[c.index], v.n = c.chunk, v.n + 1 end
+      bags[c.version] = v
+    end
+    return realNote(...)
   end
   -- #401: the twelve plates are hostile creatures (UnitIsConnected given, so their flags are known)
   -- and are asked their six range answers, which change every 5 s (with the raid's levels) while the
@@ -447,11 +461,12 @@ do
     platesAsked == 12)
   local bagsWhole = 0
   for ver, v in pairs(bags) do
-    -- a version of the measured time's change, every chunk drawn, the chunks joined its bytes: they
-    -- hold item 54321 and its 77 (zigzag LEB128: e2 d0 06, then 9a 01)
+    -- a version of the measured time's change, every chunk on a frame that went up, the chunks joined
+    -- its bytes: they hold item 54321 and its 77 (zigzag LEB128: e2 d0 06, then 9a 01)
     if ver ~= startBags and v.n == v.count and v.obj then
       local same, at, bytes = true, 0, {}
-      for _, c in ipairs(v.chunks) do
+      for k = 1, v.count do
+        local c = v.chunks[k]
         for i = 1, #c do at = at + 1; same = same and c[i] == v.obj[at]; bytes[at] = ("%02x"):format(c[i]) end
       end
       if same and at == #v.obj and table.concat(bytes):find("e2d0069a01", 1, true) then bagsWhole = bagsWhole + 1 end
@@ -460,6 +475,7 @@ do
   check(("in a raid of 40 with changing range answers, a bags version of a change made in it still goes whole (%d, #401)"):format(bagsWhole),
     bagsWhole > 0)
   UnitGUID, UnitName, C_EncodingUtil, ns.Strip2.nextSend, UnitLevel = realGUID, realName, realZip, realNext, realLevel
+  ns.Strip2.frame3, ns.Strip2.noteFrame = realFrame3, realNote
   UnitIsConnected, CheckInteractDistance, GetCVar = realConnected, realCID, realGetCVar
   C_Spell.IsSpellInRange, C_Spell.GetSpellInfo = realInRange, realSpellInfo
   if C_Item then C_Item.IsItemInRange = realItemInRange end
