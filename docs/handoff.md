@@ -47,13 +47,12 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 
 ## State now
 
-- **Reader on the mini**: main `7adf482` (#384: frames of the game's window on demand), installed on 29 Nov 2026 at 14:09 (`VERSION` 7adf482101bb, read 30 Nov). The companion's app starts `watch` with `--record`, `--names`, `--pulls`, `--plates` and `--remember`.
+- **Reader on the mini**: main `4f77282` (it holds #396: after 60 s on a display the reader looks at the window again), installed on 30 Nov 2026 at 03:21 by the handshake (`VERSION` 4f77282da954; `reader-previous-7` is 7adf482101bb). The app started it at 03:21:39 and again at 04:03:41; the game has not run there since, so its stream is not seen yet. The companion's app starts `watch` with `--record`, `--names`, `--pulls`, `--plates` and `--remember`.
 - **The MacBook Pro** (a second bank character, the owner's request of 29 Nov 2026; its settings and how to check it: `docs/code-standards.md`, "The MacBook Pro"):
-  - HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0, and the reader of main `a02e4f0` (#393), installed on 29 Nov 2026 at 22:00 (`VERSION` a02e4f02e342; `reader-previous-1` is 7adf482101bb).
+  - HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0, installed on 29 Nov 2026 at 22:00; the reader of main `fb66c3a` (the same reader code as the mini's `4f77282`), installed on 30 Nov 2026 at 04:11 (`VERSION` fb66c3a78d83; `reader-previous-2` is a02e4f02e342, `reader-previous-1` 7adf482101bb). On 30 Nov it fell to display 0 at times and went back to the window within about a minute (#396); it had capture stalls of 24 to 28 s (#395: the evidence, the cause not proven).
   - Since 29 Nov 2026 at about 23:39 the lid is closed and the game runs on an HDMI monitor, 1920 x 1080 at 1 pixel a point. The reader reads the game's window: `--window Wow stream 0 0 0 1920 4 60`, squares of 2.0 pixels, live (checked 23:41).
   - The strip there: `/hlink strip size 2` and at `0 0` (saved data `size2 = 2`, `x = 0`, `y = 0`), and the game's `NotchedDisplayMode 0` (`Config.wtf`), which put the strip at the true corner on the built-in screen.
   - Strip health over three walk legs on 29 Nov 2026 (lid closed; measured from the record with a draft tool, now #398, and the reader's replayed events): every frame the strip drew was read (no seq missed), 9.8 to 10.0 new frames a second, the largest gap 0.45 s, no failed read. By the reader's own replayed events only object 25 (names) stayed `stale` for long, 10 to 20 s in each leg, by design: it goes by the refresh round only, so the directory names a new version before it is sent; the others were stale for under a second at most. For comparison, #395's span: object 10 stale 277 s, 21 229 s, 11 133 s.
-- **Not installed yet anywhere**: main `7453d50` (#396: after 60 s on a display the reader looks at the window again, at most 3 s).
 - **HelloForever**: 0.21.0, the whole folder.
 - **HelloLink**:
   - The folder is 2.8.0.
