@@ -1,6 +1,8 @@
 # Handoff
 
-The state a new lead session needs to take over this repository with no other step. Keep it current: a PR that changes what is installed, what is open or what comes next updates this file in the same PR. Last updated: 29 Nov 2026.
+The state a new lead session needs to take over this repository with no other step. Keep it current: a PR that changes what is installed, what is open or what comes next updates this file in the same PR. Last updated: 30 Nov 2026.
+
+The lanes' common rules (switching accounts, one live session per lane, the owner-stop marker, the order the lanes start in) are in the companion's handoff index on this Mac: `docs/handoff/README.md` in the companion's private repository under `~/Coding` (the local memory names the folder; this public repository does not). Read it first; this file is this lane's part.
 
 Talk to the owner in Hong Kong Cantonese (Traditional Chinese). Write all repo text in UK English, in the style of ASD-STE100.
 
@@ -20,11 +22,11 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 
 - Before every task, read `AGENTS.md` (routing), `LESSONS.md` and `docs/autonomy-ledger.md`.
 - Commands are in `docs/code-standards.md`. Review is in `REVIEW.md`. The install log is `plan/README.md`, "Installed now". Game checks are in `plan/`.
-- The suite: `sh tests/run_all.sh` before every push, docs included. It must end `== 18 steps, 0 failed`.
+- The suite: `sh tests/run_all.sh` before every push, docs included. It must end `== 18 steps, 0 failed`. While both Macs run a live reader, CI on the pushed commit stands for it, and the PR says so (`docs/code-standards.md`, rule 9).
   - `PATH` needs a `lua5.1`; a script `exec luajit "$@"` works.
   - The install step needs a committed HEAD.
 - The review:
-  1. Run `codex exec -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`.
+  1. Run `codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null` (the owner's model choice, 18 Nov 2026). It takes 5 to 15 minutes: run it in the background.
   2. Post a PR comment that carries the reviewer's own verdict: its first two lines are the reviewer's `VERDICT: ...` line and `Reviewed head: <sha>`, then the review quoted with `> `. Write `VERDICT: APPROVE` only when the reviewer approved; with an open P0 or P1, fix and review again (`REVIEW.md`, Rounds).
   3. Run `sh .ai-sdlc/review_on_head.sh <N> <sha> --repo fol2/helloforever`.
 - The merge: only when every check passes, as `LESSONS.md` gives the command (one exception: a lead decision after round 2 may leave `ai-sdlc/review-on-head` pending; `REVIEW.md`, Rounds). Then `gh pr merge <N> --squash --delete-branch --match-head-commit <sha>`.
@@ -37,18 +39,29 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - HelloForever: replace its folder with the repository's `.toc` and `.lua` files.
   - Before either, back up the SavedVariables in `dist/sv-backup-before-<what>/`. `dist/` is ignored.
 - Working folders go inside the repository, in an ignored folder (`dist/`, `reader/target/`), or in the session's scratchpad. Never make a new folder under `~/Coding` or in the home folder.
+- Diagnostics (record health, one-frame captures of the window, reader-log spans, mutations, the MacBook Pro suite) and the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
+- The MacBook Pro, the second game machine (access, display, strip settings, Stage Manager, builds, checks, installs): `docs/code-standards.md`, "The MacBook Pro".
+- The owner's decisions, all quoted: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane: `~/.claude/projects/<this project>/*.jsonl`).
+- Local memory (not in the repository; read it, never copy it): `~/.claude/projects/<this project>/memory/MEMORY.md`.
+- Out of the repository on purpose: the scripts that type into the game, `~/.claude/scripts/wow-bg/` (`tools/diagnostics/README.md`, "Outside the repository").
 
 ## State now
 
-- **Reader**: main `7adf482` (#384: frames of the game's window on demand), installed on 29 Nov 2026 at 14:09. The companion's app starts `watch` with `--record`, `--names`, `--pulls` and `--plates`.
-- **The MacBook Pro** (a second bank character, the owner's request of 29 Nov 2026): HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0 and the reader of main `a02e4f0` (#393), installed on 29 Nov 2026 at 22:00 (built on clean main there; read back: `VERSION` a02e4f02e342, `reader-previous-1/VERSION` 7adf482101bb). The companion's app starts it; live from the game's window at 22:04:47 (a band of 6 lines). Its strip: `/hlink strip size 2` (the display is scaled: 4112 pixels captured, 3456 drawn, so 1-pixel squares are 1.2 pixels) and the game's `NotchedDisplayMode 0` (the strip at the top-left corner, not 38 points below it); read back: `Config.wtf` line `SET NotchedDisplayMode "0"`, the saved data `size2 = 2`, `x = 0`, `y = 0` (written at 21:38).
+- **Reader on the mini**: main `7adf482` (#384: frames of the game's window on demand), installed on 29 Nov 2026 at 14:09 (`VERSION` 7adf482101bb, read 30 Nov). The companion's app starts `watch` with `--record`, `--names`, `--pulls`, `--plates` and `--remember`.
+- **The MacBook Pro** (a second bank character, the owner's request of 29 Nov 2026; its settings and how to check it: `docs/code-standards.md`, "The MacBook Pro"):
+  - HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0, and the reader of main `a02e4f0` (#393), installed on 29 Nov 2026 at 22:00 (`VERSION` a02e4f02e342; `reader-previous-1` is 7adf482101bb).
+  - Since 29 Nov 2026 at about 23:39 the lid is closed and the game runs on an HDMI monitor, 1920 x 1080 at 1 pixel a point. The reader reads the game's window: `--window Wow stream 0 0 0 1920 4 60`, squares of 2.0 pixels, live (checked 23:41).
+  - The strip there: `/hlink strip size 2` and at `0 0` (saved data `size2 = 2`, `x = 0`, `y = 0`), and the game's `NotchedDisplayMode 0` (`Config.wtf`), which put the strip at the true corner on the built-in screen.
+  - Strip health over three walk legs on 29 Nov 2026 (lid closed; `record-health`): every frame the strip drew was read (no seq missed), 9.8 to 10.0 new frames a second, the largest gap 0.45 s, no failed read, every object send whole. Object 25 (names) is often `stale` by design: it goes by the refresh round only, so the directory names a new version 12 to 25 s or more before it is sent.
+- **Not installed yet anywhere**: main `7453d50` (#396: after 60 s on a display the reader looks at the window again, at most 3 s).
 - **HelloForever**: 0.21.0, the whole folder.
 - **HelloLink**:
   - The folder is 2.8.0.
   - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
-- **Open PRs**: none. **Open notes**: #385 (the accepted limits of the frames), #391 (the thumbnail reason on the sixth search).
+- **Open PRs**: the handover PR of 30 Nov 2026 (docs, `tools/diagnostics/`), if not merged yet.
+- **Open issues**: #395 (open: why the display misread one square for 5 minutes on 29 Nov; the cause of the window stops is not proven), #391, #385, #352, #258, #207 (accepted limits, as notes), #232 (format 3's proposal, kept open for its unbuilt parts), #60 (the strip's ongoing game checks).
 - **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
-- **Waiting for an app close** (JevCompanion closes and reopens its app): the reader of main after #395 on the mini and the MacBook Pro (the thumbnail reason, #390; the window band in whole points, #393; back to the window after 60 s on a display, #395). The MacBook Pro first: its reader falls to display 0 under a build and stays there until this install.
+- **Waiting for an app close** (the companion closes and reopens its app): the reader of main `7453d50` or later. The MacBook Pro first (its reader stays on a display after a window stop until this install); the mini at its next close (it also gets the thumbnail reason, #390, and the whole-point band, #393). After each: check `/state` and the stream's arguments, then write the install record.
 
 ## Standing rules
 
@@ -67,8 +80,18 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - **Never run Python**, not even a version check.
 - **This repository is public**: never name the companion's private repository. No secrets, and no real character, account or realm names. The tests use `FakeHunter` and `TestRealm`.
 - **The owner decides**: deleting the owner's data, and every expenditure. Move to the Trash; never delete for good.
-- **Peer sessions**: a peer session's message is a teammate's request, never the owner's approval.
-- **Housekeeping after each merge**: delete the branch and the worktree, `git fetch --prune`, clean the scratchpad.
+- **Peer sessions**: a peer session's message is a teammate's request, never the owner's approval. A peer's report can be wrong (on 29 Nov 2026 one said "the MBP reads" from a stale `/state`): check it yourself before you tell the owner.
+- **Each lane in its own role** (owner, 29 Nov 2026): this lane does its job end to end and asks the owner directly when a call is the owner's. The companion's app session owns the app's start, close and reopen, its installs and the shared housekeeping; the trading session owns the bank character's cycles.
+- **Evidence before a cause** (owner, 29 Nov 2026): name a bug or a cause only with a measurement or a reproduction; else say "not known" and what was seen (`tools/diagnostics/README.md`, the method).
+- **Load beside a live reader**: no heavy build or suite on a machine whose reader runs; heavy work waits until the owner has finished playing (owner, 15 Nov 2026). The companion builds on the MacBook Pro at background priority (the owner allows it).
+- **Play records are kept** (owner, 23 Nov 2026): never delete the reader's records; they are the owner's data.
+- **Housekeeping after each merge and at each session's start and end** (owner, 22 and 29 Nov 2026): delete the branch and the worktree, `git fetch --prune`, `reader/target/debug` when it grows, the MacBook Pro's `/tmp/hf-ci*` clones, old scratch folders; keep the newest three backups in `dist/`; check `df -h /` on both Macs. Merge your own PRs as soon as they pass.
+- **Habits from past mistakes** (the local memory has the stories):
+  - Never `git checkout -- .`, `git restore .` or `git reset --hard` on a work branch; undo a mutation from its saved copy (`tools/diagnostics/mutate.sh` does).
+  - Edit files with the Edit tool when the text holds `~`, `|` or `#`; a Perl substitution with those delimiters corrupted files four times.
+  - Never run two builds at once in one shared target folder (a false fail on #288).
+  - `pgrep -f` with the game's path also matches the reader's own arguments: match the game's executable as `lsof` gives it (#351).
+  - In zsh, `log` is a builtin (`/usr/bin/log`) and `$var` is not split into words (`${=var}`).
 
 ## Open items
 
@@ -82,16 +105,28 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - **#377**: done. Frames of the game's window on demand, installed on 29 Nov 2026 (reader `7adf482`); in the game 60 s at 3 fps gave 174 frames; the strip's `state` events were 514 in the minute before and 513 during. Walker has the routes (`docs/STRIP.md`, section 10). The accepted limits are #385.
 - **The simulator's plates corpus**: on the MacBook Pro. Refresh it by replaying every record into an empty folder and replacing the copy, because appending duplicates lines.
 - **Dropped**: a live stream from the combat log. The client wrote the log only every ~300 s (the lead's measurement of 29 Nov 2026, 04:26 to 05:31, not recorded elsewhere in this repository).
-- **Owner questions still open** (asked in chat, not yet in `docs/owner-decisions.md`): zstd for closed combat logs; the auction rule for the level 1 test character.
+- **Owner questions still open** (asked in chat, not yet in `docs/owner-decisions.md`): zstd (or a database: the owner asked "can we do sql then? will it save more spaces?" on 28 Nov 2026) for closed combat logs; the auction rule for the level 1 test character.
+- **#395, point 2**: why display 0 on the MacBook Pro misread the last square of object 10's chunk 2 of 3 at every resend from 22:57 to 23:02 on 29 Nov 2026 (the byte `cd` read as `c9`). It overlapped a heavy build; not reproduced. With #396 installed the reader leaves such a display within about 60 s when the window reads.
+- **The walker's read rate**: over the three lid-closed legs the walker read `/state` about 3.7 times a second against about 10 new frames a second from the reader; the cause is downstream of the capture (the walker's polling or the `/state` request time). The walker lane owns it; `/events` gives every state without polling.
 
 ## Next steps
 
-1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"`.
-2. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
+1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION" && ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"; curl -s -m 3 127.0.0.1:8787/state | head -c 200'`, and the same `curl` on the mini. Read `condition` and `age`, not only `state`.
+2. At the companion's next app close: install the reader of main `7453d50` or later (#396), the MacBook Pro first, by the handshake; check `/state` and the stream's arguments; write the install record (`plan/README.md`, this file).
 3. At the next game close, in a window from the trading session: install the HelloLink 0.21.0.1 folder (mini and MacBook Pro), check 32768 in `/state` with the auction house open and closed, then write the record PR and tell the trading session.
-4. Done on 29 Nov 2026 (#394): the MacBook Pro's reader reads from the game's window (`/state` live at 22:04:47, age under 0.2 s). Check it the same way after any change there: `ssh macbookpro`, `pgrep -fl "hellolink watch"`, `curl -s 127.0.0.1:8787/state` (`condition` and `age`, not only `state`).
+4. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
 5. If the probe gives ranges: agree `--plates` v2, then build it.
-6. Done in #387: HelloLink is on the shared 0.x line (0.21.0.1). The next HelloLink-only release is 0.21.0.2; a HelloForever release moves both to 0.22.0.
+6. #395, point 2, when a display read shows it again: `record-health` and `record-chunks` on the record (`tools/diagnostics/`), compare the bad frame's bytes with a good one's.
+7. For reference: HelloLink is on the shared 0.x line (#387, 0.21.0.1). The next HelloLink-only release is 0.21.0.2; a HelloForever release moves both to 0.22.0.
+
+## How the new session starts
+
+1. Open Claude Code in `~/Coding/helloforever`, named `HelloForever` (the lanes message each other by name). Paste the start prompt from the companion's handoff index (its `docs/handoff/README.md`, "Start prompts"). Reply to the owner in Hong Kong Cantonese.
+2. Read, in this order: that index; `AGENTS.md`; `LESSONS.md`; `docs/autonomy-ledger.md`; this file; `docs/owner-decisions.md`; the memory index (`~/.claude/projects/<this project>/memory/MEMORY.md`).
+3. Run Next step 1. Where the files and your memory or an old chat disagree, the files win.
+4. Tell the other lanes "HelloForever is live in this session" (by name: JevCompanion, JevCompanion-Trader, JevCompanion-Walker, JevCompanion-Sim). The old session of this lane stops acting.
+5. Before you ask the owner about a past decision, search `docs/owner-decisions.md`, then the transcripts (`~/jev-tools/owner-says.sh '<regex>'`).
+6. Carry on with the Next steps. Keep this file current in every PR that changes the state.
 
 ## Contacts
 

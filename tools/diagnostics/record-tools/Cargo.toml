@@ -1,0 +1,12 @@
+[package]
+name = "record-tools"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Diagnostics for the reader's `watch --record` files (tools/diagnostics/README.md); not shipped, not built by CI"
+
+[dependencies]
+hellolink = { path = "../../../reader/hellolink" }
+
+# its own workspace: not a member of the reader's
+[workspace]

@@ -4,7 +4,7 @@ What the independent reviewer checks on every PR. The reviewer reads this file f
 
 ## Reviewer
 
-- Primary: codex (OpenAI, the codex CLI's default model), read-only: no file edits, no state-changing git commands, no network writes.
+- Primary: codex (OpenAI), model gpt-6.2-sol at reasoning effort xhigh (owner decision, 18 Nov 2026): `codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`; read-only: no file edits, no state-changing git commands, no network writes.
 - Fall-backs when the primary's quota is spent, in order: grok, cursor.
 - Last resort: a Claude subagent in a fresh context. The PR says so, and the task type cannot merge above level 2 on that review.
 
@@ -30,6 +30,7 @@ No over-gating (`docs/owner-decisions.md`, 2026-11-15: "do not overgate ... your
 
 - At most **two** rounds a PR: the review, and one re-review of the fix diff. A re-review checks that the P0 and P1 findings are fixed and looks for a P0 or P1 in the fix diff. It opens no new P2 or P3 on text the first round already read.
 - After the second round the lead decides. It merges when no P0 or P1 stands, by its own judgment of what is left, and says so in the PR body: which findings it fixed, which it accepted, and why.
+- **Two rounds of `REQUEST CHANGES` on one PR are a design issue, not two bugs** (owner, 30 Nov 2026). Before any more change to that PR the lead stops patching and posts a redesign note on the PR: the class the findings share, the root cause in the design that let them in, and the redesign. The redesign is then built and reviewed as a new round 1 (in the same PR or a new one); a finding of the old design is not fixed on its own. A lead decision to merge after round 2 is open only when round 2's findings are P2 or P3.
 - A commit after an APPROVE that only fixes that review's P2 or P3 findings, or changes wording, needs no new round. The PR body names it.
 - A rebase onto a newer main that touches none of the PR's files needs no full review, when the latest independent verdict on the reviewed head is `APPROVE` (a head with `REQUEST CHANGES` keeps it). It is such a rebase when `git diff --raw --no-abbrev --no-renames <base> <head>` gives the same lines for the reviewed head and for the new head, each against its own merge base with main: the same paths, modes and blobs before and after, so main changed none of those files. The reviewer then checks only that equality and posts its `APPROVE` for the new head, so the merge gate passes as for any head; CI must pass on the new head. Any other rebase gets a review of the new head. (Owner, 2026-11-23; `git patch-id` is not enough: it ignores whitespace and line numbers, review of this rule.)
 - A spec, a plan or another document gets one round unless a P0 or P1 was found.

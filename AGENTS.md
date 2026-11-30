@@ -31,3 +31,5 @@ Routing table only. Each row names the document that governs an area. Rules live
 | The reader's record of the hostile nameplates (`--plates`) | `docs/PLATES.md` |
 | Work that needs the game client | `plan/` |
 | The local game install and what it loads | `docs/code-standards.md` (This machine) |
+| The MacBook Pro, the second game machine | `docs/code-standards.md` (The MacBook Pro) |
+| Diagnostics: record health, captures, mutations, the method | `tools/diagnostics/README.md` |

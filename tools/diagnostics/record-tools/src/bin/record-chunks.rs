@@ -1,0 +1,45 @@
+//! One line per recorded frame: its time, seq, the chunk it carries (object version index/count
+//! bytes) and the directory's version of the given objects. #395: shows which chunks of a send
+//! arrived. usage: record-chunks [OBJECT ...] < RECORD.jsonl
+use record_tools::{bytes, field};
+use std::io::BufRead;
+
+fn main() {
+    let ids: Vec<u8> = std::env::args()
+        .skip(1)
+        .filter_map(|a| a.parse().ok())
+        .collect();
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let (Some(t), Some(hex)) = (field(&line, "\"t\":"), field(&line, "\"frame\":\"")) else {
+            continue;
+        };
+        match hellolink::strip2::unpack_three(&bytes(hex)) {
+            Ok(f) => {
+                let chunk = f.chunk.as_ref().map_or("-".into(), |c| {
+                    format!(
+                        "{} v{:04x} {}/{} {}B",
+                        c.oid,
+                        c.version,
+                        c.index + 1,
+                        c.count,
+                        c.data.len()
+                    )
+                });
+                let dir: Vec<String> = f
+                    .directory
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|(id, _)| ids.contains(id))
+                    .map(|(id, v)| format!("{id}:{v:04x}"))
+                    .collect();
+                println!(
+                    "{t} seq={} bytes={} chunk={chunk} dir={}",
+                    f.seq,
+                    hex.len() / 2,
+                    dir.join(",")
+                );
+            }
+            Err(e) => println!("{t} ERR {e}"),
+        }
+    }
+}
