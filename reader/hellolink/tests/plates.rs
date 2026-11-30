@@ -638,7 +638,8 @@ fn the_replay_command_gives_no_asked_for_a_frame_it_did_not_observe() {
             "range": [8.0, 35.0, 41.0, seq, c, [1429, 30000, 40000]]});
         let (got, _) = replay_plates(name, &units, 3, 6, started);
         assert_eq!(got.len(), 1, "{name}: {got:?}");
-        assert_eq!(got[0]["asked"], Value::Null, "{name}");
+        // the key is there, and null (indexing would give null for a missing key too)
+        assert_eq!(got[0].get("asked"), Some(&Value::Null), "{name}");
         assert_eq!(got[0]["plates"][0][5], json!(ANSWERS), "{name}");
     }
 }
@@ -651,14 +652,12 @@ fn the_replay_command_gives_nulls_for_revision_2() {
     let (got, _) = replay_plates("plates2", &units, 2, 5, 1795189523.0);
     assert_eq!(got.len(), 1, "{got:?}");
     let l = &got[0];
+    // each key is there, and null (indexing would give null for a missing key too)
+    for key in ["bands", "seen", "asked"] {
+        assert_eq!(l.get(key), Some(&Value::Null), "{key}");
+    }
     assert_eq!(
-        (&l["v"], &l["bands"], &l["seen"], &l["asked"], &l["plates"]),
-        (
-            &json!(2),
-            &Value::Null,
-            &Value::Null,
-            &Value::Null,
-            &json!([[4660, 1999, 12, "normal", 6, null]])
-        )
+        (&l["v"], &l["plates"]),
+        (&json!(2), &json!([[4660, 1999, 12, "normal", 6, null]]))
     );
 }
