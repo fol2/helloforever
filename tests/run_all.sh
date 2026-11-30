@@ -36,6 +36,7 @@ step rust "The Rust reader: format, lint, tests (group addon builds the release)
     "cd reader && cargo fmt --check && { CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets -q -- -D warnings & lint=\$!; RUST_TEST_THREADS=32 cargo test --locked -q --no-fail-fast; tests=\$?; wait \$lint && [ \$tests = 0 ]; }"
 step harness "Unit tests (fight ids, envelope, freshness, quest states)" "lua5.1 tests/id_freshness.lua"
 step harness "The auction-house depth (#368)" "lua5.1 tests/auction_test.lua"
+step harness "HelloTrade: candidates, the key press steps, no write to HelloForeverDB (#414)" "lua5.1 tests/hellotrade_test.lua"
 step harness "Mock-client harness" "lua5.1 tests/fights_harness_v4.lua ./HelloForever '$T/sv1.lua' '$T/truth1.json'"
 step harness "Mock-client harness, with the extra reset sections" "lua5.1 tests/fights_harness_more.lua ./HelloForever '$T/sv2.lua' '$T/truth2.json'"
 step harness "Mock-client harness, with the assistant's sections" "lua5.1 tests/assist_harness.lua ./HelloForever '$T/sv3.lua' '$T/truth3.json'"
@@ -48,7 +49,7 @@ step addon "HelloLink commands (/hlink send, /hlink probe depth, its floor rows 
 step addon "Live-state strip, format 3 (the addon's row, read by the Rust reader)" "lua5.1 tests/strip1_addon_test.lua '$T/row'"
 step addon "Live-state strip, its picture over a run and its memory a second" "lua5.1 tests/strip_perf_test.lua"
 step rest "The assistant's way in (what HelloLink takes from the slot file's assist part)" "lua5.1 tests/hellolink_assist_test.lua"
-step rest "Lint" "luacheck HelloForever HelloLink tests"
+step rest "Lint" "luacheck HelloForever HelloLink HelloTrade tests"
 step addon "Release checks (versions agree, changelog entry, TOC files exist)" "reader/target/release/hellolink package --check --no-tests"
 wait
 failed=0

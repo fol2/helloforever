@@ -1,0 +1,3 @@
+<Bindings>
+  <Binding name="HELLOTRADE_BUY" header="HELLOTRADE" category="ADDONS">HelloTrade_Press()</Binding>
+</Bindings>

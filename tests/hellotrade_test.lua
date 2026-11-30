@@ -4,6 +4,7 @@
 -- Run: lua5.1 tests/hellotrade_test.lua
 local results, failed = 0, 0
 local function out(s) io.write(s, "\n") end
+date = os.date
 local function check(name, cond)
   results = results + 1
   if not cond then failed = failed + 1 end
@@ -66,11 +67,20 @@ local money = 100000
 function GetMoney() return money end
 Enum = { ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 } }
 local calls = {}
+local found = {}
 C_AuctionHouse = {
   GetItemCommodityStatus = function(id) return id == 9 and 1 or 2 end,
   StartCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "start " .. id .. " " .. qty end,
   ConfirmCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "confirm " .. id .. " " .. qty end,
   CancelCommoditiesPurchase = function() calls[#calls + 1] = "cancel" end,
+  -- gear: a search by item key, its results, a buyout by auction id
+  MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end,
+  SendSearchQuery = function(key, sorts, separate)
+    calls[#calls + 1] = "search " .. key.itemID .. " " .. tostring(type(sorts) == "table" and separate)
+  end,
+  GetNumItemSearchResults = function() return #found end,
+  GetItemSearchResultInfo = function(_, i) return found[i] end,
+  PlaceBid = function(auction, amount) calls[#calls + 1] = "bid " .. auction .. " " .. amount end,
 }
 local bindings, saved = { F7 = "" }, 0
 function GetBindingAction(key) return bindings[key] or "" end
@@ -92,9 +102,11 @@ end
 local function guard(t)
   return setmetatable(t, { __newindex = function(_, k) error("write to HelloForeverDB: " .. tostring(k)) end })
 end
+local scans = {}
 local function scan(at, items, done)
   HelloForeverDB = guard({ auctionAsked = at - 9, auction = guard({ v = 1, at = at, asked = at - 9,
     done = done ~= false, listings = 30, skipped = 0, bidOnly = 0, items = guard(items) }) })
+  scans[#scans + 1] = { db = HelloForeverDB, before = dump(HelloForeverDB) }
 end
 scan(server - 1000, { [1] = "5,10,5" })   -- a scan from the saved data, too old to act on
 local before = dump(HelloForeverDB)
@@ -112,8 +124,9 @@ check("F7 bound to HELLOTRADE_BUY when free", bindings.F7 == "HELLOTRADE_BUY" an
 check("the settings get their defaults", HelloTradeDB.settings.gate == 200 and HelloTradeDB.settings.keep == 3000)
 
 -- 2. A press with the house closed does nothing.
+lines = {}
 press()
-check("a press with the house closed calls nothing", #calls == 0)
+check("a press with the house closed calls and logs nothing", #calls == 0 and #lines == 0)
 
 -- 3. The house opens with an old scan: no candidate.
 fire("AUCTION_HOUSE_SHOW")
@@ -135,17 +148,17 @@ check("a scan not done is not used", #calls == 0)
 --  4: 1000 NPC; 500x200: cost 100000 > purse - keep: skipped.
 --  5: 100 NPC; 1x10: gain 990: best.
 --  6: 100 NPC; 100x50 not under (equal): nothing.
---  9: gear, a single listing: skipped.
+--  9: gear, a single listing: 1x400, gain 100 < 200: below the gate.
 scan(server, {
   [1] = "10,10,5;60:3;120:2", [2] = "100,49,100", [3] = "4,1,4", [4] = "200,500,200",
-  [5] = "10,1,10", [6] = "50,100,50", [9] = "1,1,1",
+  [5] = "10,1,10", [6] = "50,100,50", [9] = "1,400,1",
 })
 before = dump(HelloForeverDB)
 lines = {}
 advance(2)
 check("candidates printed: 2, the best first",
   said("2 candidates") and said("5 Item5 x10 cost 10 gain 990") and said("1 Item1 x8 cost 230 gain 570"))
-check("item 2 under the gate, 3 with no price, 4 over the purse, 9 gear: none listed",
+check("item 2 under the gate, 3 with no price, 4 over the purse, 9 gear under the gate: none listed",
   not said(" Item2 ") and not said(" Item3 ") and not said(" Item4 ") and not said(" Item9 "))
 
 -- 6. The press steps: start, priced, confirm.
@@ -231,8 +244,67 @@ fire("COMMODITY_PRICE_UNAVAILABLE")
 press()
 check("after an unavailable price nothing is pending and no candidate is left", #calls == 11)
 
+-- 13a. Gear (a single listing): a search, then one buyout a press for each listing under the NPC price.
+--  9: 500 NPC; the scan has 2x100 and 1x450: gain 850, a candidate.
+scan(server, { [9] = "3,100,2;450:1" })
+advance(2)
+local n0 = #calls
+press()
+check("gear: press 1 searches the item, sorted, own auctions apart", last() == "search 9 true")
+press()
+check("gear: a press while the search is awaited does nothing", #calls == n0 + 1)
+found = {
+  { auctionID = 11, buyoutAmount = 100, quantity = 1 },
+  { auctionID = 12, buyoutAmount = 100, quantity = 1, containsOwnerItem = true },
+  { auctionID = 13, buyoutAmount = 480, quantity = 1 },
+  { auctionID = 14, buyoutAmount = 600, quantity = 1 },
+  { auctionID = 15, bidAmount = 10, quantity = 1 },
+}
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4 })
+press()
+check("gear: another item's results are not taken", #calls == n0 + 1)
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9 })
+check("gear: the listings under the NPC price are logged (gain 420)", said("9: 2 listings under 500, gain 420"))
+press()
+check("gear: the cheapest listing is bought out", last() == "bid 11 100")
+press()
+check("gear: a press while the buyout is awaited does nothing", #calls == n0 + 2)
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 11)
+check("gear: the buyout is logged", said("bought auction 11"))
+press()
+check("gear: the next listing; own, over the NPC price and bid-only ones are left", last() == "bid 13 480")
+fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+lines = {}
+press()
+check("gear: after the last listing nothing is pending", #calls == n0 + 3 and said("no candidate"))
+-- The search's own gain under the gate: nothing is bought.
+scan(server, { [9] = "1,100,1" })
+advance(2)
+press()
+found = { { auctionID = 21, buyoutAmount = 450, quantity = 1 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9 })
+press()
+check("gear: a search whose gain is under the gate buys nothing", last() == "search 9 true"
+  and said("gain 50 under the gate"))
+
+-- The purse: a listing it no longer pays is skipped.
+scan(server, { [9] = "2,100,2" })
+advance(2)
+press()
+found = { { auctionID = 31, buyoutAmount = 100, quantity = 1 }, { auctionID = 32, buyoutAmount = 150, quantity = 1 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9 })
+money = 3120   -- 120 over the 3000 kept
+press()
+check("gear: a listing the purse pays is bought out", last() == "bid 31 100")
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 31)
+press()
+check("gear: a listing over the purse is skipped", last() == "bid 31 100" and said("skip auction 32"))
+money = 100000
+
 -- 14. No write to HelloForeverDB, the whole run.
-check("HelloForeverDB unchanged", dump(HelloForeverDB) == before)
+local same = #scans == 11
+for _, s in ipairs(scans) do same = same and dump(s.db) == s.before end
+check("HelloForeverDB unchanged, every scan", same)
 
 -- 15. The log is kept and capped.
 check("the log is kept", #HelloTradeDB.log > 10)

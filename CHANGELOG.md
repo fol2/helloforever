@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.1.0 — 2026-11-30 (a new addon, #414)
+
+**Added: HelloTrade** (`HelloTrade/`, `docs/specs/414.md`), the Trader lane's buyer in the HelloForever set
+(owner, 30 Nov 2026). While the auction house is open it reads HelloForever's scan (`HelloForeverDB.auction`,
+read only) and lists the auctions under their NPC sell price whose gain reaches a gate (200 copper) and that
+the purse pays (3000 copper kept). Its key binding, `HELLOTRADE_BUY` (F7 when free), runs one step a press:
+
+- trade goods: start the purchase, then confirm it only at a price that keeps the gain, else cancel it;
+- gear: search the item, then buy out one listing under the NPC price a press.
+
+Each step is printed and kept in `HelloTradeDB.log`. Not yet run in the game (`plan/06-hellotrade.md`).
+HelloForever and HelloLink do not change.
+
 ## The reader — 2026-11-30 (`--plates` format 2; object 24 in shape revision 3)
 
 **Added: object formats 6 and 7** (#401, `docs/specs/401.md`): object 24 in shape revision 3. Each nameplate

@@ -27,6 +27,14 @@ files["HelloLink/*.lua"] = {
     read_globals = { "CreateFrame", "UIParent" },
 }
 
+files["HelloTrade/*.lua"] = {
+    globals = { "HelloTradeDB", "HelloTrade_Press", "BINDING_HEADER_HELLOTRADE", "BINDING_NAME_HELLOTRADE_BUY" },
+    read_globals = {
+        "HelloForeverDB", "CreateFrame", "C_Timer", "C_AuctionHouse", "Enum", "GetItemInfo", "GetMoney",
+        "GetServerTime", "GetTime", "GetBindingAction", "SetBinding", "SaveBindings", "GetCurrentBindingSet", "date",
+    },
+}
+
 files["tests/*.lua"] = {
     ignore = { "111", "112", "113", "121", "122", "131", "211", "212", "213", "311", "411", "421", "431", "432", "542", "611", "612", "631" },
 }
