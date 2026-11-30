@@ -33,7 +33,7 @@ Two kinds, by design (the second redesign note on #397):
     CARGO_TARGET_DIR=../../../reader/target cargo build --release --offline
     ../../../reader/target/release/record-chunks 10 11 < <scratchpad>/r.jsonl
 
-Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's first line holds `started` (the Unix time the record was opened); every other line's `t` counts seconds from the record's **first capture**, which can come later (the reader may wait for the game or a first frame). So `started + t` is a Unix time only as close as that wait: compare with the reader log's first `state` line (`grep -n "event state" reader.log | head -1`, under its `=== launch` line) before you match a record time to another log (#398).
+Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's first line holds `started` (the Unix time the record was opened); every other line's `t` counts seconds from the record's **first capture**, which can come later (the reader may wait for the game or a first frame). So `started + t` is a Unix time only as close as that wait, and nothing in the record or the log says how long it was. Keep record times as `t`, and match them to other logs only with that margin in mind (#398 asks for a proven anchor).
 
 ## Procedures (by hand, one step at a time)
 
@@ -53,7 +53,7 @@ The reader's own judgement, read as it is: no tool adds a claim (#398 is the too
 
 1. Copy the record to the scratchpad (above); never read it while the reader writes it.
 2. `"$HOME/Library/Application Support/HelloLink/reader/hellolink" replay <scratchpad>/r.jsonl > <scratchpad>/events.jsonl`. Each line is one event the reader gave, with the record's `t`; a new run starts with a `{"kind": "record", ...}` line.
-3. For one object: `grep -E '"id": 10,' <scratchpad>/events.jsonl | grep -oE '"kind": "[a-z-]+"|"t": [0-9.]+'`. `object` is a version read whole; `stale-object` and `fresh-object` are the reader's own marks (a `secret` object stays stale until a readable version comes). The time from a `stale-object` to the next `fresh-object` or `object` of that id, within one run and before its last line, is how long consumers saw it stale (#395: object 10, `t` 183.9 to 460.6, 277 s).
+3. For one object, read its whole lines with the run and session lines between them: `grep -nE '"kind": "record"|"id": 10,|"session"' <scratchpad>/events.jsonl | cut -c1-200`. Keep every field in view: `secret`, `format` and the session matter. `object` is a version read whole, but one with `"secret": true` (format 253) leaves the object stale; `stale-object` and `fresh-object` are the reader's own marks. Pair a `stale-object` only with the next `fresh-object` or readable `object` of that id in the same run and session (a `record` line or a new session ends the pairing: nothing is said past it). What you get are the replay's events, as the reader would have said them; #395's object 10: `stale-object` at `t` 183.9, `fresh-object` at 460.6, 277 s apart in one run.
 4. To see why: `record-chunks 10 < <scratchpad>/r.jsonl` around those `t` (which chunks came), then compare a good and a bad frame's bytes.
 
 ### Frames on demand (#377's game check)
@@ -61,9 +61,9 @@ The reader's own judgement, read as it is: no tool adds a claim (#398 is the too
 Needs a reader with `--serve 8787` reading the window, and no frames order running.
 
 1. `curl -sS -m 5 http://127.0.0.1:8787/frames` must answer `{"order": null, ...}`. Anything else: stop (a start replaces a running order).
-2. Count a minute, with its own start and end: `a=$(date +%s); curl -sN -m 60 http://127.0.0.1:8787/events | grep -c '"kind": "state"'; b=$(date +%s)`. It counts only when `b - a` is 60 (an early end of the stream is no count).
-3. Step 1 again, then `curl -sS -m 10 -X POST 'http://127.0.0.1:8787/frames/start?fps=3&scale=0.5&seconds=70&dir=<absolute empty folder>'`: the answer must hold `"until"`.
-4. At once, count a minute again as in step 2, keeping its `a` and `b`.
+2. Count a minute, with its own start and end, into a file: `a=$(date +%s); curl -sN -m 60 http://127.0.0.1:8787/events > <scratchpad>/m1.sse; echo "curl $?"; b=$(date +%s)`. It counts only when curl says 28 (its own 60 s limit, not an early end) and `b - a` is 60. Then count the events whose top level is a state: `grep -c '^data: {"kind": "state"' <scratchpad>/m1.sse` (the first event is a `snapshot` that holds a state inside it: not counted).
+3. Step 1 again, then start the order into an empty folder outside any git checkout (the API refuses one inside), its path URL-encoded (a space is `%20`): `curl -sS -m 10 -X POST 'http://127.0.0.1:8787/frames/start?fps=3&scale=0.5&seconds=70&dir=<encoded absolute folder>'`. The answer must hold `"until"`.
+4. At once, count a minute again as in step 2 (into `m2.sse`), keeping its `a` and `b`.
 5. `curl -sS -m 5 http://127.0.0.1:8787/frames` must say `"streaming": true`. The frames must cover step 4's minute: each is `<ms>.jpg` on the Unix clock, so take the frames whose names fall between `a` x 1000 and `b` x 1000; there must be about 180 (3 a second), the first within 1 s of `a` and the last within 1 s of `b`. Only then compare the two counts. Delete the frames after.
 
 ### A mutation (rule 7)
@@ -79,7 +79,7 @@ Needs a reader with `--serve 8787` reading the window, and no frames order runni
 Only while no reader runs there: during a reader install the companion has closed its app (the handshake keeps it closed until "reader installed").
 
 1. `ssh macbookpro 'pgrep -fl "hellolink watch"'` must print nothing and exit 1. Any other exit is no answer: 0 a reader runs, 255 an ssh failure, others a `pgrep` failure; stop.
-2. `git bundle create <scratchpad>/hf-ci.bundle <branch>` (no `-q`), then `scp <scratchpad>/hf-ci.bundle macbookpro:/tmp/hf-ci.bundle`; check that `scp` exited 0.
+2. `rm -f <scratchpad>/hf-ci.bundle && git bundle create <scratchpad>/hf-ci.bundle <branch>` (no `-q`); `git bundle list-heads <scratchpad>/hf-ci.bundle` must show the branch at the commit you mean (`git rev-parse <branch>`). Then `ssh macbookpro 'rm -f /tmp/hf-ci.bundle' && scp <scratchpad>/hf-ci.bundle macbookpro:/tmp/hf-ci.bundle`; check that both exited 0.
 3. In one ssh call: check `pgrep` again, then clone into the one folder `/tmp/hf-ci`, link the shared target, run, clean up, and keep the exit status:
 
         ssh macbookpro 'export PATH=/tmp/hf-bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH RUSTUP_TOOLCHAIN=1.98.1
@@ -87,12 +87,12 @@ Only while no reader runs there: during a reader install the companion has close
           rm -rf /tmp/hf-ci && git clone -q -b <branch> /tmp/hf-ci.bundle /tmp/hf-ci && cd /tmp/hf-ci &&
           ln -s /tmp/hf-target reader/target && sh tests/run_all.sh; s=$?; cd /; rm -rf /tmp/hf-ci /tmp/hf-ci.bundle; exit $s'
 
-   For an install build, replace `sh tests/run_all.sh` with `cd reader && cargo build --release --locked -q && target/release/hellolink install-reader`, and send the companion "reader installed" with the `VERSION`.
+   For an install build, replace `sh tests/run_all.sh` with `cd reader && cargo build --release --locked -q && target/release/hellolink install-reader`. Then read the installed `VERSION` back (`ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"'`): it must be the whole sha of the commit you built. Only then send the companion "reader installed" with it.
 4. It has passed only on exit status 0 (the suite ends `== 18 steps, 0 failed`). Delete the local bundle.
 
 ### The two-stream measurement (#377 step 1)
 
-Only with no reader and no capture running (`pgrep -f 'hellolink watch|strip_capture'` prints nothing) and the game running. Build `swiftc -O tools/diagnostics/twostream.swift -o <scratchpad>/twostream`; run `<scratchpad>/twostream 60 0 <folder>` and `... 60 3 <folder>` in turn, A B A B. Each run prints one line or exits non-zero (4: too few frames, no result). Delete the JPEGs after.
+Only with no reader and no capture running (`pgrep -f 'hellolink watch|strip_capture'` prints nothing) and the game running. Build `swiftc -O tools/diagnostics/twostream.swift -o <scratchpad>/twostream`; run `<scratchpad>/twostream 60 0 <folder> <band>` and `... 60 3 <folder> <band>` in turn, A B A B, with `<band>` the live reader's band height (the number before the last in its `strip_capture ... stream` arguments: 6 on the mini, 4 on the MacBook Pro's monitor). The 60 s window starts when every stream runs. Each run prints one line, or exits non-zero with no result (4: too few strip frames, or the extra stream under 80 % of its rate in the window). Delete the JPEGs after.
 
 ## How the 29 Nov 2026 causes were found (the method to repeat)
 

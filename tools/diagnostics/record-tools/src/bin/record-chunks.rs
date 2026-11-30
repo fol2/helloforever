@@ -17,7 +17,11 @@ fn main() {
         let (Some(t), Some(hex)) = (field(&line, "\"t\":"), field(&line, "\"frame\":\"")) else {
             continue;
         };
-        match hellolink::strip2::unpack_three(&bytes(hex)) {
+        let Some(data) = bytes(hex) else {
+            println!("{t} ERR the frame is not whole hex");
+            continue;
+        };
+        match hellolink::strip2::unpack_three(&data) {
             Ok(f) => {
                 let chunk = f.chunk.as_ref().map_or("-".into(), |c| {
                     format!(

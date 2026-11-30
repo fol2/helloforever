@@ -17,7 +17,7 @@ for my $y (0 .. ($h < 6 ? $h - 1 : 5)) {
     $lastA = $x if grep { $_ > 200 } unpack("C3", $pa);
     $lastB = $x if grep { $_ > 200 } unpack("C3", $pb);
   }
-  my $sa = join(" ", map { sprintf "%02x%02x%02x", reverse unpack("C3", substr($a, ($y*$w1+$_)*4, 3)) } 0..11);
-  my $sb = join(" ", map { sprintf "%02x%02x%02x", reverse unpack("C3", substr($b, ($y*$w2+$_)*4, 3)) } 0..11);
+  my $sa = join(" ", map { sprintf "%02x%02x%02x", reverse unpack("C3", substr($a, ($y*$w1+$_)*4, 3)) } 0 .. ($w1 < 12 ? $w1 - 1 : 11));
+  my $sb = join(" ", map { sprintf "%02x%02x%02x", reverse unpack("C3", substr($b, ($y*$w2+$_)*4, 3)) } 0 .. ($w2 < 12 ? $w2 - 1 : 11));
   print "y=$y diff=$diff lastBright A=$lastA B=$lastB\n  A: $sa\n  B: $sb\n";
 }

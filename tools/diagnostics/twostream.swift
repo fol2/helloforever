@@ -17,8 +17,11 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
-guard args.count == 4, let seconds = Double(args[1]), let extraFps = Int(args[2]) else {
-    FileHandle.standardError.write("usage: twostream <seconds> <extra fps> <jpeg dir>\n".data(using: .utf8)!)
+// the band's height in pixels: the live reader's (`ps -axww -o args | grep strip_capture`; 6 on the mini,
+// 4 on the MacBook Pro on its HDMI monitor), even, as the reader streams it (#393)
+let band = args.count == 5 ? Int(args[4]) ?? 0 : 6
+guard args.count == 4 || args.count == 5, let seconds = Double(args[1]), let extraFps = Int(args[2]), band > 0, band % 2 == 0 else {
+    FileHandle.standardError.write("usage: twostream <seconds> <extra fps> <jpeg dir> [band lines, even; default 6]\n".data(using: .utf8)!)
     exit(1)
 }
 let dir = URL(fileURLWithPath: args[3])
@@ -75,8 +78,8 @@ Task {
         let pw = Int(w.frame.width * scale)
 
         let c1 = SCStreamConfiguration()
-        c1.sourceRect = CGRect(x: 0, y: 0, width: CGFloat(pw) / scale, height: 6 / scale)
-        c1.width = pw; c1.height = 6
+        c1.sourceRect = CGRect(x: 0, y: 0, width: CGFloat(pw) / scale, height: CGFloat(band) / scale)
+        c1.width = pw; c1.height = band
         c1.pixelFormat = kCVPixelFormatType_32BGRA
         c1.colorSpaceName = CGColorSpace.sRGB
         c1.minimumFrameInterval = CMTime(value: 1, timescale: 60)
@@ -98,7 +101,11 @@ Task {
             try await s.startCapture()
             s2 = s; keep += [s]
         }
+        // the measured window starts when every stream runs: what came before is dropped
+        strip.lock.lock(); strip.times.removeAll(); strip.lock.unlock()
+        let extraBefore = whole.count
         try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+        let extraFrames = whole.count - extraBefore
         try? await s2?.stopCapture()
         try? await s1.stopCapture()
 
@@ -107,10 +114,10 @@ Task {
         let span = t.count > 1 ? Double(t.last! - t.first!) / 1e9 : 0
         let p99 = gaps.isEmpty ? 0 : gaps[min(gaps.count - 1, Int(Double(gaps.count) * 0.99))]
         print(String(format: "extra=%d strip_frames=%d fps=%.2f max_gap_ms=%.1f p99_gap_ms=%.1f extra_frames=%d",
-                     extraFps, t.count, span > 0 ? Double(t.count - 1) / span : 0, gaps.last ?? 0, p99, whole.count))
+                     extraFps, t.count, span > 0 ? Double(t.count - 1) / span : 0, gaps.last ?? 0, p99, extraFrames))
         // a verdict needs its evidence: enough strip frames for the gaps, and frames of the extra stream
         if t.count < 10 { FileHandle.standardError.write("too few strip frames (\(t.count)): no measurement\n".data(using: .utf8)!); exit(4) }
-        if extraFps > 0 && whole.count == 0 { FileHandle.standardError.write("the extra stream wrote no frame: no measurement\n".data(using: .utf8)!); exit(4) }
+        if extraFps > 0 && Double(extraFrames) < seconds * Double(extraFps) * 0.8 { FileHandle.standardError.write("the extra stream wrote \(extraFrames) frames in the window, under 80 % of its rate: no measurement\n".data(using: .utf8)!); exit(4) }
         exit(0)
     } catch {
         FileHandle.standardError.write("failed: \(error.localizedDescription)\n".data(using: .utf8)!); exit(2)

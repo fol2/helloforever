@@ -11,10 +11,13 @@ pub fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     Some(&rest[..end])
 }
 
-/// A frame's bytes from its hex text.
-pub fn bytes(hex: &str) -> Vec<u8> {
+/// A frame's bytes from its hex text; None when it is not whole hex (an odd length, a bad pair).
+pub fn bytes(hex: &str) -> Option<Vec<u8>> {
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
     (0..hex.len() / 2)
-        .filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
+        .map(|i| u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok())
         .collect()
 }
 
@@ -28,6 +31,8 @@ mod tests {
         assert_eq!(field(line, "\"t\":"), Some("5.286"));
         assert_eq!(field(line, "\"frame\":\""), Some("0a0bff"));
         assert_eq!(field(line, "\"why\":\""), None);
-        assert_eq!(bytes("0a0bff"), vec![10, 11, 255]);
+        assert_eq!(bytes("0a0bff"), Some(vec![10, 11, 255]));
+        assert_eq!(bytes("0azz"), None);
+        assert_eq!(bytes("0a0"), None);
     }
 }
