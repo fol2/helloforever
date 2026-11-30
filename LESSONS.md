@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Strip local paths from a reviewer's text before posting it
+- Cause: on 30 Nov 2026 two codex reviews of #408 were posted as PR comments with their links as the reviewer wrote them: absolute paths under the local home folder, which name the user. The repository is public. The next review found it.
+- Fix: #408 (both comments edited to paths relative to the repository; the edit history keeps the old text)
+- Done right: before `gh pr comment` with a reviewer's output, replace the repository's absolute path with nothing (`perl -pi -e 's~/Users/[^/]+/[^ )]*?helloforever/~~g'`) and check `grep -c "/Users/"` is 0. Ask the reviewer for paths relative to the repository too.
+- Seen: 1× (2026-11-30)
+
 ### Keep a handover to what the next work needs; a tool states only what its input proves
 - Cause: on 30 Nov 2026 the handover PR #397 set out to keep every past measurement as a reusable tool. It took four redesigns under the owner's rule (two `REQUEST CHANGES` rounds mean a design issue): first, tools that stated success or RED with no positive evidence; second, unattended shell tools on live systems (races, timeouts, quoting); third, a span-health tool whose claims a record cannot prove (send boundaries, time anchors, stale spans past the captures, `secret` objects); fourth, one-off measurements of a closed issue kept as tools. Each fix opened a new corner.
 - Fix: #397 (tools print facts; live actions are procedures by hand; past measurements stay on their issue; the span-health tool removed). Its requirements are recorded for a design of its own in #398 (open).
