@@ -68,7 +68,7 @@ The reader's own judgement, read as it is: no tool adds a claim (#398 is the too
 
 ### The suite or an install build on the MacBook Pro
 
-Only while no reader runs there (during a reader install the companion has closed its app, and the handshake keeps it closed until "reader installed"), and only when the owner has finished playing on that machine: heavy work waits for that (`docs/owner-decisions.md`, 2026-11-15). Ask the owner, or the lane that plays there, first.
+Only while no reader runs there (during a reader install the companion has closed its app, and the handshake keeps it closed until "reader installed"), and only after the owner has said that play has ended on both game machines (the mini and the MacBook Pro): heavy work waits for that (`docs/owner-decisions.md`, 2026-11-15). Ask the owner first; then check the reader as below.
 
 1. `ssh macbookpro 'pgrep -fl "hellolink watch"'` must print nothing and exit 1. Any other exit is no answer: 0 a reader runs, 255 an ssh failure, others a `pgrep` failure; stop.
 2. `rm -f <scratchpad>/hf-ci.bundle && git bundle create <scratchpad>/hf-ci.bundle <branch>` (no `-q`); `git bundle list-heads <scratchpad>/hf-ci.bundle` must show the branch at the commit you mean (`git rev-parse <branch>`). Then `ssh macbookpro 'rm -f /tmp/hf-ci.bundle' && scp <scratchpad>/hf-ci.bundle macbookpro:/tmp/hf-ci.bundle`; check that both exited 0.
