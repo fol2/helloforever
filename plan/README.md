@@ -32,7 +32,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - HelloLink 0.21.0.2 (#411: the range answers per hostile plate; with 0.21.0.1's auction house flag 32768) on the
     mini, on 30 Nov 2026 at about 11:52, with the game closed (`pgrep -x` empty just before): HelloLink's saved data
     backed up in `dist/` first, then `hellolink install` (HelloLink and 200 slots); the five files' SHA-256 equal the
-    repository's at c0b53a5. The mini had 2.8.0 before. The MacBook Pro waits for its close (`docs/handoff.md`).
+    repository's at c0b53a5. The mini had 2.8.0 before. The MacBook Pro: the trading session's close after its 12:30
+    proof; the game and the app closed at 12:36:13 (`pgrep -x` empty again just before), its saved data backed up in
+    `~/Library/Application Support/HelloLink/backups/`, `hellolink install` at 12:36:23 from a clone of c0b53a5 (no
+    build; the clone deleted after), the same five SHA-256. It had 2.9.0 before. A client update (1.60.1.71139) ran
+    after the close and left the folder as installed (the hashes again at 12:39:29). In world at 12:38:36; seen at
+    12:39:29: object 24 as object format 7, `/state` live, and `--plates` lines of `"v": 2` with `bands` (Auto Shot 8 to
+    35, the plate cvar 41) and `asked` 0.55 s before the line, `seen` `null` with no hostile plate in sight.
   - The reader of main 8b69962 (#410: object formats 6 and 7, `--plates` format 2), on 30 Nov 2026 by the handshake, on
     both Macs. The mini: the app closed at 10:31:52, `install-reader` from clean main (`VERSION` 8b6996224024, the
     earlier 28b364d2a1e6 kept as `reader-previous-9`), and the app started it at 10:32:27; the game was closed there
