@@ -21,11 +21,16 @@ fn main() {
     let (mut last_seq, mut missed, mut largest_jump) = (None::<(u16, u16)>, 0u32, 0u32);
     let (mut first, mut last, mut gaps, mut largest_gap) = (None::<f64>, None::<f64>, 0u32, 0.0f64);
     let mut sends = Sends::default();
-    for line in file.lines().map_while(Result::ok) {
+    for line in file.lines() {
+        let line = line.unwrap_or_else(|e| {
+            eprintln!("the record could not be read: {e}");
+            std::process::exit(2)
+        });
         if let Some(s) = field(&line, "\"started\":") {
             // a new record in the same file: its seq is not compared with the last one
             started = s.parse().unwrap_or(0.0);
             last_seq = None;
+            sends.end();
             continue;
         }
         let Some(t) = field(&line, "\"t\":").and_then(|t| t.parse::<f64>().ok()) else {
@@ -53,6 +58,9 @@ fn main() {
             continue;
         };
         frames += 1;
+        if last_seq.is_some_and(|(s, _)| s != f.session) {
+            sends.end(); // a new session: its sends are its own
+        }
         let gap = record_tools::missed(last_seq, f.session, f.seq);
         missed += gap;
         largest_jump = largest_jump.max(gap);

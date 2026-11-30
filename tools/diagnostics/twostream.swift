@@ -108,6 +108,9 @@ Task {
         let p99 = gaps.isEmpty ? 0 : gaps[min(gaps.count - 1, Int(Double(gaps.count) * 0.99))]
         print(String(format: "extra=%d strip_frames=%d fps=%.2f max_gap_ms=%.1f p99_gap_ms=%.1f extra_frames=%d",
                      extraFps, t.count, span > 0 ? Double(t.count - 1) / span : 0, gaps.last ?? 0, p99, whole.count))
+        // a verdict needs its evidence: enough strip frames for the gaps, and frames of the extra stream
+        if t.count < 10 { FileHandle.standardError.write("too few strip frames (\(t.count)): no measurement\n".data(using: .utf8)!); exit(4) }
+        if extraFps > 0 && whole.count == 0 { FileHandle.standardError.write("the extra stream wrote no frame: no measurement\n".data(using: .utf8)!); exit(4) }
         exit(0)
     } catch {
         FileHandle.standardError.write("failed: \(error.localizedDescription)\n".data(using: .utf8)!); exit(2)

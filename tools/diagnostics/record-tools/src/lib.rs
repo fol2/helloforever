@@ -1,6 +1,6 @@
 //! Shared parts of the record tools: reading a `watch --record` line, and counting object sends.
 //! Format 3 frames only (the strip's default since 22 Nov 2026); older records decode as errors.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The value after `key` in a record line, up to the next `,`, `"` or `}` (the record's lines are
 /// flat JSON written by the reader; no JSON parser is needed for these fields).
@@ -18,14 +18,18 @@ pub fn bytes(hex: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Counts each object's sends. A send is one version of one object: it begins with chunk 1 and is
-/// whole when every chunk 1 to count was read before chunk 1 of that same version came again or
-/// the record ended (#395: chunk 2 of 3 of object 10 was misread at every resend for 5 minutes).
+/// Counts each object's sends. A send is one version of one object: it begins with the first of its
+/// chunks read (chunk 1, or a later one when chunk 1 was missed) and is whole when every chunk 1 to
+/// count was read before chunk 1 of that same version came again, the session changed or the
+/// record ended (#395: chunk 2 of 3 of object 10 was misread at every resend for 5 minutes).
 /// Sends of two versions of one object may interleave (the refresh round sends an old version to
 /// its end while a new one goes): each version is counted apart. Per object: (whole, not whole).
+/// A send cut by the span's start (chunks of an object before its first chunk 1) or by its end,
+/// a new session or a new record is not counted: it was cut, not misread.
 #[derive(Default)]
 pub struct Sends {
     open: BTreeMap<(u8, u16), (u8, Vec<u8>)>,
+    started: BTreeSet<u8>,
     pub tally: BTreeMap<u8, (u32, u32)>,
 }
 
@@ -35,21 +39,26 @@ impl Sends {
         let key = (oid, version);
         if index == 1 {
             self.close(key);
-            self.open.insert(key, (count, vec![1]));
-        } else if let Some(send) = self.open.get_mut(&key) {
-            send.1.push(index);
+            self.started.insert(oid);
+        } else if !self.started.contains(&oid) {
+            return; // the span began in the middle of this object's send
         }
+        // a send whose chunk 1 was missed is opened by the chunk that came: it cannot be whole
+        self.open
+            .entry(key)
+            .or_insert_with(|| (count, vec![]))
+            .1
+            .push(index);
         if index == count {
             self.close(key);
         }
     }
 
-    /// The sends still open at the record's end (or at a new session) are counted as they are.
+    /// The span, the session or the record ends: the sends still open are dropped, not counted,
+    /// and the next chunks start afresh (a `/reload` may send the same object and version again).
     pub fn end(&mut self) {
-        let keys: Vec<_> = self.open.keys().copied().collect();
-        for key in keys {
-            self.close(key);
-        }
+        self.open.clear();
+        self.started.clear();
     }
 
     fn close(&mut self, key: (u8, u16)) {
@@ -111,6 +120,20 @@ mod tests {
         }
         s.end();
         assert_eq!(s.tally[&25], (2, 0));
+    }
+
+    #[test]
+    fn a_send_whose_first_chunk_was_missed_is_not_whole() {
+        // review of the handover PR, redesign round 1: chunks 2 and 3 with no 1 are a broken send,
+        // once the object's sends are followed (a chunk 1 was seen); before that, a cut, not counted
+        let mut s = Sends::default();
+        s.chunk(10, 5, 3, 3); // the span began here: not counted
+        s.chunk(10, 6, 1, 1);
+        s.chunk(10, 7, 2, 3);
+        s.chunk(10, 7, 3, 3);
+        s.chunk(10, 8, 1, 3); // the span ends in this send: not counted
+        s.end();
+        assert_eq!(s.tally[&10], (1, 1));
     }
 
     #[test]
