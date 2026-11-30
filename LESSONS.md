@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Keep a handover to what the next work needs; a tool states only what its input proves
+- Cause: on 30 Nov 2026 the handover PR #397 set out to keep every past measurement as a reusable tool. It took four redesigns under the owner's rule (two `REQUEST CHANGES` rounds mean a design issue): first, tools that stated success or RED with no positive evidence; second, unattended shell tools on live systems (races, timeouts, quoting); third, a span-health tool whose claims a record cannot prove (send boundaries, time anchors, stale spans past the captures, `secret` objects); fourth, one-off measurements of a closed issue kept as tools. Each fix opened a new corner.
+- Fix: #397 (tools print facts; live actions are procedures by hand; past measurements stay on their issue; the span-health tool removed). Its requirements are recorded for a design of its own in #398 (open).
+- Done right: a handover documents; a tool joins the repository in its own PR when a task needs it. A tool prints what its input shows (a decoded seq, a dropped chunk with the decoder's reason) and leaves judgements to the program that owns them (the reader's own replayed events). Anything that acts on a live system is a procedure a session runs step by step, reading each answer.
+- Seen: 1× (2026-11-30)
+
 ### Never run a heavy build or test on a machine whose reader is live; check the evidence's timing first
 - Cause: on 29 Nov 2026 the MacBook Pro's window stream gave no frame for 14 to 28 s at 22:21 (just after this lane's suite runs there, 22:13 to 22:20), 22:46, 22:56 and 23:08 (release builds of the companion's app there, all cores). Each time over 15 s the reader moved to display 0 and stayed; once the display misread one square of an object's chunk for 5 minutes and a walker waited on a stale object (#395). Both lanes built there while its reader ran.
 - Fix: #395 (the reader looks at the window again after 60 s on a display); the companion builds with background QoS (`taskpolicy -b`, 6 jobs)
@@ -97,7 +103,6 @@ Entry format (newest first):
 - Fix: #156 (round 2), #159 (round 2)
 - Done right: read the box word by word against what was seen. Tick it only when every part was seen; otherwise leave it open and write what was seen and what is still to see. Give a range as the smallest and largest values over all the evidence, the first snapshot included.
 - Seen: 1× (2026-11-16)
-
 ### Check an encoder against bytes written by hand, not against its own decoder
 - Cause: the format-1 codec packed `session, seq, dwell` where the spec has `session, dwell, seq`. Every test packed and unpacked with the same code, so both sides were wrong the same way and 57 checks passed. The reviewer found it by reading the spec's table against the code.
 - Fix: #34
