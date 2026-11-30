@@ -15,10 +15,14 @@ local now, server = 100.0, 1795900000
 GetTime = function() return now end
 GetServerTime = function() return server end
 local frames = {}
+local eventPayload   -- the documented payload of an event; set once the fixture is loaded
 CreateFrame = function()
   local f = { scripts = {}, events = {} }
   function f:SetScript(k, fn) self.scripts[k] = fn end
-  function f:RegisterEvent(e) self.events[e] = true end
+  function f:RegisterEvent(e)   -- the client registers only an event it has
+    if not eventPayload(e) then error("fixture: the client documents no event " .. tostring(e) .. " to register", 0) end
+    self.events[e] = true
+  end
   function f:UnregisterEvent(e) self.events[e] = nil end
   frames[#frames + 1] = f
   return f
@@ -89,8 +93,11 @@ local function conform(where, spec, v)   -- spec: { name, type, nilable[, defaul
     error(("fixture: %s: %s is a %s, the client's %s"):format(where, name, type(v), ty), 0)
   end
 end
+local OTHER = { PLAYER_LOGIN = {} }   -- events outside the auction documentation, with their payload
+eventPayload = function(e) return API.events[e] or OTHER[e] end
 local documented = { ["C_Item.GetItemInfo"] = true }
 for _, n in ipairs(API.names) do documented["C_AuctionHouse." .. n] = true end
+local function pack(...) return { n = select("#", ...), ... } end
 local function checked(name, impl)
   local doc = API.functions[name]
   if not (doc and documented[name]) then error("fixture: the client documents no " .. name, 0) end
@@ -99,10 +106,13 @@ local function checked(name, impl)
     if n > #doc.args then error(("fixture: %s: %d arguments, the client takes %d"):format(name, n, #doc.args), 0) end
     local a = { ... }
     for i, s in ipairs(doc.args) do conform(name, s, a[i]) end
-    r = { impl(...) }
-    if r[1] == nil and doc.mayReturnNothing then return end
+    local r = pack(impl(...))
+    if r.n == 0 and doc.mayReturnNothing then return end
+    if r.n > #doc.returns then
+      error(("fixture: %s: %d values returned, the client returns %d"):format(name, r.n, #doc.returns), 0)
+    end
     for i, s in ipairs(doc.returns) do conform(name .. " returns", s, r[i]) end
-    return unpack(r, 1, #doc.returns)
+    return unpack(r, 1, r.n)
   end
 end
 local function api(ns, impls)
@@ -189,15 +199,14 @@ local chunk = loadfile("./HelloTrade/HelloTrade.lua")
 check("HelloTrade/HelloTrade.lua loads", chunk ~= nil)
 if chunk then chunk("HelloTrade", {}) end
 local f = frames[1] or { scripts = { OnEvent = function() end } }
-local OTHER = { PLAYER_LOGIN = {} }   -- events outside the auction documentation, with their payload
-local function fire(event, ...)
-  local payload = API.events[event] or OTHER[event]
+local function fire(event, ...)   -- the client delivers a documented event to a frame that registered it
+  local payload = eventPayload(event)
   if not payload then error("fixture: the client documents no event " .. event, 0) end
   local n = select("#", ...)
   if n > #payload then error(("fixture: %s: %d values, the client sends %d"):format(event, n, #payload), 0) end
   local a = { ... }
   for i, s in ipairs(payload) do conform(event, s, a[i]) end
-  f.scripts.OnEvent(f, event, ...)
+  if f.events[event] then f.scripts.OnEvent(f, event, ...) end
 end
 
 -- 0. The test double refuses what the client does not do.
@@ -210,8 +219,23 @@ check("the double refuses an event the client does not document", refused(fire, 
 check("the double refuses a call the client does not document",
   refused(checked, "C_AuctionHouse.GetItemCommodityStatusByID", function() end))
 check("the double refuses a call it does not hold", refused(function() C_AuctionHouse.GetQuoteDurationRemaining = nil end))
-check("the double refuses a search result with a field the client does not send",
-  refused(conform, "row", { "r", "ItemSearchResultInfo", false }, { buyout = 1 }))
+local good = row(key(9), { auctionID = 1, buyoutAmount = 5 })
+local ok = pcall(conform, "row", { "r", "ItemSearchResultInfo", false }, good)
+good.buyout = 1
+check("the double takes a whole search result and refuses one with a field the client does not send",
+  ok and refused(conform, "row", { "r", "ItemSearchResultInfo", false }, good))
+check("the double refuses a return the client does not give",
+  refused(checked("C_AuctionHouse.GetQuoteDurationRemaining", function() return 30, 1 end)))
+check("the double refuses a missing return",
+  refused(checked("C_AuctionHouse.GetQuoteDurationRemaining", function() end)))
+check("the double refuses to register an event the client does not document",
+  refused(function() CreateFrame("Frame"):RegisterEvent("AUCTION_HOUSE_BUYOUT_DONE") end))
+local need = { "PLAYER_LOGIN", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_PRICE_UPDATED",
+  "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED",
+  "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }
+local all = true
+for _, e in ipairs(need) do all = all and f.events[e] == true end
+check("HelloTrade registers each event it handles; only those reach it", all)
 local press = function() if HelloTrade_Press then HelloTrade_Press() end end
 local function last() return calls[#calls] end
 
@@ -463,13 +487,68 @@ n0 = #calls
 press()
 check("candidates of a scan over 300 s old are dropped", #calls == n0 and said("candidates dropped"))
 
+-- 13b. A gear search result after the 10 s limit sets up no buyout.
+scan(server, { [9] = "2,100,2" })
+advance(2)
+press()
+check("gear: the search starts", last() == "search 9 true")
+advance(11)
+found = { { auctionID = 51, buyoutAmount = 100 } }
+lines = {}
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+n0 = #calls
+press()
+check("gear: a search result after 10 s is not taken; the press clears the search", #calls == n0 and said("no answer"))
+
+-- 13c. A commodity: a success before the confirm is no buy; a lower second price does not undo one past the gate.
+scan(server, { [1] = "10,10,5;60:3" })
+advance(2)
+press()
+check("start 1 for the price checks", last() == "start 1 8")
+lines = {}
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+press()
+check("a success before the confirm is not a buy, and the start still waits", not said("bought") and said("waiting"))
+fire("COMMODITY_PRICE_UPDATED", 80, 640)   -- gain 160 < 200
+fire("COMMODITY_PRICE_UPDATED", 30, 240)   -- a second, lower price
+press()
+check("a second, lower price does not undo a price past the gate: cancel", last() == "cancel")
+
+-- 13d. The ban list is read again at each step.
+local function ban(id, v) if HelloTradeDB then HelloTradeDB.settings.ban[id] = v end end
+scan(server, { [1] = "10,10,5;60:3", [5] = "10,1,10" })
+advance(2)
+ban(5, true)   -- banned after the scan: 5 is the best candidate
+lines = {}
+press()
+check("a candidate banned after the scan is not started", last() == "start 1 8" and said("5 is banned"))
+fire("COMMODITY_PRICE_UPDATED", 30, 230)
+ban(1, true)
+press()
+check("a priced buy banned before the confirm is cancelled", last() == "cancel")
+ban(1, nil); ban(5, nil)
+scan(server, { [9] = "2,100,2" })
+advance(2)
+press()
+found = { { auctionID = 61, buyoutAmount = 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+ban(9, true)
+n0 = #calls
+lines = {}
+press()
+check("a gear listing banned before the buyout is not bought, and the item ends", #calls == n0 and said("9 is banned"))
+ban(9, nil)
+lines = {}
+press()
+check("after the ban nothing is pending", said("no candidate"))
+
 local banned = false
 for _, c in ipairs(calls) do if c:find("5530") then banned = true end end
 check("5530 is never started, searched or bought, the whole run", not banned and #calls > 20)
 check("the ban list starts with 5530, in the saved settings", HelloTradeDB ~= nil and type(HelloTradeDB.settings.ban) == "table" and HelloTradeDB.settings.ban[5530] == true)
 
 -- 14. No write to HelloForeverDB, the whole run.
-local same = #scans == 16
+local same = #scans == 20
 for _, s in ipairs(scans) do same = same and dump(s.db) == s.before end
 check("HelloForeverDB unchanged, every scan", same)
 
