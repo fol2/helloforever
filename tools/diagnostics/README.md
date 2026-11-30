@@ -19,7 +19,7 @@ Two kinds, by design (the second redesign note on #397):
 
 | File | What it does | Use |
 |---|---|---|
-| `record-tools/` (`record-health`, `record-chunks`) | Rust, on the reader's library; format 3 records only (older frames count as undecodable). `record-health RECORD FROM TO` (Unix seconds): new frames a second, seq missed (within one session), gaps between new frames, failed reads, and each object's health **as the reader itself judged it** (the record replayed through the reader, `hellolink replay`): reads whole, and stale spans with the longest (#395: object 10, 277 s). It counts no chunks itself: the strip may send one version twice at once. A read error exits 2. Its Unix times are `started + t`; `t` counts from the record's first capture, so when the reader waited before it (for the game, a first frame) the times are early by that wait: check the first state's time with `logspan.pl`. `record-chunks [OBJECT ...] < RECORD`: one line a frame with its seq, bytes, chunk and the directory's version of the given objects. | Strip health per walk leg; a stale object (#395: chunk 2 of 3 never read) |
+| `record-tools/` (`record-chunks`) | Rust, on the reader's library; format 3 records only (older frames print as errors). `record-chunks [OBJECT ...] < RECORD`: one line a frame with its record time `t`, seq, bytes, the chunk it carries (object, version, index/count, bytes) and the directory's version of the given objects. It prints facts and judges nothing; a read error exits 2. (A tool that judges a span's health is #398.) | #395: chunk 2 of 3 of object 10 never read in 5 minutes |
 | `logspan.pl LOG FROM TO` | The reader log's events and notes between two Unix times, at their wall time; `state` and `object` events are left out, and the "fall back to 3 bits" notes are only counted. The log is the companion's `reader.log` (one `=== launch` line per start). | What the reader said during a span |
 | `hlc2bmp.pl` | The capture tool's `HLC1` frame to a 32-bit BMP for `hellolink rows`; fails on a cut header or frame. | With a one-frame capture (below) |
 | `bmp-rows-compare.pl A.bmp B.bmp` | The first rows of two BMPs, over the size both have: pixels that differ, colours at the left. | A frame that reads against one that does not |
@@ -31,9 +31,9 @@ Two kinds, by design (the second redesign note on #397):
 
     cd tools/diagnostics/record-tools
     CARGO_TARGET_DIR=../../../reader/target cargo build --release --offline
-    ../../../reader/target/release/record-health <scratchpad>/r.jsonl FROM TO
+    ../../../reader/target/release/record-chunks 10 11 < <scratchpad>/r.jsonl
 
-Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's `t` is seconds from its first line's `started` (Unix time).
+Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's first line holds `started` (the Unix time the record was opened); every other line's `t` counts seconds from the record's **first capture**, which can come later (the reader may wait for the game or a first frame). So `started + t` is a Unix time only as close as that wait: compare with the reader log's first `state` line (`grep -n "event state" reader.log | head -1`, under its `=== launch` line) before you match a record time to another log (#398).
 
 ## Procedures (by hand, one step at a time)
 
@@ -47,15 +47,24 @@ The evidence that the window stream delivers something other than a screenshot s
 4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line says `"row": true`; read `square` and `why`.
 5. Vary one thing at a time (#392: the height, 3 to 2658 pixels). Delete the files after.
 
+### An object's health, as the reader judged it (#395)
+
+The reader's own judgement, read as it is: no tool adds a claim (#398 is the tool that will).
+
+1. Copy the record to the scratchpad (above); never read it while the reader writes it.
+2. `"$HOME/Library/Application Support/HelloLink/reader/hellolink" replay <scratchpad>/r.jsonl > <scratchpad>/events.jsonl`. Each line is one event the reader gave, with the record's `t`; a new run starts with a `{"kind": "record", ...}` line.
+3. For one object: `grep -E '"id": 10,' <scratchpad>/events.jsonl | grep -oE '"kind": "[a-z-]+"|"t": [0-9.]+'`. `object` is a version read whole; `stale-object` and `fresh-object` are the reader's own marks (a `secret` object stays stale until a readable version comes). The time from a `stale-object` to the next `fresh-object` or `object` of that id, within one run and before its last line, is how long consumers saw it stale (#395: object 10, `t` 183.9 to 460.6, 277 s).
+4. To see why: `record-chunks 10 < <scratchpad>/r.jsonl` around those `t` (which chunks came), then compare a good and a bad frame's bytes.
+
 ### Frames on demand (#377's game check)
 
 Needs a reader with `--serve 8787` reading the window, and no frames order running.
 
 1. `curl -sS -m 5 http://127.0.0.1:8787/frames` must answer `{"order": null, ...}`. Anything else: stop (a start replaces a running order).
-2. Count a minute: `curl -sN -m 60 http://127.0.0.1:8787/events | grep -c '"kind": "state"'`, and time it (it must last the whole 60 s).
+2. Count a minute, with its own start and end: `a=$(date +%s); curl -sN -m 60 http://127.0.0.1:8787/events | grep -c '"kind": "state"'; b=$(date +%s)`. It counts only when `b - a` is 60 (an early end of the stream is no count).
 3. Step 1 again, then `curl -sS -m 10 -X POST 'http://127.0.0.1:8787/frames/start?fps=3&scale=0.5&seconds=70&dir=<absolute empty folder>'`: the answer must hold `"until"`.
-4. At once, count a minute again as in step 2.
-5. `curl -sS -m 5 http://127.0.0.1:8787/frames` must say `"streaming": true`. The frames must cover the counted minute: each is `<ms>.jpg` on the Unix clock, so the first and the last name must be at least 55 s apart and the count near 3 a second (about 180). Only then compare the two counts. Delete the frames after.
+4. At once, count a minute again as in step 2, keeping its `a` and `b`.
+5. `curl -sS -m 5 http://127.0.0.1:8787/frames` must say `"streaming": true`. The frames must cover step 4's minute: each is `<ms>.jpg` on the Unix clock, so take the frames whose names fall between `a` x 1000 and `b` x 1000; there must be about 180 (3 a second), the first within 1 s of `a` and the last within 1 s of `b`. Only then compare the two counts. Delete the frames after.
 
 ### A mutation (rule 7)
 
@@ -89,7 +98,7 @@ Only with no reader and no capture running (`pgrep -f 'hellolink watch|strip_cap
 
 1. **Measure where the reader stops, not what a peer says.** `/state` keeps the last state: read `condition` and `age`, not only `state`.
 2. **Reproduce with the reader's own pieces**: the procedure "One frame of the game's window". Vary one thing at a time.
-3. **Decode the record**: `record-chunks` and `record-health`, then compare a good and a bad frame's raw bytes (#395: only the last byte differed, `cd` read as `c9`).
+3. **Decode the record**: `record-chunks`, and the reader's own events (`hellolink replay`, below), then compare a good and a bad frame's raw bytes (#395: only the last byte differed, `cd` read as `c9`).
 4. **Line up times**: the record's gaps (`t` jumps, `seq` jumps), the reader log (`logspan.pl`), and what else ran (builds, app restarts: ask the other lanes for exact times). Background noise first: `replayd`'s enqueue errors ran at about 2000 a minute before and after, so they told nothing.
 5. **macOS logs**: `/usr/bin/log show --style compact --start "..." --end "..."`. In zsh `log` is a shell builtin: always write `/usr/bin/log`.
 6. Write it into the issue with the numbers, and say what is still not known.

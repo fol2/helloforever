@@ -228,7 +228,6 @@ name = "record-tools"
 version = "0.0.0"
 dependencies = [
  "hellolink",
- "serde_json",
 ]
 
 [[package]]

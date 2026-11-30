@@ -52,14 +52,14 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0, and the reader of main `a02e4f0` (#393), installed on 29 Nov 2026 at 22:00 (`VERSION` a02e4f02e342; `reader-previous-1` is 7adf482101bb).
   - Since 29 Nov 2026 at about 23:39 the lid is closed and the game runs on an HDMI monitor, 1920 x 1080 at 1 pixel a point. The reader reads the game's window: `--window Wow stream 0 0 0 1920 4 60`, squares of 2.0 pixels, live (checked 23:41).
   - The strip there: `/hlink strip size 2` and at `0 0` (saved data `size2 = 2`, `x = 0`, `y = 0`), and the game's `NotchedDisplayMode 0` (`Config.wtf`), which put the strip at the true corner on the built-in screen.
-  - Strip health over three walk legs on 29 Nov 2026 (lid closed; `record-health`): every frame the strip drew was read (no seq missed), 9.8 to 10.0 new frames a second, the largest gap 0.45 s, no failed read. By the reader's own judgement (`record-health`, from the replayed record) only object 25 (names) stayed `stale` for long, 10 to 20 s in each leg, by design: it goes by the refresh round only, so the directory names a new version before it is sent; the others were stale for under a second at most. For comparison, #395's span: object 10 stale 277 s, 21 229 s, 11 133 s.
+  - Strip health over three walk legs on 29 Nov 2026 (lid closed; measured from the record with a draft tool, now #398, and the reader's replayed events): every frame the strip drew was read (no seq missed), 9.8 to 10.0 new frames a second, the largest gap 0.45 s, no failed read. By the reader's own replayed events only object 25 (names) stayed `stale` for long, 10 to 20 s in each leg, by design: it goes by the refresh round only, so the directory names a new version before it is sent; the others were stale for under a second at most. For comparison, #395's span: object 10 stale 277 s, 21 229 s, 11 133 s.
 - **Not installed yet anywhere**: main `7453d50` (#396: after 60 s on a display the reader looks at the window again, at most 3 s).
 - **HelloForever**: 0.21.0, the whole folder.
 - **HelloLink**:
   - The folder is 2.8.0.
   - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
 - **Open PRs**: the handover PR of 30 Nov 2026 (docs, `tools/diagnostics/`), if not merged yet.
-- **Open issues**: #395 (open: why the display misread one square for 5 minutes on 29 Nov; the cause of the window stops is not proven), #391, #385, #352, #258, #207 (accepted limits, as notes), #232 (format 3's proposal, kept open for its unbuilt parts), #60 (the strip's ongoing game checks).
+- **Open issues**: #395 (open: why the display misread one square for 5 minutes on 29 Nov; the cause of the window stops is not proven), #398 (a record-health tool, with the requirements #397's review left), #391, #385, #352, #258, #207 (accepted limits, as notes), #232 (format 3's proposal, kept open for its unbuilt parts), #60 (the strip's ongoing game checks).
 - **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
 - **Waiting for an app close** (the companion closes and reopens its app): the reader of main `7453d50` or later. The MacBook Pro first (its reader stays on a display after a window stop until this install); the mini at its next close (it also gets the thumbnail reason, #390, and the whole-point band, #393). After each: check `/state` and the stream's arguments, then write the install record.
 
@@ -119,7 +119,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 3. At the next game close, in a window from the trading session: install the HelloLink 0.21.0.1 folder (mini and MacBook Pro), check 32768 in `/state` with the auction house open and closed, then write the record PR and tell the trading session.
 4. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
 5. If the probe gives ranges: agree `--plates` v2, then build it.
-6. #395, point 2, when a display read shows it again: `record-health` and `record-chunks` on the record (`tools/diagnostics/`), compare the bad frame's bytes with a good one's.
+6. #395, point 2, when a display read shows it again: the reader's replayed events and `record-chunks` on the record (`tools/diagnostics/README.md`, "An object's health"), compare the bad frame's bytes with a good one's.
 7. For reference: HelloLink is on the shared 0.x line (#387, 0.21.0.1). The next HelloLink-only release is 0.21.0.2; a HelloForever release moves both to 0.22.0.
 
 ## How the new session starts
