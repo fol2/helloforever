@@ -104,26 +104,41 @@ local function poll()
     end
 end
 
--- The one request in flight (nil: idle), for both kinds (redesign note 2 on #415):
+-- The one request in flight (nil: idle), for both kinds (redesign notes 2 and 3 on #415):
 --   commodity: started -> priced -> confirming;  gear: searching -> listed -> bidding -> listed ...
--- Each ends done, failed or cancelled. The client's events name no request, so an event is taken
--- only in the state that expects it and within WAIT s of entering that state; any other is dropped.
--- A price is tied to its request by construction: at most one StartCommoditiesPurchase is ever
--- outstanding (until its price or "unavailable" arrives), and a cancel is sent only after that
--- answer, so no late price of a cancelled request can exist. A start or a confirm with no answer
--- in WAIT s locks the commodity path until the house closes (gear goes on).
+-- Each ends done, failed or cancelled. The client's events name no request. HelloTrade assumes the
+-- server sends a price only for the current start (unverified: plan/06-hellotrade.md) and keeps
+-- to it: one start at a time, one price a request, a cancel only after the start's answer, and
+-- any cancel or failure of a commodity request locks commodities until the house closes, so no
+-- start ever follows a cancelled one within a visit. A price with no start of its own locks too.
 local req, locked
 
 local function enter(r, state) r.state, r.t = state, GetTime() end
 
 local function finish(how, fmt, ...)
     log("%s: " .. fmt, how, ...)
+    if how ~= "done" and not req.gear and not locked then
+        locked = true
+        log("commodities locked until the house closes")
+    end
     req = nil
 end
 
 local function cancel(fmt, ...)
     C_AuctionHouse.CancelCommoditiesPurchase()
     finish("cancelled", fmt, ...)
+end
+
+-- The time-out of each state that waits for the game: 10 s with no answer. It runs before any
+-- press and before any answer is taken, so an answer at 10 s or later never moves a request on.
+local EXPIRE = { started = "failed", priced = "cancelled", confirming = "failed", searching = "failed", bidding = "failed" }
+
+local function expire()
+    local r = req
+    local how = r and EXPIRE[r.state]
+    if not how or GetTime() - r.t < WAIT then return end
+    if how == "cancelled" then return cancel("cancel %d: its price is over %d s old", r.id, WAIT) end
+    finish("failed", "no answer for %d in %d s (%s)", r.id, WAIT, r.state)
 end
 
 local function start(c)
@@ -145,13 +160,12 @@ end
 -- The bound key: one step a press. Every step that can spend checks the ban list and the purse.
 function HelloTrade_Press()
     if not open then return end
+    expire()
     local s, api, r = db().settings, C_AuctionHouse, req
     if r then
         local state = r.state
         if s.ban[r.id] and state == "priced" then
             cancel("cancel %d: %d is banned", r.id, r.id)
-        elseif state == "priced" and GetTime() - r.t >= WAIT then
-            cancel("cancel %d: its price is over %d s old", r.id, WAIT)
         elseif s.ban[r.id] and (state == "searching" or state == "listed") then
             finish("cancelled", "%d is banned: no buyout", r.id)
         elseif state == "priced" then
@@ -174,13 +188,8 @@ function HelloTrade_Press()
                 log("skip auction %d: %d, the purse keeps %d", b.auction, b.buyout, s.keep)
                 if #r.bids == 0 then finish("done", "%d: no listing left", r.id) end
             end
-        elseif GetTime() - r.t < WAIT then
-            log("waiting for the game's answer on %d (%s%s)", r.id, state, s.ban[r.id] and ", banned" or "")
-        elseif state == "started" or state == "confirming" then
-            locked = true   -- its answer may still come: no other start may meet it
-            finish("failed", "no answer for %d in %d s (%s): commodities locked until the house closes", r.id, WAIT, state)
         else
-            finish("failed", "no answer for %d in %d s (%s): cleared", r.id, WAIT, state)
+            log("waiting for the game's answer on %d (%s%s)", r.id, state, s.ban[r.id] and ", banned" or "")
         end
         return
     end
@@ -223,27 +232,34 @@ local function takeResults(r, key)
 end
 
 -- The transition table: the auction events each state takes, and the step each one runs. Nothing
--- else decides whether an event is taken; any other event is dropped and changes nothing.
--- docs/specs/414.md, section 4.1, prints it, and tests/hellotrade_test.lua checks the two agree.
--- A start leaves `started` only on its price or "unavailable" (or the lock on no answer).
+-- else decides whether an event is taken; any other event is dropped and changes nothing (a price
+-- dropped this way has no start of its own: it locks commodities). docs/specs/414.md, section
+-- 4.1, prints it, and tests/hellotrade_test.lua checks the two agree. A start leaves `started`
+-- only on its price or "unavailable" (or the time-out); a request takes one price, and any later
+-- price is a changed quote.
 local ACCEPT = {
     idle = {},
     started = { COMMODITY_PRICE_UPDATED = "priced", COMMODITY_PRICE_UNAVAILABLE = "failed" },
-    priced = { COMMODITY_PRICE_UPDATED = "priced" },   -- a further price of the same request
-    confirming = { COMMODITY_PURCHASE_SUCCEEDED = "done", COMMODITY_PURCHASE_FAILED = "failed" },
+    priced = { COMMODITY_PRICE_UPDATED = "requoted" },
+    confirming = { COMMODITY_PURCHASE_SUCCEEDED = "done", COMMODITY_PURCHASE_FAILED = "failed",
+        COMMODITY_PRICE_UPDATED = "requoted" },
     searching = { ITEM_SEARCH_RESULTS_UPDATED = "results" },
     listed = {},
     bidding = { AUCTION_HOUSE_PURCHASE_COMPLETED = "bought", AUCTION_HOUSE_SHOW_ERROR = "failed" },
 }
 ns.ACCEPT = ACCEPT
-ns.state = function() return req and req.state or "idle", locked == true end
+ns.state = function() return req and req.state or "idle", locked == true, req end
 
 local STEP = {
     priced = function(r, unit, total)
-        r.total = math.max(r.total or 0, total)   -- a further price never lowers the gate's view
-        if r.state == "started" then enter(r, "priced") end
         log("priced %d: unit %d total %d", r.id, unit, total)
+        if total ~= unit * r.qty then   -- not this request's quantity: not its price
+            return cancel("cancel %d: the total %d is not %d x %d", r.id, total, unit, r.qty)
+        end
+        r.total = total
+        enter(r, "priced")
     end,
+    requoted = function(r, _, total) cancel("cancel %d: the quote changed (%d)", r.id, total) end,
     done = function(r) finish("done", "bought %d x%d", r.id, r.qty) end,
     failed = function(r, a1, _, e) finish("failed", "%s %s for %d", e, tostring(a1 or ""), r.id) end,
     results = function(r, key)   -- the payload must name this request's item key
@@ -259,10 +275,15 @@ local STEP = {
 }
 
 local function onAuction(e, a1, a2)
+    expire()
     local state = req and req.state or "idle"
     local to = ACCEPT[state][e]
-    if not to then return log("dropped %s (%s)", e, state) end
-    STEP[to](req, a1, a2, e)
+    if to then return STEP[to](req, a1, a2, e) end
+    log("dropped %s (%s)", e, state)
+    if e == "COMMODITY_PRICE_UPDATED" and not locked then
+        locked = true
+        log("a price with no start of its own: commodities locked until the house closes")
+    end
 end
 
 local f = CreateFrame("Frame")

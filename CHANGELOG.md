@@ -13,8 +13,8 @@ the purse pays (3000 copper kept). Its key binding, `HELLOTRADE_BUY` (F7 when fr
 - gear: search the item, then buy out one listing under the NPC price a press.
 
 One request is in flight at a time, with explicit states, and an event counts only in the state that expects it.
-A price is tied to its start by construction: one start at most is outstanding, and a cancel goes only after
-its answer; a start or a confirm with no answer locks commodities until the house closes. One transition table
+One start at most is outstanding, a request takes one price, and a cancel goes only after its answer; any
+commodity cancel or failure, and any price with no start of its own, locks commodities until the house closes. One transition table
 decides which event each state takes; the spec prints it and the test checks every state against every event.
 
 An item on a ban list in its saved settings is never bought (5530, Blinding Powder, to start: the vendor no
