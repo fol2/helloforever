@@ -2,6 +2,12 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-11-30 (a record's time anchor; `hellolink health`)
+
+**Added: `at` on each run's first capture line of `--record`** (#398): the Unix time of that capture, so a line's Unix time is `at + t`. Before, `started` (when the record was opened) was the only Unix time, and the reader may wait before its first capture.
+
+**Added: `hellolink health RECORD FROM TO [--clock unix|t]`** (#398, `docs/specs/398.md`): the strip's health over a span, as the reader judged it (the record replayed through its own `Watcher`): new frames, seq missed within a session, gaps, failed reads, and each object's reads and stale spans, cut at the span, the run's last capture and a new session; a `secret` object does not end a stale span. It counts no chunks. A run with no `at` is taken by `--clock t` only. On #395's record it gives object 10 stale for 277 s, as the reader said live.
+
 ## The reader — 2026-11-29 (back to the game's window)
 
 **Changed: after 60 s on a display the reader looks at the game's window again** (#395, 29 Nov 2026: on

@@ -10,6 +10,7 @@ pub mod capture;
 pub mod depth;
 pub mod follow;
 pub mod frames;
+pub mod health;
 pub mod history;
 pub mod install;
 pub mod package;

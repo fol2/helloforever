@@ -39,6 +39,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - HelloForever: replace its folder with the repository's `.toc` and `.lua` files.
   - Before either, back up the SavedVariables in `dist/sv-backup-before-<what>/`. `dist/` is ignored.
 - Working folders go inside the repository, in an ignored folder (`dist/`, `reader/target/`), or in the session's scratchpad. Never make a new folder under `~/Coding` or in the home folder.
+- The strip's health over a span of a record: `hellolink health RECORD FROM TO` (#398; records since 30 Nov 2026 carry the time anchor `at`).
 - Diagnostics: tools that print facts (record chunks, reader-log spans, BMP and window tools) and four procedures by hand (one frame of the window, an object's health from the reader's replay, a mutation, the MacBook Pro suite and install build), with the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
 - The MacBook Pro, the second game machine (access, display, strip settings, Stage Manager, builds, checks, installs): `docs/code-standards.md`, "The MacBook Pro".
 - The owner's decisions, each quoted or marked as paraphrased: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane: `~/.claude/projects/<this project>/*.jsonl`).
@@ -59,7 +60,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - The folder is 2.8.0.
   - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
 - **Open PRs**: the handover PR of 30 Nov 2026 (docs, `tools/diagnostics/`), if not merged yet.
-- **Open issues**: #395 (open: why the display misread one square for 5 minutes on 29 Nov; the cause of the window stops is not proven), #398 (a record-health tool, with the requirements #397's review left), #391, #385, #352, #258, #207 (accepted limits, as notes), #232 (format 3's proposal, kept open for its unbuilt parts), #60 (the strip's ongoing game checks).
+- **Open issues**: #395 (open: why the display misread one square for 5 minutes on 29 Nov; the cause of the window stops is not proven), #391, #385, #352, #258, #207 (accepted limits, as notes), #232 (format 3's proposal, kept open for its unbuilt parts), #60 (the strip's ongoing game checks).
 - **Waiting for a game close**: the HelloLink 0.21.0.1 folder (#387: 2.9.0 and the auction house flag 32768), on the mini and the MacBook Pro. Then write an install-record PR, and tell the trading session the flag is in.
 - **Waiting for an app close** (the companion closes and reopens its app): the reader of main `7453d50` or later. The MacBook Pro first (its reader stays on a display after a window stop until this install); the mini at its next close (it also gets the thumbnail reason, #390, and the whole-point band, #393). After each: check `/state` and the stream's arguments, then write the install record.
 
