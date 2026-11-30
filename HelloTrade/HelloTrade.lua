@@ -3,18 +3,18 @@
 --    only) every 2 s. Each new complete scan, at most 300 s old, gives the candidates: per item,
 --    the price levels under the NPC price, kept when their gain reaches the gate and the purse
 --    pays them.
--- 2. The bound key (HELLOTRADE_BUY) runs one step a press. A commodity: start the purchase, then
+-- 2. The bound key (HELLOTRADE_BUY) runs one step a press. One request is in flight at a time. A commodity: start the purchase, then
 --    confirm it only when the game's price still gives the gain; else cancel it. Gear (a single
 --    listing): search the item, then buy out one listing under the NPC price a press.
 -- 3. Every step is printed and kept in HelloTradeDB.log (500 lines at most).
 -- HelloTrade presses no key: it acts only when its binding is pressed (docs/code-standards.md, rule 3).
-local TICK, FRESH, WAIT, KEY, LOG_MAX = 2, 300, 10, "F7", 500
+local TICK, FRESH, WAIT, QUIET, KEY, LOG_MAX = 2, 300, 10, 3, "F7", 500
 
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
 BINDING_NAME_HELLOTRADE_BUY = "Buy step (start, confirm or buy out)"
 
 local open, ticker, lastAt, scanAt = false, nil, nil, nil
-local candidates, pending = {}, nil
+local candidates = {}
 
 -- HelloTradeDB with its defaults; read after the saved data has loaded.
 local function db()
@@ -103,108 +103,161 @@ local function poll()
     end
 end
 
--- Gear: the search's listings under the NPC price, cheapest first (the search is sorted by price).
-local function takeResults(p, key)
-    local api, bids, gain = C_AuctionHouse, {}, 0
-    for i = 1, api.GetNumItemSearchResults(key) or 0 do
-        local r = api.GetItemSearchResultInfo(key, i)
-        local b = type(r) == "table" and r.buyoutAmount
-        if type(b) == "number" and b < p.vendor and not r.containsOwnerItem then
-            bids[#bids + 1] = { auction = r.auctionID, buyout = b }
-            gain = gain + p.vendor - b
-        end
+-- The one request in flight (nil: idle), for both kinds (redesign note 2 on #415):
+--   commodity: started -> priced -> confirming;  gear: searching -> listed -> bidding -> listed ...
+-- Each ends done, failed or cancelled. The client's events name no request, so an event is taken
+-- only in the state that expects it and within WAIT s of entering that state; any other is dropped.
+-- After a failure or a cancel, no start until QUIET s pass with no auction event (a late answer
+-- to the old request cannot reach the next one).
+local req, hold
+
+local function enter(r, state) r.state, r.t = state, GetTime() end
+
+local function finish(how, fmt, ...)
+    log(fmt, ...)
+    if how ~= "done" then hold = GetTime() end
+    req = nil
+end
+
+local function cancel(fmt, ...)
+    C_AuctionHouse.CancelCommoditiesPurchase()
+    finish("cancelled", fmt, ...)
+end
+
+local function start(c)
+    local api = C_AuctionHouse
+    req = { id = c.id, qty = c.qty, vendor = c.vendor, gear = c.gear }
+    if c.gear then
+        req.key = api.MakeItemKey(c.id)
+        enter(req, "searching")
+        local price = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0
+        api.SendSearchQuery(req.key, { { sortOrder = price, reverseSort = false } }, true)
+        log("search %d (gear, listed %d)", c.id, c.cost)
+    else
+        enter(req, "started")
+        api.StartCommoditiesPurchase(c.id, c.qty)
+        log("start %d x%d (listed %d)", c.id, c.qty, c.cost)
     end
-    if #bids == 0 or gain < db().settings.gate then
-        pending = nil
-        if #bids == 0 then
-            log("%d: no listing under %d", p.id, p.vendor)
+end
+
+-- The bound key: one step a press. Every step that can spend checks the ban list and the purse.
+function HelloTrade_Press()
+    if not open then return end
+    local s, api, r = db().settings, C_AuctionHouse, req
+    if r then
+        local state = r.state
+        if s.ban[r.id] and (state == "started" or state == "priced") then
+            cancel("cancel %d: %d is banned", r.id, r.id)
+        elseif s.ban[r.id] and (state == "searching" or state == "listed") then
+            finish("cancelled", "%d is banned: no buyout", r.id)
+        elseif state == "priced" then
+            local live = api.GetQuoteDurationRemaining() > 0
+            if live and r.total <= r.qty * r.vendor - s.gate and r.total <= GetMoney() - s.keep then
+                enter(r, "confirming")
+                api.ConfirmCommoditiesPurchase(r.id, r.qty)
+                log("confirm %d x%d for %d (gain %d)", r.id, r.qty, r.total, r.qty * r.vendor - r.total)
+            else
+                cancel("cancel %d: price %d for %d%s", r.id, r.total, r.qty, live and "" or ", the quote expired")
+            end
+        elseif state == "listed" then
+            local b = table.remove(r.bids, 1)
+            if b.buyout <= GetMoney() - s.keep then
+                r.bidding = b.auction
+                enter(r, "bidding")
+                api.PlaceBid(b.auction, b.buyout)
+                log("buy out %d: auction %d for %d", r.id, b.auction, b.buyout)
+            else
+                log("skip auction %d: %d, the purse keeps %d", b.auction, b.buyout, s.keep)
+                if #r.bids == 0 then finish("done", "%d: no listing left", r.id) end
+            end
+        elseif GetTime() - r.t < WAIT then
+            log("waiting for the game's answer on %d (%s)", r.id, state)
+        elseif state == "started" then
+            cancel("no answer for %d in %d s: cancelled", r.id, WAIT)
         else
-            log("%d: gain %d under the gate", p.id, gain)
+            finish("failed", "no answer for %d in %d s (%s): cleared", r.id, WAIT, state)
         end
         return
     end
-    p.bids = bids
-    log("%d: %d listings under %d, gain %d", p.id, #bids, p.vendor, gain)
+    if hold and GetTime() - hold < QUIET then return log("quiet after a cancel or a failure") end
+    hold = nil
+    if #candidates > 0 and GetServerTime() - scanAt > FRESH then
+        candidates = {}
+        return log("the scan of %d is over %d s old: candidates dropped", scanAt, FRESH)
+    end
+    while #candidates > 0 do
+        local c = table.remove(candidates, 1)
+        if s.ban[c.id] then
+            log("%d is banned: skipped", c.id)
+        elseif c.cost > GetMoney() - s.keep then
+            log("skip %d: cost %d, the purse keeps %d", c.id, c.cost, s.keep)
+        else
+            return start(c)
+        end
+    end
+    log("no candidate")
 end
 
--- The bound key: one step a press.
-function HelloTrade_Press()
-    if not open then return end
-    local s, api, p = db().settings, C_AuctionHouse, pending
-    if p and p.priced then
-        local live, ok = api.GetQuoteDurationRemaining() > 0, not s.ban[p.id]
-        if live and ok and p.total <= p.qty * p.vendor - s.gate and p.total <= GetMoney() - s.keep then
-            p.priced, p.confirmed, p.since = false, true, GetTime()
-            api.ConfirmCommoditiesPurchase(p.id, p.qty)
-            log("confirm %d x%d for %d (gain %d)", p.id, p.qty, p.total, p.qty * p.vendor - p.total)
-        else
-            pending = nil
-            api.CancelCommoditiesPurchase()
-            log("cancel %d: price %d for %d%s%s", p.id, p.total, p.qty, live and "" or ", the quote expired",
-                ok and "" or ", banned")
+-- Gear: the search's listings under the NPC price, cheapest first (the search is sorted by price).
+local function takeResults(r, key)
+    local api, bids, gain = C_AuctionHouse, {}, 0
+    for i = 1, api.GetNumItemSearchResults(key) do
+        local x = api.GetItemSearchResultInfo(key, i)
+        local b = x and x.buyoutAmount
+        if b and b < r.vendor and not x.containsOwnerItem then
+            bids[#bids + 1] = { auction = x.auctionID, buyout = b }
+            gain = gain + r.vendor - b
         end
-    elseif p and p.bids and not p.bidding and s.ban[p.id] then
-        pending = nil
-        log("%d is banned: no buyout", p.id)
-    elseif p and p.bids and not p.bidding then
-        local b = table.remove(p.bids, 1)
-        if b.buyout <= GetMoney() - s.keep then
-            p.bidding, p.since = b.auction, GetTime()
-            api.PlaceBid(b.auction, b.buyout)
-            log("buy out %d: auction %d for %d", p.id, b.auction, b.buyout)
-        else
-            log("skip auction %d: %d, the purse keeps %d", b.auction, b.buyout, s.keep)
-            if #p.bids == 0 then pending = nil end
-        end
-    elseif p and GetTime() - p.since >= WAIT then
-        pending = nil
-        if not (p.gear or p.confirmed) then api.CancelCommoditiesPurchase() end
-        log("no answer for %d in %d s: cleared", p.id, WAIT)
-    elseif p then
-        log("waiting for the game's answer on %d", p.id)
-    elseif #candidates > 0 and GetServerTime() - scanAt > FRESH then
-        candidates = {}
-        log("the scan of %d is over %d s old: candidates dropped", scanAt, FRESH)
-    else
-        while #candidates > 0 do
-            local c = table.remove(candidates, 1)
-            if s.ban[c.id] then
-                log("%d is banned: skipped", c.id)
-            elseif c.cost <= GetMoney() - s.keep then
-                pending = { id = c.id, qty = c.qty, vendor = c.vendor, gear = c.gear, since = GetTime() }
-                if c.gear then
-                    pending.key = api.MakeItemKey(c.id)
-                    local price = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0
-                    api.SendSearchQuery(pending.key, { { sortOrder = price, reverseSort = false } }, true)
-                    log("search %d (gear, listed %d)", c.id, c.cost)
-                else
-                    api.StartCommoditiesPurchase(c.id, c.qty)
-                    log("start %d x%d (listed %d)", c.id, c.qty, c.cost)
-                end
-                return
-            else
-                log("skip %d: cost %d, the purse keeps %d", c.id, c.cost, s.keep)
-            end
-        end
-        log("no candidate")
+    end
+    if #bids == 0 then return finish("done", "%d: no listing under %d", r.id, r.vendor) end
+    if gain < db().settings.gate then return finish("done", "%d: gain %d under the gate", r.id, gain) end
+    r.bids = bids
+    enter(r, "listed")
+    log("%d: %d listings under %d, gain %d", r.id, #bids, r.vendor, gain)
+end
+
+-- The state in which each auction event is taken.
+local EXPECT = {
+    COMMODITY_PRICE_UPDATED = { started = true, priced = true },
+    COMMODITY_PRICE_UNAVAILABLE = { started = true, priced = true },
+    COMMODITY_PURCHASE_SUCCEEDED = { confirming = true },
+    COMMODITY_PURCHASE_FAILED = { started = true, priced = true, confirming = true },
+    ITEM_SEARCH_RESULTS_UPDATED = { searching = true },
+    AUCTION_HOUSE_PURCHASE_COMPLETED = { bidding = true },
+    AUCTION_HOUSE_SHOW_ERROR = { bidding = true },
+}
+
+local function onAuction(e, a1, a2)
+    if hold then hold = GetTime() end  -- an answer while held: the quiet starts again
+    local r = req
+    if not (r and EXPECT[e][r.state] and GetTime() - r.t < WAIT) then
+        return log("dropped %s (%s)", e, r and r.state or "idle")
+    end
+    if e == "COMMODITY_PRICE_UPDATED" then
+        -- a second price never lowers the first: the buy is judged on the higher one
+        r.total = math.max(r.total or 0, a2)
+        if r.state == "started" then enter(r, "priced") end
+        log("priced %d: unit %d total %d", r.id, a1, a2)
+    elseif e == "COMMODITY_PURCHASE_SUCCEEDED" then
+        finish("done", "bought %d x%d", r.id, r.qty)
+    elseif e == "ITEM_SEARCH_RESULTS_UPDATED" then
+        if sameKey(a1, r.key) then takeResults(r, a1) else log("dropped results of another item key") end
+    elseif e == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+        if a1 ~= r.bidding then return log("dropped %s of auction %d", e, a1) end
+        log("bought auction %d (%d)", a1, r.id)
+        r.bidding = nil
+        if #r.bids == 0 then finish("done", "%d: done", r.id) else enter(r, "listed") end
+    else  -- COMMODITY_PRICE_UNAVAILABLE, COMMODITY_PURCHASE_FAILED, AUCTION_HOUSE_SHOW_ERROR
+        finish("failed", "%s %s for %d", e, tostring(a1 or ""), r.id)
     end
 end
 
--- The end of one gear buyout: the next press takes the next listing, or the item is done.
-local function bidDone(p, what)
-    log("%s auction %d (%d)", what, p.bidding, p.id)
-    p.bidding = nil
-    if #p.bids == 0 then pending = nil end
-end
-
 local f = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_PRICE_UPDATED",
-    "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED",
-    "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }) do
-    f:RegisterEvent(e)
-end
+f:RegisterEvent("PLAYER_LOGIN")
+f:RegisterEvent("AUCTION_HOUSE_SHOW")
+f:RegisterEvent("AUCTION_HOUSE_CLOSED")
+for e in pairs(EXPECT) do f:RegisterEvent(e) end
 f:SetScript("OnEvent", function(_, e, a1, a2)
-    local p = pending
     if e == "PLAYER_LOGIN" then
         if (GetBindingAction(KEY) or "") == "" then
             SetBinding(KEY, "HELLOTRADE_BUY")
@@ -217,29 +270,10 @@ f:SetScript("OnEvent", function(_, e, a1, a2)
         ticker = C_Timer.NewTicker(TICK, poll)
         poll()
     elseif e == "AUCTION_HOUSE_CLOSED" then
-        open, candidates, pending = false, {}, nil
+        if req then hold = GetTime() end
+        open, candidates, req = false, {}, nil
         if ticker then ticker:Cancel(); ticker = nil end
-    elseif not p then
-        return
-    elseif p.gear then
-        if e == "ITEM_SEARCH_RESULTS_UPDATED" and not p.bids and sameKey(a1, p.key) and GetTime() - p.since < WAIT then
-            takeResults(p, a1)
-        elseif e == "AUCTION_HOUSE_PURCHASE_COMPLETED" and p.bidding and a1 == p.bidding then
-            bidDone(p, "bought")
-        elseif e == "AUCTION_HOUSE_SHOW_ERROR" and p.bidding then
-            bidDone(p, "error " .. tostring(a1) .. " on")
-        end
-    elseif e == "COMMODITY_PRICE_UPDATED" then
-        if not p.confirmed and type(a2) == "number" and GetTime() - p.since < WAIT then
-            -- a second price never lowers the first: the buy is judged on the higher one
-            p.priced, p.total = true, math.max(p.total or 0, a2)
-            log("priced %d: unit %s total %d", p.id, tostring(a1), a2)
-        end
-    elseif e == "COMMODITY_PURCHASE_SUCCEEDED" and p.confirmed then  -- a buy only after the confirm
-        log("bought %d x%d", p.id, p.qty)
-        pending = nil
-    elseif e == "COMMODITY_PURCHASE_FAILED" or e == "COMMODITY_PRICE_UNAVAILABLE" then
-        log("%s for %d", e, p.id)
-        pending = nil
+    else
+        onAuction(e, a1, a2)
     end
 end)
