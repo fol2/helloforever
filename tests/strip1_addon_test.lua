@@ -2651,7 +2651,7 @@ do
     C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
     GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
     time = function() return 1200 end
-    S2.lastFrame = function() return 4660, 1200 end
+    S2.lastFrame = function() return 4660, 1200, GetTime() end
     S2.lastPosition = function() return 1429, 30000, 40000 end
     local function bin(k)
       local b = {}
@@ -2716,7 +2716,7 @@ do
     C_Item = setmetatable({ IsItemInRange = function() return nil end }, { __index = keptItem })
     GetCVar = function() return nil end
     time = function() return 1201 end
-    S2.lastFrame = function() return 4661, 1201 end
+    S2.lastFrame = function() return 4661, 1201, GetTime() end
     S2.lastPosition = function() return nil end
     check("format 3: object 24 with sparse answers, no range read and no position, byte for byte the 33rd vector",
       bin() == payloads[33], bin())
@@ -2727,36 +2727,37 @@ do
     C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
     GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
     time = function() return 1200 end
-    S2.lastFrame = function() return 4660, 1200 end
+    S2.lastFrame = function() return 4660, 1200, GetTime() end
     S2.lastPosition = function() return 1429, 30000, 40000 end
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
     C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
       GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
     -- the version key: seq, clock and me alone keep it; an answer or the half-hour changes it
     local key = keyOf()
-    S2.lastFrame = function() return 4700, 1210 end
+    S2.lastFrame = function() return 4700, 1210, GetTime() end
     S2.lastPosition = function() return 1429, 30500, 40000 end
     time = function() return 1210 end
     check("format 3: object 24's key stays while only seq, clock and me move", keyOf() == key)
-    S2.lastFrame = function() return 4710, 1800 end
+    S2.lastFrame = function() return 4710, 1800, GetTime() end
     time = function() return 1800 end
     check("format 3: object 24's key changes at a new half-hour of the clock", keyOf() ~= key)
-    S2.lastFrame = function() return 4700, 1210 end
+    S2.lastFrame = function() return 4700, 1210, GetTime() end
     time = function() return 1210 end
     CheckInteractDistance = function(u, i) return true end
     check("format 3: object 24's key changes with an answer", keyOf() ~= key)
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
-    -- the last frame that went up is over S2.ANCHOR_AGE s old (a row too narrow for long): no anchor,
-    -- seq and clock 0 and me null, and the key says so, so a fresh frame after it makes a new version
-    time = function() return 1210 + S2.ANCHOR_AGE + 1 end
+    -- the last frame that went up is over S2.ANCHOR_AGE s old on the client's monotonic clock (a row too
+    -- narrow for long): no anchor, seq and clock 0 and me null, and the key says so, so a fresh frame
+    -- after it makes a new version. Its wall clock (1210, now 1210) cannot make it look fresh.
+    S2.lastFrame = function() return 4700, 1210, GetTime() - S2.ANCHOR_AGE - 1 end
     local stale = keyOf()
     local staleBytes = bin()
-    check("format 3: an old frame is no anchor: seq 0, clock 0, me null (" .. staleBytes:sub(-8) .. ")",
+    check("format 3: an old frame is no anchor: seq 0, clock 0, me null (" .. staleBytes:sub(-12) .. ")",
       staleBytes:sub(-12) == "01b406" .. "00" .. "00" .. "00")
-    time = function() return 1210 end
+    S2.lastFrame = function() return 4700, 1210, GetTime() end
     check("format 3: object 24's key differs with an anchor and without one", keyOf() ~= stale)
     -- a secret pet's threat is null (the 32nd vector's plates with none)
-    S2.lastFrame = function() return 4660, 1200 end
+    S2.lastFrame = function() return 4660, 1200, GetTime() end
     S2.lastPosition = function() return 1429, 30000, 40000 end
     time = function() return 1200 end
     UnitThreatSituation = function(who, u)

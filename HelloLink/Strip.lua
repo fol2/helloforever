@@ -604,12 +604,12 @@ do
         local cvar = r.get("GetCVar", "nameplateMaxDistance")
         at = optTenths(b, at, n(r, type(cvar) == "string" and tonumber(cvar) or cvar))
         -- seq, clock and me of one frame: the last that went up. None (0, 0 and null) before the
-        -- first, or when that frame is over S2.ANCHOR_AGE s old (a row too narrow to draw for long):
-        -- an old frame is no anchor. Whether there is one is in the key, so a fresh frame after none
-        -- makes a new version (review of #411)
+        -- first, or when that frame went up over S2.ANCHOR_AGE s ago on the client's GetTime (a row
+        -- too narrow to draw for long; a monotonic clock, so no wrap): an old frame is no anchor. Whether
+        -- there is one is in the key, so a fresh frame after none makes a new version (review of #411)
         local nowClock = _G.time() % 65536
-        local seqNow, clock = S2.lastFrame()
-        if clock and (nowClock - clock) % 65536 > S2.ANCHOR_AGE then seqNow, clock = nil, nil end
+        local seqNow, clock, drawnAt = S2.lastFrame()
+        if not drawnAt or now - drawnAt > S2.ANCHOR_AGE then seqNow, clock = nil, nil end
         local keyLen
         if k then
             for i = 1, at do k[i] = b[i] end
@@ -1268,11 +1268,11 @@ end
 local fastState = {}
 -- #401 (docs/specs/401.md, section 3): what object 24's `range` takes of the frame loop, all of one
 -- frame: the last frame that went up (a frame too large for the row is not drawn and is not it). Its
--- seq and its fast block's clock (nothing before the first), and its position (map, x, y; nothing while
+-- seq, its fast block's clock and when it went up on the client's GetTime (nothing before the first), and its position (map, x, y; nothing while
 -- it is unknown). The build comes after it, so it is the build's nearest past frame.
 ns.Strip2.lastFrame = function()
     local S2 = ns.Strip2
-    return S2.drawnSeq, S2.drawnClock
+    return S2.drawnSeq, S2.drawnClock, S2.drawnAt
 end
 ns.Strip2.lastPosition = function()
     local S2 = ns.Strip2
@@ -1281,7 +1281,7 @@ end
 -- the frame that went up now: its seq, clock and position (its fast block's sample)
 ns.Strip2.noteDrawn = function()
     local p, c, S2 = fastState.position, fastState.clock, ns.Strip2
-    S2.drawnSeq, S2.drawnClock = seq, c and c.clock
+    S2.drawnSeq, S2.drawnClock, S2.drawnAt = seq, c and c.clock, S2.frameNow   -- the update's monotonic clock
     if p then S2.drawnMap, S2.drawnX, S2.drawnY = p.map, p.x, p.y else S2.drawnMap, S2.drawnX, S2.drawnY = nil, nil, nil end
 end
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
@@ -3371,6 +3371,7 @@ end
 -- Builds the frame for the state and the chunk now on the row, and recolours what changed.
 local function drawFrame(now)
     local S2 = ns.Strip2
+    S2.frameNow = now   -- the update's clock, for the frame that goes up (#401: object 24's anchor age)
     if sending and not sending.till then   -- the chunk is on the row from now
         sending.till, sending.frames = now + db.dwell / 100, 0
         sending.need = S2.slow and 2 or 1   -- frames it stays (the back-off)
