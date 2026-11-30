@@ -4,7 +4,9 @@ The tools and procedures that found the causes of the reader's faults on 29 Nov 
 
 Two kinds, by design (the second redesign note on #397):
 - **Tools** (files here): read-only. They read a record, a log, an image or the window list, and change nothing.
-- **Procedures** (below, as text): anything that acts on a live system (a capture beside the live reader, a frames order, a build on the MacBook Pro, a mutation of a source file). A session runs them by hand, one step at a time, and reads each step's answer before the next. Nothing here runs unattended on a live system.
+- **Procedures** (below, as text): anything that acts on a live system (a capture beside the live reader, a build on the MacBook Pro, a mutation of a source file). A session runs them by hand, one step at a time, and reads each step's answer before the next. Nothing here runs unattended on a live system.
+
+Scope (the fourth redesign note on #397): only what the next sessions' known work needs. A past one-off measurement stays where it was recorded: the frames-on-demand check and the two-stream measurement of #377 (their method and numbers are on #377 and in `docs/STRIP.md`, section 10). A new tool or procedure joins this folder in its own PR, when a task needs it.
 
 ## Safety first
 
@@ -25,7 +27,6 @@ Two kinds, by design (the second redesign note on #397):
 | `bmp-rows-compare.pl A.bmp B.bmp` | The first rows of two BMPs, over the size both have: pixels that differ, colours at the left. | A frame that reads against one that does not |
 | `bmp-row-edge.pl FILE.bmp [X ...]` | Row 0: the last non-black x, and the colours at given x. | #392: the window filled 3426 of 4112 pixels |
 | `game-windows.swift` | The game's windows as the window server sees them (number, layer, on screen, bounds in points). `swift game-windows.swift` | #390: the game as a 201 x 161 Stage Manager thumbnail |
-| `twostream.swift` | A measurement program (it captures the window itself): the strip stream with and without a second whole-window stream in one process. Run it only by its procedure below. It ends itself when a start or stop hangs, and gives no result without enough frames. | #377 step 1: the frames order costs the strip nothing |
 
 ### Build and run the Rust tools
 
@@ -53,18 +54,9 @@ The reader's own judgement, read as it is: no tool adds a claim (#398 is the too
 
 1. Copy the record to the scratchpad (above); never read it while the reader writes it.
 2. `"$HOME/Library/Application Support/HelloLink/reader/hellolink" replay <scratchpad>/r.jsonl > <scratchpad>/events.jsonl`. Each line is one event the reader gave, with the record's `t`; a new run starts with a `{"kind": "record", ...}` line.
-3. For one object, read its whole lines with the run and session lines between them: `grep -nE '"kind": "record"|"id": 10,|"session"' <scratchpad>/events.jsonl | cut -c1-200`. Keep every field in view: `secret`, `format` and the session matter. `object` is a version read whole, but one with `"secret": true` (format 253) leaves the object stale; `stale-object` and `fresh-object` are the reader's own marks. Pair a `stale-object` only with the next `fresh-object` or readable `object` of that id in the same run and session (a `record` line or a new session ends the pairing: nothing is said past it). What you get are the replay's events, as the reader would have said them; #395's object 10: `stale-object` at `t` 183.9, `fresh-object` at 460.6, 277 s apart in one run.
+3. For one object, read its whole lines with the run and session lines between them: `grep -nE '"kind": "record"|"id": 10,|"session"' <scratchpad>/events.jsonl` (whole lines: never cut them, `session` may come late in a line)`. Keep every field in view: `secret`, `format` and the session matter. `object` is a version read whole, but one with `"secret": true` (format 253) leaves the object stale; `stale-object` and `fresh-object` are the reader's own marks. Pair a `stale-object` only with the next `fresh-object` or readable `object` of that id in the same run and session (a `record` line or a new session ends the pairing: nothing is said past it). What you get are the replay's events, as the reader would have said them; #395's object 10: `stale-object` at `t` 183.9, `fresh-object` at 460.6, 277 s apart in one run.
 4. To see why: `record-chunks 10 < <scratchpad>/r.jsonl` around those `t` (which chunks came), then compare a good and a bad frame's bytes.
 
-### Frames on demand (#377's game check)
-
-Needs a reader with `--serve 8787` reading the window, and no frames order running.
-
-1. `curl -sS -m 5 http://127.0.0.1:8787/frames` must answer `{"order": null, ...}`. Anything else: stop (a start replaces a running order).
-2. Count a minute, with its own start and end, into a file: `a=$(date +%s); curl -sN -m 60 http://127.0.0.1:8787/events > <scratchpad>/m1.sse; echo "curl $?"; b=$(date +%s)`. It counts only when curl says 28 (its own 60 s limit, not an early end) and `b - a` is 60. Then count the events whose top level is a state: `grep -c '^data: {"kind": "state"' <scratchpad>/m1.sse` (the first event is a `snapshot` that holds a state inside it: not counted).
-3. Step 1 again, then start the order into an empty folder outside any git checkout (the API refuses one inside), its path URL-encoded (a space is `%20`): `curl -sS -m 10 -X POST 'http://127.0.0.1:8787/frames/start?fps=3&scale=0.5&seconds=70&dir=<encoded absolute folder>'`. The answer must hold `"until"`.
-4. At once, count a minute again as in step 2 (into `m2.sse`), keeping its `a` and `b`.
-5. `curl -sS -m 5 http://127.0.0.1:8787/frames` must say `"streaming": true`. The frames must cover step 4's minute: each is `<ms>.jpg` on the Unix clock, so take the frames whose names fall between `a` x 1000 and `b` x 1000; there must be about 180 (3 a second), the first within 1 s of `a` and the last within 1 s of `b`. Only then compare the two counts. Delete the frames after.
 
 ### A mutation (rule 7)
 
@@ -90,9 +82,6 @@ Only while no reader runs there: during a reader install the companion has close
    For an install build, replace `sh tests/run_all.sh` with `cd reader && cargo build --release --locked -q && target/release/hellolink install-reader`. Then read the installed `VERSION` back (`ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"'`): it must be the whole sha of the commit you built. Only then send the companion "reader installed" with it.
 4. It has passed only on exit status 0 (the suite ends `== 18 steps, 0 failed`). Delete the local bundle.
 
-### The two-stream measurement (#377 step 1)
-
-Only with no reader and no capture running (`pgrep -f 'hellolink watch|strip_capture'` prints nothing) and the game running. Build `swiftc -O tools/diagnostics/twostream.swift -o <scratchpad>/twostream`; run `<scratchpad>/twostream 60 0 <folder> <band>` and `... 60 3 <folder> <band>` in turn, A B A B, with `<band>` the live reader's band height (the number before the last in its `strip_capture ... stream` arguments: 6 on the mini, 4 on the MacBook Pro's monitor). The 60 s window starts when every stream runs. Each run prints one line, or exits non-zero with no result (4: too few strip frames, or the extra stream under 80 % of its rate in the window). Delete the JPEGs after.
 
 ## How the 29 Nov 2026 causes were found (the method to repeat)
 
