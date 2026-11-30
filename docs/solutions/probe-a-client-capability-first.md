@@ -1,6 +1,6 @@
 # Probe a client capability in the game before building a feature on it
 
-Moved from `LESSONS.md` on 2026-11-29, when the live log passed fifteen entries (#395).
+Moved from `LESSONS.md` on 2026-11-30 (#396). The count then took the format's template heading for an entry: the log held fourteen entries with the new one, so the move was not needed; it stays here (moving it back would pass fifteen after #399).
 
 - Cause: 0.8.0 shipped a reload when AFK that calls `ReloadUI` from a timer. The harness mock allowed it; the client refuses a reload without a key press. The feature could never work and was removed one release later. A one-line probe in the game (`/hlink reloadtest`) settled it in a minute.
 - Fix: #20 (0.8.1)
