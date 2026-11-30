@@ -252,13 +252,15 @@ local press = function() if HelloTrade_Press then HelloTrade_Press() end end
 local function last() return calls[#calls] end
 local function ban(id, v) if HelloTradeDB then HelloTradeDB.settings.ban[id] = v end end
 local function settings() return HelloTradeDB and HelloTradeDB.settings or {} end
--- Each case starts from a whole fresh auction state: the house closed, 30 s of quiet, the double's
+-- Each case starts from a whole fresh auction state: the house closed, 30 s later, the double's
 -- state reset, the default settings, then a new scan and the house open again.
 local function fresh(items, at)
   fire("AUCTION_HOUSE_CLOSED")
   advance(30)
   calls, found, uncached, quoteLeft, money = {}, {}, {}, 30, 100000
-  if HelloTradeDB then HelloTradeDB.settings.gate, HelloTradeDB.settings.ban = 200, { [5530] = true } end
+  if HelloTradeDB then   -- the default settings, all of them
+    HelloTradeDB.settings.gate, HelloTradeDB.settings.keep, HelloTradeDB.settings.ban = 200, 3000, { [5530] = true }
+  end
   if items then scan(at or server, items) end
   lines = {}
   fire("AUCTION_HOUSE_SHOW")
@@ -319,18 +321,15 @@ check("the buy is logged", said("bought 5 x10"))
 press()
 check("after a buy the next press starts the next candidate at once", last() == "start 1 8")
 
--- 6. The price moved past the gate: cancel, then the quiet gap.
+-- 6. The price moved past the gate: cancel (after its answer), then the next candidate at once.
 fresh({ [1] = "10,10,5;60:3", [5] = "10,1,10" })
 press()
-fire("COMMODITY_PRICE_UPDATED", 1, 600)   -- 10 units at 60: gain 400; then 80 a unit: gain 200 - 1000
+fire("COMMODITY_PRICE_UPDATED", 1, 600)   -- 10 units at 60: gain 400; then 100 a unit: gain 0
 fire("COMMODITY_PRICE_UPDATED", 100, 1000)
 press()
 check("a price past the gate is cancelled", last() == "cancel")
 press()
-check("no start during the quiet gap after a cancel", #calls == 2 and said("quiet"))
-advance(4)
-press()
-check("after the quiet gap the next candidate starts", last() == "start 1 8")
+check("after a cancel the next candidate starts at once", last() == "start 1 8")
 
 -- 7. A second, lower price does not undo a price past the gate.
 fresh({ [1] = "10,10,5;60:3" })
@@ -349,47 +348,60 @@ press()
 check("a success before the confirm is dropped, and the start still waits",
   not said("bought") and said("dropped COMMODITY_PURCHASE_SUCCEEDED %(started%)") and said("waiting"))
 
--- 9. The 10 s limit, and a price after it.
-fresh({ [5] = "10,1,10" })
+-- 9. A start is outstanding until its price or "unavailable": no answer locks the commodity path.
+fresh({ [5] = "10,1,10", [1] = "10,10,5;60:3", [9] = "1,100,1" })
 press()
 advance(9)
 press()
 check("still waiting before 10 s", #calls == 1)
 advance(2)
 press()
-check("after 10 s with no price the start is cancelled", last() == "cancel" and said("no answer"))
+check("after 10 s with no price: no cancel (its answer may still come), commodities locked",
+  #calls == 1 and last() == "start 5 10" and said("commodities locked"))
+fire("COMMODITY_PRICE_UPDATED", 1, 10)
+check("its late price is dropped", said("dropped COMMODITY_PRICE_UPDATED %(idle%)"))
+press()
+check("while locked no commodity starts; gear goes on", last() == "search 9 true"
+  and said("1 skipped: commodities are locked"))
+fresh({ [1] = "10,10,5;60:3" })
+press()
+check("the house closed and opened again: commodities start again", last() == "start 1 8")
+
+-- 9a. A priced request is cancelled when its 10 s window ends.
 fresh({ [5] = "10,1,10" })
 press()
-advance(11)
 fire("COMMODITY_PRICE_UPDATED", 1, 10)
+advance(11)
+fire("COMMODITY_PRICE_UPDATED", 120, 1200)   -- a higher price after the window
 press()
-check("a price after 10 s is dropped: the start is cancelled, not confirmed", last() == "cancel"
-  and said("dropped COMMODITY_PRICE_UPDATED"))
+check("a price over 10 s old is not confirmed: cancel", last() == "cancel" and said("over 10 s old")
+  and not said("confirm"))
 
--- 10. A late answer to a cancelled request cannot reach the next one.
+-- 10. No cancel before the start's answer; a further price belongs to the same request.
 fresh({ [1] = "10,10,5;60:3", [5] = "10,1,10" })
 press()
-fire("COMMODITY_PRICE_UPDATED", 100, 1000)
+ban(5, true)
 press()
-check("start 5, cancelled at its price", last() == "cancel")
-advance(2)
-fire("COMMODITY_PRICE_UPDATED", 1, 8)   -- a late price of the cancelled request
-check("a price while idle is dropped", said("dropped COMMODITY_PRICE_UPDATED %(idle%)"))
-advance(2.5)
+check("a start banned before its price is not cancelled yet", #calls == 1 and said("banned"))
+fire("COMMODITY_PRICE_UPDATED", 1, 10)
 press()
-check("an answer during the quiet gap starts the quiet again", #calls == 2)
-advance(1)
+check("its answer came: now it is cancelled", last() == "cancel" and said("5 is banned"))
+ban(5, nil)
 press()
-check("3 s after the last answer the next candidate starts, with no price yet", last() == "start 1 8")
+check("the next candidate starts", last() == "start 1 8")
+fire("COMMODITY_PRICE_UPDATED", 30, 230)
+fire("COMMODITY_PRICE_UPDATED", 90, 720)   -- the same request priced again: gain 80 < 200
 press()
-check("and waits for its own price", last() == "start 1 8" and said("waiting"))
+check("a further price of the same request is checked against the gate: cancel", last() == "cancel")
 
 -- 11. The purse: at the start and at the confirm.
 fresh({ [1] = "10,10,5;60:3" })
 money = 3100   -- 100 over the 3000 kept < 230
 press()
 check("a candidate the purse no longer pays is skipped", #calls == 0 and said("skip 1"))
+if HelloTradeDB then HelloTradeDB.settings.keep = 99999 end   -- a case that changes a setting
 fresh({ [1] = "10,10,5;60:3" })
+check("fresh() restores the default keep", settings().keep == 3000)
 press()
 fire("COMMODITY_PRICE_UPDATED", 30, 230)
 money = 3200
@@ -411,11 +423,11 @@ press()
 check("a candidate banned after the scan is not started", last() == "start 1 8" and said("5 is banned"))
 ban(1, true)
 press()
-check("a start banned while it waits for its price is cancelled", last() == "cancel" and said("1 is banned"))
+check("a start banned while it waits for its price waits for its answer", #calls == 1)
 fire("COMMODITY_PRICE_UPDATED", 30, 230)
-advance(4); ban(1, nil)
+ban(1, nil)
 press()
-check("its late price confirms nothing", #calls == 2 and not said("confirm"))
+check("unbanned before the confirm: confirmed at its own price", last() == "confirm 1 8")
 fresh({ [1] = "10,10,5;60:3" })
 press()
 fire("COMMODITY_PRICE_UPDATED", 30, 230)
@@ -423,17 +435,13 @@ ban(1, true)
 press()
 check("a priced buy banned before the confirm is cancelled", last() == "cancel")
 
--- 14. A failure and an unavailable price end the request; then the quiet gap.
+-- 14. A failure and an unavailable price end the request.
 fresh({ [5] = "10,1,10", [1] = "10,10,5;60:3" })
 press()
 fire("COMMODITY_PURCHASE_FAILED")
 press()
-check("after a failure: the quiet gap", #calls == 1 and said("quiet"))
-advance(4)
-press()
-check("after the gap the next candidate starts", last() == "start 1 8")
+check("after a failure the next candidate starts", last() == "start 1 8")
 fire("COMMODITY_PRICE_UNAVAILABLE")
-advance(4)
 press()
 check("after an unavailable price nothing is pending and no candidate is left", #calls == 2 and said("no candidate"))
 
@@ -494,7 +502,7 @@ press()
 check("gear: the next listing; own, over the NPC price and bid-only ones are left", last() == "bid 13 480")
 fire("AUCTION_HOUSE_SHOW_ERROR", 1)
 press()
-check("gear: an error ends the item, then the quiet gap", #calls == 3 and said("AUCTION_HOUSE_SHOW_ERROR") and said("quiet"))
+check("gear: an error ends the item", #calls == 3 and said("AUCTION_HOUSE_SHOW_ERROR") and said("no candidate"))
 
 -- 18. Gear searches that buy nothing.
 fresh({ [9] = "1,100,1" })
@@ -537,6 +545,14 @@ fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 ban(9, true)
 press()
 check("gear: a listing banned before the buyout is not bought, and the item ends", #calls == 1 and said("9 is banned"))
+
+-- 19a. Gear listings are bought cheapest first, whatever the order of the rows.
+fresh({ [9] = "2,100,2" })
+press()
+found = { { auctionID = 71, buyoutAmount = 250 }, { auctionID = 72, buyoutAmount = 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+press()
+check("gear: the cheapest listing first", last() == "bid 72 100")
 
 -- 20. An item whose key the client has not cached is skipped.
 fresh()
