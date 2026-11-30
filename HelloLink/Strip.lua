@@ -560,7 +560,7 @@ do
 
     local plateBuf = {}
     -- Object 24 in shape revision 3 (object format 6, #401). `k`, when given, gets the key of the
-    -- version (S2.refreshBin): the bytes up to `plateMax` and the build's half-hour of `clock`, so a
+    -- version (S2.refreshBin): the bytes up to `plateMax` and the build's half-hour of `clock` and `S2.undrawn`, so a
     -- change of `seq`, `clock` or `me` alone makes no new version, and one is never older than 30 min.
     function S2.unitsBin(b, k)
         local r, now = S2.reads, _G.GetTime and _G.GetTime() or 0
@@ -606,8 +606,8 @@ do
         local keyLen
         if k then
             for i = 1, at do k[i] = b[i] end
-            k[at + 1] = floor(clock / 1800)
-            keyLen = at + 1
+            k[at + 1], k[at + 2] = floor(clock / 1800), S2.undrawn
+            keyLen = at + 2
         end
         at = svar(b, at, S2.nextSeq())
         at = svar(b, at, clock)
@@ -1260,11 +1260,19 @@ end
 -- is packed from them at once, and nothing else holds them.
 local fastState = {}
 -- #401: what object 24's `range` takes of the frame loop: the seq of the next frame drawn, and the
--- position the last drawn frame sampled (map, x, y; nothing while it is unknown)
+-- position the last frame that went up sampled (map, x, y; nothing while it is unknown). `undrawn`
+-- counts the frames the row was too narrow for: it is in object 24's key, so a build whose next seq
+-- was taken by such a frame is built again with a seq that goes up.
 ns.Strip2.nextSeq = function() return (seq + 1) % 65536 end
+ns.Strip2.undrawn = 0
 ns.Strip2.lastPosition = function()
-    local p = fastState.position
-    if p then return p.map, p.x, p.y end
+    local S2 = ns.Strip2
+    return S2.drawnMap, S2.drawnX, S2.drawnY
+end
+-- the position of the frame that went up now (its fast block's sample)
+ns.Strip2.noteDrawnPosition = function()
+    local p, S2 = fastState.position, ns.Strip2
+    if p then S2.drawnMap, S2.drawnX, S2.drawnY = p.map, p.x, p.y else S2.drawnMap, S2.drawnX, S2.drawnY = nil, nil, nil end
 end
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
     position = {}, purse = {}, hand = {} }
@@ -3399,6 +3407,7 @@ ns.Strip2.show = function(n)
         end
         for i = count + 1, lastSquares do paint(i <= per and first + i or at(first, i), 0, 0, 0, 0) end  -- black after the frame's end
         body, shown, shownLen, lastBody, lastSquares = shown, body, n, true, count
+        ns.Strip2.noteDrawnPosition()
         return ns.Strip2.noteFrame(db, seq, session)
     end
     body, shown, shownLen, lastBody = shown, body, n, true   -- the other table is the next frame's
@@ -3406,7 +3415,7 @@ ns.Strip2.show = function(n)
     -- the game is too narrow for this frame: it is not drawn, so the row still shows an older one
     -- (the next frame is drawn whole, not by what changed from this one)
     ns.Strip2.drawn = count <= capacity
-    if count > capacity then return end
+    if count > capacity then ns.Strip2.undrawn = (ns.Strip2.undrawn + 1) % 256 return end
     if depth >= 4 then   -- 6 or 9 bits: the palette, drawn or computed
         local up = shownColour
         for i = 1, count do
@@ -3419,6 +3428,7 @@ ns.Strip2.show = function(n)
     end
     for i = count + 1, lastSquares do paint(i <= per and first + i or at(first, i), 0, 0, 0, 0) end  -- black after the frame's end
     lastSquares = count
+    ns.Strip2.noteDrawnPosition()
     ns.Strip2.noteFrame(db, seq, session)   -- only a frame that went up
 end
 

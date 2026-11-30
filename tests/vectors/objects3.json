@@ -2265,6 +2265,111 @@
         ]
       },
       "payload": "040000000000800150E78D0300004C010650524945535401066E6F726D616C0114010B433A3734303A31303437350100000001CE9B06000243E405EB284601044D41474501066E6F726D616C010C0103706574010600000188E20501023F00000101010143E405EB284601044D41474501066E6F726D616C01040103706574010600000188E20501020001A00101BC0501B406E848E01201AA16E0D40380F104"
+    },
+    {
+      "name": "object 24, shape revision 3 (object format 6, #401), as the addon writes it: one hostile plate (the 28th vector's) with sparse answers, no unit by token, and range with its reads null and no position (me null)",
+      "id": 24,
+      "format": 6,
+      "fields": [
+        [
+          "presence: nameplates (field 55, bit 7 of byte 7) and range (field 56, bit 0 of byte 8)",
+          "0000000000008001"
+        ],
+        [
+          "nameplates: 1",
+          "01"
+        ],
+        [
+          "who: kind C, id 740, hash 10475",
+          "43E405EB28"
+        ],
+        [
+          "level 35 (zigzag 70)",
+          "46"
+        ],
+        [
+          "class present, MAGE",
+          "01044D414745"
+        ],
+        [
+          "classification present, normal",
+          "01066E6F726D616C"
+        ],
+        [
+          "flags present, 6 (zigzag 12)",
+          "010C"
+        ],
+        [
+          "target present, pet",
+          "0103706574"
+        ],
+        [
+          "threat present, 3; mark null; cast null",
+          "01060000"
+        ],
+        [
+          "g present, 47236 (zigzag 94472)",
+          "0188E205"
+        ],
+        [
+          "the pet's threat present, 1",
+          "0102"
+        ],
+        [
+          "range: present bits 0, 2, 4 (0x15), then true, true, false",
+          "15010100"
+        ],
+        [
+          "autoMin, autoMax, plateMax null",
+          "000000"
+        ],
+        [
+          "seq 4661 (zigzag 9322)",
+          "EA48"
+        ],
+        [
+          "clock 1201 (zigzag 2402)",
+          "E212"
+        ],
+        [
+          "me null (no position)",
+          "00"
+        ]
+      ],
+      "json": {
+        "nameplates": [
+          [
+            "C:740:10475",
+            35,
+            "MAGE",
+            "normal",
+            6,
+            "pet",
+            3,
+            null,
+            null,
+            47236,
+            1,
+            [
+              true,
+              null,
+              true,
+              null,
+              false,
+              null
+            ]
+          ]
+        ],
+        "range": [
+          null,
+          null,
+          null,
+          4661,
+          1201,
+          null
+        ]
+      },
+      "payload": "00000000000080010143E405EB284601044D41474501066E6F726D616C010C0103706574010600000188E205010215010100000000EA48E21200"
     }
   ]
 }

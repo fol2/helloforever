@@ -2689,16 +2689,46 @@ do
     check("format 3: a player's plate is not asked", asks.nameplate1 == nil)
     GUID.nameplate1 = GUID.nameplate2
     -- a check that raises, answers nil, or a secret: null; an absent C_Spell.IsSpellInRange: null, no error
-    -- (interact3 raises, interact2 nil, interact1 secret, interact4 true, Auto Shot absent, the item true:
-    -- present bits 3 and 5, 0x28, then 01 01; with no Auto Shot range, autoMin and autoMax null)
+    -- (interact3 raises, interact2 nil, interact1 a secret `true`, interact4 true, Auto Shot absent, the item
+    -- true: present bits 3 and 5, 0x28, then 01 01; with no Auto Shot range, autoMin and autoMax null). The
+    -- secret is a `true` the client marks secret, so only the guard (issecretvalue) can make it null.
+    local realSecret, secretNext, secretAsked = issecretvalue, false, 0
+    issecretvalue = function(v)
+      if secretNext then secretNext, secretAsked = false, secretAsked + 1 return true end
+      return realSecret(v)
+    end
     CheckInteractDistance = function(u, i)
-      if i == 3 then error("refused") elseif i == 2 then return nil elseif i == 1 then return SECRET end
+      if i == 3 then error("refused") elseif i == 2 then return nil elseif i == 1 then secretNext = true return true end
       return true
     end
     C_Spell = setmetatable({ GetSpellInfo = keptSpell and keptSpell.GetSpellInfo or function() end }, { __index = function() return nil end })
     local ok, got = pcall(bin)
-    check("format 3: answers refused, nil, secret or absent are null, and the build goes on (" .. tostring(got) .. ")",
-      ok and got:find("0188e2050102280101", 1, true) ~= nil and got:find("000001b406", 1, true) ~= nil)
+    issecretvalue = realSecret
+    -- the 32nd vector with the hostile plate's answers and Auto Shot's range so (hex has no pattern
+    -- characters, so gsub replaces the text as it is)
+    local want = (payloads[32]:gsub("3f000001010101", "280101"):gsub("01a00101bc05", "0000"))
+    check(("format 3: answers refused, nil, secret or absent are null, and the build goes on (guard took %d) (%s)"):format(
+      secretAsked, tostring(got)), ok and secretAsked == 1 and got == want)
+    -- sparse answers and no reads in `range`: byte for byte the 33rd vector, written by hand
+    UnitExists = function(u) return u == "nameplate1" end
+    CheckInteractDistance = function(u, i) if i == 3 or i == 1 then return true end end
+    C_Spell = setmetatable({ IsSpellInRange = function() return false end, GetSpellInfo = function() end }, { __index = keptSpell })
+    C_Item = setmetatable({ IsItemInRange = function() return nil end }, { __index = keptItem })
+    GetCVar = function() return nil end
+    time = function() return 1201 end
+    S2.nextSeq = function() return 4661 end
+    S2.lastPosition = function() return nil end
+    check("format 3: object 24 with sparse answers, no range read and no position, byte for byte the 33rd vector",
+      bin() == payloads[33], bin())
+    check("format 3: the 33rd vector reads as the sparse answers and a null me", readsAs(33,
+      '{"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, 47236, 1, [true, null, true, null, false, null]]], '
+        .. '"range": [null, null, null, 4661, 1201, null]}'))
+    UnitExists = function(u) return u == "party1" or u == "nameplate1" or u == "nameplate2" end
+    C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
+    GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
+    time = function() return 1200 end
+    S2.nextSeq = function() return 4660 end
+    S2.lastPosition = function() return 1429, 30000, 40000 end
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
     C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
       GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
@@ -2714,6 +2744,12 @@ do
     CheckInteractDistance = function(u, i) return true end
     check("format 3: object 24's key changes with an answer", keyOf() ~= key)
     CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    -- a frame the row was too narrow to draw (S2.undrawn) changes the key: a build whose next seq such a
+    -- frame took is built again (review of #411)
+    local undrawn = S2.undrawn
+    S2.undrawn = (undrawn + 1) % 256
+    check("format 3: object 24's key changes with a frame not drawn", keyOf() ~= key)
+    S2.undrawn = undrawn
     -- a secret pet's threat is null (the 32nd vector's plates with none)
     S2.nextSeq = function() return 4660 end
     S2.lastPosition = function() return 1429, 30000, 40000 end
@@ -3664,6 +3700,79 @@ do
     local _, x3 = ns.Strip2.lastPosition()
     check(("#401: after a frame samples the new place, range's me is it (%s)"):format(tostring(x3)), x3 == 49151)
     C_Map.GetPlayerMapPosition = realPos
+    tick(0.2)
+  end
+  -- #401 through the real carousel and frame loop (review of #411): one hostile plate whose answers the
+  -- test sets, the player walking a step each frame. The reader's replay of the frames gives object 24 and
+  -- each frame's seq, clock and position: `range`'s seq is a frame that went up, its clock that frame's
+  -- (or one less), its me the frame before it, and the frame of its seq is already further on. Object 24's
+  -- versions: none from walking alone; one from an answer; one from a new half-hour of the clock.
+  do
+    local names = { "UnitExists", "UnitGUID", "UnitName", "UnitCanAttack", "UnitIsDead", "UnitIsConnected",
+      "CheckInteractDistance", "GetCVar", "time" }
+    local kept = {}
+    for _, k in ipairs(names) do kept[k] = _G[k] end
+    local keptSpell, keptItem, realPos, realNext = C_Spell, C_Item, C_Map.GetPlayerMapPosition, ns.Strip2.nextSend
+    local realExists, realGUID, realName, realTime = UnitExists, UnitGUID, UnitName, time
+    UnitExists = function(u) if u == "nameplate1" then return true end return realExists(u) end
+    UnitGUID = function(u) if u == "nameplate1" then return "Creature-0-1-2-3-740-00000000CD" end return realGUID(u) end
+    UnitName = function(u) if u == "nameplate1" then return "Adolescent Whelp" end return realName(u) end
+    UnitCanAttack = function(_, u) return u == "nameplate1" end
+    UnitIsDead = function() return false end
+    UnitIsConnected = function() return true end
+    local near = true
+    CheckInteractDistance = function(_, i) return i == 1 or i == 4 or (near and i == 2) end
+    C_Spell = setmetatable({ IsSpellInRange = function() return true end,
+      GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
+    C_Item = setmetatable({ IsItemInRange = function() return true end }, { __index = keptItem })
+    GetCVar = function(n) if n == "nameplateMaxDistance" then return "41" end end
+    local step = 0
+    C_Map.GetPlayerMapPosition = function()
+      return { GetXY = function() return 0.1 + step / 1000, 0.25 end }
+    end
+    local offset = 0
+    time = function() return realTime() + offset end
+    local objs
+    ns.Strip2.nextSend = function(sending, ids, objects, ...)
+      objs = objects
+      return realNext(sending, ids, objects, ...)
+    end
+    local paths = {}
+    for _ = 1, 40 do step = step + 1; tick(0.1); paths[#paths + 1] = dump() end
+    local ev = replay(read(paths, 0.1))
+    local path = DIR .. "/range401.jsonl"
+    local f = assert(io.open(path, "w")); f:write(ev); f:close()
+    local q = sh(("jq -s -c '[.[] | select(.kind == \"state\")] as $st | ([.[] | select(.kind == \"object\" and .id == 24)] | last | .text | fromjson | .range) as $r | ($st | map(select(.seq == $r[3])) | first) as $b | ($st | map(select(.seq == $r[3] - 1)) | first) as $p | [($b != null), ((($b.fast.clock.clock - $r[4]) + 65536) %% 65536), ($r[5][1] == $p.fast.position.x), ($r[5][1] != $b.fast.position.x)]' %s"):format(path))
+    check("#401, the real carousel: range's seq is a frame that went up, its clock that frame's or one less, its me "
+      .. "the frame before it, not the build frame's own (" .. q:gsub("\n", "") .. ")", q == "[true,0,true,true]\n" or q == "[true,1,true,true]\n")
+    -- the versions: walking alone makes none; an answer makes one; a new half-hour makes one
+    local v0 = objs and objs[24] and objs[24].version
+    for _ = 1, 20 do step = step + 1; tick(0.1) end
+    local v1 = objs[24].version
+    near = false
+    for _ = 1, 10 do step = step + 1; tick(0.1) end
+    local v2 = objs[24].version
+    offset = 1800
+    for _ = 1, 10 do step = step + 1; tick(0.1) end
+    local v3 = objs[24].version
+    check(("#401, the real carousel: object 24's versions: walking %s to %s, an answer %s, a half-hour %s"):format(
+      tostring(v0), tostring(v1), tostring(v2), tostring(v3)),
+      v0 ~= nil and v1 == v0 and v2 ~= v1 and v3 ~= v2)
+    -- a game too narrow for the frame: it is not drawn, so me keeps the last drawn frame's place (not the
+    -- undrawn frame's sample), and the count of undrawn frames, in object 24's key, makes a new version
+    local _, xBefore = ns.Strip2.lastPosition()
+    local u0, realSize = ns.Strip2.undrawn, GetPhysicalScreenSize
+    GetPhysicalScreenSize = function() return 160, 1440 end
+    events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+    for _ = 1, 10 do step = step + 1; tick(0.1) end
+    local _, xAfter = ns.Strip2.lastPosition()
+    check(("#401: frames too large for the row are not drawn: me stays %s (%s), %d undrawn"):format(
+      tostring(xBefore), tostring(xAfter), (ns.Strip2.undrawn - u0) % 256),
+      xBefore ~= nil and xAfter == xBefore and ns.Strip2.undrawn ~= u0)
+    GetPhysicalScreenSize = realSize
+    events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+    for _, k in ipairs(names) do _G[k] = kept[k] end
+    C_Spell, C_Item, C_Map.GetPlayerMapPosition, ns.Strip2.nextSend = keptSpell, keptItem, realPos, realNext
     tick(0.2)
   end
   local units, namesObj, auras, cds = object(ev, 24), object(ev, 25), object(ev, 26), object(ev, 27)

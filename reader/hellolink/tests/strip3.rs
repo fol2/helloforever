@@ -648,7 +648,7 @@ fn object_24_of_format_6_and_7_reads_with_the_range_answers() {
         .filter(|o| o["format"] == 6)
         .cloned()
         .collect();
-    assert_eq!(vectors.len(), 3, "the three vectors of revision 3");
+    assert_eq!(vectors.len(), 4, "the four vectors of revision 3");
     let read = |format: u8, payload: &[u8]| {
         let mut obj = vec![format];
         if format == 7 {
