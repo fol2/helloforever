@@ -8,6 +8,7 @@
 --    listing): search the item, then buy out one listing under the NPC price a press.
 -- 3. Every step is printed and kept in HelloTradeDB.log (500 lines at most).
 -- HelloTrade presses no key: it acts only when its binding is pressed (docs/code-standards.md, rule 3).
+local _, ns = ...
 local TICK, FRESH, WAIT, KEY, LOG_MAX = 2, 300, 10, "F7", 500
 
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
@@ -221,46 +222,54 @@ local function takeResults(r, key)
     log("%d: %d listings under %d, gain %d", r.id, #bids, r.vendor, gain)
 end
 
--- The state in which each auction event is taken.
-local EXPECT = {
-    COMMODITY_PRICE_UPDATED = { started = true, priced = true },
-    COMMODITY_PRICE_UNAVAILABLE = { started = true, priced = true },
-    COMMODITY_PURCHASE_SUCCEEDED = { confirming = true },
-    COMMODITY_PURCHASE_FAILED = { started = true, priced = true, confirming = true },
-    ITEM_SEARCH_RESULTS_UPDATED = { searching = true },
-    AUCTION_HOUSE_PURCHASE_COMPLETED = { bidding = true },
-    AUCTION_HOUSE_SHOW_ERROR = { bidding = true },
+-- The transition table: the auction events each state takes, and the step each one runs. Nothing
+-- else decides whether an event is taken; any other event is dropped and changes nothing.
+-- docs/specs/414.md, section 4.1, prints it, and tests/hellotrade_test.lua checks the two agree.
+-- A start leaves `started` only on its price or "unavailable" (or the lock on no answer).
+local ACCEPT = {
+    idle = {},
+    started = { COMMODITY_PRICE_UPDATED = "priced", COMMODITY_PRICE_UNAVAILABLE = "failed" },
+    priced = { COMMODITY_PRICE_UPDATED = "priced" },   -- a further price of the same request
+    confirming = { COMMODITY_PURCHASE_SUCCEEDED = "done", COMMODITY_PURCHASE_FAILED = "failed" },
+    searching = { ITEM_SEARCH_RESULTS_UPDATED = "results" },
+    listed = {},
+    bidding = { AUCTION_HOUSE_PURCHASE_COMPLETED = "bought", AUCTION_HOUSE_SHOW_ERROR = "failed" },
+}
+ns.ACCEPT = ACCEPT
+ns.state = function() return req and req.state or "idle", locked == true end
+
+local STEP = {
+    priced = function(r, unit, total)
+        r.total = math.max(r.total or 0, total)   -- a further price never lowers the gate's view
+        if r.state == "started" then enter(r, "priced") end
+        log("priced %d: unit %d total %d", r.id, unit, total)
+    end,
+    done = function(r) finish("done", "bought %d x%d", r.id, r.qty) end,
+    failed = function(r, a1, _, e) finish("failed", "%s %s for %d", e, tostring(a1 or ""), r.id) end,
+    results = function(r, key)   -- the payload must name this request's item key
+        if not sameKey(key, r.key) then return log("dropped results of another item key") end
+        takeResults(r, key)
+    end,
+    bought = function(r, auction, _, e)   -- the payload must name this request's auction
+        if auction ~= r.bidding then return log("dropped %s of auction %d", e, auction) end
+        log("bought auction %d (%d)", auction, r.id)
+        r.bidding = nil
+        if #r.bids == 0 then finish("done", "%d: done", r.id) else enter(r, "listed") end
+    end,
 }
 
 local function onAuction(e, a1, a2)
-    local r = req
-    if not (r and EXPECT[e][r.state] and GetTime() - r.t < WAIT) then
-        return log("dropped %s (%s)", e, r and r.state or "idle")
-    end
-    if e == "COMMODITY_PRICE_UPDATED" then
-        -- a second price never lowers the first: the buy is judged on the higher one
-        r.total = math.max(r.total or 0, a2)
-        if r.state == "started" then enter(r, "priced") end
-        log("priced %d: unit %d total %d", r.id, a1, a2)
-    elseif e == "COMMODITY_PURCHASE_SUCCEEDED" then
-        finish("done", "bought %d x%d", r.id, r.qty)
-    elseif e == "ITEM_SEARCH_RESULTS_UPDATED" then
-        if sameKey(a1, r.key) then takeResults(r, a1) else log("dropped results of another item key") end
-    elseif e == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
-        if a1 ~= r.bidding then return log("dropped %s of auction %d", e, a1) end
-        log("bought auction %d (%d)", a1, r.id)
-        r.bidding = nil
-        if #r.bids == 0 then finish("done", "%d: done", r.id) else enter(r, "listed") end
-    else  -- COMMODITY_PRICE_UNAVAILABLE, COMMODITY_PURCHASE_FAILED, AUCTION_HOUSE_SHOW_ERROR
-        finish("failed", "%s %s for %d", e, tostring(a1 or ""), r.id)
-    end
+    local state = req and req.state or "idle"
+    local to = ACCEPT[state][e]
+    if not to then return log("dropped %s (%s)", e, state) end
+    STEP[to](req, a1, a2, e)
 end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("AUCTION_HOUSE_SHOW")
 f:RegisterEvent("AUCTION_HOUSE_CLOSED")
-for e in pairs(EXPECT) do f:RegisterEvent(e) end
+for _, row in pairs(ACCEPT) do for e in pairs(row) do f:RegisterEvent(e) end end
 f:SetScript("OnEvent", function(_, e, a1, a2)
     if e == "PLAYER_LOGIN" then
         if (GetBindingAction(KEY) or "") == "" then
