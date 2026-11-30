@@ -9,7 +9,11 @@ fn main() {
         .skip(1)
         .filter_map(|a| a.parse().ok())
         .collect();
-    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap_or_else(|e| {
+            eprintln!("the record could not be read: {e}");
+            std::process::exit(2)
+        });
         let (Some(t), Some(hex)) = (field(&line, "\"t\":"), field(&line, "\"frame\":\"")) else {
             continue;
         };

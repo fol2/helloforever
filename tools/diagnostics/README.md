@@ -19,7 +19,7 @@ Two kinds, by design (the second redesign note on #397):
 
 | File | What it does | Use |
 |---|---|---|
-| `record-tools/` (`record-health`, `record-chunks`) | Rust, on the reader's library; format 3 records only (older frames count as undecodable). `record-health RECORD FROM TO` (Unix seconds): new frames a second, seq missed (within one session), gaps between new frames, failed reads, and object sends: **whole** or **broken** when the send's chunk 1 was read, **unknown** when it was not (a cut by the span's start, or a missed chunk 1: the record cannot tell); a send open at the span's end, a new session or a new record is not counted. A read error exits 2. `record-chunks [OBJECT ...] < RECORD`: one line a frame with its seq, bytes, chunk and the directory's version of the given objects. | Strip health per walk leg; a stale object (#395: chunk 2 of 3 never read) |
+| `record-tools/` (`record-health`, `record-chunks`) | Rust, on the reader's library; format 3 records only (older frames count as undecodable). `record-health RECORD FROM TO` (Unix seconds): new frames a second, seq missed (within one session), gaps between new frames, failed reads, and each object's health **as the reader itself judged it** (the record replayed through the reader, `hellolink replay`): reads whole, and stale spans with the longest (#395: object 10, 277 s). It counts no chunks itself: the strip may send one version twice at once. A read error exits 2. Its Unix times are `started + t`; `t` counts from the record's first capture, so when the reader waited before it (for the game, a first frame) the times are early by that wait: check the first state's time with `logspan.pl`. `record-chunks [OBJECT ...] < RECORD`: one line a frame with its seq, bytes, chunk and the directory's version of the given objects. | Strip health per walk leg; a stale object (#395: chunk 2 of 3 never read) |
 | `logspan.pl LOG FROM TO` | The reader log's events and notes between two Unix times, at their wall time; `state` and `object` events are left out, and the "fall back to 3 bits" notes are only counted. The log is the companion's `reader.log` (one `=== launch` line per start). | What the reader said during a span |
 | `hlc2bmp.pl` | The capture tool's `HLC1` frame to a 32-bit BMP for `hellolink rows`; fails on a cut header or frame. | With a one-frame capture (below) |
 | `bmp-rows-compare.pl A.bmp B.bmp` | The first rows of two BMPs, over the size both have: pixels that differ, colours at the left. | A frame that reads against one that does not |
@@ -44,7 +44,7 @@ The evidence that the window stream delivers something other than a screenshot s
 1. The tool and the arguments the live reader uses: `ps -axww -o args | grep strip_capture`. Note the tool's path and the `--window Wow stream 0 X Y W H ...` numbers. No such line: the reader is not streaming the window; stop.
 2. The window: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow list` must print `0 <width> <height>`.
 3. One frame into a new scratch file: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow stream 0 X Y W H 2 1 > <scratchpad>/f.raw`. Its size must be 12 + W x H x 4 bytes. Under load the tool may answer "capture failed: The user declined TCCs": that is no answer; try once more later.
-4. `perl tools/diagnostics/hlc2bmp.pl < f.raw > f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows f.bmp`. It has passed only when the line says `"row": true`; read `square` and `why`.
+4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line says `"row": true`; read `square` and `why`.
 5. Vary one thing at a time (#392: the height, 3 to 2658 pixels). Delete the files after.
 
 ### Frames on demand (#377's game check)
@@ -55,13 +55,13 @@ Needs a reader with `--serve 8787` reading the window, and no frames order runni
 2. Count a minute: `curl -sN -m 60 http://127.0.0.1:8787/events | grep -c '"kind": "state"'`, and time it (it must last the whole 60 s).
 3. Step 1 again, then `curl -sS -m 10 -X POST 'http://127.0.0.1:8787/frames/start?fps=3&scale=0.5&seconds=70&dir=<absolute empty folder>'`: the answer must hold `"until"`.
 4. At once, count a minute again as in step 2.
-5. `curl -sS -m 5 http://127.0.0.1:8787/frames` must say `"streaming": true`, and the folder must hold `.jpg` files. Compare the two counts. Delete the frames after.
+5. `curl -sS -m 5 http://127.0.0.1:8787/frames` must say `"streaming": true`. The frames must cover the counted minute: each is `<ms>.jpg` on the Unix clock, so the first and the last name must be at least 55 s apart and the count near 3 a second (about 180). Only then compare the two counts. Delete the frames after.
 
 ### A mutation (rule 7)
 
 1. Copy the file: `cp <file> <scratchpad>/saved` and check with `cmp`.
 2. Change one guard (the Edit tool, or `perl -0pi -e '<substitution>' <file>`); check with `cmp` that it changed.
-3. Run the aimed test: `cd reader && cargo test -q <args>` (bound it: `perl -e 'alarm 1800; exec @ARGV' cargo test ...`).
+3. Run the aimed test in a subshell, so that the shell stays at the repository's root for step 5: `(cd reader && perl -e 'alarm 1800; exec @ARGV' cargo test -q <args>)`.
 4. It is RED only when the output has `test result: FAILED` and the `panicked at` line of the assertion you aimed at. `test result: ok` with tests passed is GREEN (the tests did not see it); a compile error is "did not build"; `running 0 tests` or anything else is no verdict.
 5. Restore: `cp <scratchpad>/saved <file>`, and check with `cmp` and `git status` that it is restored. Never `git checkout` it (`LESSONS.md`).
 
@@ -69,12 +69,12 @@ Needs a reader with `--serve 8787` reading the window, and no frames order runni
 
 Only while no reader runs there: during a reader install the companion has closed its app (the handshake keeps it closed until "reader installed").
 
-1. `ssh macbookpro 'pgrep -fl "hellolink watch"'` must print nothing and exit 1 (exit 255 is an ssh failure: stop).
+1. `ssh macbookpro 'pgrep -fl "hellolink watch"'` must print nothing and exit 1. Any other exit is no answer: 0 a reader runs, 255 an ssh failure, others a `pgrep` failure; stop.
 2. `git bundle create <scratchpad>/hf-ci.bundle <branch>` (no `-q`), then `scp <scratchpad>/hf-ci.bundle macbookpro:/tmp/hf-ci.bundle`; check that `scp` exited 0.
 3. In one ssh call: check `pgrep` again, then clone into the one folder `/tmp/hf-ci`, link the shared target, run, clean up, and keep the exit status:
 
         ssh macbookpro 'export PATH=/tmp/hf-bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH RUSTUP_TOOLCHAIN=1.98.1
-          pgrep -f "hellolink watch" >/dev/null && { echo "a reader runs"; exit 2; }
+          pgrep -f "hellolink watch" >/dev/null; [ $? -eq 1 ] || { echo "a reader runs, or pgrep failed"; exit 2; }
           rm -rf /tmp/hf-ci && git clone -q -b <branch> /tmp/hf-ci.bundle /tmp/hf-ci && cd /tmp/hf-ci &&
           ln -s /tmp/hf-target reader/target && sh tests/run_all.sh; s=$?; cd /; rm -rf /tmp/hf-ci /tmp/hf-ci.bundle; exit $s'
 

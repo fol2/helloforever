@@ -7,6 +7,7 @@ description = "Diagnostics for the reader's `watch --record` files (tools/diagno
 
 [dependencies]
 hellolink = { path = "../../../reader/hellolink" }
+serde_json = "1"
 
 # its own workspace: not a member of the reader's
 [workspace]
