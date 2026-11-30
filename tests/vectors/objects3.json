@@ -2038,6 +2038,233 @@
         ]
       },
       "payload": "00000000000080010143CF0F3412180001066E6F726D616C010C0000000001E8480015010100000000EA48E21200"
+    },
+    {
+      "name": "object 24, shape revision 3 (object format 6, #401), as the addon writes it from the 28th vector's units: party1 by token (11 values), the hostile plate with its six range answers, a second plate of that creature that cannot be attacked (six null, no call), and range",
+      "id": 24,
+      "format": 6,
+      "fields": [
+        [
+          "presence: party1 (field 2, bit 2 of byte 1), nameplates (field 55, bit 7 of byte 7), range (field 56, bit 0 of byte 8)",
+          "0400000000008001"
+        ],
+        [
+          "party1 who: kind P, id 50919 (LEB128), hash 0",
+          "50E78D030000"
+        ],
+        [
+          "level 38 (zigzag 76)",
+          "4C"
+        ],
+        [
+          "class present, PRIEST",
+          "0106505249455354"
+        ],
+        [
+          "classification present, normal",
+          "01066E6F726D616C"
+        ],
+        [
+          "flags present, 10 (zigzag 20)",
+          "0114"
+        ],
+        [
+          "target present, C:740:10475 (11 bytes)",
+          "010B433A3734303A3130343735"
+        ],
+        [
+          "threat present, 0; mark null; cast null",
+          "01000000"
+        ],
+        [
+          "g present, 50919 (zigzag 101838)",
+          "01CE9B06"
+        ],
+        [
+          "the pet's threat null; a unit by token has no 12th value",
+          "00"
+        ],
+        [
+          "nameplates: 2",
+          "02"
+        ],
+        [
+          "who: kind C, id 740, hash 10475",
+          "43E405EB28"
+        ],
+        [
+          "level 35 (zigzag 70)",
+          "46"
+        ],
+        [
+          "class present, MAGE",
+          "01044D414745"
+        ],
+        [
+          "classification present, normal",
+          "01066E6F726D616C"
+        ],
+        [
+          "flags present, 6: in combat, can attack (zigzag 12)",
+          "010C"
+        ],
+        [
+          "target present, pet",
+          "0103706574"
+        ],
+        [
+          "threat present, 3 (zigzag 6); mark null; cast null",
+          "01060000"
+        ],
+        [
+          "g present, 47236 (zigzag 94472)",
+          "0188E205"
+        ],
+        [
+          "the pet's threat present, 1 (zigzag 2)",
+          "0102"
+        ],
+        [
+          "range: present bits 0 to 5 (0x3F), then false, false, true, true, true, true",
+          "3F000001010101"
+        ],
+        [
+          "who: kind C, id 740, hash 10475 (the same creature's second plate)",
+          "43E405EB28"
+        ],
+        [
+          "level 35 (zigzag 70)",
+          "46"
+        ],
+        [
+          "class present, MAGE",
+          "01044D414745"
+        ],
+        [
+          "classification present, normal",
+          "01066E6F726D616C"
+        ],
+        [
+          "flags present, 2: in combat, cannot be attacked (zigzag 4)",
+          "0104"
+        ],
+        [
+          "target present, pet",
+          "0103706574"
+        ],
+        [
+          "threat present, 3; mark null; cast null",
+          "01060000"
+        ],
+        [
+          "g present, 47236",
+          "0188E205"
+        ],
+        [
+          "the pet's threat present, 1",
+          "0102"
+        ],
+        [
+          "range: no bit present (not asked), no byte after",
+          "00"
+        ],
+        [
+          "range autoMin present, 8.0 (80 tenths, zigzag 160)",
+          "01A001"
+        ],
+        [
+          "autoMax present, 35.0 (350 tenths, zigzag 700)",
+          "01BC05"
+        ],
+        [
+          "plateMax present, 41.0 (410 tenths, zigzag 820)",
+          "01B406"
+        ],
+        [
+          "seq 4660 (zigzag 9320)",
+          "E848"
+        ],
+        [
+          "clock 1200 (zigzag 2400)",
+          "E012"
+        ],
+        [
+          "me present: map 1429, x 30000, y 40000",
+          "01AA16E0D40380F104"
+        ]
+      ],
+      "json": {
+        "party1": [
+          "P:50919:0",
+          38,
+          "PRIEST",
+          "normal",
+          10,
+          "C:740:10475",
+          0,
+          null,
+          null,
+          50919,
+          null
+        ],
+        "nameplates": [
+          [
+            "C:740:10475",
+            35,
+            "MAGE",
+            "normal",
+            6,
+            "pet",
+            3,
+            null,
+            null,
+            47236,
+            1,
+            [
+              false,
+              false,
+              true,
+              true,
+              true,
+              true
+            ]
+          ],
+          [
+            "C:740:10475",
+            35,
+            "MAGE",
+            "normal",
+            2,
+            "pet",
+            3,
+            null,
+            null,
+            47236,
+            1,
+            [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ]
+          ]
+        ],
+        "range": [
+          8.0,
+          35.0,
+          41.0,
+          4660,
+          1200,
+          [
+            1429,
+            30000,
+            40000
+          ]
+        ]
+      },
+      "payload": "040000000000800150E78D0300004C010650524945535401066E6F726D616C0114010B433A3734303A31303437350100000001CE9B06000243E405EB284601044D41474501066E6F726D616C010C0103706574010600000188E20501023F00000101010143E405EB284601044D41474501066E6F726D616C01040103706574010600000188E20501020001A00101BC0501B406E848E01201AA16E0D40380F104"
     }
   ]
 }

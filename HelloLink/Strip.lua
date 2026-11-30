@@ -525,12 +525,48 @@ do
         at = optInt(b, at, U.g)
         return optInt(b, at, U.petThreat)
     end
+    -- #401 (docs/specs/401.md, section 3): a hostile creature plate's six range answers, each true,
+    -- false or nil (the client gave nil, an error or a secret, or has no such function), in the order
+    -- CheckInteractDistance 3, 2, 1, 4; Auto Shot (75); the item 18904 (35 yd). In binary a Packed
+    -- of six Opt(Bool): a byte of present bits (bit 0 the first), then a byte for each answer there.
+    local A = {}   -- kept: one plate's answers (#175)
+    local function answer(v) if v == true or v == false then return v end return nil end
+    local function rangeBin(b, at, r, unit, asked)
+        if asked then
+            A[1] = answer(r.get("CheckInteractDistance", unit, 3))
+            A[2] = answer(r.get("CheckInteractDistance", unit, 2))
+            A[3] = answer(r.get("CheckInteractDistance", unit, 1))
+            A[4] = answer(r.get("CheckInteractDistance", unit, 4))
+            A[5] = answer(r.get("C_Spell.IsSpellInRange", 75, unit))
+            A[6] = answer(r.get("C_Item.IsItemInRange", 18904, unit))
+        else
+            for i = 1, 6 do A[i] = nil end
+        end
+        local bits = 0
+        for i = 1, 6 do if A[i] ~= nil then bits = bits + 2 ^ (i - 1) end end
+        at = at + 1
+        b[at] = bits
+        for i = 1, 6 do
+            if A[i] ~= nil then at = at + 1; b[at] = A[i] and 1 or 0 end
+        end
+        return at
+    end
+    local function optTenths(b, at, v)
+        if not v then b[at + 1] = 0 return at + 1 end
+        b[at + 1] = 1
+        return tenths(b, at + 1, v)
+    end
+    S2.RANGE_SPELL, S2.RANGE_ITEM = 75, 18904
+
     local plateBuf = {}
-    function S2.unitsBin(b)
+    -- Object 24 in shape revision 3 (object format 6, #401). `k`, when given, gets the key of the
+    -- version (S2.refreshBin): the bytes up to `plateMax` and the build's half-hour of `clock`, so a
+    -- change of `seq`, `clock` or `me` alone makes no new version, and one is never older than 30 min.
+    function S2.unitsBin(b, k)
         local r, now = S2.reads, _G.GetTime and _G.GetTime() or 0
         unitsPresent(r)
-        for i = 1, 7 do b[i] = 0 end
-        local at = 7
+        for i = 1, 8 do b[i] = 0 end
+        local at = 8
         for i = 1, presentCount do
             local unit = present[i]
             if unitRead(r, unit, now, byGuid) then
@@ -541,18 +577,50 @@ do
             end
         end
         b[7] = b[7] + 2 ^ (#UNITS % 8)                 -- "nameplates": always there
-        local count, len = 0, 0
+        local count, len, anyAsked = 0, 0, false
         for i = 1, 40 do
             local unit = PLATES[i]
             local ok, exists = r.read("UnitExists", unit)
             if ok and exists and unitRead(r, unit, now, byGuid) then
                 count = count + 1
                 len = unitBin(plateBuf, len)
+                -- asked only for a plate `--plates` keeps: a creature that can be attacked, not dead
+                local f = U.flags
+                local asked = U.kind == "C" and f ~= nil and f % 8 >= 4 and f % 2 == 0
+                anyAsked = anyAsked or asked
+                len = rangeBin(plateBuf, len, r, unit, asked)
             end
         end
         at = uvar(b, at, count)
         for i = 1, len do b[at + i] = plateBuf[i] end
-        return at + len
+        at = at + len
+        -- `range` (field 56, always there): [autoMin, autoMax, plateMax, seq, clock, me]
+        b[8] = b[8] + 1
+        local info = r.plain(r.get("C_Spell.GetSpellInfo", S2.RANGE_SPELL))
+        info = type(info) == "table" and info or nil
+        at = optTenths(b, at, info and n(r, rawget(info, "minRange")))
+        at = optTenths(b, at, info and n(r, rawget(info, "maxRange")))
+        local cvar = r.get("GetCVar", "nameplateMaxDistance")
+        at = optTenths(b, at, n(r, type(cvar) == "string" and tonumber(cvar) or cvar))
+        local clock = _G.time() % 65536
+        local keyLen
+        if k then
+            for i = 1, at do k[i] = b[i] end
+            k[at + 1] = floor(clock / 1800)
+            keyLen = at + 1
+        end
+        at = svar(b, at, S2.nextSeq())
+        at = svar(b, at, clock)
+        local map, x, y
+        if anyAsked then map, x, y = S2.lastPosition() end
+        if map and x and y then
+            b[at + 1] = 1
+            at = svar(b, svar(b, svar(b, at + 1, map), x), y)
+        else
+            at = at + 1
+            b[at] = 0
+        end
+        return at, keyLen
     end
 
     -- Object 27: the first 48 used action slots, `[slot, what, active, onGCD, start, duration]`.
@@ -812,7 +880,7 @@ do
     function S2.refreshBin(o, now, check, limit, deflate)
         local ok, len, keyLen = pcall(o.bin, binBuf, keyBuf)
         local old, bytes = o.obj
-        -- the object format: 2, deflated 3; an object with a later shape revision names its own (24: 4, 5)
+        -- the object format: 2, deflated 3; an object with a later shape revision names its own (24: 6, 7)
         local plain = o.binFormat or 2
         if ok and type(len) == "number" then
             -- a writer that gives a key (the bags' and the gear's: the bytes without the ammunition's
@@ -1191,6 +1259,13 @@ end
 -- The state and its groups are kept between reads and written afresh by each (#175): the frame
 -- is packed from them at once, and nothing else holds them.
 local fastState = {}
+-- #401: what object 24's `range` takes of the frame loop: the seq of the next frame drawn, and the
+-- position the last drawn frame sampled (map, x, y; nothing while it is unknown)
+ns.Strip2.nextSeq = function() return (seq + 1) % 65536 end
+ns.Strip2.lastPosition = function()
+    local p = fastState.position
+    if p then return p.map, p.x, p.y end
+end
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
     position = {}, purse = {}, hand = {} }
 local xyValues, enchantValues = {}, {}
@@ -3735,7 +3810,7 @@ local function start()
         [22] = { text = ahText, every = 2, gap = 2, dirty = true },
         [23] = { text = petText, every = 1, dirty = true },
         -- objects 24 to 27 (docs/specs/213.md, section 7)
-        [24] = { bin = function(b) return ns.Strip2.unitsBin(b) end, binFormat = 4, every = 0.5, dirty = true },
+        [24] = { bin = function(b, k) return ns.Strip2.unitsBin(b, k) end, binFormat = 6, every = 0.5, dirty = true },
         [25] = { text = function() return ns.Strip2.namesText() end, every = 5, dirty = true },
         [26] = { bin = function(b) return ns.Strip2.aurasBin(b) end, every = 1, dirty = true },
         [27] = { bin = function(b) return ns.Strip2.cooldownsBin(b) end, every = 1, dirty = true },

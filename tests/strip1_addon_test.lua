@@ -2607,23 +2607,26 @@ do
     C_UnitAuras = realAuras
   end
 
-  -- Object 24 in binary, shape revision 2 (object format 4, HelloLink 2.8.0): the bytes of
-  -- tests/vectors/objects3.json's 28th object, written by the addon from the third object's units, each
-  -- with g (the check over its GUID) and the pet's threat; the values they read as are those of the reads
+  -- Object 24 in binary, shape revision 3 (object format 6, #401, docs/specs/401.md): the bytes of
+  -- tests/vectors/objects3.json's 32nd object, written by the addon from the 28th object's units (each
+  -- with g and the pet's threat), a second plate of that creature that cannot be attacked, each plate's
+  -- six range answers, and `range`; the values they read as are those of the reads
   do
     local payloads = {}
     for hex in io.open("tests/vectors/objects3.json"):read("*a"):gmatch('"payload": "(%x+)"') do payloads[#payloads + 1] = hex:lower() end
     local names = { "UnitExists", "UnitGUID", "UnitName", "UnitLevel", "UnitClass", "UnitClassification", "UnitIsDead",
       "UnitAffectingCombat", "UnitCanAttack", "UnitIsConnected", "UnitThreatSituation", "GetRaidTargetIndex",
-      "UnitCastingInfo", "UnitChannelInfo" }
+      "UnitCastingInfo", "UnitChannelInfo", "CheckInteractDistance", "GetCVar", "time" }
     local kept = {}
     for _, k in ipairs(names) do kept[k] = _G[k] end
+    local keptSpell, keptItem = C_Spell, C_Item
+    local keptSeq, keptPos = S2.nextSeq, S2.lastPosition
     local GUID = { player = "Player-1-0000AAAA", pet = "Pet-0-1-2-3-111-00000001", party1 = "Player-1-0000ABCD",
       party1target = "Creature-0-1-2-3-740-00000000AB", nameplate1 = "Creature-0-1-2-3-740-00000000CD" }
-    GUID.nameplate1target = GUID.pet
-    UnitExists = function(u) return u == "party1" or u == "nameplate1" end
+    GUID.nameplate1target, GUID.nameplate2, GUID.nameplate2target = GUID.pet, GUID.nameplate1, GUID.pet
+    UnitExists = function(u) return u == "party1" or u == "nameplate1" or u == "nameplate2" end
     UnitGUID = function(u) return GUID[u] end
-    UnitName = function(u) if u == "party1target" or u == "nameplate1" then return "Adolescent Whelp" end end
+    UnitName = function(u) if u == "party1target" or u == "nameplate1" or u == "nameplate2" then return "Adolescent Whelp" end end
     UnitLevel = function(u) return u == "party1" and 38 or 35 end
     UnitClass = function(u) if u == "party1" then return "Priest", "PRIEST" end return "Mage", "MAGE" end
     UnitClassification = function() return "normal" end
@@ -2631,40 +2634,104 @@ do
     UnitAffectingCombat = function() return true end
     UnitCanAttack = function(_, u) return u == "nameplate1" end
     UnitIsConnected = function(u) return u == "party1" end
-    -- the player's threat: party1 0, the plate 3; the pet's: none on party1, 1 on the plate
+    -- the player's threat: party1 0, the plates 3; the pet's: none on party1, 1 on the plates
     UnitThreatSituation = function(who, u)
-      if who == "pet" then return u == "nameplate1" and 1 or nil end
+      if who == "pet" then return u ~= "party1" and 1 or nil end
       return u == "party1" and 0 or 3
     end
     GetRaidTargetIndex = function() return nil end
     UnitCastingInfo = function() return nil end
     UnitChannelInfo = function() return nil end
-    local function bin()
+    -- the range checks (#401): 28 yd in, 11.11 yd out; asks counted by unit
+    local asks = {}
+    local function asked(u) asks[u] = (asks[u] or 0) + 1 end
+    CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
+      GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
+    C_Item = setmetatable({ IsItemInRange = function(id, u) asked(u) return id == 18904 end }, { __index = keptItem })
+    GetCVar = function(name) if name == "nameplateMaxDistance" then return "41" end end
+    time = function() return 1200 end
+    S2.nextSeq = function() return 4660 end
+    S2.lastPosition = function() return 1429, 30000, 40000 end
+    local function bin(k)
       local b = {}
-      local len = S2.unitsBin(b)
+      local len, keyLen = S2.unitsBin(b, k)
       local t = {}
       for i = 1, len do t[i] = ("%02x"):format(b[i]) end
-      return table.concat(t)
+      return table.concat(t), keyLen
     end
-    check("format 3: object 24 in binary (revision 2), byte for byte as written by hand", bin() == payloads[28], bin())
-    check("format 3: object 24's bytes from the same reads say the same units, g and the pet's threat",
-      readsAs(28, '{"party1": ["P:50919:0", 38, "PRIEST", "normal", 10, "C:740:10475", 0, null, null, 50919, null], '
-        .. '"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, 47236, 1]]}'))
-    -- a secret pet's threat is null (the 28th vector's party1 has none at all)
+    local function keyOf()
+      local k = {}
+      local _, keyLen = bin(k)
+      local t = {}
+      for i = 1, keyLen do t[i] = tostring(k[i]) end
+      return table.concat(t, ",")
+    end
+    check("format 3: object 24 in binary (revision 3), byte for byte as written by hand", bin() == payloads[32], bin())
+    check("format 3: object 24's bytes from the same reads say the same units, answers and range",
+      readsAs(32, '{"party1": ["P:50919:0", 38, "PRIEST", "normal", 10, "C:740:10475", 0, null, null, 50919, null], '
+        .. '"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, 47236, 1, [false, false, true, true, true, true]], '
+        .. '["C:740:10475", 35, "MAGE", "normal", 2, "pet", 3, null, null, 47236, 1, [null, null, null, null, null, null]]], '
+        .. '"range": [8.0, 35.0, 41.0, 4660, 1200, [1429, 30000, 40000]]}'))
+    asks = {}
+    bin()
+    check("format 3: the six range asks go to the hostile creature plate only (" .. tostring(asks.nameplate1) .. ", "
+      .. tostring(asks.nameplate2) .. ", " .. tostring(asks.party1) .. ")", asks.nameplate1 == 6 and asks.nameplate2 == nil and asks.party1 == nil)
+    -- a dead plate, and a player's: no ask
+    UnitIsDead = function(u) return u == "nameplate1" end
+    asks = {}
+    bin()
+    check("format 3: a dead plate is not asked", asks.nameplate1 == nil)
+    UnitIsDead = function() return false end
+    GUID.nameplate1 = "Player-1-0000BBBB"
+    asks = {}
+    bin()
+    check("format 3: a player's plate is not asked", asks.nameplate1 == nil)
+    GUID.nameplate1 = GUID.nameplate2
+    -- a check that raises, answers nil, or a secret: null; an absent C_Spell.IsSpellInRange: null, no error
+    CheckInteractDistance = function(u, i)
+      if i == 3 then error("refused") elseif i == 2 then return nil elseif i == 1 then return SECRET end
+      return true
+    end
+    C_Spell = setmetatable({ GetSpellInfo = keptSpell and keptSpell.GetSpellInfo or function() end }, { __index = function() return nil end })
+    local ok, got = pcall(bin)
+    check("format 3: answers refused, nil, secret or absent are null, and the build goes on (" .. tostring(got) .. ")",
+      ok and got:find("3828e2050102", 1, true) ~= nil)
+    CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    C_Spell = setmetatable({ IsSpellInRange = function(id, u) asked(u) return id == 75 end,
+      GetSpellInfo = function(id) if id == 75 then return { minRange = 8, maxRange = 35 } end end }, { __index = keptSpell })
+    -- the version key: seq, clock and me alone keep it; an answer or the half-hour changes it
+    local key = keyOf()
+    S2.nextSeq = function() return 4700 end
+    S2.lastPosition = function() return 1429, 30500, 40000 end
+    time = function() return 1210 end
+    check("format 3: object 24's key stays while only seq, clock and me move", keyOf() == key)
+    time = function() return 1800 end
+    check("format 3: object 24's key changes at a new half-hour of the clock", keyOf() ~= key)
+    time = function() return 1210 end
+    CheckInteractDistance = function(u, i) return true end
+    check("format 3: object 24's key changes with an answer", keyOf() ~= key)
+    CheckInteractDistance = function(u, i) asked(u) return i == 1 or i == 4 end
+    -- a secret pet's threat is null (the 32nd vector's plates with none)
+    S2.nextSeq = function() return 4660 end
+    S2.lastPosition = function() return 1429, 30000, 40000 end
+    time = function() return 1200 end
     UnitThreatSituation = function(who, u)
       if who == "pet" then return SECRET end
       return u == "party1" and 0 or 3
     end
     check("format 3: object 24 with a secret pet's threat: null, the rest as before",
-      bin() == payloads[28]:gsub("0188e2050102$", "0188e20500"), bin())
-    -- a secret GUID: no reference, so the plate is not sent at all, never with a wrong g (the reference
-    -- needs the GUID, so a sent unit always has its g; the 29th vector, g null, is for the reader)
+      bin() == payloads[32]:gsub("0188e2050102", "0188e20500"), bin())
+    -- a secret GUID: no reference, so the plate is not sent at all, never with a wrong g; with no plate
+    -- asked, `range`'s me is null
     UnitExists = function(u) return u == "nameplate1" end
     UnitGUID = function(u) if u == "nameplate1" then return SECRET end return GUID[u] end
-    check("format 3: a plate whose GUID is secret is left out: no plate, no g", bin() == "0000000000008000", bin())
+    check("format 3: a plate whose GUID is secret is left out: no plate, no g, no me",
+      bin() == "000000000000800100" .. "01a00101bc0501b406e848e01200", bin())
     check("format 3: object 24 without g and the pet's threat reads as both null", readsAs(29,
       '{"nameplates": [["C:740:10475", 35, "MAGE", "normal", 6, "pet", 3, null, null, null, null]]}'))
     for _, k in ipairs(names) do _G[k] = kept[k] end
+    C_Spell, C_Item, S2.nextSeq, S2.lastPosition = keptSpell, keptItem, keptSeq, keptPos
   end
 
   -- Object 27 in binary: the bytes of tests/vectors/objects3.json's fourth object, written by the
