@@ -113,4 +113,8 @@ Task {
         FileHandle.standardError.write("failed: \(error.localizedDescription)\n".data(using: .utf8)!); exit(2)
     }
 }
+// every wait has a limit (docs/code-standards.md, rule 10): a start or stop that hangs ends the run
+DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 20) {
+    FileHandle.standardError.write("timed out: the capture did not start or stop in time\n".data(using: .utf8)!); exit(3)
+}
 RunLoop.main.run()

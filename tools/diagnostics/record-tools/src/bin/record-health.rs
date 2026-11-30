@@ -18,12 +18,14 @@ fn main() {
     let file = std::io::BufReader::new(std::fs::File::open(path).expect("the record"));
     let (mut started, mut frames, mut undecodable) = (0.0, 0u32, 0u32);
     let mut whys = BTreeMap::<String, u32>::new();
-    let (mut last_seq, mut missed, mut largest_jump) = (None::<u16>, 0u32, 0u32);
+    let (mut last_seq, mut missed, mut largest_jump) = (None::<(u16, u16)>, 0u32, 0u32);
     let (mut first, mut last, mut gaps, mut largest_gap) = (None::<f64>, None::<f64>, 0u32, 0.0f64);
     let mut sends = Sends::default();
     for line in file.lines().map_while(Result::ok) {
         if let Some(s) = field(&line, "\"started\":") {
+            // a new record in the same file: its seq is not compared with the last one
             started = s.parse().unwrap_or(0.0);
+            last_seq = None;
             continue;
         }
         let Some(t) = field(&line, "\"t\":").and_then(|t| t.parse::<f64>().ok()) else {
@@ -51,18 +53,15 @@ fn main() {
             continue;
         };
         frames += 1;
-        if let Some(p) = last_seq {
-            let jump = u32::from(f.seq.wrapping_sub(p));
-            if jump > 1 {
-                missed += jump - 1;
-                largest_jump = largest_jump.max(jump);
-            }
-        }
-        last_seq = Some(f.seq);
+        let gap = record_tools::missed(last_seq, f.session, f.seq);
+        missed += gap;
+        largest_jump = largest_jump.max(gap);
+        last_seq = Some((f.session, f.seq));
         if let Some(c) = f.chunk {
             sends.chunk(c.oid, c.version, c.index + 1, c.count);
         }
     }
+    sends.end();
     let span = first.zip(last).map_or(0.0, |(a, b)| b - a);
     let rate = if span > 0.0 {
         f64::from(frames) / span
@@ -70,7 +69,7 @@ fn main() {
         0.0
     };
     println!(
-        "frames {frames} in {span:.1} s ({rate:.1}/s); seq missed {missed} (largest jump {largest_jump}); \
+        "frames {frames} in {span:.1} s ({rate:.1}/s); seq missed {missed} (most at once {largest_jump}); \
          gaps over 0.5 s: {gaps} (largest {largest_gap:.2} s); undecodable {undecodable}; failed reads {whys:?}"
     );
     let (whole, broken) = sends

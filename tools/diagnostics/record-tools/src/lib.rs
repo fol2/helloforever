@@ -1,4 +1,5 @@
 //! Shared parts of the record tools: reading a `watch --record` line, and counting object sends.
+//! Format 3 frames only (the strip's default since 22 Nov 2026); older records decode as errors.
 use std::collections::BTreeMap;
 
 /// The value after `key` in a record line, up to the next `,`, `"` or `}` (the record's lines are
@@ -17,40 +18,58 @@ pub fn bytes(hex: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Counts each object's sends: a send begins with chunk 1 and is whole when every chunk 1 to
-/// count of that version was read before the next chunk 1 of that object (#395: chunk 2 of 3 of
-/// object 10 was misread at every resend for 5 minutes). Per object: (whole, not whole).
+/// Counts each object's sends. A send is one version of one object: it begins with chunk 1 and is
+/// whole when every chunk 1 to count was read before chunk 1 of that same version came again or
+/// the record ended (#395: chunk 2 of 3 of object 10 was misread at every resend for 5 minutes).
+/// Sends of two versions of one object may interleave (the refresh round sends an old version to
+/// its end while a new one goes): each version is counted apart. Per object: (whole, not whole).
 #[derive(Default)]
 pub struct Sends {
-    open: BTreeMap<u8, (u16, u8, Vec<u8>)>,
+    open: BTreeMap<(u8, u16), (u8, Vec<u8>)>,
     pub tally: BTreeMap<u8, (u32, u32)>,
 }
 
 impl Sends {
     /// One chunk read: object, version, index from 1, count.
     pub fn chunk(&mut self, oid: u8, version: u16, index: u8, count: u8) {
+        let key = (oid, version);
         if index == 1 {
-            self.close(oid);
-            self.open.insert(oid, (version, count, vec![1]));
-        } else if let Some(send) = self.open.get_mut(&oid)
-            && send.0 == version
-        {
-            send.2.push(index);
+            self.close(key);
+            self.open.insert(key, (count, vec![1]));
+        } else if let Some(send) = self.open.get_mut(&key) {
+            send.1.push(index);
         }
         if index == count {
-            self.close(oid);
+            self.close(key);
         }
     }
 
-    fn close(&mut self, oid: u8) {
-        if let Some((_, count, seen)) = self.open.remove(&oid) {
-            let e = self.tally.entry(oid).or_default();
+    /// The sends still open at the record's end (or at a new session) are counted as they are.
+    pub fn end(&mut self) {
+        let keys: Vec<_> = self.open.keys().copied().collect();
+        for key in keys {
+            self.close(key);
+        }
+    }
+
+    fn close(&mut self, key: (u8, u16)) {
+        if let Some((count, seen)) = self.open.remove(&key) {
+            let e = self.tally.entry(key.0).or_default();
             if (1..=count).all(|i| seen.contains(&i)) {
                 e.0 += 1;
             } else {
                 e.1 += 1;
             }
         }
+    }
+}
+
+/// Seq numbers missed between two frames of one session: none across a new session (a `/reload`
+/// starts the strip's seq again) or a new record.
+pub fn missed(last: Option<(u16, u16)>, session: u16, seq: u16) -> u32 {
+    match last {
+        Some((s, p)) if s == session => u32::from(seq.wrapping_sub(p)).saturating_sub(1),
+        _ => 0,
     }
 }
 
@@ -80,5 +99,29 @@ mod tests {
         assert_eq!(s.tally[&24], (1, 0));
         assert_eq!(field(r#"{"t":5.2,"frame":"0a0b"}"#, "\"t\":"), Some("5.2"));
         assert_eq!(bytes("0aff"), vec![10, 255]);
+    }
+
+    #[test]
+    fn two_versions_of_one_object_interleaved_are_both_whole() {
+        // review of the handover PR: the refresh round sends version 1 to its end while version 2
+        // goes; chunk 1 of version 2 must not end version 1's send
+        let mut s = Sends::default();
+        for (v, i) in [(1, 1), (2, 1), (1, 2), (2, 2), (1, 3), (2, 3)] {
+            s.chunk(25, v, i, 3);
+        }
+        s.end();
+        assert_eq!(s.tally[&25], (2, 0));
+    }
+
+    #[test]
+    fn a_new_session_misses_no_seq() {
+        assert_eq!(missed(Some((7, 100)), 7, 101), 0);
+        assert_eq!(missed(Some((7, 100)), 7, 104), 3);
+        assert_eq!(
+            missed(Some((7, 40000)), 8, 3),
+            0,
+            "a /reload starts a new session"
+        );
+        assert_eq!(missed(None, 8, 3), 0);
     }
 }

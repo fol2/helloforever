@@ -7,24 +7,24 @@ Tools that found the causes of the reader's faults on 29 Nov 2026 (#390, #392, #
 - **Never run a second reader** beside the live one (`LESSONS.md`). The capture tools here take one short frame; tell the session that holds the reader (the companion's app session) before you use them on a live machine, and never loop them.
 - **No heavy build or test on a machine whose reader is live** (`LESSONS.md`; `docs/code-standards.md`, rule 9). `mbp-suite.sh` refuses when a reader runs on the MacBook Pro.
 - **A cause goes into a document only with evidence** (`docs/code-standards.md`, rule 10). These tools give the evidence; until it is there, write "not known" and what was seen.
-- Records, frames and screenshots show the character and other players: keep them in the session's scratchpad or an ignored folder, never in the repository, and delete them after.
+- Frames and screenshots show the character and other players: keep them in the session's scratchpad or an ignored folder, never in the repository, and delete them after. **The reader's play records are the owner's data and are kept** (`docs/owner-decisions.md`, 2026-11-23): read them in place or from a copy, never change or delete an original; a copy in the scratchpad is yours to delete.
 - No code here presses a key or clicks in the game. The scripts that type into the game over `agent-desktop` stay outside the repository (see "Outside the repository").
 
 ## The tools
 
 | File | What it does | Use |
 |---|---|---|
-| `record-tools/` (`record-health`, `record-chunks`) | Rust, on the reader's library. `record-health RECORD FROM TO` (Unix seconds): new frames a second, seq missed, gaps, failed reads, object sends whole or not whole by object. `record-chunks [OBJECT ...] < RECORD`: one line a frame with its seq, bytes, chunk and the directory's version of the objects. | Strip health per walk leg; a stale object (#395: chunk 2 of 3 never read) |
-| `logspan.pl LOG FROM TO` | The reader log's events and notes (not `state`/`object`) between two Unix times, at their wall time. The log is the companion's `reader.log` (one `=== launch` line per start). | What the reader said during a span |
-| `window-frame.sh X Y W H [out.bmp]` | One frame of the game's window with the installed capture tool and the reader's own rectangle arguments, read by `hellolink rows`. Run on the game's machine. | #392: a band of 5 pixels read with 2.0-pixel squares, 6 pixels with 2.38 |
+| `record-tools/` (`record-health`, `record-chunks`) | Rust, on the reader's library; format 3 records only (older frames count as undecodable). `record-health RECORD FROM TO` (Unix seconds): new frames a second, seq missed, gaps, failed reads, object sends whole or not whole by object. `record-chunks [OBJECT ...] < RECORD`: one line a frame with its seq, bytes, chunk and the directory's version of the objects. | Strip health per walk leg; a stale object (#395: chunk 2 of 3 never read) |
+| `logspan.pl LOG FROM TO` | The reader log's events and notes between two Unix times, at their wall time; `state` and `object` events are left out, and the "fall back to 3 bits" notes are only counted. The log is the companion's `reader.log` (one `=== launch` line per start). | What the reader said during a span |
+| `window-frame.sh X Y W H [out.bmp]` | One frame of the game's window with the capture tool the live reader runs and the reader's own rectangle arguments, read by `hellolink rows`; each step at most 10 s. Run on the game's machine (for the MacBook Pro, copy it and `hlc2bmp.pl` to `/tmp` there first: the file says how). | #392: a band of 5 pixels read with 2.0-pixel squares, 6 pixels with 2.38 |
 | `hlc2bmp.pl` | The capture tool's `HLC1` frame to a 32-bit BMP for `hellolink rows`. | With `window-frame.sh` or a raw capture |
 | `bmp-rows-compare.pl A.bmp B.bmp` | The first rows of two BMPs: pixels that differ, colours at the left. | A frame that reads against one that does not |
 | `bmp-row-edge.pl FILE.bmp [X ...]` | Row 0: the last non-black x, and the colours at given x. | #392: the window filled 3426 of 4112 pixels |
 | `game-windows.swift` | The game's windows as the window server sees them (number, layer, on screen, bounds in points). `swift game-windows.swift` | #390: the game as a 201 x 161 Stage Manager thumbnail |
 | `twostream.swift` | Measures the strip stream with and without a second whole-window stream in one process. Build with `swiftc`; run with no reader and no capture running. | #377 step 1: the frames order costs the strip nothing |
-| `frames-check.sh DIR` | The strip's state events a minute before and during a one-minute frames order. | #377's game check |
-| `mutate.sh FILE SUB LABEL ARGS` | One mutation: a perl substitution, a cargo test filter, GREEN or RED with the failing assertion, the file restored from its copy. | Every fix's red run (`docs/code-standards.md`, rule 7) |
-| `mbp-suite.sh BRANCH [COMMAND]` | The suite (or a command) in a fresh clone on the MacBook Pro, the clone deleted after. Refuses while a reader runs there (`FORCE=1` overrides). | When the mini cannot build |
+| `frames-check.sh DIR` | The strip's state events a minute before and during a one-minute frames order (an absolute, empty folder; refuses while another order runs). | #377's game check |
+| `mutate.sh FILE SUB LABEL ARGS` | One mutation: a perl substitution, a cargo test filter, RED (with the failing assertion), GREEN or DID NOT BUILD by cargo's exit status, the file restored from its copy also on Ctrl-C. | Every fix's red run (`docs/code-standards.md`, rule 7) |
+| `mbp-suite.sh BRANCH [COMMAND]` | The suite (or a command) in a fresh clone on the MacBook Pro, the clone deleted after. Refuses while a reader runs there, and stops when ssh or the copy fails. | When the mini cannot build |
 
 ## How to build and run the Rust tools
 

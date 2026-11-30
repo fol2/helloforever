@@ -27,7 +27,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - The install step needs a committed HEAD.
 - The review:
   1. Run `codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null` (the owner's model choice, 18 Nov 2026). It takes 5 to 15 minutes: run it in the background.
-  2. Post a PR comment that carries the reviewer's own verdict: its first two lines are the reviewer's `VERDICT: ...` line and `Reviewed head: <sha>`, then the review quoted with `> `. Write `VERDICT: APPROVE` only when the reviewer approved; with an open P0 or P1, fix and review again (`REVIEW.md`, Rounds).
+  2. Post a PR comment that carries the reviewer's own verdict: its first two lines are the reviewer's `VERDICT: ...` line and `Reviewed head: <sha>`, then the review quoted with `> `. Write `VERDICT: APPROVE` only when the reviewer approved. After a first `REQUEST CHANGES`, fix and review again. After a second one on the same PR, stop patching: post a redesign note (the findings' class, the root cause in the design, the redesign), build the redesign and review it as a new round 1 (`REVIEW.md`, Rounds; owner, 30 Nov 2026).
   3. Run `sh .ai-sdlc/review_on_head.sh <N> <sha> --repo fol2/helloforever`.
 - The merge: only when every check passes, as `LESSONS.md` gives the command (one exception: a lead decision after round 2 may leave `ai-sdlc/review-on-head` pending; `REVIEW.md`, Rounds). Then `gh pr merge <N> --squash --delete-branch --match-head-commit <sha>`.
 - The reader:
@@ -41,7 +41,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - Working folders go inside the repository, in an ignored folder (`dist/`, `reader/target/`), or in the session's scratchpad. Never make a new folder under `~/Coding` or in the home folder.
 - Diagnostics (record health, one-frame captures of the window, reader-log spans, mutations, the MacBook Pro suite) and the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
 - The MacBook Pro, the second game machine (access, display, strip settings, Stage Manager, builds, checks, installs): `docs/code-standards.md`, "The MacBook Pro".
-- The owner's decisions, all quoted: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane: `~/.claude/projects/<this project>/*.jsonl`).
+- The owner's decisions, each quoted or marked as paraphrased: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane: `~/.claude/projects/<this project>/*.jsonl`).
 - Local memory (not in the repository; read it, never copy it): `~/.claude/projects/<this project>/memory/MEMORY.md`.
 - Out of the repository on purpose: the scripts that type into the game, `~/.claude/scripts/wow-bg/` (`tools/diagnostics/README.md`, "Outside the repository").
 
@@ -111,7 +111,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 
 ## Next steps
 
-1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION" && ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"; curl -s -m 3 127.0.0.1:8787/state | head -c 200'`, and the same `curl` on the mini. Read `condition` and `age`, not only `state`.
+1. Run `git fetch --prune && git status && gh pr list && cat "$HOME/Library/Application Support/HelloLink/reader/VERSION" && ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"; curl -s -m 3 127.0.0.1:8787/state | grep -oE "\"(condition|age)\": [^,}]*"'`, and the same `curl ... | grep` on the mini. Read `condition` and `age` (they come after the whole state and the objects), not only `state`.
 2. At the companion's next app close: install the reader of main `7453d50` or later (#396), the MacBook Pro first, by the handshake; check `/state` and the stream's arguments; write the install record (`plan/README.md`, this file).
 3. At the next game close, in a window from the trading session: install the HelloLink 0.21.0.1 folder (mini and MacBook Pro), check 32768 in `/state` with the auction house open and closed, then write the record PR and tell the trading session.
 4. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.

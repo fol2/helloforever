@@ -1,20 +1,26 @@
 #!/bin/sh
-# One frame of the game's window, with the installed capture tool and the reader's own rectangle
-# arguments, read by `hellolink rows` (#392: the evidence that a 5-pixel band was squeezed).
-# Run it ON the machine that runs the game (locally, or as `ssh macbookpro sh -s ... < window-frame.sh`).
-# It is one short second capture beside the live reader: tell the session that holds the reader
-# first, and never loop it (LESSONS: never a second reader beside the live one).
+# One frame of the game's window, with the capture tool the live reader uses and the reader's own
+# rectangle arguments, read by `hellolink rows` (#392: the evidence that a 5-pixel band was squeezed).
+# Run it ON the machine that runs the game. For the MacBook Pro, copy both files first:
+#   scp tools/diagnostics/window-frame.sh tools/diagnostics/hlc2bmp.pl macbookpro:/tmp/
+#   ssh macbookpro sh /tmp/window-frame.sh 0 0 1920 4
+# It is one short second capture beside the live reader (each step at most 10 s): tell the session
+# that holds the reader first, and never loop it (LESSONS: never a second reader beside the live one).
 # usage: window-frame.sh <x> <y> <width> <height> [out.bmp]   (pixels from the window's top-left)
-set -e
 [ $# -ge 4 ] || { echo "usage: window-frame.sh <x> <y> <width> <height> [out.bmp]" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
-tool=$(ls "$HOME"/Library/Caches/HelloLink/strip_capture-* 2>/dev/null | head -1)
+bound() { perl -e 'alarm 10; exec @ARGV' "$@"; }   # every wait has a limit (rule 10)
+# the tool the live reader runs, else the newest one built
+tool=$(ps -axww -o args | grep -oE '^[^ ]*/strip_capture-[0-9a-f]+' | head -1)
+[ -n "$tool" ] || tool=$(ls -t "$HOME"/Library/Caches/HelloLink/strip_capture-* 2>/dev/null | head -1)
 reader="$HOME/Library/Application Support/HelloLink/reader/hellolink"
-[ -x "$tool" ] || { echo "no built capture tool in ~/Library/Caches/HelloLink" >&2; exit 1; }
+[ -x "$tool" ] || { echo "no capture tool found" >&2; exit 1; }
 out=${5:-$(mktemp -t hf-frame).bmp}
 raw=$(mktemp -t hf-frame)
-"$tool" --window Wow list
-"$tool" --window Wow stream 0 "$1" "$2" "$3" "$4" 2 1 > "$raw" || { echo "no frame (the capture may be refused under load: try again)" >&2; rm -f "$raw"; exit 2; }
-perl "${HLC2BMP:-$here/hlc2bmp.pl}" < "$raw" > "$out"; rm -f "$raw"
+bound "$tool" --window Wow list || { echo "the window could not be listed" >&2; rm -f "$raw"; exit 2; }
+bound "$tool" --window Wow stream 0 "$1" "$2" "$3" "$4" 2 1 > "$raw" || {
+  echo "no frame in 10 s (the capture may be refused under load: try again later)" >&2; rm -f "$raw"; exit 2; }
+perl "$here/hlc2bmp.pl" < "$raw" > "$out" || { rm -f "$raw"; exit 2; }
+rm -f "$raw"
 "$reader" rows "$out" | grep -oE '"(row|square|why|seq|depth)": [^,]*' | tr '\n' ' '; echo
-echo "frame: $out"
+echo "frame: $out (delete it after: it shows the game)"

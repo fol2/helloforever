@@ -28,7 +28,7 @@ Run all three, in order, against the PR's diff:
 
 No over-gating (`docs/owner-decisions.md`, 2026-11-15: "do not overgate ... your own judge if necessary").
 
-- At most **two** rounds a PR: the review, and one re-review of the fix diff. A re-review checks that the P0 and P1 findings are fixed and looks for a P0 or P1 in the fix diff. It opens no new P2 or P3 on text the first round already read.
+- At most **two** rounds a design: the review, and one re-review of the fix diff (a redesign after two `REQUEST CHANGES`, below, starts again at round 1). A re-review checks that the P0 and P1 findings are fixed and looks for a P0 or P1 in the fix diff. It opens no new P2 or P3 on text the first round already read.
 - After the second round the lead decides. It merges when no P0 or P1 stands, by its own judgment of what is left, and says so in the PR body: which findings it fixed, which it accepted, and why.
 - **Two rounds of `REQUEST CHANGES` on one PR are a design issue, not two bugs** (owner, 30 Nov 2026). Before any more change to that PR the lead stops patching and posts a redesign note on the PR: the class the findings share, the root cause in the design that let them in, and the redesign. The redesign is then built and reviewed as a new round 1 (in the same PR or a new one); a finding of the old design is not fixed on its own. A lead decision to merge after round 2 is open only when round 2's findings are P2 or P3.
 - A commit after an APPROVE that only fixes that review's P2 or P3 findings, or changes wording, needs no new round. The PR body names it.
