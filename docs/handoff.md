@@ -58,10 +58,8 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - The strip there: `/hlink strip size 2` and at `0 0` (saved data `size2 = 2`, `x = 0`, `y = 0`), and the game's `NotchedDisplayMode 0` (`Config.wtf`), which put the strip at the true corner on the built-in screen.
   - Strip health over three walk legs on 29 Nov 2026 (lid closed; measured from the record with a draft tool, now #398, and the reader's replayed events): every frame the strip drew was read (no seq missed), 9.8 to 10.0 new frames a second, the largest gap 0.45 s, no failed read. By the reader's own replayed events only object 25 (names) stayed `stale` for long, 10 to 20 s in each leg, by design: it goes by the refresh round only, so the directory names a new version before it is sent; the others were stale for under a second at most. For comparison, #395's span: object 10 stale 277 s, 21 229 s, 11 133 s.
 - **HelloForever**: 0.21.0, the whole folder.
-- **HelloLink**:
-  - The folder is 2.8.0.
-  - `Probe.lua` is 2.9.0's (#376), copied in at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by `cmp`). It loads at the next `/reload` or login. In the install log since the record of `7adf482`.
-- **Open PRs**: none (30 Nov 2026, after #403 and #404).
+- **HelloLink**: 0.21.0.2, the whole folder (#411; installed on 30 Nov 2026 at about 11:52 with the game closed, `plan/README.md`). It replaced the 2.8.0 folder and the 2.9.0 `Probe.lua` copied in on 29 Nov 2026.
+- **Open PRs**: none once #413 (this record) is merged (30 Nov 2026).
 - **Open issues**: #395 (open: why the display misread one square for 5 minutes on 29 Nov; the cause of the window stops is not proven), #409 (`/frames` opens a second capture stream), #412 (an accepted test limit of #411), #391, #385, #352, #258, #207 (accepted limits, as notes), #232 (format 3's proposal, kept open for its unbuilt parts), #60 (the strip's ongoing game checks).
 - **Waiting for play**: HelloLink 0.21.0.2 (#411, with the auction house flag 32768 of #387) is on both Macs since 30 Nov 2026 (the mini about 11:52, the MacBook Pro 12:36). Still to see: 32768 in `/state` with the auction house open and closed (the banker's next visit; `plan/05` section 32), then tell the trading session; and the game checks of `plan/05` section 33 (hostile plates in and out of combat, the delay `t - asked`).
 - **Waiting for the mini's next game start**: its reader (`8b69962`) is installed, but its stream is not seen yet. Check `/state` and the stream's arguments (`--window Wow`), and add them to the install record.
@@ -116,7 +114,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 2. At the mini's next game start: check `/state` and the stream's arguments of its reader (`8b69962`, installed 30 Nov 2026), and add them to its install record (`plan/README.md`, this file).
 3. At the banker's next auction house visit: check 32768 in `/state` with the frame open and closed (`plan/05` section 32), then tell the trading session. HelloLink 0.21.0.2 is on both Macs (30 Nov 2026).
 4. After the owner's next play: read the probe again for an out-of-combat run with a hostile plate (`plan/05`, section 31), and the 2.8.0 checks (section 30); write them in and tell the simulator session.
-5. `--plates` v2 (#401, closed): the spec `docs/specs/401.md` (#408), the reader (#410, installed on both Macs) and HelloLink 0.21.0.2 (#411, merged; its install is step 3). After the install, the game checks of `plan/05` section 33. #412 is its accepted test limit.
+5. `--plates` v2 (#401, closed): the spec `docs/specs/401.md` (#408), the reader (#410, installed on both Macs) and HelloLink 0.21.0.2 (#411, installed on both Macs on 30 Nov 2026). Next: the game checks of `plan/05` section 33, in the owner's next play near hostile creatures. #412 is its accepted test limit.
 6. #395, point 2, when a display read shows it again: the reader's replayed events and `record-chunks` on the record (`tools/diagnostics/README.md`, "An object's health"), compare the bad frame's bytes with a good one's.
 7. For reference: HelloLink is on the shared 0.x line (#387). 0.21.0.2 (#411) is merged and installed on the mini; the next HelloLink-only release is 0.21.0.3; a HelloForever release moves both to 0.22.0.
 
