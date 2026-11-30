@@ -484,6 +484,7 @@ written before 22 Nov 2026 has no `colour` and is in sRGB); then comes one JSON 
 | Key | When | Value |
 |---|---|---|
 | `t` | always | seconds since the run's first capture, to the millisecond |
+| `at` | the run's first capture only (since 30 Nov 2026, #398) | its Unix time, to the millisecond: the run's time anchor, so a line's Unix time is `at + t` (`started` is when the record was opened, which can be earlier); a record of an older reader has none |
 | `frame` | the frame's bytes changed | the frame's bytes (section 3), hex |
 | `depth` | the depth changed | 4 or 2; 8 for a ramp row of 8 levels (section 8) |
 | `levels` | the level squares changed | the four per cent values of section 4, `null` for unknown |

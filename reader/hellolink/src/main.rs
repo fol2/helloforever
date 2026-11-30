@@ -12,6 +12,7 @@
 //!     hellolink install-reader [--to DIR] [--checkout DIR]   this program, outside any checkout
 //!     hellolink package [--check] [--no-tests] [--root DIR]  check and zip a HelloForever release
 //!     hellolink replay RECORD [--pulls DIR] [--plates DIR]   a `watch --record` file back into events (and pulls, plates)
+//!     hellolink health RECORD FROM TO [--clock unix|t]    the strip's health over a span of a record (Unix s, or a run's t)
 //!     hellolink depth [--levels 2,4,6,7] IMAGE...        the rows of `/hlink probe depth` in screenshots
 //!     hellolink history HELLOFOREVER.LUA                 the saved data: each character's fights and usual times
 //!
@@ -118,7 +119,7 @@ fn rendered(scale: f64, cells: &[String]) -> Result<Vec<Bitmap>, String> {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let usage = "usage: hellolink rows|render|render-rows|serve|watch|write|assist|install|install-reader|package|replay|depth|history ... (see the source's head)";
+    let usage = "usage: hellolink rows|render|render-rows|serve|watch|write|assist|install|install-reader|package|replay|health|depth|history ... (see the source's head)";
     let (cmd, rest) = args.split_first().ok_or(usage)?;
     if cmd == "-h" || cmd == "--help" {
         println!("{usage}");
@@ -386,6 +387,19 @@ fn run(args: &[String]) -> Result<(), String> {
             } else {
                 Err("no row of /hlink probe depth in any image".into())
             }
+        }
+        // docs/specs/398.md: the strip's health over a span of a record
+        "health" if files.len() == 3 && opts.keys().all(|k| k == "clock") => {
+            let by_t = match opts.get("clock").map(String::as_str) {
+                None | Some("unix") => false,
+                Some("t") => true,
+                Some(c) => return Err(format!("--clock unix or t, not {c}")),
+            };
+            let num = |s: &str| s.parse::<f64>().map_err(|_| format!("not a number: {s}"));
+            let record = fs::read_to_string(&files[0]).map_err(|e| format!("{}: {e}", files[0]))?;
+            let got = hellolink::health::health(&record, num(&files[1])?, num(&files[2])?, by_t)
+                .map_err(|e| format!("{}: {e}", files[0]))?;
+            writeln!(out, "{}", hellolink::rows::dumps(&got)).map_err(io)
         }
         "history" if files.len() == 1 && opts.is_empty() => {
             let h = hellolink::history::read(files[0].as_ref())?;

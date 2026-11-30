@@ -68,7 +68,18 @@ fn the_recorder_on_the_watcher_capture_by_capture() {
     let half = [Some(0.5), Some(1.0), None, None];
 
     let mut w = Watcher::default();
-    let mut rec = Recorder::new(&path, Some(1794516378.25), Colour::Srgb).unwrap();
+    // the first capture line's anchor (docs/specs/398.md): the clock gives -1 until the first
+    // capture, then 1794516379.5 and one more a capture, so an anchor taken when the record opens
+    // or on a later line fails
+    let clock = std::rc::Rc::new(std::cell::Cell::new(-1.0));
+    let unix = clock.clone();
+    let mut rec = Recorder::with_clock(
+        &path,
+        Some(1794516378.25),
+        Colour::Srgb,
+        Box::new(move || unix.get()),
+    )
+    .unwrap();
     let captures = [
         shot(&one, LEVELS, 4, None, WIDE),
         shot(&one, LEVELS, 4, None, WIDE),
@@ -83,6 +94,7 @@ fn the_recorder_on_the_watcher_capture_by_capture() {
     ];
     let mut events = vec![];
     for (i, image) in captures.iter().enumerate() {
+        clock.set(1794516379.5 + i as f64);
         events.extend(feed(&mut w, &mut rec, image, 100.0 + i as f64 * 0.016));
     }
     drop(rec);
@@ -95,7 +107,7 @@ fn the_recorder_on_the_watcher_capture_by_capture() {
     let got = lines(&path);
     let want = [
         json!({"record": 1, "started": 1794516378.25, "colour": "srgb"}),
-        json!({"t": 0.0, "frame": hex(&one), "depth": 4, "levels": [76, 100, null, null], "palette": palette}),
+        json!({"t": 0.0, "at": 1794516379.5, "frame": hex(&one), "depth": 4, "levels": [76, 100, null, null], "palette": palette}),
         json!({"t": 0.016}),
         json!({"t": 0.032, "levels": [50, 100, null, null]}),
         json!({"t": 0.048, "frame": hex(&two), "levels": [76, 100, null, null]}),

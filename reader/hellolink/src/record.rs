@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A header line (`record`, `started`, `colour`), then one JSON line a capture: `t`, seconds since
-/// the first capture; `frame`
+/// the first capture (whose line also has `at`, its Unix time: docs/specs/398.md); `frame`
 /// (hex) when a good frame's bytes changed; `depth`, `levels`, `lanes` (format 3, docs/specs/232.md
 /// part C; 1 is not written until another was) and `palette` (or `ramp`, for a row
 /// of the computed palette, docs/specs/232.md part C) when they changed,
@@ -30,6 +30,14 @@ pub struct Recorder {
     ramp: Option<Vec<[u8; 3]>>,
     /// Format 3: the lanes (docs/specs/232.md, part C); 1 until a row says more.
     lanes: u8,
+    /// The Unix clock for the first capture's anchor `at` (docs/specs/398.md).
+    unix: Box<dyn Fn() -> f64>,
+}
+
+fn unix_now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 fn hex(data: &[u8]) -> String {
@@ -45,6 +53,16 @@ impl Recorder {
     /// Opens the record and writes its header. `started` is the Unix time; None is now.
     /// `colour` is the capture stream's colour space (`watch --colour`).
     pub fn new(path: &Path, started: Option<f64>, colour: Colour) -> io::Result<Recorder> {
+        Recorder::with_clock(path, started, colour, Box::new(unix_now))
+    }
+
+    /// As `new`, with the Unix clock that gives the first capture's `at` (a test's fixed one).
+    pub fn with_clock(
+        path: &Path,
+        started: Option<f64>,
+        colour: Colour,
+        unix: Box<dyn Fn() -> f64>,
+    ) -> io::Result<Recorder> {
         let file = OpenOptions::new().create(true).append(true).open(path)?;
         let mut record = Recorder {
             file,
@@ -56,12 +74,9 @@ impl Recorder {
             palette: None,
             ramp: None,
             lanes: 1,
+            unix,
         };
-        let started = started.unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0.0, |d| d.as_secs_f64())
-        });
+        let started = started.unwrap_or_else(unix_now);
         record.line(&[
             ("record", json!(1)),
             ("started", json!(started)),
@@ -82,8 +97,13 @@ impl Recorder {
 
     /// Takes what read_row returned for a capture at time `now`.
     pub fn note(&mut self, row: Option<&Row>, now: f64) -> io::Result<()> {
+        let first = self.t0.is_none();
         let t0 = *self.t0.get_or_insert(now);
         let mut out = vec![("t", json!(round3(now - t0)))];
+        // the run's time anchor: the Unix time of its first capture (docs/specs/398.md)
+        if first {
+            out.push(("at", json!(round3((self.unix)()))));
+        }
         let Some(row) = row else {
             out.push(("why", json!("no row")));
             return self.line(&out);

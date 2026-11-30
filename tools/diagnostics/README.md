@@ -21,7 +21,7 @@ Scope (the fourth redesign note on #397): only what the next sessions' known wor
 
 | File | What it does | Use |
 |---|---|---|
-| `record-tools/` (`record-chunks`) | Rust, on the reader's library; format 3 records only (older frames print as errors). `record-chunks [OBJECT ...] < RECORD`: one line a frame with its record time `t`, seq, bytes, the chunk it carries (object, version, index/count, bytes; `DROPPED (why)` when the frame held a chunk whose own check failed, `-` when it held none) and the directory's version of the given objects. It prints facts and judges nothing; a read error exits 2. (A tool that judges a span's health is #398.) | #395: chunk 2 of 3 of object 10 never read in 5 minutes |
+| `record-tools/` (`record-chunks`) | Rust, on the reader's library; format 3 records only (older frames print as errors). `record-chunks [OBJECT ...] < RECORD`: one line a frame with its record time `t`, seq, bytes, the chunk it carries (object, version, index/count, bytes; `DROPPED (why)` when the frame held a chunk whose own check failed, `-` when it held none) and the directory's version of the given objects. It prints facts and judges nothing; a read error exits 2. (The span's health is `hellolink health`, #398.) | #395: chunk 2 of 3 of object 10 never read in 5 minutes |
 | `logspan.pl LOG FROM TO` | The reader log's events and notes between two Unix times, at their wall time to the log's own precision, whole; `state` and `object` events are left out, and the "fall back to 3 bits" notes are only counted. The log is the companion's `reader.log` (one `=== launch` line per start). | What the reader said during a span |
 | `hlc2bmp.pl` | The capture tool's `HLC1` frame to a 32-bit BMP for `hellolink rows`; fails on a cut header or frame. | With a one-frame capture (below) |
 | `bmp-rows-compare.pl A.bmp B.bmp` | The first rows of two BMPs, over the size both have: pixels that differ, colours at the left. | A frame that reads against one that does not |
@@ -34,7 +34,7 @@ Scope (the fourth redesign note on #397): only what the next sessions' known wor
     CARGO_TARGET_DIR=../../../reader/target cargo build --release --offline
     ../../../reader/target/release/record-chunks 10 11 < <scratchpad>/r.jsonl
 
-Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's first line holds `started` (the Unix time the record was opened); every other line's `t` counts seconds from the record's **first capture**, which can come later (the reader may wait for the game or a first frame). So `started + t` is a Unix time only as close as that wait, and nothing in the record or the log says how long it was. Keep record times as `t`, and match them to other logs only with that margin in mind (#398 asks for a proven anchor).
+Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's first line holds `started` (the Unix time the record was opened); every other line's `t` counts seconds from the record's **first capture**, which can come later (the reader may wait for the game or a first frame). Since 30 Nov 2026 (#398) the first capture line of each run also holds `at`, its Unix time, so a line's Unix time is `at + t`. In an older record, with no `at`, `started + t` is a Unix time only as close as that wait, and nothing in the record or the log says how long it was: keep its times as `t`.
 
 ## Procedures (by hand, one step at a time)
 
@@ -50,7 +50,7 @@ The evidence that the window stream delivers something other than a screenshot s
 
 ### An object's health, as the reader judged it (#395)
 
-The reader's own judgement, read as it is: no tool adds a claim (#398 is the tool that will).
+The reader's own judgement. Since #398: `hellolink health RECORD FROM TO` (Unix seconds; `--clock t` for a run with no `at`, by its own `t`) gives each object's reads and stale spans, cut at the span, the run's last capture and a new session, with the frames, seq missed, gaps and failed reads (`docs/specs/398.md`). By hand, as below:
 
 1. Copy the record to the scratchpad (above); never read it while the reader writes it.
 2. `"$HOME/Library/Application Support/HelloLink/reader/hellolink" replay <scratchpad>/r.jsonl > <scratchpad>/events.jsonl`. Each line is one event the reader gave, with the record's `t`; a new run starts with a `{"kind": "record", ...}` line.

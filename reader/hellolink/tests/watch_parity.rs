@@ -108,7 +108,27 @@ fn the_python_watchers_events_and_record() {
         );
         assert_eq!(got, want, "{name}: the events, whole");
         let want = fs::read_to_string(dir.join(format!("{name}.record.jsonl"))).unwrap();
+        // the first capture's `"at"` (docs/specs/398.md) is the clock's, and the Python reader's
+        // record has none: it must be there, and is taken out before the comparison
         let got = fs::read_to_string(&path).unwrap();
+        if let Some(first) = got.lines().nth(1) {
+            assert!(
+                first.contains(",\"at\":"),
+                "{name}: the first capture has its anchor ({first})"
+            );
+        }
+        let got: String = got
+            .split_inclusive('\n')
+            .map(|line| match line.find(",\"at\":") {
+                Some(at) => {
+                    let end = line[at + 1..]
+                        .find([',', '}'])
+                        .map_or(line.len(), |n| at + 1 + n);
+                    format!("{}{}", &line[..at], &line[end..])
+                }
+                None => line.to_string(),
+            })
+            .collect();
         for (n, (g, w)) in got.lines().zip(want.lines()).enumerate() {
             assert_eq!(g, w, "{name}: record line {n}");
         }

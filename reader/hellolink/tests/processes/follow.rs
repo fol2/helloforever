@@ -1242,7 +1242,14 @@ fn watch_with_a_record() {
     let dir = folder("record");
     let played = dir.join("watch.jsonl");
     watch_record(&["--json", "--record", &played.to_string_lossy()]);
-    let got = lines(&played);
+    let mut got = lines(&played);
+    // the first capture's anchor (docs/specs/398.md): the clock's Unix time, so only its presence
+    assert!(
+        got[1]["at"].is_f64(),
+        "the first capture line has its anchor `at` ({})",
+        got[1]
+    );
+    got[1].as_object_mut().unwrap().remove("at");
     let palette: Vec<Value> = (0..64)
         .map(|i| json!([85 * (i / 16), 85 * (i / 4 % 4), 85 * (i % 4)]))
         .collect();
@@ -1306,7 +1313,7 @@ fn watch_with_a_record() {
         .collect();
     assert!(
         keys == [
-            vec!["t", "why"],
+            vec!["at", "t", "why"], // the first capture has the run's anchor (docs/specs/398.md)
             vec!["depth", "frame", "levels", "palette", "t"],
             vec!["frame", "t"]
         ] && got[0]["why"] == "no row"
