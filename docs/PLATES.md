@@ -48,11 +48,13 @@ keys in any order (the reader writes them in its JSON library's order).
   1), and a creature (`who` is `C:<npcid>:<hash>`; a player or a player's pet is left out):
   - `g`: a 16-bit check over the unit's GUID (`docs/STRIP.md`), sent since HelloLink 2.8.0;
     `null` from an older addon (object formats 2 and 3, units of 9 values). The GUID is the
-    client's `UnitGUID` text. On this client it is not the combat log's GUID for a creature or a
-    pet (seen 30 Nov 2026: one creature at one moment had another server part, zone uid and spawn part to `UnitGUID`
-    than in the log; the plate's `g` equals
-    the check of the `UnitGUID` text). So `g` tells creatures apart within the records, but does not
-    join them to the combat log: join by `npc` and time.
+    client's `UnitGUID` text. On this client that text is not the combat log's GUID for a creature
+    (seen 30 Nov 2026: one creature at one moment had another server part, zone uid and spawn part
+    to `UnitGUID` than in the log, and the plate's `g` equals the check of the `UnitGUID` text; the
+    simulator session found no plate's `g` among the log's GUIDs over that play). So `g` tells
+    creatures apart within these records but does not join them to the log. `npc` and the time
+    give only candidates in the log: when more than one creature of that `npc` is in the log at
+    that time, leave the plate unmatched.
   - `npc`: the creature id.
   - `level`: its level (-1 for a hidden one).
   - `class`: its classification text (`normal`, `elite`, `rare`, ...).
