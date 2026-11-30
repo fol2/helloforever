@@ -58,7 +58,9 @@ of this format ignores keys it does not know.
   - `id`: the creature's npc id (`null` for a player or a player's pet).
   - `g`: a 16-bit check over the unit's GUID (`docs/STRIP.md`, section 6), sent since HelloLink
     2.8.0 (#372); `null` from an older addon. Two creatures of one kind with different `g` are two
-    units, with no clash.
+    units, with no clash. The GUID is the client's `UnitGUID` text, which on this client is not the
+    combat log's GUID for a creature or a pet (`docs/PLATES.md`, `g`): join a pull to the log by
+    `npc` and time, not by `g`.
   - `lvl`, `cls`: its level (-1 for a hidden one) and classification when first seen.
   - `seen`, `last`: when it was first and last seen. It counts as seen at each frame while it is
     in the newest object 24 and the reader does not call that object stale. `dead`: when it was
