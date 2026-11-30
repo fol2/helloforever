@@ -34,7 +34,7 @@ Scope (the fourth redesign note on #397): only what the next sessions' known wor
     CARGO_TARGET_DIR=../../../reader/target cargo build --release --offline
     ../../../reader/target/release/record-chunks 10 11 < <scratchpad>/r.jsonl
 
-Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's first line holds `started` (the Unix time the record was opened); every other line's `t` counts seconds from the record's **first capture**, which can come later (the reader may wait for the game or a first frame). So `started + t` is a Unix time only as close as that wait, and nothing in the record or the log says how long it was. Keep record times as `t`, and match them to other logs only with that margin in mind (#398 asks for a proven anchor).
+Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/records/<file>"' > <scratchpad>/r.jsonl` (or `cp` on the mini). A record's first line holds `started` (the Unix time the record was opened); every other line's `t` counts seconds from the record's **first capture**, which can come later (the reader may wait for the game or a first frame). Since 30 Nov 2026 (#398) the first capture line of each run also holds `at`, its Unix time, so a line's Unix time is `at + t`. In an older record, with no `at`, `started + t` is a Unix time only as close as that wait, and nothing in the record or the log says how long it was: keep its times as `t`.
 
 ## Procedures (by hand, one step at a time)
 

@@ -69,6 +69,15 @@ fn replay_gives_the_same_events_with_and_without_the_anchor() {
     assert_eq!(events(&run_of(Some(2000.0))), events(&run_of(None)));
 }
 
+/// A new frame, as `health` makes one of each frame line of the record.
+fn frame(run: usize, t: f64, session: u64, seq: u64) -> (usize, f64, Value) {
+    (
+        run,
+        t,
+        json!({"kind": "frame", "session": session, "seq": seq}),
+    )
+}
+
 fn state(run: usize, t: f64, session: u64, seq: u64) -> (usize, f64, Value) {
     (
         run,
@@ -115,15 +124,71 @@ fn a_stale_span_ends_at_the_first_of_its_ends_and_a_secret_does_not_end_it() {
 #[test]
 fn no_seq_is_missed_across_a_new_session_or_a_new_run() {
     let events = vec![
-        state(0, 0.0, 7, 100),
-        state(0, 0.1, 7, 103), // 2 missed
-        state(0, 0.2, 8, 150), // a /reload: a new session, its seq not compared with 103
-        state(1, 5.0, 8, 400), // a new run: neither its seq nor a gap is compared across it
-        state(1, 6.0, 8, 401), // a gap of 1 s
+        frame(0, 0.0, 7, 100),
+        frame(0, 0.1, 7, 103), // 2 missed
+        frame(0, 0.2, 8, 150), // a /reload: a new session, its seq not compared with 103
+        frame(1, 5.0, 8, 400), // a new run: neither its seq nor a gap is compared across it
+        frame(1, 6.0, 8, 401), // a gap of 1 s
+        frame(1, 6.1, 8, 65534),
+        frame(1, 6.2, 8, 1), // the 16-bit seq wraps: 65535 and 0 missed
     ];
     let f = frames(&events, 0.0, 10.0);
-    assert_eq!(f["new"], 5);
-    assert_eq!(f["missed"], 2);
+    assert_eq!(f["new"], 7);
+    assert_eq!(
+        f["missed"],
+        2 + 65132 + 2,
+        "2, then 402 to 65533 (65132), then 65535 and 0 across the wrap"
+    );
     assert_eq!(f["gaps"], 1, "only the 1 s gap within run 1");
     assert_eq!(f["largest_gap"], 1.0);
+}
+
+#[test]
+fn a_secret_starts_a_span_a_frame_of_another_session_ends_it_and_the_ends_are_cut() {
+    let mut secret = event(0, 10.0, "object", 26);
+    secret.2["secret"] = json!(true);
+    let events = vec![
+        frame(0, 0.0, 7, 1),
+        secret,                       // stale from here, with no stale-object before it
+        event(0, 30.0, "object", 26), // readable: 20 s
+        event(0, 35.0, "stale-object", 11),
+        frame(0, 40.0, 8, 1), // a new session, seen in a frame: 5 s
+        event(1, 100.0, "stale-object", 25), // the last run's last capture (200) ends it: 100 s
+        frame(1, 200.0, 9, 1),
+    ];
+    let got = objects(&events, &[50.0, 200.0], 0.0, 300.0);
+    assert_eq!(
+        (got[&26].stale, got[&26].longest),
+        (1, 20.0),
+        "a secret object starts the span"
+    );
+    assert_eq!(got[&11].longest, 5.0, "a frame of another session ends it");
+    assert_eq!(
+        got[&25].longest, 100.0,
+        "the last run's last capture ends it, not the span's end"
+    );
+    let late = objects(&events, &[50.0, 200.0], 15.0, 300.0);
+    assert_eq!(late[&26].longest, 15.0, "the span's start cuts it");
+}
+
+#[test]
+fn a_run_with_no_capture_does_not_refuse_unix_times_and_a_bad_span_is_refused() {
+    let record = format!(
+        "{{\"record\":1,\"started\":1990.0}}\n{}",
+        run_of(Some(2000.0))
+    );
+    let got = health(&record, 2000.05, 2000.35, false).unwrap();
+    assert_eq!(got["frames"]["new"], 3, "the run with captures is read");
+    assert!(
+        health(&run_of(Some(2000.0)), f64::NAN, 1.0, false).is_err(),
+        "NaN is no span"
+    );
+    assert!(
+        health(&run_of(Some(2000.0)), 5.0, 1.0, false).is_err(),
+        "nor a span backwards"
+    );
+    assert!(
+        health(&run_of(Some(2000.0)), 0.0, f64::INFINITY, false).is_err(),
+        "nor an endless one"
+    );
 }

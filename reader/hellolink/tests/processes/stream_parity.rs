@@ -19,7 +19,22 @@ const DONE: &str = "fake: done";
 /// The limit of a run.
 const RUN_WAIT: Duration = Duration::from_secs(60);
 
-/// `"t"` and `"started"` hold clock times: their values become T and S, as the script's sed.
+/// `"t"` and `"started"` hold clock times: their values become T and S, as the script's sed. The
+/// first capture's `"at"` (docs/specs/398.md, after the Python reader) is a clock time too, and the
+/// fixtures have none: it is taken out.
+/// A line without its `"at":<number>` pair.
+fn drop_at(line: &str) -> String {
+    match line.find(",\"at\":") {
+        Some(at) => {
+            let end = line[at + 1..]
+                .find([',', '}'])
+                .map_or(line.len(), |n| at + 1 + n);
+            format!("{}{}", &line[..at], &line[end..])
+        }
+        None => line.to_string(),
+    }
+}
+
 fn masked(record: &str) -> String {
     let mask = |line: &str, key: &str, by: &str| match line.find(key) {
         Some(at) => {
@@ -33,7 +48,7 @@ fn masked(record: &str) -> String {
     };
     record
         .split_inclusive('\n')
-        .map(|line| mask(&mask(line, "\"t\":", "T"), "\"started\":", "S"))
+        .map(|line| mask(&mask(&drop_at(line), "\"t\":", "T"), "\"started\":", "S"))
         .collect()
 }
 
