@@ -253,6 +253,8 @@ local press = function() if HelloTrade_Press then HelloTrade_Press() end end
 local function last() return calls[#calls] end
 local function ban(id, v) if HelloTradeDB then HelloTradeDB.settings.ban[id] = v end end
 local function settings() return HelloTradeDB and HelloTradeDB.settings or {} end
+local function stateNow() if NS.state then return (NS.state()) end return "?" end
+local function locked() if NS.state then return select(2, NS.state()) == true end return nil end
 -- Each case starts from a whole fresh auction state: the house closed, 30 s later, the double's
 -- state reset, the default settings, then a new scan and the house open again.
 local function fresh(items, at)
@@ -306,7 +308,7 @@ check("item 2 under the gate, 3 with no price, 4 over the purse, 9 gear under th
   not said(" Item2 ") and not said(" Item3 ") and not said(" Item4 ") and not said(" Item9 "))
 check("5530, on the ban list, is not listed though under its NPC price", not said(" Item5530 "))
 
--- 5. A commodity: start, priced, confirm, bought; one request at a time.
+-- 5. A commodity: start, priced, confirm, bought; one request at a time; a done request locks nothing.
 fresh(SCAN)
 press()
 check("press 1 starts the best candidate", last() == "start 5 10")
@@ -322,23 +324,49 @@ check("the buy is logged", said("bought 5 x10"))
 press()
 check("after a buy the next press starts the next candidate at once", last() == "start 1 8")
 
--- 6. The price moved past the gate: cancel (after its answer), then the next candidate at once.
+-- 6. The price is past the gate: cancel after its answer, and commodities lock for the visit.
 fresh({ [1] = "10,10,5;60:3", [5] = "10,1,10" })
 press()
-fire("COMMODITY_PRICE_UPDATED", 1, 600)   -- 10 units at 60: gain 400; then 100 a unit: gain 0
-fire("COMMODITY_PRICE_UPDATED", 100, 1000)
+fire("COMMODITY_PRICE_UPDATED", 100, 1000)   -- gain 0
 press()
 check("a price past the gate is cancelled", last() == "cancel")
 press()
-check("after a cancel the next candidate starts at once", last() == "start 1 8")
-
--- 7. A second, lower price does not undo a price past the gate.
+check("after a cancel no commodity starts in this visit", #calls == 2 and said("1 skipped: commodities are locked"))
 fresh({ [1] = "10,10,5;60:3" })
 press()
-fire("COMMODITY_PRICE_UPDATED", 80, 640)   -- gain 160 < 200
-fire("COMMODITY_PRICE_UPDATED", 30, 240)
+check("the house closed and opened again: commodities start again", last() == "start 1 8")
+
+-- 7. A request takes exactly one price: a further price is a changed quote, so cancel and lock.
+fresh({ [1] = "10,10,5;60:3" })
 press()
-check("a second, lower price does not undo a price past the gate: cancel", last() == "cancel")
+fire("COMMODITY_PRICE_UPDATED", 29, 232)
+fire("COMMODITY_PRICE_UPDATED", 30, 240)
+check("a further price while priced cancels at once and locks", last() == "cancel" and locked() == true)
+fresh({ [1] = "10,10,5;60:3" })
+press()
+fire("COMMODITY_PRICE_UPDATED", 29, 232)
+press()
+fire("COMMODITY_PRICE_UPDATED", 30, 240)
+check("a further price while confirming cancels and locks", last() == "cancel" and locked() == true)
+
+-- 7a. A price whose total is not its unit price times the request's quantity is not this request's.
+fresh({ [5] = "10,1,10" })
+press()
+fire("COMMODITY_PRICE_UPDATED", 2, 10)   -- 2 x 10 = 20, not 10
+check("a total that is not unit x quantity: cancel and lock", last() == "cancel" and locked() == true
+  and not said("confirm"))
+
+-- 7b. A price with no start of its own is dropped and locks.
+fresh({ [5] = "10,1,10" })
+fire("COMMODITY_PRICE_UPDATED", 1, 10)
+press()
+check("a price while idle is dropped and locks: no start", #calls == 0 and locked() == true)
+fresh({ [5] = "10,1,10", [1] = "10,10,5;60:3" })
+press(); fire("COMMODITY_PRICE_UPDATED", 1, 10); press(); fire("COMMODITY_PURCHASE_SUCCEEDED")
+check("a done request locks nothing", locked() == false)
+fire("COMMODITY_PRICE_UPDATED", 1, 10)   -- a later price after the buy
+press()
+check("a price after a done request is dropped and locks", #calls == 2 and locked() == true)
 
 -- 8. A success before the confirm is no buy.
 fresh({ [1] = "10,10,5;60:3" })
@@ -349,36 +377,53 @@ press()
 check("a success before the confirm is dropped, and the start still waits",
   not said("bought") and said("dropped COMMODITY_PURCHASE_SUCCEEDED %(started%)") and said("waiting"))
 
--- 9. A start is outstanding until its price or "unavailable": no answer locks the commodity path.
-fresh({ [5] = "10,1,10", [1] = "10,10,5;60:3", [9] = "1,100,1" })
-press()
-advance(9)
-press()
-check("still waiting before 10 s", #calls == 1)
-advance(2)
-press()
-check("after 10 s with no price: no cancel (its answer may still come), commodities locked",
-  #calls == 1 and last() == "start 5 10" and said("commodities locked"))
-fire("COMMODITY_PRICE_UPDATED", 1, 10)
-check("its late price is dropped", said("dropped COMMODITY_PRICE_UPDATED %(idle%)"))
-press()
-check("while locked no commodity starts; gear goes on", last() == "search 9 true"
-  and said("1 skipped: commodities are locked"))
-fresh({ [1] = "10,10,5;60:3" })
-press()
-check("the house closed and opened again: commodities start again", last() == "start 1 8")
-
--- 9a. A priced request is cancelled when its 10 s window ends.
+-- 9. The time-out runs before any answer: an answer at 10 s or later never moves a request on.
+for _, late in ipairs({ 10, 11 }) do
+  fresh({ [5] = "10,1,10", [1] = "10,10,5;60:3", [9] = "1,100,1" })
+  press()
+  advance(9)
+  press()
+  check(("%d s: still waiting before 10 s"):format(late), #calls == 1)
+  advance(late - 9)
+  fire("COMMODITY_PRICE_UPDATED", 1, 10)
+  check(("%d s: a price at or after 10 s does not price the start; no cancel; commodities locked"):format(late),
+    stateNow() == "idle" and locked() == true and #calls == 1 and said("commodities locked"))
+  press()
+  check(("%d s: while locked no commodity starts; gear goes on"):format(late), last() == "search 9 true"
+    and said("1 skipped: commodities are locked"))
+end
 fresh({ [5] = "10,1,10" })
+press(); fire("COMMODITY_PRICE_UPDATED", 1, 10)
+advance(10)
+fire("COMMODITY_PRICE_UPDATED", 120, 1200)
 press()
-fire("COMMODITY_PRICE_UPDATED", 1, 10)
-advance(11)
-fire("COMMODITY_PRICE_UPDATED", 120, 1200)   -- a higher price after the window
+check("a priced request is cancelled at 10 s, before a later price can count", calls[2] == "cancel"
+  and #calls == 2 and said("over 10 s old") and not said("confirm"))
+fresh({ [5] = "10,1,10" })
+press(); fire("COMMODITY_PRICE_UPDATED", 1, 10); press()
+advance(10)
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+check("a success at 10 s does not end the confirm as a buy: it locks", not said("bought") and locked() == true)
+fresh({ [9] = "2,100,2" })
 press()
-check("a price over 10 s old is not confirmed: cancel", last() == "cancel" and said("over 10 s old")
-  and not said("confirm"))
+advance(10)
+found = { { auctionID = 51, buyoutAmount = 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+press()
+check("gear: a search result at 10 s is dropped; no buyout", #calls == 1 and said("no answer")
+  and said("dropped ITEM_SEARCH_RESULTS_UPDATED"))
+fresh({ [9] = "2,100,2" })
+press()
+found = { { auctionID = 61, buyoutAmount = 100 }, { auctionID = 62, buyoutAmount = 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+press()
+advance(10)
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 61)
+press()
+check("gear: a buyout's completion at 10 s is dropped; the item ends, no further buyout", #calls == 2
+  and stateNow() == "idle" and locked() == false)
 
--- 10. No cancel before the start's answer; a further price belongs to the same request.
+-- 10. No cancel before the start's answer.
 fresh({ [1] = "10,10,5;60:3", [5] = "10,1,10" })
 press()
 ban(5, true)
@@ -386,14 +431,8 @@ press()
 check("a start banned before its price is not cancelled yet", #calls == 1 and said("banned"))
 fire("COMMODITY_PRICE_UPDATED", 1, 10)
 press()
-check("its answer came: now it is cancelled", last() == "cancel" and said("5 is banned"))
-ban(5, nil)
-press()
-check("the next candidate starts", last() == "start 1 8")
-fire("COMMODITY_PRICE_UPDATED", 30, 230)
-fire("COMMODITY_PRICE_UPDATED", 90, 720)   -- the same request priced again: gain 80 < 200
-press()
-check("a further price of the same request is checked against the gate: cancel", last() == "cancel")
+check("its answer came: now it is cancelled, and commodities lock", last() == "cancel" and said("5 is banned")
+  and locked() == true)
 
 -- 11. The purse: at the start and at the confirm.
 fresh({ [1] = "10,10,5;60:3" })
@@ -404,7 +443,7 @@ if HelloTradeDB then HelloTradeDB.settings.keep = 99999 end   -- a case that cha
 fresh({ [1] = "10,10,5;60:3" })
 check("fresh() restores the default keep", settings().keep == 3000)
 press()
-fire("COMMODITY_PRICE_UPDATED", 30, 230)
+fire("COMMODITY_PRICE_UPDATED", 29, 232)
 money = 3200
 press()
 check("a priced buy over the purse is cancelled", last() == "cancel")
@@ -425,28 +464,29 @@ check("a candidate banned after the scan is not started", last() == "start 1 8" 
 ban(1, true)
 press()
 check("a start banned while it waits for its price waits for its answer", #calls == 1)
-fire("COMMODITY_PRICE_UPDATED", 30, 230)
+fire("COMMODITY_PRICE_UPDATED", 29, 232)
 ban(1, nil)
 press()
 check("unbanned before the confirm: confirmed at its own price", last() == "confirm 1 8")
 fresh({ [1] = "10,10,5;60:3" })
 press()
-fire("COMMODITY_PRICE_UPDATED", 30, 230)
+fire("COMMODITY_PRICE_UPDATED", 29, 232)
 ban(1, true)
 press()
 check("a priced buy banned before the confirm is cancelled", last() == "cancel")
 
--- 14. A failed confirm and an unavailable price end the request.
+-- 14. A failed confirm and an unavailable price end the request, and lock commodities.
 fresh({ [5] = "10,1,10", [1] = "10,10,5;60:3" })
 press()
 fire("COMMODITY_PRICE_UPDATED", 1, 10)
 press()
 fire("COMMODITY_PURCHASE_FAILED")
 press()
-check("after a failed confirm the next candidate starts", last() == "start 1 8")
-fire("COMMODITY_PRICE_UNAVAILABLE")
+check("after a failed confirm commodities are locked", #calls == 2 and said("1 skipped: commodities are locked"))
+fresh({ [5] = "10,1,10" })
 press()
-check("after an unavailable price nothing is pending and no candidate is left", #calls == 3 and said("no candidate"))
+fire("COMMODITY_PRICE_UNAVAILABLE")
+check("an unavailable price ends the start and locks", stateNow() == "idle" and locked() == true and #calls == 1)
 
 -- 15. The house closes: the state is cleared, the ticker stops.
 fresh({ [5] = "10,1,10" })
@@ -567,11 +607,11 @@ press()
 check("an uncached item key: the item is skipped", #calls == 0 and said("0 candidates"))
 
 -- 22. The transition table (redesign note 3): one table decides which event each state takes.
--- The addon's namespace gives the table (NS.ACCEPT) and the state now (NS.state(): state, locked).
+-- The addon's namespace gives the table (NS.ACCEPT) and the state now (NS.state(): state, locked, request).
 local ACC = NS.ACCEPT
-local function stateNow() if NS.state then return (NS.state()) end return "?" end
-local function lockedNow() if NS.state then return select(2, NS.state()) == true end return nil end
+local function request() if NS.state then return select(3, NS.state()) end end
 local STATES = { "idle", "started", "priced", "confirming", "searching", "listed", "bidding" }
+local COMMODITY = { started = true, priced = true, confirming = true }
 local EVENTS = {}   -- every event of the fixture but the house's open and close (checked below)
 for e in pairs(API.events) do
   if e ~= "AUCTION_HOUSE_SHOW" and e ~= "AUCTION_HOUSE_CLOSED" then EVENTS[#EVENTS + 1] = e end
@@ -590,13 +630,20 @@ local function driveTo(s, extra)
   press()
   if s == "priced" or s == "confirming" then fire("COMMODITY_PRICE_UPDATED", 1, 10) end
   if s == "confirming" then press() end
-  if s == "listed" or s == "bidding" then
-    fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
-  end
+  if s == "listed" or s == "bidding" then fire("ITEM_SEARCH_RESULTS_UPDATED", key(9)) end
   if s == "bidding" then press() end
 end
--- What each named step leads to in these set-ups (a search with two listings; one bought of two).
-local RESULT = { priced = "priced", failed = "idle", done = "idle", results = "listed", bought = "listed" }
+-- What each named step must do in these set-ups (5: 10 units at 1; a search with two listings).
+local EFFECT = {
+  priced = function(st, lk, r, c) return st == "priced" and not lk and r and r.total == 10 and c == 0 end,
+  failed = function(st, lk, _, c, s) return st == "idle" and lk == (COMMODITY[s] == true) and c == 0 end,
+  done = function(st, lk, _, c) return st == "idle" and not lk and c == 0 end,
+  requoted = function(st, lk, _, c, _, last1) return st == "idle" and lk and c == 1 and last1 == "cancel" end,
+  results = function(st, lk, r, c) return st == "listed" and not lk and r and #r.bids == 2 and c == 0 end,
+  bought = function(st, lk, r, c)
+    return st == "listed" and not lk and r and #r.bids == 1 and r.bidding == nil and c == 0
+  end,
+}
 
 local reached = true
 for _, s in ipairs(STATES) do driveTo(s); reached = reached and stateNow() == s end
@@ -606,18 +653,32 @@ local ok, bad = ACC ~= nil, {}
 for _, s in ipairs(STATES) do
   for _, e in ipairs(EVENTS) do
     driveTo(s)
-    local n0 = #calls
+    local n0, before, lock0 = #calls, dump(request()), locked()
     fire(e, unpack(ARGS[e] or {}))
     local to = ACC and ACC[s] and ACC[s][e]
-    local want = to and RESULT[to] or s
-    if stateNow() ~= want or #calls ~= n0 then
-      ok = false
-      bad[#bad + 1] = s .. " + " .. e .. " -> " .. stateNow()
+    local good
+    if to then
+      good = EFFECT[to] and EFFECT[to](stateNow(), locked(), request(), #calls - n0, s, last())
+    else   -- dropped: the request, the lock and the calls as they were; a stray price locks
+      local lockWant = lock0 or e == "COMMODITY_PRICE_UPDATED"
+      good = stateNow() == s and dump(request()) == before and locked() == lockWant and #calls == n0
     end
+    if not good then ok = false; bad[#bad + 1] = s .. " + " .. e .. " -> " .. stateNow() end
   end
 end
-check("every state x every fixture event follows the table: a listed pair as listed, any other dropped, no change, no call", ok)
+check("every state x every fixture event: a listed pair does its step, any other leaves the request and the lock as they were", ok)
 if not ok then out("  " .. table.concat(bad, "; ")) end
+
+local house = true
+for _, s in ipairs(STATES) do
+  driveTo(s)
+  local n0, before, lock0 = #calls, dump(request()), locked()
+  fire("AUCTION_HOUSE_SHOW")
+  house = house and stateNow() == s and dump(request()) == before and locked() == lock0 and #calls == n0
+  fire("AUCTION_HOUSE_CLOSED")
+  house = house and stateNow() == "idle" and locked() == false and #calls == n0
+end
+check("from every state: the house's open changes nothing; its close clears the request and the lock", house)
 
 driveTo("started")
 fire("COMMODITY_PURCHASE_FAILED")
@@ -626,22 +687,27 @@ check("a failure before the price does not end the start: it still waits for its
   #calls == 1 and said("waiting"))
 
 local function keys(t) local k = {} for x in pairs(t or {}) do k[#k + 1] = x end table.sort(k) return table.concat(k, ",") end
-check("table: a start leaves `started` only on its price or `unavailable` (else the lock)",
+check("table: a start leaves `started` only on its price or `unavailable` (else the time-out)",
   ACC ~= nil and keys(ACC.started) == "COMMODITY_PRICE_UNAVAILABLE,COMMODITY_PRICE_UPDATED")
+local oneprice = ACC ~= nil
+for s, row in pairs(ACC or {}) do
+  if s ~= "started" and row.COMMODITY_PRICE_UPDATED then oneprice = oneprice and row.COMMODITY_PRICE_UPDATED == "requoted" end
+end
+check("table: a request takes one price; any later price is a changed quote", oneprice)
 local named, fixtureOnly = ACC ~= nil, ACC ~= nil
 for s, row in pairs(ACC or {}) do
   for e, to in pairs(row) do
-    named = named and RESULT[to] ~= nil
+    named = named and EFFECT[to] ~= nil
     fixtureOnly = fixtureOnly and API.events[e] ~= nil and e ~= "AUCTION_HOUSE_CLOSED" and e ~= "AUCTION_HOUSE_SHOW"
   end
-  fixtureOnly = fixtureOnly and (s == "idle" or s == "started" or s == "priced" or s == "confirming"
-    or s == "searching" or s == "listed" or s == "bidding")
+  fixtureOnly = fixtureOnly and (s == "idle" or COMMODITY[s] or s == "searching" or s == "listed" or s == "bidding")
 end
 check("table: every entry is a fixture event in a known state, with a named step", named and fixtureOnly)
-check("table: idle takes no auction event", ACC ~= nil and next(ACC.idle or {}) == nil)
+check("table: idle and listed take no auction event", ACC ~= nil and next(ACC.idle or {}) == nil
+  and next(ACC.listed or {}) == nil)
 
 -- A press in every state, plain, banned, with a poor purse and after 11 s: a cancel only from
--- `priced`; no spend while banned or poor; no answer to a start or a confirm locks commodities.
+-- `priced`; no spend while banned or poor; commodities lock on any cancel or time-out.
 local SPEND = { start = true, confirm = true, bid = true, search = true }
 local pressOk, pressBad = true, {}
 for _, s in ipairs(STATES) do
@@ -659,28 +725,21 @@ for _, s in ipairs(STATES) do
         pressBad[#pressBad + 1] = s .. "/" .. mode .. ": " .. calls[i]
       end
     end
-    local wantLock = mode == "late" and (s == "started" or s == "confirming")
-    if lockedNow() ~= wantLock then pressOk = false; pressBad[#pressBad + 1] = s .. "/" .. mode .. ": lock" end
+    local wantLock = (mode == "late" and COMMODITY[s] == true) or (s == "priced" and mode ~= "plain")
+    if locked() ~= wantLock then pressOk = false; pressBad[#pressBad + 1] = s .. "/" .. mode .. ": lock" end
   end
 end
-check("every state x every press: a cancel only from `priced`, no spend banned or poor, the lock only on a start or confirm with no answer", pressOk)
+check("every state x every press: a cancel only from `priced`, no spend banned or poor, a lock on every commodity cancel or time-out", pressOk)
 if not pressOk then out("  " .. table.concat(pressBad, "; ")) end
 
 driveTo("confirming", { [9] = "1,100,1" })   -- 5 (990), 1 (570), gear 9 (400)
 advance(11)
 press()
 press()
-check("a confirm with no answer: commodities locked, gear goes on", lockedNow() == true and last() == "search 9 true"
+check("a confirm with no answer: commodities locked, gear goes on", locked() == true and last() == "search 9 true"
   and said("1 skipped: commodities are locked"))
 fire("AUCTION_HOUSE_CLOSED")
-check("AUCTION_HOUSE_CLOSED clears the lock", lockedNow() == false)
-local cleared = true
-for _, s in ipairs(STATES) do
-  driveTo(s)
-  fire("AUCTION_HOUSE_CLOSED")
-  cleared = cleared and stateNow() == "idle"
-end
-check("AUCTION_HOUSE_CLOSED clears the request in every state", cleared)
+check("AUCTION_HOUSE_CLOSED clears the lock", locked() == false)
 
 -- The spec's event table is this table, printed (docs/specs/414.md, section 4.1).
 local spec, rows = io.open("docs/specs/414.md"):read("*a"), {}
