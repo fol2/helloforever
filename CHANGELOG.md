@@ -12,8 +12,9 @@ the purse pays (3000 copper kept). Its key binding, `HELLOTRADE_BUY` (F7 when fr
 - trade goods: start the purchase, then confirm it only at a price that keeps the gain, else cancel it;
 - gear: search the item, then buy out one listing under the NPC price a press.
 
-One request is in flight at a time, with explicit states; an event counts only in the state that expects it, and
-after a cancel or a failure the next start waits for 3 s with no auction event.
+One request is in flight at a time, with explicit states, and an event counts only in the state that expects it.
+A price is tied to its start by construction: one start at most is outstanding, and a cancel goes only after
+its answer; a start or a confirm with no answer locks commodities until the house closes.
 
 An item on a ban list in its saved settings is never bought (5530, Blinding Powder, to start: the vendor no
 longer pays the sell price the client reports). Its tests hold the mock to the client's own API documentation

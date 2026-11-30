@@ -8,7 +8,7 @@
 --    listing): search the item, then buy out one listing under the NPC price a press.
 -- 3. Every step is printed and kept in HelloTradeDB.log (500 lines at most).
 -- HelloTrade presses no key: it acts only when its binding is pressed (docs/code-standards.md, rule 3).
-local TICK, FRESH, WAIT, QUIET, KEY, LOG_MAX = 2, 300, 10, 3, "F7", 500
+local TICK, FRESH, WAIT, KEY, LOG_MAX = 2, 300, 10, "F7", 500
 
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
 BINDING_NAME_HELLOTRADE_BUY = "Buy step (start, confirm or buy out)"
@@ -107,15 +107,16 @@ end
 --   commodity: started -> priced -> confirming;  gear: searching -> listed -> bidding -> listed ...
 -- Each ends done, failed or cancelled. The client's events name no request, so an event is taken
 -- only in the state that expects it and within WAIT s of entering that state; any other is dropped.
--- After a failure or a cancel, no start until QUIET s pass with no auction event (a late answer
--- to the old request cannot reach the next one).
-local req, hold
+-- A price is tied to its request by construction: at most one StartCommoditiesPurchase is ever
+-- outstanding (until its price or "unavailable" arrives), and a cancel is sent only after that
+-- answer, so no late price of a cancelled request can exist. A start or a confirm with no answer
+-- in WAIT s locks the commodity path until the house closes (gear goes on).
+local req, locked
 
 local function enter(r, state) r.state, r.t = state, GetTime() end
 
 local function finish(how, fmt, ...)
-    log(fmt, ...)
-    if how ~= "done" then hold = GetTime() end
+    log("%s: " .. fmt, how, ...)
     req = nil
 end
 
@@ -146,8 +147,10 @@ function HelloTrade_Press()
     local s, api, r = db().settings, C_AuctionHouse, req
     if r then
         local state = r.state
-        if s.ban[r.id] and (state == "started" or state == "priced") then
+        if s.ban[r.id] and state == "priced" then
             cancel("cancel %d: %d is banned", r.id, r.id)
+        elseif state == "priced" and GetTime() - r.t >= WAIT then
+            cancel("cancel %d: its price is over %d s old", r.id, WAIT)
         elseif s.ban[r.id] and (state == "searching" or state == "listed") then
             finish("cancelled", "%d is banned: no buyout", r.id)
         elseif state == "priced" then
@@ -171,16 +174,15 @@ function HelloTrade_Press()
                 if #r.bids == 0 then finish("done", "%d: no listing left", r.id) end
             end
         elseif GetTime() - r.t < WAIT then
-            log("waiting for the game's answer on %d (%s)", r.id, state)
-        elseif state == "started" then
-            cancel("no answer for %d in %d s: cancelled", r.id, WAIT)
+            log("waiting for the game's answer on %d (%s%s)", r.id, state, s.ban[r.id] and ", banned" or "")
+        elseif state == "started" or state == "confirming" then
+            locked = true   -- its answer may still come: no other start may meet it
+            finish("failed", "no answer for %d in %d s (%s): commodities locked until the house closes", r.id, WAIT, state)
         else
             finish("failed", "no answer for %d in %d s (%s): cleared", r.id, WAIT, state)
         end
         return
     end
-    if hold and GetTime() - hold < QUIET then return log("quiet after a cancel or a failure") end
-    hold = nil
     if #candidates > 0 and GetServerTime() - scanAt > FRESH then
         candidates = {}
         return log("the scan of %d is over %d s old: candidates dropped", scanAt, FRESH)
@@ -189,6 +191,8 @@ function HelloTrade_Press()
         local c = table.remove(candidates, 1)
         if s.ban[c.id] then
             log("%d is banned: skipped", c.id)
+        elseif locked and not c.gear then
+            log("%d skipped: commodities are locked", c.id)
         elseif c.cost > GetMoney() - s.keep then
             log("skip %d: cost %d, the purse keeps %d", c.id, c.cost, s.keep)
         else
@@ -211,6 +215,7 @@ local function takeResults(r, key)
     end
     if #bids == 0 then return finish("done", "%d: no listing under %d", r.id, r.vendor) end
     if gain < db().settings.gate then return finish("done", "%d: gain %d under the gate", r.id, gain) end
+    table.sort(bids, function(a, b) return a.buyout < b.buyout end)  -- the cheapest first, whatever the order of the rows
     r.bids = bids
     enter(r, "listed")
     log("%d: %d listings under %d, gain %d", r.id, #bids, r.vendor, gain)
@@ -228,7 +233,6 @@ local EXPECT = {
 }
 
 local function onAuction(e, a1, a2)
-    if hold then hold = GetTime() end  -- an answer while held: the quiet starts again
     local r = req
     if not (r and EXPECT[e][r.state] and GetTime() - r.t < WAIT) then
         return log("dropped %s (%s)", e, r and r.state or "idle")
@@ -270,8 +274,7 @@ f:SetScript("OnEvent", function(_, e, a1, a2)
         ticker = C_Timer.NewTicker(TICK, poll)
         poll()
     elseif e == "AUCTION_HOUSE_CLOSED" then
-        if req then hold = GetTime() end
-        open, candidates, req = false, {}, nil
+        open, candidates, req, locked = false, {}, nil, nil
         if ticker then ticker:Cancel(); ticker = nil end
     else
         onAuction(e, a1, a2)
