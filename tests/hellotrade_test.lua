@@ -198,7 +198,7 @@ HelloTradeDB = nil
 local chunk = loadfile("./HelloTrade/HelloTrade.lua")
 check("HelloTrade/HelloTrade.lua loads", chunk ~= nil)
 if chunk then chunk("HelloTrade", {}) end
-local f = frames[1] or { scripts = { OnEvent = function() end } }
+local f = frames[1] or { scripts = { OnEvent = function() end }, events = {} }
 local function fire(event, ...)   -- the client delivers a documented event to a frame that registered it
   local payload = eventPayload(event)
   if not payload then error("fixture: the client documents no event " .. event, 0) end
@@ -236,6 +236,13 @@ local need = { "PLAYER_LOGIN", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "CO
 local all = true
 for _, e in ipairs(need) do all = all and f.events[e] == true end
 check("HelloTrade registers each event it handles; only those reach it", all)
+do
+  local got, real, was = false, f.scripts.OnEvent, f.events.AUCTION_HOUSE_SHOW
+  f.scripts.OnEvent, f.events.AUCTION_HOUSE_SHOW = function() got = true end, nil
+  fire("AUCTION_HOUSE_SHOW")
+  f.scripts.OnEvent, f.events.AUCTION_HOUSE_SHOW = real, was
+  check("the double delivers no event to a frame that did not register it", not got)
+end
 local press = function() if HelloTrade_Press then HelloTrade_Press() end end
 local function last() return calls[#calls] end
 
