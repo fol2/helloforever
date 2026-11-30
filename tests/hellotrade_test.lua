@@ -58,23 +58,31 @@ local function said(pat)
 end
 
 -- Items: id -> NPC sell price (nil: the client has no price yet). 9 is gear (a single listing).
+-- Only C_Item.GetItemInfo: the client has no GetItemInfo global.
 local vendor = { [1] = 100, [2] = 50, [3] = nil, [4] = 1000, [5] = 100, [6] = 100, [9] = 500 }
-function GetItemInfo(id)
+C_Item = {}
+function C_Item.GetItemInfo(id)
   if vendor[id] == nil and id ~= 3 then return nil end
   return "Item" .. id, nil, 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 0, vendor[id]
 end
 local money = 100000
 function GetMoney() return money end
-Enum = { ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 } }
 local calls = {}
 local found = {}
+local uncached = {}
+local function key(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end
 C_AuctionHouse = {
-  GetItemCommodityStatus = function(id) return id == 9 and 1 or 2 end,
+  -- the client takes an item key here, not an id; nil while the key is not cached
+  GetItemKeyInfo = function(k)
+    assert(type(k) == "table" and type(k.itemID) == "number", "GetItemKeyInfo takes an item key")
+    if uncached[k.itemID] then return nil end
+    return { itemID = k.itemID, isCommodity = k.itemID ~= 9 }
+  end,
   StartCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "start " .. id .. " " .. qty end,
   ConfirmCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "confirm " .. id .. " " .. qty end,
   CancelCommoditiesPurchase = function() calls[#calls + 1] = "cancel" end,
   -- gear: a search by item key, its results, a buyout by auction id
-  MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end,
+  MakeItemKey = function(id) assert(type(id) == "number"); return key(id) end,
   SendSearchQuery = function(key, sorts, separate)
     calls[#calls + 1] = "search " .. key.itemID .. " " .. tostring(type(sorts) == "table" and separate)
   end,
@@ -112,16 +120,18 @@ scan(server - 1000, { [1] = "5,10,5" })   -- a scan from the saved data, too old
 local before = dump(HelloForeverDB)
 
 HelloTradeDB = nil
-assert(loadfile("./HelloTrade/HelloTrade.lua"))("HelloTrade", {})
-local f = frames[1]
+local chunk = loadfile("./HelloTrade/HelloTrade.lua")
+check("HelloTrade/HelloTrade.lua loads", chunk ~= nil)
+if chunk then chunk("HelloTrade", {}) end
+local f = frames[1] or { scripts = { OnEvent = function() end } }
 local function fire(event, ...) f.scripts.OnEvent(f, event, ...) end
-local press = function() HelloTrade_Press() end
+local press = function() if HelloTrade_Press then HelloTrade_Press() end end
 local function last() return calls[#calls] end
 
 -- 1. The binding: F7 is free, so HelloTrade takes it.
 fire("PLAYER_LOGIN")
 check("F7 bound to HELLOTRADE_BUY when free", bindings.F7 == "HELLOTRADE_BUY" and saved == 1)
-check("the settings get their defaults", HelloTradeDB.settings.gate == 200 and HelloTradeDB.settings.keep == 3000)
+check("the settings get their defaults", HelloTradeDB ~= nil and HelloTradeDB.settings.gate == 200 and HelloTradeDB.settings.keep == 3000)
 
 -- 2. A press with the house closed does nothing.
 lines = {}
@@ -129,10 +139,11 @@ press()
 check("a press with the house closed calls and logs nothing", #calls == 0 and #lines == 0)
 
 -- 3. The house opens with an old scan: no candidate.
+lines = {}
 fire("AUCTION_HOUSE_SHOW")
 advance(2)
 press()
-check("a scan older than 300 s is not used", #calls == 0)
+check("a scan older than 300 s is not read", #calls == 0 and not said("candidates %(gate"))
 check("old scan: HelloForeverDB unchanged", dump(HelloForeverDB) == before)
 
 -- 4. A scan in progress (not done): not used.
@@ -244,11 +255,12 @@ fire("COMMODITY_PRICE_UNAVAILABLE")
 press()
 check("after an unavailable price nothing is pending and no candidate is left", #calls == 11)
 
+local n0
 -- 13a. Gear (a single listing): a search, then one buyout a press for each listing under the NPC price.
 --  9: 500 NPC; the scan has 2x100 and 1x450: gain 850, a candidate.
 scan(server, { [9] = "3,100,2;450:1" })
 advance(2)
-local n0 = #calls
+n0 = #calls
 press()
 check("gear: press 1 searches the item, sorted, own auctions apart", last() == "search 9 true")
 press()
@@ -260,10 +272,10 @@ found = {
   { auctionID = 14, buyoutAmount = 600, quantity = 1 },
   { auctionID = 15, bidAmount = 10, quantity = 1 },
 }
-fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4 })
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(4))
 press()
 check("gear: another item's results are not taken", #calls == n0 + 1)
-fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9 })
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 check("gear: the listings under the NPC price are logged (gain 420)", said("9: 2 listings under 500, gain 420"))
 press()
 check("gear: the cheapest listing is bought out", last() == "bid 11 100")
@@ -282,7 +294,7 @@ scan(server, { [9] = "1,100,1" })
 advance(2)
 press()
 found = { { auctionID = 21, buyoutAmount = 450, quantity = 1 } }
-fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9 })
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 press()
 check("gear: a search whose gain is under the gate buys nothing", last() == "search 9 true"
   and said("gain 50 under the gate"))
@@ -292,7 +304,7 @@ scan(server, { [9] = "2,100,2" })
 advance(2)
 press()
 found = { { auctionID = 31, buyoutAmount = 100, quantity = 1 }, { auctionID = 32, buyoutAmount = 150, quantity = 1 } }
-fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9 })
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 money = 3120   -- 120 over the 3000 kept
 press()
 check("gear: a listing the purse pays is bought out", last() == "bid 31 100")
@@ -301,27 +313,91 @@ press()
 check("gear: a listing over the purse is skipped", last() == "bid 31 100" and said("skip auction 32"))
 money = 100000
 
+-- Another variant's results and another auction's completion are not taken.
+scan(server, { [9] = "2,100,2" })
+advance(2)
+n0 = #calls
+press()
+found = { { auctionID = 41, buyoutAmount = 100, quantity = 1 }, { auctionID = 42, buyoutAmount = 100, quantity = 1 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9, itemLevel = 5, itemSuffix = 0, battlePetSpeciesID = 0 })
+press()
+check("gear: another variant's results are not taken", #calls == n0 + 1)
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+press()
+check("gear: the item key's results are taken", last() == "bid 41 100")
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 999)
+press()
+check("gear: another auction's completion does not end the wait", #calls == n0 + 2)
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 41)
+press()
+check("gear: this auction's completion does", last() == "bid 42 100")
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 42)
+
+-- An empty search, even with a gate of 0, ends the item.
+if HelloTradeDB then HelloTradeDB.settings.gate = 0 end
+scan(server, { [9] = "1,100,1" })
+advance(2)
+press()
+found = {}
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+lines = {}
+local ok = pcall(press)
+check("gear: an empty search ends the item", ok and last() == "search 9 true" and said("no candidate"))
+if HelloTradeDB then HelloTradeDB.settings.gate = 200 end
+
+-- A price that comes after the 10 s limit is not confirmed.
+scan(server, { [5] = "10,1,10" })
+advance(2)
+press()
+advance(11)
+fire("COMMODITY_PRICE_UPDATED", 1, 10)
+lines = {}
+press()
+check("a price after 10 s: the start is cancelled, not confirmed", last() == "cancel" and said("no answer"))
+
+-- A quote that expired is not confirmed.
+local quoteLeft = 5
+C_AuctionHouse.GetQuoteDurationRemaining = function() return quoteLeft end
+scan(server, { [5] = "10,1,10" })
+advance(2)
+press()
+fire("COMMODITY_PRICE_UPDATED", 1, 10)
+quoteLeft = 0
+press()
+check("an expired quote is cancelled", last() == "cancel" and said("the quote expired"))
+C_AuctionHouse.GetQuoteDurationRemaining = nil
+
+-- Candidates expire with their scan.
+scan(server, { [5] = "10,1,10" })
+advance(2)
+advance(300)
+n0 = #calls
+press()
+check("candidates of a scan over 300 s old are dropped", #calls == n0 and said("candidates dropped"))
+
 -- 14. No write to HelloForeverDB, the whole run.
-local same = #scans == 11
+local same = #scans == 16
 for _, s in ipairs(scans) do same = same and dump(s.db) == s.before end
 check("HelloForeverDB unchanged, every scan", same)
 
 -- 15. The log is kept and capped.
-check("the log is kept", #HelloTradeDB.log > 10)
+check("the log is kept", HelloTradeDB ~= nil and #HelloTradeDB.log > 10)
 for _ = 1, 600 do press() end
-check("the log keeps 500 lines at most", #HelloTradeDB.log == 500)
+check("the log keeps 500 lines at most", HelloTradeDB ~= nil and #HelloTradeDB.log == 500)
 
 -- 16. F7 taken by another action: kept.
 bindings.F7 = "TOGGLEBACKPACK"
 fire("PLAYER_LOGIN")
 check("F7 taken: left as it is", bindings.F7 == "TOGGLEBACKPACK" and saved == 1)
 
--- 17. A missing commodity-status API keeps the item.
-C_AuctionHouse.GetItemCommodityStatus = nil
+-- 17. An item whose key the client has not cached is skipped.
+uncached[9] = true
 scan(server, { [9] = "1,1,1" })
+lines = {}
 advance(2)
+local n1 = #calls
 press()
-check("no commodity-status API: the item is kept", last() == "start 9 1")
+check("an uncached item key: the item is skipped", #calls == n1 and said("0 candidates"))
 
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

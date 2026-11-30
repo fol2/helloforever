@@ -13,7 +13,7 @@ local TICK, FRESH, WAIT, KEY, LOG_MAX = 2, 300, 10, "F7", 500
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
 BINDING_NAME_HELLOTRADE_BUY = "Buy step (start, confirm or buy out)"
 
-local open, ticker, lastAt = false, nil, nil
+local open, ticker, lastAt, scanAt = false, nil, nil, nil
 local candidates, pending = {}, nil
 
 -- HelloTradeDB with its defaults; read after the saved data has loaded.
@@ -35,16 +35,29 @@ local function log(fmt, ...)
     while #l > LOG_MAX do table.remove(l, 1) end
 end
 
+-- C_Item.GetItemInfo on this client; the old global where it is missing.
+local function itemInfo(id)
+    local f = C_Item and C_Item.GetItemInfo or GetItemInfo
+    if type(f) == "function" then return f(id) end
+end
+
 local function vendorPrice(id)
-    local p = select(11, GetItemInfo(id))
+    local p = select(11, itemInfo(id))
     return type(p) == "number" and p or nil
 end
 
--- A single-listing item (gear) is bought by auction, not as a commodity. A commodity when the
--- client cannot say.
-local function singleListing(id)
-    local f, E = C_AuctionHouse.GetItemCommodityStatus, Enum and Enum.ItemCommodityStatus
-    return type(f) == "function" and type(E) == "table" and f(id) == E.Item
+-- true for a commodity, false for gear (a single listing, bought by auction), nil when the client
+-- cannot say yet (the item key not cached): such an item is skipped.
+local function isCommodity(id)
+    local api = C_AuctionHouse
+    if type(api.MakeItemKey) ~= "function" or type(api.GetItemKeyInfo) ~= "function" then return nil end
+    local info = api.GetItemKeyInfo(api.MakeItemKey(id))
+    if type(info) == "table" and type(info.isCommodity) == "boolean" then return info.isCommodity end
+end
+
+local function sameKey(a, b)
+    return type(a) == "table" and a.itemID == b.itemID and a.itemLevel == b.itemLevel
+        and a.itemSuffix == b.itemSuffix and a.battlePetSpeciesID == b.battlePetSpeciesID
 end
 
 -- "units,p1,k1;p2:k2;..." (docs/SCHEMA.md, "Auction-house depth") -> { { p, k }, ... }
@@ -67,8 +80,10 @@ local function compute(items)
                 if l[1] < v then qty, cost = qty + l[2], cost + l[1] * l[2] end
             end
             local gain = qty * v - cost
-            if qty > 0 and gain >= s.gate and cost <= money - s.keep then
-                list[#list + 1] = { id = id, qty = qty, cost = cost, gain = gain, vendor = v, gear = singleListing(id) }
+            local commodity
+            if qty > 0 and gain >= s.gate and cost <= money - s.keep then commodity = isCommodity(id) end
+            if commodity ~= nil then
+                list[#list + 1] = { id = id, qty = qty, cost = cost, gain = gain, vendor = v, gear = not commodity }
             end
         end
     end
@@ -80,13 +95,13 @@ local function poll()
     local a = type(HelloForeverDB) == "table" and HelloForeverDB.auction
     if type(a) ~= "table" or a.done ~= true or type(a.at) ~= "number" or type(a.items) ~= "table"
         or a.at == lastAt or GetServerTime() - a.at > FRESH then return end
-    lastAt = a.at
+    lastAt, scanAt = a.at, a.at
     candidates = compute(a.items)
     local s = db().settings
     log("scan of %d: %d candidates (gate %d, keep %d)", a.at, #candidates, s.gate, s.keep)
     for i = 1, math.min(#candidates, 5) do
         local c = candidates[i]
-        log("  %d %s x%d cost %d gain %d%s", c.id, GetItemInfo(c.id) or "?", c.qty, c.cost, c.gain,
+        log("  %d %s x%d cost %d gain %d%s", c.id, itemInfo(c.id) or "?", c.qty, c.cost, c.gain,
             c.gear and " (gear)" or "")
     end
 end
@@ -102,7 +117,7 @@ local function takeResults(p, key)
             gain = gain + p.vendor - b
         end
     end
-    if gain < db().settings.gate then
+    if #bids == 0 or gain < db().settings.gate then
         pending = nil
         log("%d: gain %d under the gate", p.id, gain)
         return
@@ -116,14 +131,16 @@ function HelloTrade_Press()
     if not open then return end
     local s, api, p = db().settings, C_AuctionHouse, pending
     if p and p.priced then
-        if p.total <= p.qty * p.vendor - s.gate and p.total <= GetMoney() - s.keep then
+        local quote = api.GetQuoteDurationRemaining
+        local live = type(quote) ~= "function" or (tonumber(quote()) or 0) > 0
+        if live and p.total <= p.qty * p.vendor - s.gate and p.total <= GetMoney() - s.keep then
             p.priced, p.confirmed, p.since = false, true, GetTime()
             api.ConfirmCommoditiesPurchase(p.id, p.qty)
             log("confirm %d x%d for %d (gain %d)", p.id, p.qty, p.total, p.qty * p.vendor - p.total)
         else
             pending = nil
             api.CancelCommoditiesPurchase()
-            log("cancel %d: price now %d for %d", p.id, p.total, p.qty)
+            log("cancel %d: price %d for %d%s", p.id, p.total, p.qty, live and "" or ", the quote expired")
         end
     elseif p and p.bids and not p.bidding then
         local b = table.remove(p.bids, 1)
@@ -141,13 +158,17 @@ function HelloTrade_Press()
         log("no answer for %d in %d s: cleared", p.id, WAIT)
     elseif p then
         log("waiting for the game's answer on %d", p.id)
+    elseif #candidates > 0 and GetServerTime() - scanAt > FRESH then
+        candidates = {}
+        log("the scan of %d is over %d s old: candidates dropped", scanAt, FRESH)
     else
         while #candidates > 0 do
             local c = table.remove(candidates, 1)
             if c.cost <= GetMoney() - s.keep then
                 pending = { id = c.id, qty = c.qty, vendor = c.vendor, gear = c.gear, since = GetTime() }
                 if c.gear then
-                    api.SendSearchQuery(api.MakeItemKey(c.id), { { sortOrder = 0, reverseSort = false } }, true)
+                    pending.key = api.MakeItemKey(c.id)
+                    api.SendSearchQuery(pending.key, { { sortOrder = 0, reverseSort = false } }, true)
                     log("search %d (gear, listed %d)", c.id, c.cost)
                 else
                     api.StartCommoditiesPurchase(c.id, c.qty)
@@ -193,15 +214,15 @@ f:SetScript("OnEvent", function(_, e, a1, a2)
     elseif not p then
         return
     elseif p.gear then
-        if e == "ITEM_SEARCH_RESULTS_UPDATED" and not p.bids and type(a1) == "table" and a1.itemID == p.id then
+        if e == "ITEM_SEARCH_RESULTS_UPDATED" and not p.bids and sameKey(a1, p.key) then
             takeResults(p, a1)
-        elseif e == "AUCTION_HOUSE_PURCHASE_COMPLETED" and p.bidding then
+        elseif e == "AUCTION_HOUSE_PURCHASE_COMPLETED" and p.bidding and a1 == p.bidding then
             bidDone(p, "bought")
         elseif e == "AUCTION_HOUSE_SHOW_ERROR" and p.bidding then
             bidDone(p, "error " .. tostring(a1) .. " on")
         end
     elseif e == "COMMODITY_PRICE_UPDATED" then
-        if not p.confirmed and type(a2) == "number" then
+        if not p.confirmed and type(a2) == "number" and GetTime() - p.since < WAIT then
             p.priced, p.total = true, a2
             log("priced %d: unit %s total %d", p.id, tostring(a1), a2)
         end
