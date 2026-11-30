@@ -1604,22 +1604,26 @@ Record each answer with the date: a value, `<secret>`, `nil`, `absent` or `refus
 
 - [ ] Out of combat (`login` or `target` run with a hostile plate), the `range` line: its count, and for
       one plate the five `CheckInteractDistance` answers.
-- [ ] In combat (`combat` run), the same `CheckInteractDistance` answers.
+- [x] In combat (`combat` run), the same `CheckInteractDistance` answers. Seen 30 Nov 2026 (the `combat` run, one hostile plate): 1 true, 2 false, 3 false, 4 true, 5 false.
 - [ ] Out of combat, each spell's `C_Spell.GetSpellInfo` range and its `C_Spell.IsSpellInRange` and
       `IsSpellInRange` answers (Auto Shot 75, Arcane Shot 3044, Serpent Sting 1978, Wing Clip 2974,
       Scatter Shot 19503).
-- [ ] In combat, the same spell answers.
+- [x] In combat, the same spell answers. Seen 30 Nov 2026: Auto Shot 75, Arcane Shot 3044 and Serpent Sting 1978 range 8-35, `C_Spell.IsSpellInRange` true; Wing Clip 2974 range 0-0, false; Scatter Shot 19503 range 0-15, nil. `IsSpellInRange` absent for all.
 - [ ] Out of combat, each item's `C_Item.IsItemInRange` and `IsItemInRange` answers (8149 5 yd,
       17626 10 yd, 10645 20 yd, 835 30 yd, 18904 35 yd, 8348 40 yd).
-- [ ] In combat, the same item answers.
+- [x] In combat, the same item answers. Seen 30 Nov 2026: `C_Item.IsItemInRange` nil for 8149, 17626, 10645, 835 and 8348, true for 18904 (35 yd). `IsItemInRange` absent for all.
 - [ ] Out of combat, the `plate` part: `GetNamePlateForUnit`, the frame's `GetCenter` and
       `GetEffectiveScale`.
-- [ ] In combat, the same `plate` part.
-- [ ] Out of combat, the `camera` line: `UIParent`'s width, height and scale, `GetCameraZoom`, the four
+- [x] In combat, the same `plate` part. Seen 30 Nov 2026: `GetNamePlateForUnit` a frame; `GetCenter` refused ("Can't measure restricted regions"); `GetEffectiveScale` 0.768. So no screen position of a plate in combat; out of combat not seen yet.
+- [x] Out of combat, the `camera` line: `UIParent`'s width, height and scale, `GetCameraZoom`, the four
       cvars (in order: `cameraDistanceMaxZoomFactor`, `cameraPitchMoveSpeed`, `test_cameraDynamicPitch`,
-      `cameraPivot`) and `GetPlayerFacing`.
-- [ ] In combat, the same `camera` answers.
-- [ ] The `range` and `camera` lines' times (`[<ms> ms]`) in the `combat` run.
+      `cameraPivot`) and `GetPlayerFacing`. Seen 30 Nov 2026 in the `login` and `target` runs (no hostile
+      plate is needed for it): `UIParent` 2133.33 x 1200, scale 0.64; `GetCameraZoom` 11.0 and 8.55; the
+      cvars 1.0, 90.0, 0.0, 1 every time; `GetPlayerFacing` 0 to 3.80. Times 0.05 to 1.66 ms.
+- [x] In combat, the same `camera` answers. Seen 30 Nov 2026: `UIParent` 2133.33 x 1200, scale 0.64; `GetCameraZoom` 11.0; the cvars 1.0, 90.0, 0.0, 1; `GetPlayerFacing` 1.746.
+- [x] The `range` and `camera` lines' times (`[<ms> ms]`) in the `combat` run. Seen 30 Nov 2026: range 6.57 ms (one plate), camera 0.75 ms.
+
+Read on 30 Nov 2026 from the mini's saved data after the owner's play (written at 02:30). The probe keeps its last eight runs: one `combat` run with one hostile plate, three `login` and three `target` runs with none in sight, and one `MERCHANT_SHOW` run, so the out-of-combat range, spell, item and plate answers are still to see (a `login` or `target` run with a hostile plate in sight). What it means for `--plates` v2 (#376): range bands per hostile plate are possible in combat from `CheckInteractDistance`, `C_Spell.IsSpellInRange` and `C_Item.IsItemInRange` (the old globals are absent); a plate's screen position is refused in combat (`GetCenter`), and out of combat it is not seen yet. Agreed with the simulator session the same day (#401): build the bands from the checks that answered, emit them out of combat too with `null` where a check gives nil, and mark each plate in combat or not; the next out-of-combat run confirms or refutes them. The screen position stays a box to see.
 
 ## 32. The auction house frame open, state flag 32768 (HelloLink 0.21.0.1, #387): the game check
 

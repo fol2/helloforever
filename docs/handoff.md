@@ -96,12 +96,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 ## Open items
 
 - **HelloLink 2.8.0 game check**: the whole checklist of `plan/05`, section 30 (among others, `replay --pulls` with `gclash = false` when `g` tells two of one kind apart, and whether `GetTime()` matches the Mac's uptime clock).
-- **The range probe** (#376): the whole checklist of `plan/05`, section 31, with answers both out of combat and in combat with a hostile nameplate. After a `/reload` and a fight:
-  1. Read the probe's `range` and `camera` lines.
-  2. Record them.
-  3. Send them to the simulator session (JevCompanion-Sim).
-
-  They decide `--plates` v2: range bands, screen position, camera.
+- **The range probe** (#376): the in-combat answers and the camera are in `plan/05`, section 31 (30 Nov 2026; sent to the simulator session). Still to see: the out-of-combat range, spell, item and plate answers, from a `login` or `target` run with a hostile nameplate in sight. A plate's screen position was refused in combat (`GetCenter`); out of combat it is not seen yet. `--plates` v2 is agreed with the simulator session as range bands (#401): built from the checks that answered, emitted out of combat too with `null` where a check gives nil, each plate marked in combat or not. It comes after #395 and #398 (the owner's order of 30 Nov 2026).
 - **#377**: done. Frames of the game's window on demand, installed on 29 Nov 2026 (reader `7adf482`); in the game 60 s at 3 fps gave 174 frames; the strip's `state` events were 514 in the minute before and 513 during. Walker has the routes (`docs/STRIP.md`, section 10). The accepted limits are #385.
 - **The simulator's plates corpus**: on the MacBook Pro. Refresh it by replaying every record into an empty folder and replacing the copy, because appending duplicates lines.
 - **Dropped**: a live stream from the combat log. The client wrote the log only every ~300 s (the lead's measurement of 29 Nov 2026, 04:26 to 05:31, not recorded elsewhere in this repository).
@@ -117,8 +112,8 @@ The strip and reader API is owned jointly with the companion's app session (JevC
    - each reader's state, on the mini and with `ssh macbookpro '...'`: `curl -s -m 3 127.0.0.1:8787/state | grep -oE '"(condition|age)": [^,}]*'`. Both lines must be there: `condition` "live" and an `age` under about 1 s. They come after the whole state and the objects, so never cut the answer short; `state` alone can be an old one.
 2. At the companion's next app close: install the reader of main `7453d50` or later (#396), the MacBook Pro first, by the handshake; check `/state` and the stream's arguments; write the install record (`plan/README.md`, this file).
 3. At the next game close, in a window from the trading session: install the HelloLink 0.21.0.1 folder (mini and MacBook Pro), check 32768 in `/state` with the auction house open and closed, then write the record PR and tell the trading session.
-4. After the owner's next play: write the probe answers and the 2.8.0 checks into `plan/05`, sections 30 and 31, and tell the simulator session.
-5. If the probe gives ranges: agree `--plates` v2, then build it.
+4. After the owner's next play: read the probe again for an out-of-combat run with a hostile plate (`plan/05`, section 31), and the 2.8.0 checks (section 30); write them in and tell the simulator session.
+5. After #395 and #398: `--plates` v2 range bands (#401): a spec first, the line agreed with the simulator session, then build it test-first.
 6. #395, point 2, when a display read shows it again: the reader's replayed events and `record-chunks` on the record (`tools/diagnostics/README.md`, "An object's health"), compare the bad frame's bytes with a good one's.
 7. For reference: HelloLink is on the shared 0.x line (#387, 0.21.0.1). The next HelloLink-only release is 0.21.0.2; a HelloForever release moves both to 0.22.0.
 
