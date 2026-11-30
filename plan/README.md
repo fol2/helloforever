@@ -29,8 +29,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - The reader of main 4f77282 on the mini (it holds #396: after 60 s on a display the reader looks at the game's
-    window again), on 30 Nov 2026 by the handshake: `install-reader` at 03:21 (`VERSION` 4f77282da954; the earlier
+  - The reader of main 4f77282 on the mini (it holds #396: after 60 s on a display the reader tries the game's
+    window once, and stays there when it gives a row), on 30 Nov 2026 by the handshake: `install-reader` at 03:21 (`VERSION` 4f77282da954; the earlier
     one, 7adf482101bb, kept as `reader-previous-7`), and the app started it at 03:21:39 and again at 04:03:41 with
     the same command line. Seen: `hellolink 4f77282da954` in the reader's log; the game has not run there since
     (`waiting`, the game is not running), so its stream is not seen yet.
