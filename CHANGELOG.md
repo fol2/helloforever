@@ -12,7 +12,9 @@ the purse pays (3000 copper kept). Its key binding, `HELLOTRADE_BUY` (F7 when fr
 - trade goods: start the purchase, then confirm it only at a price that keeps the gain, else cancel it;
 - gear: search the item, then buy out one listing under the NPC price a press.
 
-Each step is printed and kept in `HelloTradeDB.log`. Not yet run in the game (`plan/06-hellotrade.md`).
+An item on a ban list in its saved settings is never bought (5530, Blinding Powder, to start: the vendor no
+longer pays the sell price the client reports). Its tests hold the mock to the client's own API documentation
+(`tests/fixtures/auction_api_16001.lua`, client 1.60.1.71139). Each step is printed and kept in `HelloTradeDB.log`. Not yet run in the game (`plan/06-hellotrade.md`).
 HelloForever and HelloLink do not change.
 
 ## The reader — 2026-11-30 (`--plates` format 2; object 24 in shape revision 3)

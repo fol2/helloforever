@@ -7,3 +7,6 @@ The mock client (`tests/hellotrade_test.lua`) checks HelloTrade's logic. These n
 - [ ] A commodity: press 1 starts, the chat shows `priced`, press 2 confirms and `bought` follows. Or the client refuses a call from a binding: write down the error.
 - [ ] Gear: press 1 searches, the chat shows the listings under the NPC price, each press buys out one. Note which event follows a buyout.
 - [ ] A gear item with several item levels: does the search by item id find them all?
+- [ ] Taint: does a call from HelloTrade's binding get through? `StartCommoditiesPurchase` and `PlaceBid` are `HasRestrictions` in the client's documentation, and the purchase, search and item-key calls take arguments `AllowedWhenUntainted`. Write down any "blocked" or "action forbidden" message, per call.
+- [ ] `/dump Enum.AuctionHouseSortOrder` (is `Price` there, and its value).
+- [ ] An item on the ban list (5530) under its old sell price is never listed by HelloTrade.

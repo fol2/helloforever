@@ -30,7 +30,7 @@ files["HelloLink/*.lua"] = {
 files["HelloTrade/*.lua"] = {
     globals = { "HelloTradeDB", "HelloTrade_Press", "BINDING_HEADER_HELLOTRADE", "BINDING_NAME_HELLOTRADE_BUY" },
     read_globals = {
-        "HelloForeverDB", "CreateFrame", "C_Timer", "C_AuctionHouse", "C_Item", "GetItemInfo", "GetMoney",
+        "HelloForeverDB", "CreateFrame", "C_Timer", "C_AuctionHouse", "C_Item", "Enum", "GetMoney",
         "GetServerTime", "GetTime", "GetBindingAction", "SetBinding", "SaveBindings", "GetCurrentBindingSet", "date",
     },
 }

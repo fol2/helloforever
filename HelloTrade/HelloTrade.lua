@@ -23,6 +23,9 @@ local function db()
     if type(d.settings) ~= "table" then d.settings = {} end
     if type(d.settings.gate) ~= "number" then d.settings.gate = 200 end  -- copper of gain, at least
     if type(d.settings.keep) ~= "number" then d.settings.keep = 3000 end -- copper the purse keeps
+    -- item ids never bought (owner, 30 Nov 2026): a vendor price the client still reports but the
+    -- vendor no longer pays (Blinding Powder, 5530)
+    if type(d.settings.ban) ~= "table" then d.settings.ban = { [5530] = true } end
     if type(d.log) ~= "table" then d.log = {} end
     return d
 end
@@ -35,14 +38,9 @@ local function log(fmt, ...)
     while #l > LOG_MAX do table.remove(l, 1) end
 end
 
--- C_Item.GetItemInfo on this client; the old global where it is missing.
-local function itemInfo(id)
-    local f = C_Item and C_Item.GetItemInfo or GetItemInfo
-    if type(f) == "function" then return f(id) end
-end
-
+-- The client's calls are those of its own documentation (tests/fixtures/auction_api_16001.lua).
 local function vendorPrice(id)
-    local p = select(11, itemInfo(id))
+    local p = select(11, C_Item.GetItemInfo(id))
     return type(p) == "number" and p or nil
 end
 
@@ -50,7 +48,6 @@ end
 -- cannot say yet (the item key not cached): such an item is skipped.
 local function isCommodity(id)
     local api = C_AuctionHouse
-    if type(api.MakeItemKey) ~= "function" or type(api.GetItemKeyInfo) ~= "function" then return nil end
     local info = api.GetItemKeyInfo(api.MakeItemKey(id))
     if type(info) == "table" and type(info.isCommodity) == "boolean" then return info.isCommodity end
 end
@@ -73,7 +70,7 @@ end
 local function compute(items)
     local s, money, list = db().settings, GetMoney(), {}
     for id, str in pairs(items) do
-        local v = type(id) == "number" and type(str) == "string" and vendorPrice(id)
+        local v = type(id) == "number" and type(str) == "string" and not s.ban[id] and vendorPrice(id)
         if v then
             local qty, cost = 0, 0
             for _, l in ipairs(levels(str)) do
@@ -101,7 +98,7 @@ local function poll()
     log("scan of %d: %d candidates (gate %d, keep %d)", a.at, #candidates, s.gate, s.keep)
     for i = 1, math.min(#candidates, 5) do
         local c = candidates[i]
-        log("  %d %s x%d cost %d gain %d%s", c.id, itemInfo(c.id) or "?", c.qty, c.cost, c.gain,
+        log("  %d %s x%d cost %d gain %d%s", c.id, C_Item.GetItemInfo(c.id) or "?", c.qty, c.cost, c.gain,
             c.gear and " (gear)" or "")
     end
 end
@@ -119,7 +116,11 @@ local function takeResults(p, key)
     end
     if #bids == 0 or gain < db().settings.gate then
         pending = nil
-        log("%d: gain %d under the gate", p.id, gain)
+        if #bids == 0 then
+            log("%d: no listing under %d", p.id, p.vendor)
+        else
+            log("%d: gain %d under the gate", p.id, gain)
+        end
         return
     end
     p.bids = bids
@@ -131,8 +132,7 @@ function HelloTrade_Press()
     if not open then return end
     local s, api, p = db().settings, C_AuctionHouse, pending
     if p and p.priced then
-        local quote = api.GetQuoteDurationRemaining
-        local live = type(quote) ~= "function" or (tonumber(quote()) or 0) > 0
+        local live = api.GetQuoteDurationRemaining() > 0
         if live and p.total <= p.qty * p.vendor - s.gate and p.total <= GetMoney() - s.keep then
             p.priced, p.confirmed, p.since = false, true, GetTime()
             api.ConfirmCommoditiesPurchase(p.id, p.qty)
@@ -168,7 +168,8 @@ function HelloTrade_Press()
                 pending = { id = c.id, qty = c.qty, vendor = c.vendor, gear = c.gear, since = GetTime() }
                 if c.gear then
                     pending.key = api.MakeItemKey(c.id)
-                    api.SendSearchQuery(pending.key, { { sortOrder = 0, reverseSort = false } }, true)
+                    local price = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0
+                    api.SendSearchQuery(pending.key, { { sortOrder = price, reverseSort = false } }, true)
                     log("search %d (gear, listed %d)", c.id, c.cost)
                 else
                     api.StartCommoditiesPurchase(c.id, c.qty)
