@@ -1,5 +1,5 @@
 //! One line per recorded frame: its time, seq, the chunk it carries (object version index/count
-//! bytes) and the directory's version of the given objects. #395: shows which chunks of a send
+//! bytes; `DROPPED (why)` when the frame had a chunk whose own check failed; `-` for none) and the directory's version of the given objects. #395: shows which chunks of a send
 //! arrived. usage: record-chunks [OBJECT ...] < RECORD.jsonl
 use record_tools::{bytes, field};
 use std::io::BufRead;
@@ -23,16 +23,23 @@ fn main() {
         };
         match hellolink::strip2::unpack_three(&data) {
             Ok(f) => {
-                let chunk = f.chunk.as_ref().map_or("-".into(), |c| {
-                    format!(
-                        "{} v{:04x} {}/{} {}B",
-                        c.oid,
-                        c.version,
-                        c.index + 1,
-                        c.count,
-                        c.data.len()
-                    )
-                });
+                // a chunk whose own check failed is dropped by the decoder: say so, with its reason
+                let dropped = hellolink_format::three::unpack(&data)
+                    .ok()
+                    .and_then(|(_, why)| why);
+                let chunk = f.chunk.as_ref().map_or_else(
+                    || dropped.map_or("-".into(), |why| format!("DROPPED ({why})")),
+                    |c| {
+                        format!(
+                            "{} v{:04x} {}/{} {}B",
+                            c.oid,
+                            c.version,
+                            c.index + 1,
+                            c.count,
+                            c.data.len()
+                        )
+                    },
+                );
                 let dir: Vec<String> = f
                     .directory
                     .unwrap_or_default()

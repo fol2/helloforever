@@ -17,7 +17,7 @@ while (<$h>) {
   my $wall = $base + $t;
   next if $wall < $from || $wall > $to;
   if ($rest =~ /fall back to 3 bits/) { $fallbacks++; next }
-  my @lt = localtime($wall);
-  printf "%02d:%02d:%02d %s %s\n", @lt[2, 1, 0], $kind, substr($rest, 0, 120);
+  my @lt = localtime(int $wall);
+  printf "%02d:%02d:%06.3f %s %s\n", @lt[2, 1], $lt[0] + $wall - int($wall), $kind, $rest;
 }
 print "($fallbacks notes asking the strip to fall back to 3 bits in the span)\n" if $fallbacks;

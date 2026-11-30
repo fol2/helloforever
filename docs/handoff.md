@@ -39,7 +39,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - HelloForever: replace its folder with the repository's `.toc` and `.lua` files.
   - Before either, back up the SavedVariables in `dist/sv-backup-before-<what>/`. `dist/` is ignored.
 - Working folders go inside the repository, in an ignored folder (`dist/`, `reader/target/`), or in the session's scratchpad. Never make a new folder under `~/Coding` or in the home folder.
-- Diagnostics: tools that print facts (record chunks, reader-log spans, BMP and window tools) and the procedures by hand (one frame of the window, frames on demand, a mutation, the MacBook Pro suite and install build), with the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
+- Diagnostics: tools that print facts (record chunks, reader-log spans, BMP and window tools) and four procedures by hand (one frame of the window, an object's health from the reader's replay, a mutation, the MacBook Pro suite and install build), with the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
 - The MacBook Pro, the second game machine (access, display, strip settings, Stage Manager, builds, checks, installs): `docs/code-standards.md`, "The MacBook Pro".
 - The owner's decisions, each quoted or marked as paraphrased: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane: `~/.claude/projects/<this project>/*.jsonl`).
 - Local memory (not in the repository; read it, never copy it): `~/.claude/projects/<this project>/memory/MEMORY.md`.
@@ -85,7 +85,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - **Evidence before a cause** (owner, 29 Nov 2026): name a bug or a cause only with a measurement or a reproduction; else say "not known" and what was seen (`tools/diagnostics/README.md`, the method).
 - **Load beside a live reader**: no heavy build or suite on a machine whose reader runs; heavy work waits until the owner has finished playing (owner, 15 Nov 2026). The companion builds on the MacBook Pro at background priority (the owner allows it).
 - **Play records are kept** (owner, 23 Nov 2026): never delete the reader's records; they are the owner's data.
-- **Housekeeping after each merge and at each session's start and end** (owner, 22 and 29 Nov 2026): delete the branch and the worktree, `git fetch --prune`, `reader/target/debug` when it grows, the MacBook Pro's `/tmp/hf-ci*` clones, old scratch folders; keep the newest three backups in `dist/`; check `df -h /` on both Macs. Merge your own PRs as soon as they pass.
+- **Housekeeping after each merge and at each session's start and end** (owner, 22 and 29 Nov 2026): delete merged branches and their worktrees only (an open PR's branch and worktree are the next session's work: keep them), `git fetch --prune`, `reader/target/debug` when it grows, the MacBook Pro's `/tmp/hf-ci*` clones, old scratch folders; keep the newest three backups in `dist/`; check `df -h /` on both Macs. Merge your own PRs as soon as they pass.
 - **Habits from past mistakes** (the local memory has the stories):
   - Never `git checkout -- .`, `git restore .` or `git reset --hard` on a work branch; undo a mutation from its saved copy (`tools/diagnostics/README.md`, "A mutation").
   - Edit files with the Edit tool when the text holds `~`, `|` or `#`; a Perl substitution with those delimiters corrupted files four times.

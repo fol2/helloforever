@@ -21,8 +21,8 @@ Scope (the fourth redesign note on #397): only what the next sessions' known wor
 
 | File | What it does | Use |
 |---|---|---|
-| `record-tools/` (`record-chunks`) | Rust, on the reader's library; format 3 records only (older frames print as errors). `record-chunks [OBJECT ...] < RECORD`: one line a frame with its record time `t`, seq, bytes, the chunk it carries (object, version, index/count, bytes) and the directory's version of the given objects. It prints facts and judges nothing; a read error exits 2. (A tool that judges a span's health is #398.) | #395: chunk 2 of 3 of object 10 never read in 5 minutes |
-| `logspan.pl LOG FROM TO` | The reader log's events and notes between two Unix times, at their wall time; `state` and `object` events are left out, and the "fall back to 3 bits" notes are only counted. The log is the companion's `reader.log` (one `=== launch` line per start). | What the reader said during a span |
+| `record-tools/` (`record-chunks`) | Rust, on the reader's library; format 3 records only (older frames print as errors). `record-chunks [OBJECT ...] < RECORD`: one line a frame with its record time `t`, seq, bytes, the chunk it carries (object, version, index/count, bytes; `DROPPED (why)` when the frame held a chunk whose own check failed, `-` when it held none) and the directory's version of the given objects. It prints facts and judges nothing; a read error exits 2. (A tool that judges a span's health is #398.) | #395: chunk 2 of 3 of object 10 never read in 5 minutes |
+| `logspan.pl LOG FROM TO` | The reader log's events and notes between two Unix times, at their wall time to the log's own precision, whole; `state` and `object` events are left out, and the "fall back to 3 bits" notes are only counted. The log is the companion's `reader.log` (one `=== launch` line per start). | What the reader said during a span |
 | `hlc2bmp.pl` | The capture tool's `HLC1` frame to a 32-bit BMP for `hellolink rows`; fails on a cut header or frame. | With a one-frame capture (below) |
 | `bmp-rows-compare.pl A.bmp B.bmp` | The first rows of two BMPs, over the size both have: pixels that differ, colours at the left. | A frame that reads against one that does not |
 | `bmp-row-edge.pl FILE.bmp [X ...]` | Row 0: the last non-black x, and the colours at given x. | #392: the window filled 3426 of 4112 pixels |
@@ -45,7 +45,7 @@ The evidence that the window stream delivers something other than a screenshot s
 1. The tool and the arguments the live reader uses: `ps -axww -o args | grep strip_capture`. Note the tool's path and the `--window Wow stream 0 X Y W H ...` numbers. No such line: the reader is not streaming the window; stop.
 2. The window: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow list` must print `0 <width> <height>`.
 3. One frame into a new scratch file: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow stream 0 X Y W H 2 1 > <scratchpad>/f.raw`. Its size must be 12 + W x H x 4 bytes. Under load the tool may answer "capture failed: The user declined TCCs": that is no answer; try once more later.
-4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line says `"row": true`; read `square` and `why`.
+4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line has a number for `seq` (the frame was decoded); `"row": true` alone is not enough (a row of too small squares, or one that runs off the image, says it too, with `seq` null). Read `square` and `why`.
 5. Vary one thing at a time (#392: the height, 3 to 2658 pixels). Delete the files after.
 
 ### An object's health, as the reader judged it (#395)
@@ -55,7 +55,7 @@ The reader's own judgement, read as it is: no tool adds a claim (#398 is the too
 1. Copy the record to the scratchpad (above); never read it while the reader writes it.
 2. `"$HOME/Library/Application Support/HelloLink/reader/hellolink" replay <scratchpad>/r.jsonl > <scratchpad>/events.jsonl`. Each line is one event the reader gave, with the record's `t`; a new run starts with a `{"kind": "record", ...}` line.
 3. For one object, read its whole lines with the run and session lines between them: `grep -nE '"kind": "record"|"id": 10,|"session"' <scratchpad>/events.jsonl` (whole lines: never cut them, `session` may come late in a line). Keep every field in view: `secret`, `format` and the session matter. `object` is a version read whole, but one with `"secret": true` (format 253) leaves the object stale; `stale-object` and `fresh-object` are the reader's own marks. Pair a `stale-object` only with the next `fresh-object` or readable `object` of that id in the same run and session (a `record` line or a new session ends the pairing: nothing is said past it). What you get are the replay's events, as the reader would have said them; #395's object 10: `stale-object` at `t` 183.9, `fresh-object` at 460.6, 277 s apart in one run.
-4. To see why: `record-chunks 10 < <scratchpad>/r.jsonl` around those `t` (which chunks came), then compare a good and a bad frame's bytes.
+4. To see why: `record-chunks 10 < <scratchpad>/r.jsonl` around those `t`: which chunks came, and which were `DROPPED (chunk check failed)` (#395: every chunk 2 of 3 of object 10 from 22:57 to 23:02; 74 dropped chunks in that record). Then compare a good and a bad frame's bytes.
 
 
 ### A mutation (rule 7)
@@ -68,7 +68,7 @@ The reader's own judgement, read as it is: no tool adds a claim (#398 is the too
 
 ### The suite or an install build on the MacBook Pro
 
-Only while no reader runs there: during a reader install the companion has closed its app (the handshake keeps it closed until "reader installed").
+Only while no reader runs there (during a reader install the companion has closed its app, and the handshake keeps it closed until "reader installed"), and only when the owner has finished playing on that machine: heavy work waits for that (`docs/owner-decisions.md`, 2026-11-15). Ask the owner, or the lane that plays there, first.
 
 1. `ssh macbookpro 'pgrep -fl "hellolink watch"'` must print nothing and exit 1. Any other exit is no answer: 0 a reader runs, 255 an ssh failure, others a `pgrep` failure; stop.
 2. `rm -f <scratchpad>/hf-ci.bundle && git bundle create <scratchpad>/hf-ci.bundle <branch>` (no `-q`); `git bundle list-heads <scratchpad>/hf-ci.bundle` must show the branch at the commit you mean (`git rev-parse <branch>`). Then `ssh macbookpro 'rm -f /tmp/hf-ci.bundle' && scp <scratchpad>/hf-ci.bundle macbookpro:/tmp/hf-ci.bundle`; check that both exited 0.
