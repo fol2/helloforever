@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Run another machine's build or install by its written procedure, not from memory
+- Cause: on 30 Nov 2026 this lane built reader 8b69962 on the MacBook Pro while its reader ran (to save time in a short install window), and with that machine's default Rust. `docs/code-standards.md` forbids this lane a build there while the reader runs. The procedure it names (`tools/diagnostics/README.md`) sets `RUSTUP_TOOLCHAIN=1.98.1`. The first build failed on Rust 1.88. The companion's session had agreed to the early build and set its times, but the rule was not read first; the review of #413 found it.
+- Fix: #413 (the install record states the departure and the failed build)
+- Done right: before any build, install or suite on another machine, read its section in `docs/code-standards.md` and run the procedure it names step by step. When a window is short, ask the machine's owner lane for a longer window, not a build while the reader runs, and record any agreed departure in the install record.
+- Seen: 1× (2026-11-30)
+
 ### Strip local paths from a reviewer's text before posting it
 - Cause: on 30 Nov 2026 two codex reviews of #408 were posted as PR comments with their links as the reviewer wrote them: absolute paths under the local home folder, which name the user. The repository is public. The next review found it.
 - Fix: #408 (both comments edited to paths relative to the repository; the edit history keeps the old text)
@@ -104,9 +110,4 @@ Entry format (newest first):
 - Done right: read where each red run failed: the line must be the assertion the mutation targets, and the run must have built. A mutation script reports "did not build" and "timed out" apart from "red", and prints the failing file:line. A test whose first step depends on the code being unchanged (a digest, a commit, a cache) cannot judge a mutation. A test that starts processes stops them on drop, so a red run leaves nothing for the next one.
 - Seen: 2× (2026-11-19, 2026-11-20)
 
-### Tick a game-check box only when all of it was seen
-- Cause: in #156 three boxes of `plan/` were ticked when only half of each was seen (`/hello debug`'s values read from the saved data, not from its output; the budget of a character with no fights; the free bag slots without a quiver). In #159 a count was given from the first event, not the first snapshot. The reviewer found all four.
-- Fix: #156 (round 2), #159 (round 2)
-- Done right: read the box word by word against what was seen. Tick it only when every part was seen; otherwise leave it open and write what was seen and what is still to see. Give a range as the smallest and largest values over all the evidence, the first snapshot included.
-- Seen: 1× (2026-11-16)
 
