@@ -109,9 +109,4 @@ Entry format (newest first):
 - Fix: #156 (round 2), #159 (round 2)
 - Done right: read the box word by word against what was seen. Tick it only when every part was seen; otherwise leave it open and write what was seen and what is still to see. Give a range as the smallest and largest values over all the evidence, the first snapshot included.
 - Seen: 1× (2026-11-16)
-### Check an encoder against bytes written by hand, not against its own decoder
-- Cause: the format-1 codec packed `session, seq, dwell` where the spec has `session, dwell, seq`. Every test packed and unpacked with the same code, so both sides were wrong the same way and 57 checks passed. The reviewer found it by reading the spec's table against the code.
-- Fix: #34
-- Done right: for each format, at least one frame whose bytes are written out by hand from the spec's table, and one committed vector (`tests/vectors/`) that a second implementation reads. A round trip proves only that the two halves agree with each other.
-- Seen: 1× (2026-11-13)
 
