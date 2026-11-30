@@ -164,10 +164,11 @@ pub fn frames(events: &[(f64, Value)], from: f64, to: f64) -> Value {
                 // the next seq after pseq, modulo 2^16: none missed when it is pseq + 1
                 missed += ((seq + 65536 - pseq) % 65536).saturating_sub(1);
             }
-            let gap = t.min(to) - pt.max(from);
-            if gap > 0.5 {
+            // a gap by its whole length; what of it is in the span is its length here
+            let cut = t.min(to) - pt.max(from);
+            if t - pt > 0.5 && cut > 0.0 {
                 gaps += 1;
-                largest = largest.max(gap);
+                largest = largest.max(cut);
             }
         }
         last = Some((session, seq, *t));

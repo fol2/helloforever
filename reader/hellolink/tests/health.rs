@@ -255,8 +255,11 @@ fn a_gap_that_crosses_the_span_start_is_found_on_the_whole_run_then_cut() {
     let events = vec![frame(0.0, 7, 100), frame(2.0, 7, 101), frame(3.0, 7, 103)];
     let f = frames(&events, 0.5, 2.5);
     assert_eq!(f["new"], 1, "only the frame of t 2 is in the span");
-    assert_eq!(f["gaps"], 1, "the gap from t 0 to 2, cut to 0.5 to 2");
-    assert_eq!(f["largest_gap"], 1.5);
+    assert_eq!(
+        f["gaps"], 2,
+        "a gap is judged by its whole length: 0 to 2 (cut to 0.5 to 2) and 2 to 3 (cut to 2 to 2.5)"
+    );
+    assert_eq!(f["largest_gap"], 1.5, "the largest, cut to the span");
     assert_eq!(
         f["missed"], 0,
         "101 follows 100; 103's miss is after the span"
@@ -267,7 +270,8 @@ fn a_gap_that_crosses_the_span_start_is_found_on_the_whole_run_then_cut() {
         "102 missed, found against 101 before the span"
     );
     assert_eq!(
-        late["gaps"], 0,
-        "0.5 s of the 1 s gap is in the span: not over 0.5 s"
+        late["gaps"], 1,
+        "the 1 s gap from t 2 to 3, by its whole length"
     );
+    assert_eq!(late["largest_gap"], 0.5, "0.5 s of it in the span");
 }
