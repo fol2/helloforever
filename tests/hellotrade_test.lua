@@ -57,39 +57,104 @@ local function said(pat)
   return false
 end
 
--- Items: id -> NPC sell price (nil: the client has no price yet). 9 is gear (a single listing).
--- Only C_Item.GetItemInfo: the client has no GetItemInfo global.
-local vendor = { [1] = 100, [2] = 50, [3] = nil, [4] = 1000, [5] = 100, [6] = 100, [9] = 500 }
-C_Item = {}
-function C_Item.GetItemInfo(id)
-  if vendor[id] == nil and id ~= 3 then return nil end
-  return "Item" .. id, nil, 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 0, vendor[id]
+-- The test double of the client's API is held to the client's own documentation
+-- (tests/fixtures/auction_api_16001.lua, client 1.60.1.71139): a mocked call or event that the
+-- client does not document fails, and so does a call, a return or a payload of another shape.
+local API = dofile("tests/fixtures/auction_api_16001.lua")
+local LUA = {   -- the Lua type of each documented type HelloTrade meets
+  number = "number", BigUInteger = "number", luaIndex = "number", fileID = "number", bool = "boolean",
+  cstring = "string", string = "string", table = "table", WOWGUID = "string", ItemQuality = "number",
+  AuctionHouseTimeLeftBand = "number", AuctionHouseError = "number", AuctionHouseSortOrder = "number",
+  ItemInfo = { number = true, string = true },
+}
+local function conform(where, spec, v)   -- spec: { name, type, nilable[, default] }
+  local name, ty = spec[1], spec[2]
+  if v == nil then
+    if spec[3] or spec[4] ~= nil then return end
+    error(("fixture: %s: %s is missing"):format(where, name), 0)
+  end
+  local fields = API.tables[ty]
+  if fields then
+    if type(v) ~= "table" then error(("fixture: %s: %s is not a %s"):format(where, name, ty), 0) end
+    local named = {}
+    for _, fs in ipairs(fields) do named[fs[1]] = true; conform(where .. "." .. name, fs, v[fs[1]]) end
+    for k in pairs(v) do
+      if not named[k] then error(("fixture: %s: %s has no field %s"):format(where, ty, tostring(k)), 0) end
+    end
+    return
+  end
+  local want = LUA[ty]
+  if want == nil then error(("fixture: %s: the test has no rule for type %s"):format(where, ty), 0) end
+  if (type(want) == "table" and not want[type(v)]) or (type(want) == "string" and type(v) ~= want) then
+    error(("fixture: %s: %s is a %s, the client's %s"):format(where, name, type(v), ty), 0)
+  end
 end
+local documented = { ["C_Item.GetItemInfo"] = true }
+for _, n in ipairs(API.names) do documented["C_AuctionHouse." .. n] = true end
+local function checked(name, impl)
+  local doc = API.functions[name]
+  if not (doc and documented[name]) then error("fixture: the client documents no " .. name, 0) end
+  return function(...)
+    local n = select("#", ...)
+    if n > #doc.args then error(("fixture: %s: %d arguments, the client takes %d"):format(name, n, #doc.args), 0) end
+    local a = { ... }
+    for i, s in ipairs(doc.args) do conform(name, s, a[i]) end
+    r = { impl(...) }
+    if r[1] == nil and doc.mayReturnNothing then return end
+    for i, s in ipairs(doc.returns) do conform(name .. " returns", s, r[i]) end
+    return unpack(r, 1, #doc.returns)
+  end
+end
+local function api(ns, impls)
+  local t = {}
+  for k, fn in pairs(impls) do t[k] = checked(ns .. "." .. k, fn) end
+  return setmetatable({}, { __index = t,   -- read only: a test changes the double through its state
+    __newindex = function(_, k) error("fixture: set " .. ns .. "." .. k .. " in the test double", 0) end })
+end
+
+-- Items: id -> NPC sell price (nil: the client has no price yet). 9 is gear (a single listing).
+-- 5530 is on the ban list: the client still reports a sell price the vendor no longer pays.
+local vendor = { [1] = 100, [2] = 50, [3] = nil, [4] = 1000, [5] = 100, [6] = 100, [9] = 500, [5530] = 100 }
+C_Item = api("C_Item", {
+  GetItemInfo = function(id)
+    if vendor[id] == nil and id ~= 3 then return end
+    return "Item" .. id, "|Hitem:" .. id .. "|h", 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 134400,
+      vendor[id] or 0, 7, 0, 0, 0, nil, false, ""
+  end,
+})
 local money = 100000
 function GetMoney() return money end
 local calls = {}
-local found = {}
+local found = {}          -- the search results, sparse: the double fills the documented fields
 local uncached = {}
+local quoteLeft = 30      -- the default path is success: a live quote; a test sets 0
 local function key(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end
-C_AuctionHouse = {
-  -- the client takes an item key here, not an id; nil while the key is not cached
+local function row(k, r)
+  return { itemKey = k, owners = {}, totalNumberOfOwners = 1, timeLeft = 2, auctionID = r.auctionID,
+    quantity = r.quantity or 1, containsOwnerItem = r.containsOwnerItem or false, containsAccountItem = false,
+    containsSocketedItem = false, bidAmount = r.bidAmount, buyoutAmount = r.buyoutAmount }
+end
+C_AuctionHouse = api("C_AuctionHouse", {
+  -- nil while the key is not cached
   GetItemKeyInfo = function(k)
-    assert(type(k) == "table" and type(k.itemID) == "number", "GetItemKeyInfo takes an item key")
     if uncached[k.itemID] then return nil end
-    return { itemID = k.itemID, isCommodity = k.itemID ~= 9 }
+    return { itemID = k.itemID, battlePetSpeciesID = 0, itemName = "Item" .. k.itemID, quality = 1,
+      iconFileID = 134400, isPet = false, isCommodity = k.itemID ~= 9, isEquipment = k.itemID == 9 }
   end,
   StartCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "start " .. id .. " " .. qty end,
   ConfirmCommoditiesPurchase = function(id, qty) calls[#calls + 1] = "confirm " .. id .. " " .. qty end,
   CancelCommoditiesPurchase = function() calls[#calls + 1] = "cancel" end,
+  GetQuoteDurationRemaining = function() return quoteLeft end,
   -- gear: a search by item key, its results, a buyout by auction id
-  MakeItemKey = function(id) assert(type(id) == "number"); return key(id) end,
-  SendSearchQuery = function(key, sorts, separate)
-    calls[#calls + 1] = "search " .. key.itemID .. " " .. tostring(type(sorts) == "table" and separate)
+  MakeItemKey = function(id) return key(id) end,
+  SendSearchQuery = function(k, sorts, separate)
+    for i, s in ipairs(sorts) do conform("SendSearchQuery sorts[" .. i .. "]", { "sort", "AuctionHouseSortType", false }, s) end
+    calls[#calls + 1] = "search " .. k.itemID .. " " .. tostring(#sorts > 0 and separate)
   end,
   GetNumItemSearchResults = function() return #found end,
-  GetItemSearchResultInfo = function(_, i) return found[i] end,
+  GetItemSearchResultInfo = function(k, i) return found[i] and row(k, found[i]) end,
   PlaceBid = function(auction, amount) calls[#calls + 1] = "bid " .. auction .. " " .. amount end,
-}
+})
 local bindings, saved = { F7 = "" }, 0
 function GetBindingAction(key) return bindings[key] or "" end
 function SetBinding(key, action) bindings[key] = action; return true end
@@ -124,7 +189,29 @@ local chunk = loadfile("./HelloTrade/HelloTrade.lua")
 check("HelloTrade/HelloTrade.lua loads", chunk ~= nil)
 if chunk then chunk("HelloTrade", {}) end
 local f = frames[1] or { scripts = { OnEvent = function() end } }
-local function fire(event, ...) f.scripts.OnEvent(f, event, ...) end
+local OTHER = { PLAYER_LOGIN = {} }   -- events outside the auction documentation, with their payload
+local function fire(event, ...)
+  local payload = API.events[event] or OTHER[event]
+  if not payload then error("fixture: the client documents no event " .. event, 0) end
+  local n = select("#", ...)
+  if n > #payload then error(("fixture: %s: %d values, the client sends %d"):format(event, n, #payload), 0) end
+  local a = { ... }
+  for i, s in ipairs(payload) do conform(event, s, a[i]) end
+  f.scripts.OnEvent(f, event, ...)
+end
+
+-- 0. The test double refuses what the client does not do.
+local function refused(fn, ...) local ok, err = pcall(fn, ...); return not ok and tostring(err):find("^fixture:") ~= nil end
+check("the double refuses an item id where the client takes an item key",
+  refused(C_AuctionHouse.GetItemKeyInfo, 9))
+check("the double refuses a buyout with no amount", refused(C_AuctionHouse.PlaceBid, 11))
+check("the double refuses a price that is not a number", refused(fire, "COMMODITY_PRICE_UPDATED", "1", 10))
+check("the double refuses an event the client does not document", refused(fire, "AUCTION_HOUSE_BUYOUT_DONE"))
+check("the double refuses a call the client does not document",
+  refused(checked, "C_AuctionHouse.GetItemCommodityStatusByID", function() end))
+check("the double refuses a call it does not hold", refused(function() C_AuctionHouse.GetQuoteDurationRemaining = nil end))
+check("the double refuses a search result with a field the client does not send",
+  refused(conform, "row", { "r", "ItemSearchResultInfo", false }, { buyout = 1 }))
 local press = function() if HelloTrade_Press then HelloTrade_Press() end end
 local function last() return calls[#calls] end
 
@@ -160,9 +247,10 @@ check("a scan not done is not used", #calls == 0)
 --  5: 100 NPC; 1x10: gain 990: best.
 --  6: 100 NPC; 100x50 not under (equal): nothing.
 --  9: gear, a single listing: 1x400, gain 100 < 200: below the gate.
+--  5530: 100 NPC; 10x10: gain 900, the best, but on the ban list: never listed.
 scan(server, {
   [1] = "10,10,5;60:3;120:2", [2] = "100,49,100", [3] = "4,1,4", [4] = "200,500,200",
-  [5] = "10,1,10", [6] = "50,100,50", [9] = "1,400,1",
+  [5] = "10,1,10", [6] = "50,100,50", [9] = "1,400,1", [5530] = "10,10,10",
 })
 before = dump(HelloForeverDB)
 lines = {}
@@ -171,6 +259,7 @@ check("candidates printed: 2, the best first",
   said("2 candidates") and said("5 Item5 x10 cost 10 gain 990") and said("1 Item1 x8 cost 230 gain 570"))
 check("item 2 under the gate, 3 with no price, 4 over the purse, 9 gear under the gate: none listed",
   not said(" Item2 ") and not said(" Item3 ") and not said(" Item4 ") and not said(" Item9 "))
+check("5530, on the ban list, is not listed though under its NPC price", not said(" Item5530 "))
 
 -- 6. The press steps: start, priced, confirm.
 press()
@@ -339,10 +428,11 @@ scan(server, { [9] = "1,100,1" })
 advance(2)
 press()
 found = {}
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 lines = {}
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 local ok = pcall(press)
-check("gear: an empty search ends the item", ok and last() == "search 9 true" and said("no candidate"))
+check("gear: an empty search ends the item, with its reason", ok and last() == "search 9 true" and said("no candidate")
+  and said("9: no listing under 500") and not said("gain 0 under the gate"))
 if HelloTradeDB then HelloTradeDB.settings.gate = 200 end
 
 -- A price that comes after the 10 s limit is not confirmed.
@@ -356,8 +446,6 @@ press()
 check("a price after 10 s: the start is cancelled, not confirmed", last() == "cancel" and said("no answer"))
 
 -- A quote that expired is not confirmed.
-local quoteLeft = 5
-C_AuctionHouse.GetQuoteDurationRemaining = function() return quoteLeft end
 scan(server, { [5] = "10,1,10" })
 advance(2)
 press()
@@ -365,7 +453,7 @@ fire("COMMODITY_PRICE_UPDATED", 1, 10)
 quoteLeft = 0
 press()
 check("an expired quote is cancelled", last() == "cancel" and said("the quote expired"))
-C_AuctionHouse.GetQuoteDurationRemaining = nil
+quoteLeft = 30
 
 -- Candidates expire with their scan.
 scan(server, { [5] = "10,1,10" })
@@ -374,6 +462,11 @@ advance(300)
 n0 = #calls
 press()
 check("candidates of a scan over 300 s old are dropped", #calls == n0 and said("candidates dropped"))
+
+local banned = false
+for _, c in ipairs(calls) do if c:find("5530") then banned = true end end
+check("5530 is never started, searched or bought, the whole run", not banned and #calls > 20)
+check("the ban list starts with 5530, in the saved settings", HelloTradeDB ~= nil and type(HelloTradeDB.settings.ban) == "table" and HelloTradeDB.settings.ban[5530] == true)
 
 -- 14. No write to HelloForeverDB, the whole run.
 local same = #scans == 16
