@@ -1,0 +1,13 @@
+[package]
+name = "record-tools"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "record-chunks: each frame of a `watch --record` file, decoded (tools/diagnostics/README.md); not shipped, not built by CI"
+
+[dependencies]
+hellolink = { path = "../../../reader/hellolink" }
+hellolink-format = { path = "../../../reader/hellolink-format" }
+
+# its own workspace: not a member of the reader's
+[workspace]

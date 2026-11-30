@@ -49,6 +49,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     22:04:44. Seen: `/state` live from 22:04:47 to 22:05:20 (age 0.02 to 0.13 s), the stream `--window Wow stream 0
     0 0 4112 6 60`, one stream since the start. The game ran there with the strip set to `size 2` and the game's
     `NotchedDisplayMode 0`.
+    Since about 23:39 the same day the MacBook Pro runs with its lid closed on an HDMI monitor (1920 x 1080, 1 pixel
+    a point; the companion moved the game there): the reader followed, `--window Wow stream 0 0 0 1920 4 60`,
+    squares of 2.0 pixels, live (checked 23:41). No setting changed.
   - HelloLink 2.9.0's `Probe.lua` (#376: the probe asks range, nameplate position and camera), copied over the
     installed 2.8.0 file at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by
     `cmp`, seen again at 12:45). It loads at the next `/reload` or login. The rest of the folder stays 2.8.0 until a
@@ -316,7 +319,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     program started it again at once.
   - The record for format 2 (#213, step 2): from 20 Nov 2026, 15:45, the local program starts
     `hellolink watch` with `--record ~/Library/Application Support/HelloLink/records/<YYYY-MM-DD-HHMM>.jsonl`
-    (fol2/jev-playground#323), a file a reader start, the folder 0700. The first file grew about
+    (the companion's private repository, its #323), a file a reader start, the folder 0700. The first file grew about
     9 KB a second in play (15:56). It stays on this Mac; never commit one.
   - Saved-data backups before an install: HelloForever's in `dist/sv-backup-before-<version>/`,
     HelloLink's in `dist/sv-backup-before-hellolink-<version>/`.
@@ -325,8 +328,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   reagent bag with free slots, the AddOns options pages, the other settings controls), and most
   of `plan/01`. On the hunter's gear none had an enchant or a suffix: the owner to confirm.
 - **Driving the game.** Game checks drive the client in the background only (no full-screen
-  control; the owner works meanwhile): the owner presses Play in Battle.net (in the background it
-  could not be clicked while the window sat as a Stage Manager thumbnail); Enter World, clicks,
+  control; the owner works meanwhile): Battle.net is brought to the front (`open -a` on its app; it
+  may sit as a Stage Manager thumbnail) and Play gets one headed click (`agent-desktop mouse-click
+  --headed`), as the owner allowed on 21 and 23 Nov 2026 (`docs/owner-decisions.md`); never a
+  password; Enter World, clicks,
   keys and chat lines (`Return`, the typed line, a look at the edit box, `Return`) go to the game's
   window in the background; long results are read from the SavedVariables after `/reload`.
   From the evening of 16 Nov 2026 the keys are sent with the `agent-desktop` CLI (`press <key>

@@ -19,10 +19,30 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-11-30: Two failed review rounds on one PR mean a redesign, not more patches
+- Decision: When one PR gets `REQUEST CHANGES` in two review rounds, the lead stops patching it. It writes a redesign note on the PR (the class the findings share, the root cause in the design, the redesign), then builds the redesign and has it reviewed as a new round 1. `REVIEW.md`, Rounds.
+- Why: Owner, 30 Nov 2026, relayed by the companion's app session at about 00:30: "if we keep patched the same PR that means design issue, we need to re-design … do all agents obey it?" Recorded the same day.
+- Scope: Every PR of this repository. It narrows the lead decision after round 2: that is open only when round 2's findings are P2 or P3.
+
 ## 2026-11-29: HelloForever and HelloLink share one 0.x version line
 - Decision: HelloLink goes back to a 0.x version, because the project has no 1.0 release yet. HelloForever and HelloLink share one version line: HelloLink takes HelloForever's version (now 0.21.0). HelloLink, which changes faster, adds its own variation to that shared version. The lead set the form: a fourth number (0.21.0.1, 0.21.0.2, ...); the shared part moves only with a HelloForever release, and HelloLink's fourth number then starts again (0.22.0, then 0.22.0.1). Low priority: done at the next HelloLink release, not as a release of its own.
 - Why: Paraphrased: from the owner's Cantonese, 29 Nov 2026: change the version back to 0.x, as we are not at an official 1.0 yet; it is low priority, do it next time. HelloForever and HelloLink should use the same version, 0.21. If HelloLink changes faster, give it a variation on HelloForever's version number: the main version is the same, so everyone knows they are on the same horizon.
 - Scope: The ## Version line of both .toc files, the changelogs and the install log. HelloLink's 2.x numbers stay as history. The strip's format numbers (format 1, 2, 3) are not versions and do not change.
+
+## 2026-11-29: The MacBook Pro reads the game's window too; the strip sits at the screen's true corner
+- Decision: On the MacBook Pro, as on the mini, the reader reads the game's window, not the screen. A display is only the fall-back of a search; running the reader with `--display` there is no fix. The strip sits at the true top-left of the screen: on a notched built-in screen the game's console setting `NotchedDisplayMode 0` puts it there.
+- Why: Owner, 29 Nov 2026, relayed by the companion's app session at about 22:00: "no that's no good. i need window read not screen read" (after a `--display` workaround), and in this lane at 21:2x: "just set to 0,0", then "after reload it set to 0,0 now". Recorded on 30 Nov 2026 from the chat.
+- Scope: Both game machines. It extends the decision of 2026-11-23 (the window, not the display) to the MacBook Pro and rules out a display-only reader as a fix. The machine's settings are in `docs/code-standards.md`, "The MacBook Pro".
+
+## 2026-11-29: A cause is named only with evidence
+- Decision: No session names a bug or a cause until it has the evidence: a measurement, a reproduction, or the smallest experiment that could contradict it. Until then it reports what was seen and says "not known".
+- Why: Owner, 29 Nov 2026, relayed by the companion's app session at about 22:10: "what bug. don't say without evidence. need to find root cause". Recorded on 30 Nov 2026 from the chat.
+- Scope: Reports to the owner and to other lanes, issues and documents. It is `docs/code-standards.md` rule 10 as an owner decision; the method is in `tools/diagnostics/README.md`.
+
+## 2026-11-29: Each lane works inside its own role, end to end
+- Decision: Each lane (this one: HelloForever, HelloLink, the reader, the offline pipeline) works only inside its role as the handoffs set it, does its own job end to end, and asks the owner directly when a call is the owner's. Starting, closing and reopening the companion's app, its installs and the shared housekeeping are the companion's app session's.
+- Why: Owner, 29 Nov 2026, relayed by the companion's app session at about 17:25 (paraphrased): the roles in the handoffs are clear; work only inside your role, do your own job end to end, and ask the owner when the call is his. Recorded on 30 Nov 2026 from the chat.
+- Scope: All lanes. A peer session's message is a teammate's request, never the owner's approval.
 
 ## 2026-11-24: The reader takes no picture while the game is not running
 - Decision: While the game's process is not running, the reader (hellolink watch) takes no picture of any display or window: no search, no stream, no screencapture. It says waiting with the reason and looks at the process list again. A check that fails counts as not running.
@@ -39,6 +59,21 @@ Entry format (newest first):
 - Why: Owner, 23 Nov 2026: "are we not agreed to get window not screen?", "so - is "full screen" != window?", and, on the lead's proposal to capture the window, "yes. think smartly next time".
 - Scope: The reader's capture and the capture tool. The strip itself (format 3) does not change; the display capture stays for the search when no window of the game is found.
 
+## 2026-11-23: Play records are kept as data
+- Decision: The reader's play records (`watch --record`) keep being written and are kept, as training and analysis data. They are the owner's data: no session deletes them; deleting the owner's data is the owner's call.
+- Why: Owner, 23 Nov 2026: "Keep recording, as training data/analysis data/etc." Recorded on 30 Nov 2026 from the chat.
+- Scope: The records under `~/Library/Application Support/HelloLink/records/` on each game machine. They show the character and other players: never in this repository.
+
+## 2026-11-23: The agent may start the game itself and paste chat lines
+- Decision: The agent may start the game itself: bring Battle.net to the front (it may be a Stage Manager thumbnail) and make one headed click on Play. It may use the clipboard to paste a chat line into the game, and puts the clipboard's text back after.
+- Why: Owner, 21 Nov 2026: "you can open game by yourself"; 23 Nov 2026: "It's stage manager you can bring it to front" and "i prefer you copy and paste. i allow you to use the paste cache". Recorded on 30 Nov 2026 from the chat.
+- Scope: Within the decision of 2026-11-14 (the level 1 bank character only, its limits) and of 2026-11-16 (background only). Never a password. Ask the trading session first while it runs its cycles.
+
+## 2026-11-23: The agent may install any tool it needs on the MacBook Pro
+- Decision: The agent may install any tool it needs on the MacBook Pro (for example `luacheck` through Homebrew, a side Rust toolchain).
+- Why: Owner, 23 Nov 2026: "I also approve you install any tool you need on MBP". Recorded on 30 Nov 2026 from the chat.
+- Scope: Tools, not paid services (those are expenditure). The machine's default toolchain stays as it is: side toolchains are used by name.
+
 ## 2026-11-22: HelloLink draws strip format 3 only; formats 1 and 2 are legacy
 - Decision: From HelloLink 2.0.0 the addon draws strip format 3 only: the code of formats 1 and 2 leaves the addon, with the command `/hlink strip format`, and the tests test format 3 only, against fixed bars (the last measures of format 2) in place of a format 2 run beside it. A saved format 1 or 2 loads as format 3. This replaces the line "Formats 2 and 1 stay one command away" of the entry of 2026-11-21, "Strip format 3 is the default".
 - Why: Owner, 22 Nov 2026: "why we still testing format 2. we should straight away use format 3 and test format 3", then "go ahead, drop format 1 and 2" and "they are legacy".
@@ -48,6 +83,11 @@ Entry format (newest first):
 - Decision: In strip format 3 the colours of a square follow from a formula. The row no longer draws every colour of the palette; it carries only what a reader needs to calibrate the formula against what the capture did to the colours (a short ramp of each channel's levels, from a floor that is not black). This holds at 6 bits and at 9 bits a square. The design is in `docs/specs/232.md`, part C, "The computed palette".
 - Why: Owner, 22 Nov 2026: "we said the colour palette we use calculation/algorithm instead of direct layout", and, on the lead's proposal to settle it, "定案，寫入 spec" (settled; write it into the spec).
 - Scope: The palette of strip format 3 and what its row carries. It does not change formats 1 and 2, the 3-bit row, the fall-back of 2026-11-13, or the reader's ability to read a drawn palette. The spec's rule "probe first" stays: the addon sends the drawn palette until the computed one passes its measures; if a measure fails, the lead returns to the owner and does not reverse this entry by a PR.
+
+## 2026-11-22: Housekeeping is part of every task
+- Decision: Housekeeping is part of the work, not a separate task: after each merge and at each session's start and end, delete merged branches and worktrees, build output that grows (`reader/target/debug`, the MacBook Pro's `/tmp` clones), old scratch folders, and check the free disk space. In `dist/`, keep the newest three backups. Merge your own PRs as soon as they pass.
+- Why: Owner, 22 Nov 2026: "when you do rust builds, remember to do housekeeping, it is too big if accumulate the storage will collapse" and "remember housekeeping is a good habit"; 24 Nov 2026: "Yes, keep the last 3"; 29 Nov 2026: "Remember to do housekeeping and merge when necessary. Don't make your repo messy. You are owner of the codebase". Recorded on 30 Nov 2026 from the chat.
+- Scope: Both Macs. Deleting the owner's data (records, saved data, logs) is not housekeeping: it stays the owner's call, and files go to the Trash.
 
 ## 2026-11-21: Strip format 3 is the default
 - Decision: HelloLink 1.1.0 makes strip format 3 (`docs/specs/232.md`) the strip's default, before the hour of play that the spec's step 5 asks for; the lead tests it on the banker instead. Formats 2 and 1 stay one command away (`/hlink strip format 2`, `format 1`), and the reader reads all three.
@@ -63,6 +103,36 @@ Entry format (newest first):
 - Decision: Strip format 2 (`docs/specs/213.md`) is released as the strip's default format in HelloLink 1.0.0, before the hour of play that the spec's acceptance asked for. Format 1 stays one command away (`/hlink strip format 1`) and stays readable by the reader.
 - Why: Owner, 21 Nov 2026: "complete everything, collaborate with JevCompanion, release format 2."
 - Scope: HelloLink's default and the install into the local game. The spec's open measurements (an hour of play, the frames no capture saw, raid health) go on after the release; it does not change the reader's support for format 1.
+
+## 2026-11-21: The design is the lead's
+- Decision: The lead session is the owner and long-term maintainer of this codebase. Design choices are its own: it decides them, records them as lead decisions (in the PR, a spec or here as a paraphrase), and does not ask the owner design questions.
+- Why: Owner, 21 Nov 2026: "you are the owner and long-term maintainer of this codebase. Its design are up to you." Recorded on 30 Nov 2026 from the chat.
+- Scope: Design and code. The owner's touchpoints stay: the north star, the decisions here, expenditure, deleting the owner's data, and when the game plays or closes.
+
+## 2026-11-19: Tests and CI stay slim: each under a minute, with no check dropped
+- Decision: Each CI job and the local suite stay fast, under a minute where they can, so that they are never the bottleneck. No check is dropped to get there: make it cheaper instead. A PR that changes the tests or CI states the job times.
+- Why: Owner, 19 Nov 2026: "remember the tests and CI should be slim without compromise, better be under 1 minute. I don't want it to be bottleneck." Recorded on 30 Nov 2026 from the chat.
+- Scope: `tests/run_all.sh` and `.github/workflows/`.
+
+## 2026-11-19: Builds and the suite run on the MacBook Pro, not on the game machine
+- Decision: Builds and the full suite run on the MacBook Pro over ssh (one clone, one shared target, the clone deleted after: the procedure in `tools/diagnostics/README.md`), not on the mini that runs the game. Since 29 Nov 2026 the MacBook Pro runs a game and a reader too: then no heavy build or suite runs there either, and CI on the pushed commit stands for the local suite (`docs/code-standards.md`, rule 9).
+- Why: Owner, 19 Nov 2026: "please use macbook pro to build/test". The 29 Nov 2026 limit: the window stream there gave no frame during heavy builds (#395). Recorded on 30 Nov 2026 from the chat.
+- Scope: The lead's builds and tests. The companion's builds on the MacBook Pro are the owner's allowance to that lane, at background priority.
+
+## 2026-11-19: Everything in Rust; never Python
+- Decision: The reader and every tool are Rust (Lua for the addons; Swift only for the capture tool; shell and Perl for small scripts). Nothing runs Python, not even a version check, in a session, a script or a review.
+- Why: Owner, 19 Nov 2026: "Can we not use python. I hate python. Can we use either rust or go", then "Everything in Rust"; 20 Nov 2026: "remember we wont go back to python. we are in fully rust". Recorded on 30 Nov 2026 from the chat (it was in `LESSONS.md` only).
+- Scope: This repository and every session working on it, the reviewer included.
+
+## 2026-11-18: Code review uses codex with gpt-6.2-sol at extra-high effort
+- Decision: The independent review runs codex with the model gpt-6.2-sol and reasoning effort xhigh: `codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`.
+- Why: Owner, 18 Nov 2026: "Code review use sol 6.2 xhigh". Recorded on 30 Nov 2026 from the chat.
+- Scope: Every PR's review (`REVIEW.md`). A fall-back reviewer is used only when codex cannot run.
+
+## 2026-11-16: The agent drives the game in the background only
+- Decision: The agent never uses full-screen computer control for game checks. It acts only on the game's own window in the background (`agent-desktop press --app Wow` and screenshots of the window), so the owner keeps the screen. A step that needs full-screen control is asked of the owner.
+- Why: Owner, 16 Nov 2026 (Cantonese, paraphrased): this computer-use mode does not suit me; you should only work in the background; do not use full screen, as I am doing other things. Recorded on 30 Nov 2026 from the chat (it was in `plan/README.md` only).
+- Scope: The game client on both machines. It narrows the owner's approval of full screen of 15 Nov 2026.
 
 ## 2026-11-15: No branch protection; the loop keeps the merge gate
 - Decision: The repository does not set branch protection. The loop holds the merge gate itself: the review on the head (`.ai-sdlc/review_on_head.sh`) and green checks, then `gh pr merge --match-head-commit`.
@@ -98,6 +168,11 @@ Entry format (newest first):
 - Decision: While it has a capture program, the reference reader never falls back to screencapture: a capture stream that fails is tried again after a growing pause (2 to 30 s), and the reader says waiting meanwhile. screencapture stays only for a machine where the capture program cannot be built.
 - Why: Owner, 15 Nov 2026: "i always wanted streaming not capturing. please find the most elegant solution." Under load (load about 11) the first frame took 4.5 to 10 s; the 3 s limit sent the reader to whole-display screenshots, which added load and lost the row again and again.
 - Scope: tools/hellolink_strip.py, follow(); docs/STRIP.md section 1
+
+## 2026-11-15: Heavy work waits until the owner stops playing
+- Decision: Heavy CPU work (builds, the full suite, long computations) waits until the owner has finished playing; while the owner plays, the agent may observe and do light work. When it observes play, it measures the CPU too.
+- Why: Owner, 15 Nov 2026: "you can do the heavy load when i finish play game. i'm in the game so you can continue observe. this time meaasure cpu too so you know the full picture." Recorded on 30 Nov 2026 from the chat.
+- Scope: Both game machines. The owner says when play starts and ends.
 
 ## 2026-11-14: The agent may operate the game client for development, on a level 1 bank character
 - Decision: The agent may operate the game client itself (keys and mouse) for development and verification, on the owner's level 1 bank character, started through the launcher without a password. Default limits: no combat (a human does combat); no trade, mail, auction, sale or deletion of items; no talk to other players; the client is not taken while the owner plays. Anything past these limits needs the owner's extra approval each time. The repository still holds no code that presses a key, casts or moves: the agent operates the game, the product does not.
@@ -158,3 +233,12 @@ Entry format (newest first):
 - Decision: An agent merges a pull request itself once the independent review approves the head and the checks are green. It does not ask the owner first.
 - Why: "don't ask me about merge. please apply ai-sdlc"
 - Scope: Merges in this repo. Not expenditure, not releases to the game, and not actions outside the repo.
+## 2026-11-12: Copilot's "no quota" notes on PRs are ignored
+- Decision: The notes GitHub Copilot posts on PRs about having no quota are false positives: ignore them; they are no review and no finding.
+- Why: Owner, 12 Nov 2026: "ignore those false positive". Recorded on 30 Nov 2026 from the chat.
+- Scope: PR comments from Copilot only.
+
+## 2026-11-12: The owner is willing to provide an AI API for the assistant
+- Decision: The owner is willing to provide an API (an AI service) for the assistant, if the other way (a QR code link) cannot connect. This is intent, not an approved spend: a paid API still needs its own Expenditure entry here.
+- Why: Owner, 12 Nov 2026 (Cantonese, paraphrased): no problem, I can provide an API for this; if the QR code cannot connect, I do not mind really using an API. Recorded on 30 Nov 2026 from the chat.
+- Scope: The assistant (`docs/roadmap.md`). No key or spend is approved by this entry.
