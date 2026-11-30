@@ -375,7 +375,7 @@ check("a fresh start for the success check", #calls == 1 and last() == "start 1 
 fire("COMMODITY_PURCHASE_SUCCEEDED")
 press()
 check("a success before the confirm is dropped, and the start still waits",
-  not said("bought") and said("dropped COMMODITY_PURCHASE_SUCCEEDED %(started%)") and said("waiting"))
+  not said("bought") and said("dropped COMMODITY_PURCHASE_SUCCEEDED %(started/open%)") and said("waiting"))
 
 -- 9. The time-out runs before any answer: an answer at 10 s or later never moves a request on.
 for _, late in ipairs({ 10, 11 }) do
@@ -410,8 +410,8 @@ advance(10)
 found = { { auctionID = 51, buyoutAmount = 100 } }
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 press()
-check("gear: a search result at 10 s is dropped; no buyout", #calls == 1 and said("no answer")
-  and said("dropped ITEM_SEARCH_RESULTS_UPDATED"))
+check("gear: a search result at 10 s is taken as EXPIRE; no buyout", #calls == 1 and said("no answer")
+  and said("ITEM_SEARCH_RESULTS_UPDATED taken as EXPIRE"))
 fresh({ [9] = "2,100,2" })
 press()
 found = { { auctionID = 61, buyoutAmount = 100 }, { auctionID = 62, buyoutAmount = 100 } }
@@ -606,150 +606,185 @@ advance(2)
 press()
 check("an uncached item key: the item is skipped", #calls == 0 and said("0 candidates"))
 
--- 22. The transition table (redesign note 3): one table decides which event each state takes.
--- The addon's namespace gives the table (NS.ACCEPT) and the state now (NS.state(): state, locked, request).
+-- 22. The transition table (redesign notes 3 and 4): every input is an event, and one table keyed
+-- by state and lock decides. The addon's namespace gives the table (NS.ACCEPT) and the state now
+-- (NS.state(): state, locked, request).
 local ACC = NS.ACCEPT
 local function request() if NS.state then return select(3, NS.state()) end end
-local STATES = { "idle", "started", "priced", "confirming", "searching", "listed", "bidding" }
-local COMMODITY = { started = true, priced = true, confirming = true }
-local EVENTS = {}   -- every event of the fixture but the house's open and close (checked below)
-for e in pairs(API.events) do
-  if e ~= "AUCTION_HOUSE_SHOW" and e ~= "AUCTION_HOUSE_CLOSED" then EVENTS[#EVENTS + 1] = e end
-end
-table.sort(EVENTS)
+local function keyNow() return stateNow() .. "/" .. (locked() and "locked" or "open") end
+local KEYS = { "idle/open", "idle/locked", "started/open", "priced/open", "confirming/open", "searching/open",
+  "searching/locked", "listed/open", "listed/locked", "bidding/open", "bidding/locked" }
+local INPUTS = { "PRESS" }   -- the key press, then every event of the fixture (the house's open and close among them)
+for e in pairs(API.events) do INPUTS[#INPUTS + 1] = e end
+table.sort(INPUTS)
 local ARGS = { COMMODITY_PRICE_UPDATED = { 1, 10 }, ITEM_SEARCH_RESULTS_UPDATED = { key(9) },
   AUCTION_HOUSE_PURCHASE_COMPLETED = { 81 }, AUCTION_HOUSE_SHOW_ERROR = { 1 } }
--- A fresh house, then the steps to state s. Commodities: 5 (gain 990), then 1 (570); gear: 9.
-local function driveTo(s, extra)
-  local items = { [5] = "10,1,10", [1] = "10,10,5;60:3" }
+local function deliver(x) if x == "PRESS" then press() else fire(x, unpack(ARGS[x] or {})) end end
+-- A fresh house, then the steps to key k. Idle: 5 (gain 990), gear 9 (800), 1 (570). Commodity
+-- states: 5, 10 units. Gear states: 9, a search with two listings (81, 82). A lock comes from a
+-- price with no start of its own while idle.
+local function driveTo(k)
+  local s, lk = k:match("^(%a+)/(%a+)$")
+  local items = { [5] = "10,1,10", [1] = "10,10,5;60:3", [9] = "2,100,2" }
   if s == "searching" or s == "listed" or s == "bidding" then items = { [9] = "2,100,2" } end
-  for k, v in pairs(extra or {}) do items[k] = v end
   fresh(items)
+  found = { { auctionID = 81, buyoutAmount = 100 }, { auctionID = 82, buyoutAmount = 100 } }
+  if lk == "locked" then fire("COMMODITY_PRICE_UPDATED", 1, 10) end
   if s == "idle" then return end
-  found = { { auctionID = 81, buyoutAmount = 100 }, { auctionID = 82, buyoutAmount = 100 } }   -- what a search finds
   press()
   if s == "priced" or s == "confirming" then fire("COMMODITY_PRICE_UPDATED", 1, 10) end
   if s == "confirming" then press() end
   if s == "listed" or s == "bidding" then fire("ITEM_SEARCH_RESULTS_UPDATED", key(9)) end
   if s == "bidding" then press() end
 end
--- What each named step must do in these set-ups (5: 10 units at 1; a search with two listings).
+-- What each step must do in these set-ups: the state after, the lock after, the request, the calls.
+local function wasCommodity(k) return k:match("^started") or k:match("^priced") or k:match("^confirming") end
 local EFFECT = {
-  priced = function(st, lk, r, c) return st == "priced" and not lk and r and r.total == 10 and c == 0 end,
-  failed = function(st, lk, _, c, s) return st == "idle" and lk == (COMMODITY[s] == true) and c == 0 end,
-  done = function(st, lk, _, c) return st == "idle" and not lk and c == 0 end,
-  requoted = function(st, lk, _, c, _, last1) return st == "idle" and lk and c == 1 and last1 == "cancel" end,
-  results = function(st, lk, r, c) return st == "listed" and not lk and r and #r.bids == 2 and c == 0 end,
-  bought = function(st, lk, r, c)
-    return st == "listed" and not lk and r and #r.bids == 1 and r.bidding == nil and c == 0
-  end,
+  next = function(k, st, lk, _, c) return c == 1 and st == (k == "idle/open" and "started" or "searching")
+    and lk == (k == "idle/locked") end,
+  wait = function(k, st, lk, r, c, before) return c == 0 and keyNow() == k and dump(r) == before end,
+  confirm = function(_, st, lk, _, c, _, last1) return c == 1 and st == "confirming" and not lk and last1 == "confirm 5 10" end,
+  bid = function(k, st, lk, r, c, _, last1) return c == 1 and st == "bidding" and lk == k:match("locked") ~= nil
+    and last1 == "bid 81 100" and r and #r.bids == 1 end,
+  timeout = function(k, st, lk, _, c) return c == 0 and st == "idle"
+    and lk == (wasCommodity(k) ~= nil or k:match("locked") ~= nil) end,
+  timeoutCancel = function(_, st, lk, _, c, _, last1) return c == 1 and last1 == "cancel" and st == "idle" and lk end,
+  priced = function(_, st, lk, r, c) return c == 0 and st == "priced" and not lk and r and r.total == 10 end,
+  requoted = function(_, st, lk, _, c, _, last1) return c == 1 and last1 == "cancel" and st == "idle" and lk end,
+  done = function(_, st, lk, _, c) return c == 0 and st == "idle" and not lk end,
+  failed = function(k, st, lk, _, c) return c == 0 and st == "idle"
+    and lk == (wasCommodity(k) ~= nil or k:match("locked") ~= nil) end,
+  results = function(k, st, lk, r, c) return c == 0 and st == "listed" and r and #r.bids == 2
+    and lk == (k:match("locked") ~= nil) end,
+  bought = function(k, st, lk, r, c) return c == 0 and st == "listed" and r and #r.bids == 1 and r.bidding == nil
+    and lk == (k:match("locked") ~= nil) end,
+  stray = function(_, st, lk, r, c, before, _, s0) return c == 0 and st == s0 and lk and dump(r) == before end,
+  show = function(k, _, _, r, c, before) return c == 0 and keyNow() == k and dump(r) == before end,
+  close = function(_, st, lk, _, c) return c == 0 and st == "idle" and not lk end,
 }
 
 local reached = true
-for _, s in ipairs(STATES) do driveTo(s); reached = reached and stateNow() == s end
-check("the test reaches every state", reached)
+for _, k in ipairs(KEYS) do driveTo(k); reached = reached and keyNow() == k end
+check("the test reaches every state and lock", reached)
 
-local ok, bad = ACC ~= nil, {}
-for _, s in ipairs(STATES) do
-  for _, e in ipairs(EVENTS) do
-    driveTo(s)
-    local n0, before, lock0 = #calls, dump(request()), locked()
-    fire(e, unpack(ARGS[e] or {}))
-    local to = ACC and ACC[s] and ACC[s][e]
-    local good
-    if to then
-      good = EFFECT[to] and EFFECT[to](stateNow(), locked(), request(), #calls - n0, s, last())
-    else   -- dropped: the request, the lock and the calls as they were; a stray price locks
-      local lockWant = lock0 or e == "COMMODITY_PRICE_UPDATED"
-      good = stateNow() == s and dump(request()) == before and locked() == lockWant and #calls == n0
+-- Every key x every input, fresh and 10 s later: the table's step and its effect, or a drop that
+-- leaves the request, the lock and the calls as they were; and never more than one call an input.
+local ok, bad, oneCall = ACC ~= nil, {}, true
+for _, k in ipairs(KEYS) do
+  for _, late in ipairs({ false, true }) do
+    for _, x in ipairs(INPUTS) do
+      driveTo(k)
+      if late then advance(10) end
+      local n0, before, s0 = #calls, dump(request()), stateNow()
+      deliver(x)
+      local row = ACC and ACC[k] or {}
+      local step = row[x]
+      if late and row.EXPIRE and x ~= "AUCTION_HOUSE_CLOSED" then step = row.EXPIRE end
+      local good
+      if step then
+        good = EFFECT[step] and EFFECT[step](k, stateNow(), locked(), request(), #calls - n0, before, last(), s0)
+      else
+        good = keyNow() == k and dump(request()) == before and #calls == n0
+      end
+      if #calls - n0 > 1 then oneCall = false end
+      if not good then
+        ok = false
+        bad[#bad + 1] = k .. (late and " +10s" or "") .. " + " .. x .. " -> " .. keyNow()
+      end
     end
-    if not good then ok = false; bad[#bad + 1] = s .. " + " .. e .. " -> " .. stateNow() end
   end
 end
-check("every state x every fixture event: a listed pair does its step, any other leaves the request and the lock as they were", ok)
+check("every state and lock x every input, fresh and at 10 s: the table's step and its effect, or no change at all", ok)
 if not ok then out("  " .. table.concat(bad, "; ")) end
+check("at most one API call an input, every state and lock x every input", oneCall)
 
-local house = true
-for _, s in ipairs(STATES) do
-  driveTo(s)
-  local n0, before, lock0 = #calls, dump(request()), locked()
-  fire("AUCTION_HOUSE_SHOW")
-  house = house and stateNow() == s and dump(request()) == before and locked() == lock0 and #calls == n0
-  fire("AUCTION_HOUSE_CLOSED")
-  house = house and stateNow() == "idle" and locked() == false and #calls == n0
-end
-check("from every state: the house's open changes nothing; its close clears the request and the lock", house)
-
-driveTo("started")
+driveTo("started/open")
 fire("COMMODITY_PURCHASE_FAILED")
 press()
 check("a failure before the price does not end the start: it still waits for its own price",
   #calls == 1 and said("waiting"))
 
+-- The table itself.
 local function keys(t) local k = {} for x in pairs(t or {}) do k[#k + 1] = x end table.sort(k) return table.concat(k, ",") end
-check("table: a start leaves `started` only on its price or `unavailable` (else the time-out)",
-  ACC ~= nil and keys(ACC.started) == "COMMODITY_PRICE_UNAVAILABLE,COMMODITY_PRICE_UPDATED")
-local oneprice = ACC ~= nil
-for s, row in pairs(ACC or {}) do
-  if s ~= "started" and row.COMMODITY_PRICE_UPDATED then oneprice = oneprice and row.COMMODITY_PRICE_UPDATED == "requoted" end
-end
-check("table: a request takes one price; any later price is a changed quote", oneprice)
-local named, fixtureOnly = ACC ~= nil, ACC ~= nil
-for s, row in pairs(ACC or {}) do
-  for e, to in pairs(row) do
-    named = named and EFFECT[to] ~= nil
-    fixtureOnly = fixtureOnly and API.events[e] ~= nil and e ~= "AUCTION_HOUSE_CLOSED" and e ~= "AUCTION_HOUSE_SHOW"
+local tableKeys = {}
+for k in pairs(ACC or {}) do tableKeys[#tableKeys + 1] = k end
+table.sort(tableKeys)
+local sortedKEYS = { unpack(KEYS) }
+table.sort(sortedKEYS)
+check("table: exactly the reachable states and locks (a commodity request never runs locked)",
+  table.concat(tableKeys, ",") == table.concat(sortedKEYS, ","))
+check("table: a start leaves `started` only on its price, `unavailable`, the time-out or the house's close",
+  ACC ~= nil and keys(ACC["started/open"]) ==
+  "AUCTION_HOUSE_CLOSED,AUCTION_HOUSE_SHOW,COMMODITY_PRICE_UNAVAILABLE,COMMODITY_PRICE_UPDATED,EXPIRE,PRESS"
+  and ACC["started/open"].PRESS == "wait")
+local inv = ACC ~= nil
+for k, row in pairs(ACC or {}) do
+  local s = k:match("^(%a+)/")
+  inv = inv and row.AUCTION_HOUSE_SHOW == "show" and row.AUCTION_HOUSE_CLOSED == "close" and row.PRESS ~= nil
+  inv = inv and ((row.EXPIRE ~= nil) == (s ~= "idle" and s ~= "listed"))
+  local p = row.COMMODITY_PRICE_UPDATED
+  if s == "started" then inv = inv and p == "priced"
+  elseif s == "priced" or s == "confirming" then inv = inv and p == "requoted"
+  elseif k:match("locked") then inv = inv and p == nil
+  else inv = inv and p == "stray" end
+  for x, step in pairs(row) do
+    inv = inv and EFFECT[step] ~= nil and (x == "PRESS" or x == "EXPIRE" or API.events[x] ~= nil)
   end
-  fixtureOnly = fixtureOnly and (s == "idle" or COMMODITY[s] or s == "searching" or s == "listed" or s == "bidding")
 end
-check("table: every entry is a fixture event in a known state, with a named step", named and fixtureOnly)
-check("table: idle and listed take no auction event", ACC ~= nil and next(ACC.idle or {}) == nil
-  and next(ACC.listed or {}) == nil)
+check("table: every state takes the press and the house's open and close; a waiting state times out; a request takes one price, a later one is a changed quote, a stray one locks; every step named", inv)
 
--- A press in every state, plain, banned, with a poor purse and after 11 s: a cancel only from
--- `priced`; no spend while banned or poor; commodities lock on any cancel or time-out.
+-- A press in every state and lock, banned and with a poor purse: no spend.
 local SPEND = { start = true, confirm = true, bid = true, search = true }
 local pressOk, pressBad = true, {}
-for _, s in ipairs(STATES) do
-  for _, mode in ipairs({ "plain", "banned", "poor", "late" }) do
-    driveTo(s)
+for _, k in ipairs(KEYS) do
+  for _, mode in ipairs({ "banned", "poor" }) do
+    driveTo(k)
     local n0 = #calls
     if mode == "banned" then ban(5, true); ban(1, true); ban(9, true) end
     if mode == "poor" then money = 3000 end
-    if mode == "late" then advance(11) end
     press()
     for i = n0 + 1, #calls do
       local kind = calls[i]:match("^%a+")
-      if (kind == "cancel" and s ~= "priced") or (SPEND[kind] and (mode == "banned" or mode == "poor")) then
+      if SPEND[kind] or (kind == "cancel" and k ~= "priced/open") then
         pressOk = false
-        pressBad[#pressBad + 1] = s .. "/" .. mode .. ": " .. calls[i]
+        pressBad[#pressBad + 1] = k .. "/" .. mode .. ": " .. calls[i]
       end
     end
-    local wantLock = (mode == "late" and COMMODITY[s] == true) or (s == "priced" and mode ~= "plain")
-    if locked() ~= wantLock then pressOk = false; pressBad[#pressBad + 1] = s .. "/" .. mode .. ": lock" end
   end
 end
-check("every state x every press: a cancel only from `priced`, no spend banned or poor, a lock on every commodity cancel or time-out", pressOk)
+check("every state and lock: a press banned or with a poor purse spends nothing; a cancel only from `priced`", pressOk)
 if not pressOk then out("  " .. table.concat(pressBad, "; ")) end
 
-driveTo("confirming", { [9] = "1,100,1" })   -- 5 (990), 1 (570), gear 9 (400)
+fresh({ [5] = "10,1,10", [1] = "10,10,5;60:3", [9] = "1,100,1" })   -- 5 (990), 1 (570), gear 9 (400)
+press(); fire("COMMODITY_PRICE_UPDATED", 1, 10); press()
 advance(11)
 press()
+check("a confirm with no answer: the press is taken as EXPIRE, nothing else", #calls == 2 and locked() == true
+  and said("PRESS taken as EXPIRE"))
 press()
-check("a confirm with no answer: commodities locked, gear goes on", locked() == true and last() == "search 9 true"
-  and said("1 skipped: commodities are locked"))
+check("then commodities are locked and gear goes on", last() == "search 9 true" and said("1 skipped: commodities are locked"))
 fire("AUCTION_HOUSE_CLOSED")
 check("AUCTION_HOUSE_CLOSED clears the lock", locked() == false)
+fresh({ [5] = "10,1,10", [9] = "2,100,2" })
+press(); fire("COMMODITY_PRICE_UPDATED", 1, 10)
+advance(10)
+press()
+check("an expired quote with gear queued: one press, one step (the cancel only)", #calls == 2 and last() == "cancel")
+fresh({ [5] = "10,1,10" })
+press()
+advance(10)
+fire("AUCTION_HOUSE_SHOW")
+check("the house shown again at 10 s: the start expires, commodities lock", stateNow() == "idle" and locked() == true)
 
--- The spec's event table is this table, printed (docs/specs/414.md, section 4.1).
+-- The spec's table is this table, printed (docs/specs/414.md, section 4.1).
 local spec, rows = io.open("docs/specs/414.md"):read("*a"), {}
 local block = spec:match("<!%-%- accept table %-%->(.-)<!%-%- end accept table %-%->") or ""
-for s, e, to in block:gmatch("\n| `(%a+)` | `([%u_]+)` | `(%a+)` |") do rows[s .. " " .. e] = to end
+for k, x, step in block:gmatch("\n| `([%a/]+)` | `([%u_]+)` | `(%a+)` |") do rows[k .. " " .. x] = step end
 local same = ACC ~= nil and next(rows) ~= nil
-for s, row in pairs(ACC or {}) do
-  for e, to in pairs(row) do same = same and rows[s .. " " .. e] == to; rows[s .. " " .. e] = nil end
+for k, row in pairs(ACC or {}) do
+  for x, step in pairs(row) do same = same and rows[k .. " " .. x] == step; rows[k .. " " .. x] = nil end
 end
-check("the spec's event table is the code's table, entry for entry", same and next(rows) == nil)
+check("the spec's table is the code's table, entry for entry", same and next(rows) == nil)
 
 -- 21. The whole run.
 local banned = false
