@@ -32,4 +32,4 @@ Routing table only. Each row names the document that governs an area. Rules live
 | Work that needs the game client | `plan/` |
 | The local game install and what it loads | `docs/code-standards.md` (This machine) |
 | The MacBook Pro, the second game machine | `docs/code-standards.md` (The MacBook Pro) |
-| Diagnostics: record health, captures, mutations, the method | `tools/diagnostics/README.md` |
+| Diagnostics: read-only tools, procedures by hand, the method | `tools/diagnostics/README.md` |

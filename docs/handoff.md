@@ -39,7 +39,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - HelloForever: replace its folder with the repository's `.toc` and `.lua` files.
   - Before either, back up the SavedVariables in `dist/sv-backup-before-<what>/`. `dist/` is ignored.
 - Working folders go inside the repository, in an ignored folder (`dist/`, `reader/target/`), or in the session's scratchpad. Never make a new folder under `~/Coding` or in the home folder.
-- Diagnostics (record health, one-frame captures of the window, reader-log spans, mutations, the MacBook Pro suite) and the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
+- Diagnostics: read-only tools (record health, record chunks, reader-log spans, BMP and window tools) and the procedures by hand (one frame of the window, frames on demand, a mutation, the MacBook Pro suite and install build), with the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
 - The MacBook Pro, the second game machine (access, display, strip settings, Stage Manager, builds, checks, installs): `docs/code-standards.md`, "The MacBook Pro".
 - The owner's decisions, each quoted or marked as paraphrased: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane: `~/.claude/projects/<this project>/*.jsonl`).
 - Local memory (not in the repository; read it, never copy it): `~/.claude/projects/<this project>/memory/MEMORY.md`.
@@ -52,7 +52,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - HelloLink 2.9.0 with 200 slots, HelloForever 0.21.0, and the reader of main `a02e4f0` (#393), installed on 29 Nov 2026 at 22:00 (`VERSION` a02e4f02e342; `reader-previous-1` is 7adf482101bb).
   - Since 29 Nov 2026 at about 23:39 the lid is closed and the game runs on an HDMI monitor, 1920 x 1080 at 1 pixel a point. The reader reads the game's window: `--window Wow stream 0 0 0 1920 4 60`, squares of 2.0 pixels, live (checked 23:41).
   - The strip there: `/hlink strip size 2` and at `0 0` (saved data `size2 = 2`, `x = 0`, `y = 0`), and the game's `NotchedDisplayMode 0` (`Config.wtf`), which put the strip at the true corner on the built-in screen.
-  - Strip health over three walk legs on 29 Nov 2026 (lid closed; `record-health`): every frame the strip drew was read (no seq missed), 9.8 to 10.0 new frames a second, the largest gap 0.45 s, no failed read, and no broken object send (`record-health`; a send cut by the span's start or end is not counted). Object 25 (names) is often `stale` by design: it goes by the refresh round only, so the directory names a new version 12 to 25 s or more before it is sent.
+  - Strip health over three walk legs on 29 Nov 2026 (lid closed; `record-health`): every frame the strip drew was read (no seq missed), 9.8 to 10.0 new frames a second, the largest gap 0.45 s, no failed read, and no broken object send (`record-health`: 0 broken in each leg; leg 3 has one send with no chunk 1 read, "unknown"). Object 25 (names) is often `stale` by design: it goes by the refresh round only, so the directory names a new version 12 to 25 s or more before it is sent.
 - **Not installed yet anywhere**: main `7453d50` (#396: after 60 s on a display the reader looks at the window again, at most 3 s).
 - **HelloForever**: 0.21.0, the whole folder.
 - **HelloLink**:
@@ -87,7 +87,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - **Play records are kept** (owner, 23 Nov 2026): never delete the reader's records; they are the owner's data.
 - **Housekeeping after each merge and at each session's start and end** (owner, 22 and 29 Nov 2026): delete the branch and the worktree, `git fetch --prune`, `reader/target/debug` when it grows, the MacBook Pro's `/tmp/hf-ci*` clones, old scratch folders; keep the newest three backups in `dist/`; check `df -h /` on both Macs. Merge your own PRs as soon as they pass.
 - **Habits from past mistakes** (the local memory has the stories):
-  - Never `git checkout -- .`, `git restore .` or `git reset --hard` on a work branch; undo a mutation from its saved copy (`tools/diagnostics/mutate.sh` does).
+  - Never `git checkout -- .`, `git restore .` or `git reset --hard` on a work branch; undo a mutation from its saved copy (`tools/diagnostics/README.md`, "A mutation").
   - Edit files with the Edit tool when the text holds `~`, `|` or `#`; a Perl substitution with those delimiters corrupted files four times.
   - Never run two builds at once in one shared target folder (a false fail on #288).
   - `pgrep -f` with the game's path also matches the reader's own arguments: match the game's executable as `lsof` gives it (#351).

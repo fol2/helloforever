@@ -115,7 +115,7 @@ Entry format (newest first):
 - Scope: `tests/run_all.sh` and `.github/workflows/`.
 
 ## 2026-11-19: Builds and the suite run on the MacBook Pro, not on the game machine
-- Decision: Builds and the full suite run on the MacBook Pro over ssh (one clone, one shared target, the clone deleted after: `tools/diagnostics/mbp-suite.sh`), not on the mini that runs the game. Since 29 Nov 2026 the MacBook Pro runs a game and a reader too: then no heavy build or suite runs there either, and CI on the pushed commit stands for the local suite (`docs/code-standards.md`, rule 9).
+- Decision: Builds and the full suite run on the MacBook Pro over ssh (one clone, one shared target, the clone deleted after: the procedure in `tools/diagnostics/README.md`), not on the mini that runs the game. Since 29 Nov 2026 the MacBook Pro runs a game and a reader too: then no heavy build or suite runs there either, and CI on the pushed commit stands for the local suite (`docs/code-standards.md`, rule 9).
 - Why: Owner, 19 Nov 2026: "please use macbook pro to build/test". The 29 Nov 2026 limit: the window stream there gave no frame during heavy builds (#395). Recorded on 30 Nov 2026 from the chat.
 - Scope: The lead's builds and tests. The companion's builds on the MacBook Pro are the owner's allowance to that lane, at background priority.
 

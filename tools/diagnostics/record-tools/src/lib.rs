@@ -1,6 +1,6 @@
 //! Shared parts of the record tools: reading a `watch --record` line, and counting object sends.
 //! Format 3 frames only (the strip's default since 22 Nov 2026); older records decode as errors.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The value after `key` in a record line, up to the next `,`, `"` or `}` (the record's lines are
 /// flat JSON written by the reader; no JSON parser is needed for these fields).
@@ -18,19 +18,19 @@ pub fn bytes(hex: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Counts each object's sends. A send is one version of one object: it begins with the first of its
-/// chunks read (chunk 1, or a later one when chunk 1 was missed) and is whole when every chunk 1 to
-/// count was read before chunk 1 of that same version came again, the session changed or the
-/// record ended (#395: chunk 2 of 3 of object 10 was misread at every resend for 5 minutes).
-/// Sends of two versions of one object may interleave (the refresh round sends an old version to
-/// its end while a new one goes): each version is counted apart. Per object: (whole, not whole).
-/// A send cut by the span's start (chunks of an object before its first chunk 1) or by its end,
-/// a new session or a new record is not counted: it was cut, not misread.
+/// Counts each object's sends (#395: chunk 2 of 3 of object 10 was misread at every resend for 5
+/// minutes). A send is one version of one object. It is judged only when its chunk 1 was read in
+/// the span: whole when every chunk 1 to count came before chunk 1 of that version came again,
+/// broken when one did not. A send whose chunk 1 was not read (cut by the span's start, or chunk 1
+/// missed) is "unknown": no claim either way. A send still open when the span, the session or the
+/// record ends is not counted (it was cut). Versions of one object may interleave (the refresh
+/// round sends an old version to its end while a new one goes): each is followed apart.
 #[derive(Default)]
 pub struct Sends {
-    open: BTreeMap<(u8, u16), (u8, Vec<u8>)>,
-    started: BTreeSet<u8>,
-    pub tally: BTreeMap<u8, (u32, u32)>,
+    /// per object and version: chunk count, chunks read, whether chunk 1 was read
+    open: BTreeMap<(u8, u16), (u8, Vec<u8>, bool)>,
+    /// per object: (whole, broken, unknown)
+    pub tally: BTreeMap<u8, (u32, u32, u32)>,
 }
 
 impl Sends {
@@ -39,16 +39,12 @@ impl Sends {
         let key = (oid, version);
         if index == 1 {
             self.close(key);
-            self.started.insert(oid);
-        } else if !self.started.contains(&oid) {
-            return; // the span began in the middle of this object's send
         }
-        // a send whose chunk 1 was missed is opened by the chunk that came: it cannot be whole
-        self.open
+        let send = self
+            .open
             .entry(key)
-            .or_insert_with(|| (count, vec![]))
-            .1
-            .push(index);
+            .or_insert_with(|| (count, vec![], index == 1));
+        send.1.push(index);
         if index == count {
             self.close(key);
         }
@@ -58,16 +54,15 @@ impl Sends {
     /// and the next chunks start afresh (a `/reload` may send the same object and version again).
     pub fn end(&mut self) {
         self.open.clear();
-        self.started.clear();
     }
 
     fn close(&mut self, key: (u8, u16)) {
-        if let Some((count, seen)) = self.open.remove(&key) {
+        if let Some((count, seen, first)) = self.open.remove(&key) {
             let e = self.tally.entry(key.0).or_default();
-            if (1..=count).all(|i| seen.contains(&i)) {
-                e.0 += 1;
-            } else {
-                e.1 += 1;
+            match (first, (1..=count).all(|i| seen.contains(&i))) {
+                (false, _) => e.2 += 1,
+                (true, true) => e.0 += 1,
+                (true, false) => e.1 += 1,
             }
         }
     }
@@ -87,7 +82,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_send_with_a_missing_chunk_is_not_whole() {
+    fn a_send_with_a_missing_chunk_is_broken() {
         let mut s = Sends::default();
         // object 10: whole (1, 2, 3), then 1 and 3 with no 2 (#395), then whole again
         for (i, n) in [
@@ -104,36 +99,33 @@ mod tests {
         }
         // object 24: one chunk a version
         s.chunk(24, 1, 1, 1);
-        assert_eq!(s.tally[&10], (2, 1));
-        assert_eq!(s.tally[&24], (1, 0));
+        assert_eq!(s.tally[&10], (2, 1, 0));
+        assert_eq!(s.tally[&24], (1, 0, 0));
         assert_eq!(field(r#"{"t":5.2,"frame":"0a0b"}"#, "\"t\":"), Some("5.2"));
         assert_eq!(bytes("0aff"), vec![10, 255]);
     }
 
     #[test]
     fn two_versions_of_one_object_interleaved_are_both_whole() {
-        // review of the handover PR: the refresh round sends version 1 to its end while version 2
-        // goes; chunk 1 of version 2 must not end version 1's send
+        // the refresh round sends version 1 to its end while version 2 goes
         let mut s = Sends::default();
         for (v, i) in [(1, 1), (2, 1), (1, 2), (2, 2), (1, 3), (2, 3)] {
             s.chunk(25, v, i, 3);
         }
-        s.end();
-        assert_eq!(s.tally[&25], (2, 0));
+        assert_eq!(s.tally[&25], (2, 0, 0));
     }
 
     #[test]
-    fn a_send_whose_first_chunk_was_missed_is_not_whole() {
-        // review of the handover PR, redesign round 1: chunks 2 and 3 with no 1 are a broken send,
-        // once the object's sends are followed (a chunk 1 was seen); before that, a cut, not counted
+    fn a_send_with_no_chunk_1_is_unknown_and_a_cut_one_is_not_counted() {
+        // review of the handover PR: a send whose chunk 1 was not read makes no claim (cut by the
+        // span's start, or chunk 1 missed: the record cannot tell); a send open at the end is cut
         let mut s = Sends::default();
-        s.chunk(10, 5, 3, 3); // the span began here: not counted
-        s.chunk(10, 6, 1, 1);
-        s.chunk(10, 7, 2, 3);
-        s.chunk(10, 7, 3, 3);
-        s.chunk(10, 8, 1, 3); // the span ends in this send: not counted
+        s.chunk(10, 5, 2, 3);
+        s.chunk(10, 5, 3, 3); // no chunk 1: unknown
+        s.chunk(10, 6, 1, 1); // whole
+        s.chunk(10, 7, 1, 3); // open when the span ends: not counted
         s.end();
-        assert_eq!(s.tally[&10], (1, 1));
+        assert_eq!(s.tally[&10], (1, 0, 1));
     }
 
     #[test]

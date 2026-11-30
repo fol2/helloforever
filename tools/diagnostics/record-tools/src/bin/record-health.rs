@@ -80,18 +80,18 @@ fn main() {
         "frames {frames} in {span:.1} s ({rate:.1}/s); seq missed {missed} (most at once {largest_jump}); \
          gaps over 0.5 s: {gaps} (largest {largest_gap:.2} s); undecodable {undecodable}; failed reads {whys:?}"
     );
-    let (whole, broken) = sends
+    let (whole, broken, unknown) = sends
         .tally
         .values()
-        .fold((0, 0), |s, v| (s.0 + v.0, s.1 + v.1));
+        .fold((0, 0, 0), |s, v| (s.0 + v.0, s.1 + v.1, s.2 + v.2));
     let by: Vec<String> = sends
         .tally
         .iter()
-        .filter(|(_, v)| v.1 > 0)
-        .map(|(k, v)| format!("{k}: {} of {}", v.1, v.0 + v.1))
+        .filter(|(_, v)| v.1 + v.2 > 0)
+        .map(|(k, v)| format!("{k}: {} broken, {} unknown, {} whole", v.1, v.2, v.0))
         .collect();
     println!(
-        "object sends: {whole} whole, {broken} not whole{}",
+        "object sends: {whole} whole, {broken} broken (chunk 1 read, a later chunk not), {unknown} unknown (no chunk 1 read: cut or missed){}",
         if by.is_empty() {
             String::new()
         } else {
