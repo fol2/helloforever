@@ -68,12 +68,16 @@ fn the_recorder_on_the_watcher_capture_by_capture() {
     let half = [Some(0.5), Some(1.0), None, None];
 
     let mut w = Watcher::default();
-    // the first capture line's anchor (docs/specs/398.md) from a fixed clock
+    // the first capture line's anchor (docs/specs/398.md): the clock gives -1 until the first
+    // capture, then 1794516379.5 and one more a capture, so an anchor taken when the record opens
+    // or on a later line fails
+    let clock = std::rc::Rc::new(std::cell::Cell::new(-1.0));
+    let unix = clock.clone();
     let mut rec = Recorder::with_clock(
         &path,
         Some(1794516378.25),
         Colour::Srgb,
-        Box::new(|| 1794516379.5),
+        Box::new(move || unix.get()),
     )
     .unwrap();
     let captures = [
@@ -90,6 +94,7 @@ fn the_recorder_on_the_watcher_capture_by_capture() {
     ];
     let mut events = vec![];
     for (i, image) in captures.iter().enumerate() {
+        clock.set(1794516379.5 + i as f64);
         events.extend(feed(&mut w, &mut rec, image, 100.0 + i as f64 * 0.016));
     }
     drop(rec);

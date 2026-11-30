@@ -69,45 +69,35 @@ fn replay_gives_the_same_events_with_and_without_the_anchor() {
     assert_eq!(events(&run_of(Some(2000.0))), events(&run_of(None)));
 }
 
-/// A new frame, as `health` makes one of each frame line of the record.
-fn frame(run: usize, t: f64, session: u64, seq: u64) -> (usize, f64, Value) {
-    (
-        run,
-        t,
-        json!({"kind": "frame", "session": session, "seq": seq}),
-    )
+/// A new frame, as `health` makes one of each frame line of a different seq.
+fn frame(t: f64, session: u64, seq: u64) -> (f64, Value) {
+    (t, json!({"kind": "frame", "session": session, "seq": seq}))
 }
 
-fn state(run: usize, t: f64, session: u64, seq: u64) -> (usize, f64, Value) {
-    (
-        run,
-        t,
-        json!({"kind": "state", "session": session, "seq": seq}),
-    )
+fn state(t: f64, session: u64, seq: u64) -> (f64, Value) {
+    (t, json!({"kind": "state", "session": session, "seq": seq}))
 }
 
-fn event(run: usize, t: f64, kind: &str, id: u64) -> (usize, f64, Value) {
-    (run, t, json!({"kind": kind, "id": id}))
+fn event(t: f64, kind: &str, id: u64) -> (f64, Value) {
+    (t, json!({"kind": kind, "id": id}))
 }
 
 #[test]
 fn a_stale_span_ends_at_the_first_of_its_ends_and_a_secret_does_not_end_it() {
-    let mut secret = event(0, 30.0, "object", 26);
-    secret.2["secret"] = json!(true);
+    let mut secret = event(30.0, "object", 26);
+    secret.1["secret"] = json!(true);
     let events = vec![
-        state(0, 0.0, 7, 1),
-        event(0, 10.0, "stale-object", 10),
-        event(0, 20.0, "fresh-object", 10), // 10 s
-        event(0, 25.0, "stale-object", 26),
-        secret,                       // does not end it
-        event(0, 40.0, "object", 26), // readable: 15 s
-        event(0, 50.0, "stale-object", 11),
-        state(0, 60.0, 8, 1),                // a /reload: 10 s
-        event(0, 70.0, "stale-object", 21),  // the run's last capture is at 80: 10 s
-        event(1, 100.0, "stale-object", 25), // the span ends at 150: 50 s
-        state(1, 200.0, 9, 1),
+        state(0.0, 7, 1),
+        event(10.0, "stale-object", 10),
+        event(20.0, "fresh-object", 10), // 10 s
+        event(25.0, "stale-object", 26),
+        secret,                    // does not end it
+        event(40.0, "object", 26), // readable: 15 s
+        event(50.0, "stale-object", 11),
+        state(60.0, 8, 1),               // a /reload: 10 s
+        event(70.0, "stale-object", 21), // the run's last capture is at 80: 10 s
     ];
-    let got = objects(&events, &[80.0, 200.0], 0.0, 150.0);
+    let got = objects(&events, 80.0, 0.0, 150.0);
     let stale = |id: u64| got.get(&id).map(|h: &Health| (h.stale, h.longest));
     assert_eq!(stale(10), Some((1, 10.0)), "fresh-object ends it");
     assert_eq!(
@@ -118,45 +108,44 @@ fn a_stale_span_ends_at_the_first_of_its_ends_and_a_secret_does_not_end_it() {
     assert_eq!(got[&26].reads, 1, "a secret object is no read");
     assert_eq!(stale(11), Some((1, 10.0)), "a new session ends it");
     assert_eq!(stale(21), Some((1, 10.0)), "the run's last capture ends it");
-    assert_eq!(stale(25), Some((1, 50.0)), "the span's end cuts it");
+    let cut = objects(&[event(100.0, "stale-object", 25)], 200.0, 0.0, 150.0);
+    assert_eq!(cut[&25].longest, 50.0, "the span's end cuts it");
 }
 
 #[test]
-fn no_seq_is_missed_across_a_new_session_or_a_new_run() {
+fn no_seq_is_missed_across_a_new_session_and_the_seq_wraps() {
     let events = vec![
-        frame(0, 0.0, 7, 100),
-        frame(0, 0.1, 7, 103), // 2 missed
-        frame(0, 0.2, 8, 150), // a /reload: a new session, its seq not compared with 103
-        frame(1, 5.0, 8, 400), // a new run: neither its seq nor a gap is compared across it
-        frame(1, 6.0, 8, 401), // a gap of 1 s
-        frame(1, 6.1, 8, 65534),
-        frame(1, 6.2, 8, 1), // the 16-bit seq wraps: 65535 and 0 missed
+        frame(0.0, 7, 100),
+        frame(0.1, 7, 103), // 2 missed
+        frame(0.2, 8, 150), // a /reload: a new session, its seq not compared with 103
+        frame(1.2, 8, 151), // a gap of 1 s
+        frame(1.3, 8, 65534),
+        frame(1.4, 8, 1), // the 16-bit seq wraps: 65535 and 0 missed
     ];
     let f = frames(&events, 0.0, 10.0);
-    assert_eq!(f["new"], 7);
+    assert_eq!(f["new"], 6);
     assert_eq!(
         f["missed"],
-        2 + 65132 + 2,
-        "2, then 402 to 65533 (65132), then 65535 and 0 across the wrap"
+        2 + 65382 + 2,
+        "2, then 152 to 65533 (65382), then 65535 and 0 across the wrap"
     );
-    assert_eq!(f["gaps"], 1, "only the 1 s gap within run 1");
+    assert_eq!(f["gaps"], 1, "only the 1 s gap");
     assert_eq!(f["largest_gap"], 1.0);
 }
 
 #[test]
 fn a_secret_starts_a_span_a_frame_of_another_session_ends_it_and_the_ends_are_cut() {
-    let mut secret = event(0, 10.0, "object", 26);
-    secret.2["secret"] = json!(true);
+    let mut secret = event(10.0, "object", 26);
+    secret.1["secret"] = json!(true);
     let events = vec![
-        frame(0, 0.0, 7, 1),
-        secret,                       // stale from here, with no stale-object before it
-        event(0, 30.0, "object", 26), // readable: 20 s
-        event(0, 35.0, "stale-object", 11),
-        frame(0, 40.0, 8, 1), // a new session, seen in a frame: 5 s
-        event(1, 100.0, "stale-object", 25), // the last run's last capture (200) ends it: 100 s
-        frame(1, 200.0, 9, 1),
+        frame(0.0, 7, 1),
+        secret,                    // stale from here, with no stale-object before it
+        event(30.0, "object", 26), // readable: 20 s
+        event(35.0, "stale-object", 11),
+        frame(40.0, 8, 1),                // a new session, seen in a frame: 5 s
+        event(100.0, "stale-object", 25), // the run's last capture (200) ends it: 100 s
     ];
-    let got = objects(&events, &[50.0, 200.0], 0.0, 300.0);
+    let got = objects(&events, 200.0, 0.0, 300.0);
     assert_eq!(
         (got[&26].stale, got[&26].longest),
         (1, 20.0),
@@ -165,9 +154,9 @@ fn a_secret_starts_a_span_a_frame_of_another_session_ends_it_and_the_ends_are_cu
     assert_eq!(got[&11].longest, 5.0, "a frame of another session ends it");
     assert_eq!(
         got[&25].longest, 100.0,
-        "the last run's last capture ends it, not the span's end"
+        "the run's last capture ends it, not the span's end"
     );
-    let late = objects(&events, &[50.0, 200.0], 15.0, 300.0);
+    let late = objects(&events, 200.0, 15.0, 300.0);
     assert_eq!(late[&26].longest, 15.0, "the span's start cuts it");
 }
 
@@ -190,5 +179,72 @@ fn a_run_with_no_capture_does_not_refuse_unix_times_and_a_bad_span_is_refused() 
     assert!(
         health(&run_of(Some(2000.0)), 0.0, f64::INFINITY, false).is_err(),
         "nor an endless one"
+    );
+}
+
+/// A run of format 3 frames of tests/vectors/strip3.json: (t, the vector's frame index), then a
+/// capture with no frame at `last`.
+fn run3(at: f64, frames: &[(f64, usize)], last: f64) -> String {
+    let v: Value = {
+        let top = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        serde_json::from_str(
+            &std::fs::read_to_string(top.join("tests/vectors/strip3.json")).unwrap(),
+        )
+        .unwrap()
+    };
+    let mut text = String::from("{\"record\":1,\"started\":1999.0}\n");
+    for (n, &(t, i)) in frames.iter().enumerate() {
+        let mut line = json!({"t": t, "frame": v["frames"][i]["hex"]});
+        if n == 0 {
+            (line["at"], line["depth"], line["levels"]) =
+                (json!(at), json!(4), json!([76, 100, null, 50]));
+        }
+        text += &format!("{line}\n");
+    }
+    text += &format!("{}\n", json!({"t": last, "why": "no row"}));
+    text
+}
+
+#[test]
+fn a_frame_read_again_with_other_bytes_is_no_new_frame() {
+    // seq 4660, seq 4661 with a chunk, then 4661 again with its chunk check wrong
+    let record = run3(2000.0, &[(0.0, 0), (0.1, 1), (0.8, 2)], 5.0);
+    let got = health(&record, 1990.0, 2010.0, false).unwrap();
+    assert_eq!(got["frames"]["new"], 2, "4660 and 4661, once each");
+    assert_eq!(
+        got["frames"]["gaps"], 0,
+        "no gap: the read again is no frame"
+    );
+}
+
+#[test]
+fn runs_whose_unix_times_overlap_are_judged_each_on_its_own() {
+    // run 1 holds the secret object 26 from 2100.1 to its last capture at 2150; run 2's clock
+    // was moved back (it starts at 2050)
+    let first = run3(2100.0, &[(0.0, 0), (0.1, 1)], 50.0);
+    let alone = health(&first, 2000.0, 2200.0, false).unwrap();
+    let both = format!("{first}{}", run3(2050.0, &[(0.0, 0)], 1.0));
+    let got = health(&both, 2000.0, 2200.0, false).unwrap();
+    let longest = |v: &Value| v["objects"]["26"]["longest_stale"].as_f64();
+    assert!(
+        longest(&alone).is_some_and(|l| (l - 49.9).abs() < 1e-6),
+        "the secret is stale to the run's end: {alone}"
+    );
+    assert_eq!(
+        longest(&got),
+        longest(&alone),
+        "the other run does not cut it"
+    );
+    assert_eq!(got["frames"]["new"], 3, "two frames of run 1, one of run 2");
+}
+
+#[test]
+fn no_rate_is_said_for_a_span_no_capture_covers() {
+    let got = health(&run3(2000.0, &[(0.0, 0)], 0.0), 1990.0, 2010.0, false).unwrap();
+    assert_eq!(got["frames"]["new"], 1);
+    assert_eq!(
+        got["frames"]["per_second"],
+        Value::Null,
+        "0 s covered: not known"
     );
 }
