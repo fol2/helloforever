@@ -2,6 +2,22 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.1.0 — 2026-12-01 (a new addon: the trading app's commands in the game)
+
+**Added: HelloTrade** (#414, `docs/specs/414.md`, plan task 1): a separate addon that runs the commands a
+trading app types (`/ht <seq> <verb> <args>`) and keeps the live state for the trade strip. It decides
+nothing itself, and it is off until `/ht mode on` (or its binding).
+
+- Verbs: `mode`, `buy` (one commodity price level, confirmed in the price event only when the unit price,
+  the total and the purse allow it), `cancel`, `mail` (take all), `sell` (an item, or the list in
+  `HelloTradeDB.settings.sellList`), `ping`. `search` and `bid` answer `unsupported` until live check L1.
+- Each command gets one result in section 7's words; a repeated `seq` among the last 1 024 is answered with
+  its recorded result, not run again, also after a `/reload`. `mode` and `cancel` also work with no `seq`.
+- One auction request in flight; the auction channel's health (`wedged`); the client's mail-money dialog.
+- Mail and sell report the money that truly arrived (the purse at the end minus at the start).
+- The state is in `HelloTrade.state` and `HelloTrade.messages`; the trade strip that draws it is plan
+  task 2. Not yet seen in the game: plan task L.
+
 ## The reader — 2026-11-30 (`--plates` format 2; object 24 in shape revision 3)
 
 **Added: object formats 6 and 7** (#401, `docs/specs/401.md`): object 24 in shape revision 3. Each nameplate
