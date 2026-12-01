@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.21.1 — 2026-12-01 (each auction-house visit's steps)
+
+**Added: `HelloForeverDB.auctionVisits`** (#424, `docs/SCHEMA.md`): the last 8 visits to the house, each
+with its open, its depth request or why there was none, the list events, the read, the save and the close.
+A slot with a request but no saved scan now says which step failed. When the depth is asked and saved does
+not change.
+
 ## HelloLink 0.21.0.3 and the reader — 2026-12-01 (the actions used and the UI errors of each pull)
 
 **Added: ring kind 8, an action** (#406, `docs/specs/406.md`): each call of `UseAction` (an action bar's
