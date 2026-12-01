@@ -160,14 +160,36 @@ fn a_frame_that_does_not_fit_the_capture_is_refused() {
         trade_area::read(&short, 0.0, TOP as f64, SIDE as f64, WIDTH).is_err(),
         "cut off"
     );
-    // the area's side is not the row's: no frame is read from it
+    // the area's left edge outside the capture, though every square's centre is inside it
     assert!(
-        !matches!(
-            trade_area::read(&bmp, 0.0, TOP as f64, 3.0, WIDTH),
-            Ok(Some(_))
-        ),
+        trade_area::read(&bmp, -1.0, TOP as f64, SIDE as f64, WIDTH).is_err(),
+        "left edge"
+    );
+    // the header says squares of 4 pixels on a capture whose grid is 2 (its check made right, so
+    // only the side's guard refuses it)
+    let mut wrong = bytes.clone();
+    wrong[5] = 4;
+    let end = wrong.len() - 2;
+    let sum = hellolink_format::three::check(&wrong[..end]);
+    wrong[end..].copy_from_slice(&sum);
+    let drawn = draw(&trade::squares(&wrong, 9).unwrap(), 9, area_height(&v), 0);
+    assert!(
+        trade_area::read(&drawn, 0.0, TOP as f64, SIDE as f64, WIDTH).is_err(),
         "side"
     );
+}
+
+#[test]
+fn a_line_too_short_for_the_header_is_refused() {
+    let (_, v) = vectors()
+        .into_iter()
+        .find(|(n, _)| n == "empty_6bits")
+        .unwrap();
+    let bytes = hex(v["frame"].as_str().unwrap());
+    let codes = trade::squares(&bytes, 6).unwrap();
+    let bmp = draw(&codes, 6, area_height(&v), 0);
+    // 84 squares a line: the 6-bit header's geometry needs 85
+    assert!(trade_area::read(&bmp, 0.0, TOP as f64, SIDE as f64, 84 * SIDE).is_err());
 }
 
 // --- the state ---
@@ -443,4 +465,132 @@ fn the_state_names_its_fields() {
     assert_eq!(j["messages"][0]["kind"], "result");
     assert_eq!(j["messages"][0]["seq"], 7);
     assert_eq!(j["messages"][0]["result"], "ok");
+}
+
+fn keys(v: &Value) -> Vec<String> {
+    let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+    k.sort();
+    k
+}
+
+#[test]
+fn the_json_shapes_are_fixed() {
+    let mut s = TradeState::default();
+    let h = header(1, 77, 1, 1);
+    s.take(
+        &frame(
+            h,
+            vec![result(1, 7)],
+            Chunk::Good {
+                index: 0,
+                bytes: chunk_bytes(10, 1),
+            },
+        ),
+        1.0,
+    );
+    let j = s.json(1.5);
+    assert_eq!(
+        keys(&j),
+        ["age", "at", "complete", "header", "messages", "scan"]
+    );
+    assert_eq!(
+        keys(&j["header"]),
+        [
+            "bag slots",
+            "chunks",
+            "cut",
+            "flags",
+            "format",
+            "last result",
+            "last seq",
+            "lines",
+            "mail seq",
+            "money",
+            "per line",
+            "request",
+            "request age",
+            "scan id",
+            "seq",
+            "session",
+            "side"
+        ]
+    );
+    assert_eq!(keys(&j["scan"]), ["chunks", "cut", "have", "scan id"]);
+    assert_eq!(keys(&j["complete"]), ["at", "cut", "items", "scan id"]);
+    assert_eq!(
+        keys(&j["messages"][0]),
+        ["kind", "number", "result", "seq", "total", "units"]
+    );
+    let scan = hellolink::trade_state::scan_json(&s.scan().unwrap());
+    assert_eq!(keys(&scan), ["at", "cut", "items", "scan id"]);
+    assert_eq!(
+        keys(&scan["items"][0]),
+        [
+            "at lowest",
+            "commodity",
+            "id",
+            "levels",
+            "lowest",
+            "units",
+            "vendor"
+        ]
+    );
+}
+
+#[test]
+fn a_new_scan_in_the_header_alone_drops_the_partial_scan() {
+    let mut s = TradeState::default();
+    s.take(
+        &frame(
+            header(1, 77, 1, 2),
+            vec![],
+            Chunk::Good {
+                index: 0,
+                bytes: chunk_bytes(10, 3),
+            },
+        ),
+        1.0,
+    );
+    // the next header names cut 2, with no chunk
+    s.take(&frame(header(1, 77, 2, 2), vec![], Chunk::None), 2.0);
+    let j = s.json(3.0);
+    assert_eq!(j["scan"]["cut"], 2);
+    assert_eq!(j["scan"]["have"], serde_json::json!([]));
+}
+
+#[test]
+fn a_new_session_builds_a_scan_of_the_same_id_and_cut_again() {
+    let mut s = TradeState::default();
+    let chunk = || Chunk::Good {
+        index: 0,
+        bytes: chunk_bytes(10, 3),
+    };
+    s.take(&frame(header(1, 77, 1, 1), vec![], chunk()), 1.0);
+    assert_eq!(s.scan().unwrap().at, 1.0);
+    // a reload: a new session sends the saved scan again from cut 1
+    s.take(&frame(header(2, 77, 1, 1), vec![], chunk()), 5.0);
+    assert_eq!(s.scan().unwrap().at, 5.0, "the new session's scan");
+}
+
+#[test]
+fn a_scan_dropped_past_the_budget_is_not_built_again() {
+    let mut s = TradeState::default();
+    let big = chunk_bytes(1, 9_000); // 63 KB
+    for round in 0..2 {
+        for i in 0..20u16 {
+            s.take(
+                &frame(
+                    header(1, 6, 1, 20),
+                    vec![],
+                    Chunk::Good {
+                        index: i,
+                        bytes: big.clone(),
+                    },
+                ),
+                (round * 20 + i) as f64,
+            );
+        }
+    }
+    assert_eq!(s.dropped, 1, "dropped once, not rebuilt by the carousel");
+    assert!(s.scan().is_none());
 }
