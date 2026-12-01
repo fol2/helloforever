@@ -2109,9 +2109,40 @@ ns.On("AUCTION_HOUSE_SHOW", function()
     local visit = ah
     ns.After(2, function() askDepth(visit) end)
 end)
-ns.On("AUCTION_HOUSE_CLOSED", function()
-    if ah then ah.log.closed = serverNow() end
+-- A visit ends at the close, or at a reload or logout with the house open (`ended`). A request that was never read
+-- keeps the list's count then (`nEnd`), so a slot with no scan says whether a list had come without its event (#424).
+local function endVisit(how)
+    if not ah then return end
+    if ah.asked and not ah.reading then
+        local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
+        ah.log.nEnd = type(n) == "number" and n or nil
+    end
+    ah.log[how] = serverNow()
     ah = nil
+end
+ns.On("AUCTION_HOUSE_CLOSED", function() endVisit("closed") end)
+ns.On("PLAYER_LOGOUT", function() endVisit("ended") end)
+
+-- After the request, the client's throttle events by kind; and every error of the house in the visit (#424).
+local THROTTLED = {
+    AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = "sent", AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = "queued",
+    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = "dropped",
+    AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = "response", AUCTION_HOUSE_THROTTLED_SYSTEM_READY = "ready",
+}
+for event, kind in pairs(THROTTLED) do
+    ns.On(event, function()
+        if not (ah and ah.asked) then return end
+        local counts = ah.log.throttle or {}
+        ah.log.throttle = counts
+        counts[kind] = (counts[kind] or 0) + 1
+    end)
+end
+local AH_ERRORS = 5  -- errors kept a visit
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function(e)
+    if not ah then return end
+    local errors = ah.log.errors or {}
+    ah.log.errors = errors
+    if #errors < AH_ERRORS then errors[#errors + 1] = { at = serverNow(), n = ns.Plain(e) } end
 end)
 local function browsed() if ah then ah.lastBrowse = GetTime() end end
 ns.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", browsed)
