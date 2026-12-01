@@ -93,8 +93,8 @@ pub fn read(
         return Ok(None);
     }
     let per = (width as f64 / side).floor() as usize;
-    if per < 83 {
-        return Ok(None); // the marker and the header's geometry need 83 squares on the first line
+    if per < 9 {
+        return Ok(None); // not even the finder and the depth square fit a line
     }
     let at = |k: usize| {
         bmp.rgb(
@@ -132,6 +132,12 @@ pub fn read(
     let name = |k: usize| at(k).map(|c| names.code(c));
     // The geometry from the header's first 9 bytes, before the rest is read.
     let head_squares = (9 * 8usize).div_ceil(bits as usize);
+    if per < first + head_squares {
+        return Err(format!(
+            "{per} squares a line: the {bits}-bit header needs {} on the first line",
+            first + head_squares
+        ));
+    }
     let head: Option<Vec<u32>> = (first..first + head_squares).map(name).collect();
     let head = head.ok_or("the area's header runs off the capture")?;
     let (g_side, lines, g_per) = trade::geometry(&bytes_of(&head, bits))
@@ -150,12 +156,15 @@ pub fn read(
             "{lines} lines of {per}: over {MAX_SQUARES} squares"
         ));
     }
-    if top + (lines as f64) * side > bmp.height as f64
+    if left < 0.0
+        || top < 0.0
+        || top + (lines as f64) * side > bmp.height as f64
         || left + per as f64 * side > bmp.width as f64
     {
         return Err("the area runs off the capture".into());
     }
-    let codes: Option<Vec<u32>> = (first..lines * per).map(name).collect();
+    // the decoder reads at most the encoder's largest area, not the rest of the last line
+    let codes: Option<Vec<u32>> = (first..(lines * per).min(MAX_SQUARES)).map(name).collect();
     let codes = codes.ok_or("the area runs off the capture")?;
     trade::decode(&bytes_of(&codes, bits)).map(Some)
 }

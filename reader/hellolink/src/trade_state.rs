@@ -55,6 +55,8 @@ const KINDS: [&str; 8] = [
 /// A complete scan: its items in chunk-index order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scan {
+    /// The session it was sent in: a new session may send the same scan id and cut again.
+    pub session: u16,
     pub scan_id: u32,
     pub cut: u8,
     /// When its last chunk came.
@@ -79,6 +81,8 @@ pub struct TradeState {
     messages: Vec<Message>,
     pending: Option<Pending>,
     complete: Option<Arc<Scan>>,
+    /// The (session, scan id, cut) dropped past the budget: not built again from its carousel.
+    rejected: Option<(u16, u32, u8)>,
     /// Pending scans dropped past the budget, for a note.
     pub dropped: usize,
 }
@@ -88,10 +92,10 @@ fn named(table: &[&str], n: u8) -> Value {
 }
 
 impl TradeState {
-    /// Takes a frame read at `now`; true when the state the API shows changed.
-    pub fn take(&mut self, frame: &Frame, now: f64) -> bool {
+    /// Takes a good frame read at `now`. Every good frame changes the state the API shows (at
+    /// least its time), so the reader hands the state on after each.
+    pub fn take(&mut self, frame: &Frame, now: f64) {
         let h = &frame.header;
-        let mut changed = self.header.as_ref() != Some(h);
         if self
             .header
             .as_ref()
@@ -99,6 +103,36 @@ impl TradeState {
         {
             self.messages.clear();
             self.pending = None;
+        }
+        // a header naming another scan, cut or chunk count ends the pending scan, chunk or not
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| (p.scan_id, p.cut, p.chunks) != (h.scan_id, h.cut, h.chunks))
+        {
+            self.pending = None;
+        }
+        let identity = (h.session, h.scan_id, h.cut);
+        if self.rejected.is_some_and(|r| r != identity) {
+            self.rejected = None;
+        }
+        // the header names a scan before its first chunk comes: show it, with no chunk yet
+        let done = self
+            .complete
+            .as_ref()
+            .is_some_and(|c| (c.session, c.scan_id, c.cut) == identity);
+        if self.pending.is_none()
+            && h.scan_id != 0
+            && h.chunks > 0
+            && !done
+            && self.rejected.is_none()
+        {
+            self.pending = Some(Pending {
+                scan_id: h.scan_id,
+                cut: h.cut,
+                chunks: h.chunks,
+                ..Pending::default()
+            });
         }
         self.header = Some(h.clone());
         self.at = Some(now);
@@ -108,62 +142,58 @@ impl TradeState {
                 if self.messages.len() > MESSAGES {
                     self.messages.remove(0);
                 }
-                changed = true;
             }
         }
         if let Chunk::Good { index, bytes } = &frame.chunk {
-            changed |= self.chunk(h, *index, bytes, now);
+            self.chunk(h, *index, bytes, now);
         }
-        changed
     }
 
-    fn chunk(&mut self, h: &Header, index: u16, bytes: &[u8], now: f64) -> bool {
+    fn chunk(&mut self, h: &Header, index: u16, bytes: &[u8], now: f64) {
         if h.scan_id == 0 || h.chunks == 0 {
-            return false;
+            return;
+        }
+        let identity = (h.session, h.scan_id, h.cut);
+        if self.rejected == Some(identity) {
+            return;
         }
         if self
             .complete
             .as_ref()
-            .is_some_and(|c| c.scan_id == h.scan_id && c.cut == h.cut)
+            .is_some_and(|c| (c.session, c.scan_id, c.cut) == identity)
         {
-            return false; // the carousel again: the scan and its time stay
+            return; // the carousel again: the scan and its time stay
         }
-        let same = self
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.scan_id == h.scan_id && p.cut == h.cut && p.chunks == h.chunks);
-        if !same {
-            self.pending = Some(Pending {
-                scan_id: h.scan_id,
-                cut: h.cut,
-                chunks: h.chunks,
-                ..Pending::default()
-            });
-        }
-        let pending = self.pending.as_mut().expect("just set");
+        let pending = self.pending.get_or_insert_with(|| Pending {
+            scan_id: h.scan_id,
+            cut: h.cut,
+            chunks: h.chunks,
+            ..Pending::default()
+        });
         if pending.have.contains_key(&index) {
-            return false;
+            return;
         }
         let Ok(items) = trade::items(bytes) else {
-            return false; // dropped like a chunk with a bad check
+            return; // dropped like a chunk with a bad check
         };
         pending.bytes += bytes.len();
         if pending.bytes > BUDGET {
             self.pending = None;
+            self.rejected = Some(identity);
             self.dropped += 1;
-            return true;
+            return;
         }
         pending.have.insert(index, items);
         if pending.have.len() == pending.chunks as usize {
             let done = self.pending.take().expect("pending");
             self.complete = Some(Arc::new(Scan {
+                session: h.session,
                 scan_id: done.scan_id,
                 cut: done.cut,
                 at: now,
                 items: done.have.into_values().flatten().collect(),
             }));
         }
-        true
     }
 
     /// The messages kept, oldest first.
@@ -197,15 +227,14 @@ impl TradeState {
         let messages: Vec<Value> = self.messages.iter().map(message_json).collect();
         let scan = match &self.pending {
             Some(p) => json!({
-                "id": p.scan_id, "cut": p.cut, "chunks": p.chunks,
+                "scan id": p.scan_id, "cut": p.cut, "chunks": p.chunks,
                 "have": p.have.keys().collect::<Vec<_>>(),
             }),
-            None => json!({"id": null, "cut": null, "chunks": null, "have": []}),
+            None => json!({"scan id": null, "cut": null, "chunks": null, "have": []}),
         };
-        let complete = self
-            .complete
-            .as_ref()
-            .map(|c| json!({"id": c.scan_id, "cut": c.cut, "at": c.at, "items": c.items.len()}));
+        let complete = self.complete.as_ref().map(
+            |c| json!({"scan id": c.scan_id, "cut": c.cut, "at": c.at, "items": c.items.len()}),
+        );
         json!({
             "at": self.at,
             "age": self.at.map(|at| now - at),
@@ -252,5 +281,5 @@ pub fn scan_json(scan: &Scan) -> Value {
             })
         })
         .collect();
-    json!({"id": scan.scan_id, "cut": scan.cut, "at": scan.at, "items": items})
+    json!({"scan id": scan.scan_id, "cut": scan.cut, "at": scan.at, "items": items})
 }
