@@ -171,7 +171,10 @@ after the last. A frame's bytes start at square 31 at 9 bits and 73 at 6 bits.
   levels; at 6 bits the nearest palette colour), as `docs/STRIP.md` names today's.
 - Bits: 9 by default (`(red × 8 + green) × 8 + blue`), the fastest setting that read clean on both Macs.
   `/ht strip bits 6` is for a display that reads 9 bits wrongly. 3 bits is not offered.
-- Squares: the area's squares are a setting (`area squares`, `/ht strip squares 1000..4000`, 4,000 by default); every frame draws the whole
+- `/ht strip bits 9|6` and `/ht strip squares 1000..4000` are local settings, like `/hlink strip`: no `seq`, not app
+  commands (414 section 6), taken in trader mode or out of it, saved in `HelloTradeDB`, and used from the next frame (a
+  new `lines` and a new cut when they change them).
+- Squares: the area's squares are a setting (`area squares`, 4,000 by default; set by `/ht strip squares 1000..4000`, below); every frame draws the whole
   area, black after its bytes. 4,000 squares are 5 lines of 960 on the MacBook Pro and 2 lines of 2,560 on the mini. A frame
   holds `floor((squares − 31) × 9 / 8)` bytes at 9 bits (4,465 at 4,000 squares) and `floor((squares − 73) × 6 / 8)` at
   6 bits (2,945). **A design target, not measured:** 4,000 squares at 9 bits (section 7 ran 9 bits at 2,000 squares:
@@ -237,8 +240,8 @@ are not these):
 
 **Mode off and the tail** (414 section 4). In trader mode every frame is drawn whole. After mode off the area draws the
 header and the messages, with no chunk and flag 128, until no command runs, the last result has shown for 2 s, and every
-message has shown in 3 frames; then the area is hidden (or black: either way no presence marker, and hidden covers no UI). Every result is a `result` message as well as the header's
-last `seq` and result. A result given while the area is black (`off`, `none`) is kept as a message, at most the 16
+message has shown in 3 frames; then the area is hidden: nothing is drawn, so no presence marker and no square over the game's UI. Every result is a `result` message as well as the header's
+last `seq` and result. A result given while the area is hidden (no presence marker: `off`, `none`) is kept as a message, at most the 16
 newest; when mode is on again they are drawn first, each in 3 frames, before the `mode` command's own `ok`. So the
 header alone never has to carry a hidden answer. A buy that ends in the tail has its `result` message (units and
 total) drawn in the tail, so the app gets it before the area goes black.
@@ -259,9 +262,10 @@ not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id a
 - The measured scan (114,975 bytes) needs at least 27 chunks of 4,297 bytes; cutting at whole items adds at most one
   item's bytes a chunk. At 10 frames a second a round takes about 2.7 to 3 s; a lost chunk comes round again.
 
-**The shared vectors.** `tests/vectors/trade/` holds frames of this section, field by field, with what a reader must do
-with each (accept, drop the chunk, refuse the frame). The encoder's tests and the reader's tests both load them; a
-change to this section changes them in the same PR.
+**The shared vectors.** Task 2 creates `tests/vectors/trade/` (the encoder's PR, #431): frames of this section, field
+by field, with what a reader must do with each (accept, drop the chunk, refuse the frame). The encoder's tests and the
+reader's tests both load them. A change to the encoded bytes or to a reader's expected outcome changes them in the same
+PR.
 
 **What this leaves to task 2** (`plan/06-hellotrade.md`: the encoder is the trading session's, the reader's `trade`
 block this lane's): both, with the round-trip test against these tables written first; and section 9's acceptance, the
