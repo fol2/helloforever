@@ -284,6 +284,9 @@ pub struct World {
     /// Gets the trade block of `/state` and the last complete scan after each good trade frame
     /// (docs/plans/414-T2.md, step 6).
     pub trade: Box<dyn FnMut(Value, Option<Arc<Scan>>)>,
+    /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
+    /// asked before a stream of a remembered place in the window. None: not known.
+    pub window_width: Box<dyn FnMut(&Path) -> Option<i64>>,
 }
 
 impl World {
@@ -353,6 +356,10 @@ impl World {
             game: Box::new(move || capture::game_runs_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
             trade: Box::new(|_, _| {}),
+            window_width: Box::new(|tool| {
+                let listed = capture::game_window(tool, capture::LOOK_AGAIN_WAIT).ok()?;
+                listed.first().map(|&(_, width, _)| width)
+            }),
         }
     }
 }
@@ -399,16 +406,19 @@ fn whole_points([display, left, top, width, lines]: [i64; 5]) -> [i64; 5] {
 /// per line) × `side` (a whole number of pixels), in whole points. The band never shrinks: `rect`
 /// itself when it holds the band already.
 pub fn trade_band(rect: [i64; 5], width: i64, top: i64, side: f64) -> [i64; 5] {
-    let [display, left, upper, w, lines] = rect;
     let per = (width as f64 / side).floor().max(1.0);
     let bottom = top + 8 + ((MAX_SQUARES as f64 / per).ceil() * side) as i64;
-    whole_points([
-        display,
-        0,
-        0,
-        (left + w).max(width),
-        (upper + lines).max(bottom),
-    ])
+    union(rect, [rect[0], 0, 0, width, bottom])
+}
+
+/// The smallest rectangle that holds both, in whole points; the display is `a`'s.
+fn union(a: [i64; 5], b: [i64; 5]) -> [i64; 5] {
+    let (left, top) = (a[1].min(b[1]), a[2].min(b[2]));
+    let (right, bottom) = (
+        (a[1] + a[3]).max(b[1] + b[3]),
+        (a[2] + a[4]).max(b[2] + b[4]),
+    );
+    whole_points([a[0], left, top, right - left, bottom - top])
 }
 
 /// The place of the row at the last run, kept in the file of --remember: the display (-1: the
@@ -541,9 +551,9 @@ struct Reader<'a> {
     /// The stream of the game's window in use: its rectangle and the window's width (None: a
     /// display's stream, where no trade area is read; docs/plans/414-T2.md, step 1).
     view: Option<([i64; 5], i64)>,
-    /// The window's width as the capture tool gave it at the last search (a remembered place has
-    /// only its rectangle: then its right edge).
-    window_width: Option<i64>,
+    /// The largest rectangle of the game's window streamed in this run: the trade area's band never
+    /// shrinks while the reader runs, a new search included (docs/plans/414-T2.md, step 4).
+    band: Option<[i64; 5]>,
     /// The band the trade area needs, larger than the stream's: the stream is left for it.
     resize: Option<[i64; 5]>,
     trade: TradeState,
@@ -838,6 +848,8 @@ impl Reader<'_> {
             if self.waited_for_game()? {
                 continue;
             }
+            // the window's width as a search gave it (none for a remembered place)
+            let mut searched = None;
             let rectangle = match place.take() {
                 Some(mut rectangle) => {
                     *recalled = true;
@@ -887,28 +899,49 @@ impl Reader<'_> {
                     ]);
                     // the game's window: the trade area's band from the start (docs/plans/414-T2.md,
                     // step 4), and the window's width as the tool gave it (step 1)
-                    let window = display == crate::capture::GAME_WINDOW_INDEX;
-                    if window {
-                        self.window_width = Some(width);
-                    }
-                    let rectangle = match window {
-                        true => trade_band(rectangle, width, top, side.round()),
+                    let rectangle = match display == crate::capture::GAME_WINDOW_INDEX {
+                        true => {
+                            searched = Some(width);
+                            trade_band(rectangle, width, top, side.round())
+                        }
                         false => rectangle,
                     };
-                    if let Some(path) = &self.args.remember {
+                    // a window's place is kept below, with the band of the run
+                    if searched.is_none()
+                        && let Some(path) = &self.args.remember
+                    {
                         self.keep(path, rectangle)?;
                     }
                     rectangle
                 }
             };
+            let window = rectangle[0] == crate::capture::GAME_WINDOW_INDEX;
+            // the band of this run never shrinks, a new search included (step 4)
+            let rectangle = match (window, self.band) {
+                (true, Some(band)) => union(rectangle, band),
+                _ => rectangle,
+            };
+            if window {
+                if searched.is_some()
+                    && let Some(path) = &self.args.remember
+                {
+                    self.keep(path, rectangle)?;
+                }
+                self.band = Some(rectangle);
+            }
             self.watcher.hint = None; // the place is given in the new rectangle's own pixels
             let [display, left, upper, width, lines] = rectangle;
+            // the window's width now: the search's answer, else the tool's (the window may have
+            // changed size since a remembered place was kept), else the rectangle's right edge
+            let source = match (window, searched) {
+                (true, Some(w)) => Some(w),
+                (true, None) => Some((self.world.window_width)(tool).unwrap_or(left + width)),
+                (false, _) => None,
+            };
             let numbers = [display, left, upper, width, lines, self.args.fps];
             let command = self.args.colour.stream(tool, &numbers);
             let mut stream = (self.world.stream)(&command, 0.5);
-            let window = display == crate::capture::GAME_WINDOW_INDEX;
-            // a remembered place has no width of the window: its right edge stands for it
-            self.view = window.then(|| (rectangle, self.window_width.unwrap_or(left + width)));
+            self.view = source.map(|w| (rectangle, w));
             self.resize = None;
             let read = self.read_stream(&mut stream, window);
             self.view = None;
@@ -1184,7 +1217,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         tries: 0,
         hinted: false,
         view: None,
-        window_width: None,
+        band: None,
         resize: None,
         trade: TradeState::default(),
         dropped_said: 0,

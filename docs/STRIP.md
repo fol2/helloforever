@@ -747,8 +747,8 @@ WebSocket is open to any web page unless the server checks where the page came f
 window's left edge (`docs/specs/414-strip.md`, section 8). The reader reads it only from a stream
 of the game's window, in a capture where this row decodes, and only when its presence marker is
 there. A candidate row with the trade area's marker is never taken for this row. The first time
-the row is found at a place or side, the reader grows the window's stream once to the area's band
-at its largest (from x 0 and the window's top to the row's top + 8 + ceil(4,000 / per line) ×
+the row is found at a place or side, the reader grows the window's stream to the area's band
+at its largest, never smaller in a run (from x 0 and the window's top to the row's top + 8 + ceil(4,000 / per line) ×
 side), keeps that rectangle in the `--remember` file, and starts the stream again through the
 game check. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
 the header's fields by name, the last 64 messages, the scan's progress (`scan id`, `cut`,
