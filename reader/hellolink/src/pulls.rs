@@ -16,6 +16,10 @@ const SAMPLE_EVERY: i64 = 2;
 const GAP: f64 = 1.5;
 /// No `state` for longer than this ends the open pull unseen: its end is not known.
 const LOST: f64 = 120.0;
+/// Action, error and lost events seen this long before a pull's first frame go in with a negative
+/// `dt`: the opening press comes before the in-combat flag (docs/specs/406.md, section 5; an
+/// estimate, measured by that spec's game check 4).
+const BEFORE: f64 = 3.0;
 /// `replay`: a frame drawn up to this long before its capture is old, not a cycle later.
 const STALE: f64 = 30.0;
 /// The in-combat bit of the fast block's state flags (docs/STRIP.md, section 5).
@@ -82,6 +86,15 @@ struct Pull {
     near: Vec<Value>,
     gaps: Vec<Value>,
     clash: bool,
+    acts: Vec<Value>,
+    errs: Vec<Value>,
+    lost: Vec<Value>,
+}
+
+/// An action, a UI error or a `ring-lost` event: what a pull keeps of the ring (#406).
+fn of_ring(event: &Value) -> bool {
+    event["kind"] == "ring-lost"
+        || event["kind"] == "ring" && (event["what"] == "action" || event["what"] == "error")
 }
 
 /// Follows the events and gives a line when a pull ends.
@@ -99,6 +112,8 @@ pub struct Pulls {
     plates_fresh: bool,
     /// When the last `state` came.
     last_state: Option<f64>,
+    /// The ring's events while no pull is open, each with its time: the newest BEFORE seconds.
+    before: Vec<(f64, Value)>,
 }
 
 impl Pulls {
@@ -112,7 +127,31 @@ impl Pulls {
             session: Value::Null,
             plates_fresh: false,
             last_state: None,
+            before: vec![],
         }
+    }
+
+    /// All the events of one frame, at one time (docs/specs/406.md, section 5): the frame is
+    /// taken whole. When its `state` ends the open pull, its ring events go to that pull first,
+    /// at `t1`; else they come after the state, so a pull it starts has them at `t0`.
+    pub fn frame(&mut self, events: &[Value], at: f64) -> Vec<Value> {
+        let ends = self.open.is_some()
+            && events.iter().any(|e| {
+                e["kind"] == "state"
+                    && e["fast"]["state"]["flags"]
+                        .as_i64()
+                        .is_some_and(|f| f & IN_COMBAT == 0)
+            });
+        let mut out = vec![];
+        if ends {
+            for e in events.iter().filter(|e| of_ring(e)) {
+                out.extend(self.take(e, at));
+            }
+        }
+        for e in events.iter().filter(|e| !(ends && of_ring(e))) {
+            out.extend(self.take(e, at));
+        }
+        out
     }
 
     /// Time alone at Unix time `at`: the line of an open pull with no frame for LOST, its end
@@ -142,6 +181,7 @@ impl Pulls {
                     if !self.session.is_null() {
                         self.character = Value::Null;
                     }
+                    self.before.clear(); // another session's events are not this pull's
                     self.session = event["session"].clone();
                 }
                 if event["levels"].is_object() {
@@ -151,7 +191,7 @@ impl Pulls {
                 let flags = fast["state"]["flags"].as_i64();
                 match (flags.map(|f| f & IN_COMBAT != 0), self.open.is_some()) {
                     (Some(true), false) => {
-                        self.open = Some(Pull {
+                        let mut pull = Pull {
                             t0: at,
                             samples: vec![],
                             sampled: None,
@@ -160,7 +200,16 @@ impl Pulls {
                             near: vec![],
                             gaps: vec![],
                             clash: false,
-                        })
+                            acts: vec![],
+                            errs: vec![],
+                            lost: vec![],
+                        };
+                        for (t, e) in self.before.drain(..) {
+                            if at - t <= BEFORE {
+                                pull.ring(&e, t);
+                            }
+                        }
+                        self.open = Some(pull);
                     }
                     (Some(false), true) => return self.close(Some(at)),
                     _ => {}
@@ -195,6 +244,13 @@ impl Pulls {
                 }
             }
             Some("levels") => self.levels = event["levels"].clone(),
+            Some("ring" | "ring-lost") if of_ring(event) => match &mut self.open {
+                Some(pull) => pull.ring(event, at),
+                None => {
+                    self.before.retain(|(t, _)| at - t <= BEFORE);
+                    self.before.push((at, event.clone()));
+                }
+            },
             // an object made old (a stale one, or a secret now) gives no units until a fresh copy
             Some("stale-object") if event["id"] == 24 => self.plates_fresh = false,
             Some("fresh-object") if event["id"] == 24 => self.plates_fresh = true,
@@ -235,12 +291,27 @@ impl Pulls {
             "v": VERSION, "reader": self.reader, "char": self.character,
             "t0": hundredths(pull.t0), "t1": t1.map_or(Value::Null, hundredths),
             "samples": pull.samples, "units": units, "near": pull.near, "gaps": pull.gaps,
-            "gclash": pull.clash,
+            "gclash": pull.clash, "acts": pull.acts, "errs": pull.errs, "lost": pull.lost,
         }))
     }
 }
 
 impl Pull {
+    /// An action, a UI error or a `ring-lost` event at `at` (docs/PULLS.md: `acts`, `errs`,
+    /// `lost`); `dt` is when the reader saw it.
+    fn ring(&mut self, event: &Value, at: f64) {
+        let dt = tenths(self.t0, at);
+        match (event["kind"].as_str(), event["what"].as_str()) {
+            (Some("ring"), Some("action")) => {
+                self.acts
+                    .push(json!([dt, event["slot"], event["type"], event["id"]]))
+            }
+            (Some("ring"), Some("error")) => self.errs.push(json!([dt, event["error"]])),
+            (Some("ring-lost"), _) => self.lost.push(json!([dt, event["count"]])),
+            _ => {}
+        }
+    }
+
     /// Object 24's nameplates at `at`: each `[who, level, class, classification, flags, target,
     /// threat, mark, cast]` (docs/specs/213.md), with `g` (10th) and the pet's threat (11th) from
     /// HelloLink 2.8.0 (object format 4).
@@ -379,8 +450,10 @@ pub fn from_replay(events: &[u8], reader: &str) -> Result<Vec<Value>, String> {
     let mut out = vec![];
     for run in timed_runs(events)? {
         let mut pulls = Pulls::new(reader);
-        for (e, at) in &run {
-            out.extend(pulls.take(e, *at));
+        // a frame's events share its capture time: each frame is taken whole
+        for frame in run.chunk_by(|a, b| a.1 == b.1) {
+            let events: Vec<Value> = frame.iter().map(|(e, _)| e.clone()).collect();
+            out.extend(pulls.frame(&events, frame[0].1));
         }
         out.extend(pulls.end());
     }

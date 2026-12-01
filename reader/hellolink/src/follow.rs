@@ -577,16 +577,20 @@ impl Reader<'_> {
     /// Says the events; true when one asks for a new search.
     fn handle(&mut self, events: Vec<Event>) -> Result<bool, Halt> {
         let mut again = false;
+        // one time for the frame's events: its state and its ring events (docs/specs/406.md)
+        let now = unix_now();
         // --pulls: a pull with no frame for 2 minutes ends here, even with no event (review of #362)
-        if let Some(line) = self.pulls.as_mut().and_then(|p| p.tick(unix_now())) {
+        if let Some(line) = self.pulls.as_mut().and_then(|p| p.tick(now)) {
+            self.pull_done(&line);
+        }
+        // the frame whole: a state that ends a pull leaves the frame's ring events to it
+        let lines = self.pulls.as_mut().map(|p| p.frame(&events, now));
+        for line in lines.into_iter().flatten() {
             self.pull_done(&line);
         }
         for event in &events {
             (self.world.tell)(event);
-            if let Some(line) = self.pulls.as_mut().and_then(|p| p.take(event, unix_now())) {
-                self.pull_done(&line);
-            }
-            if let Some(line) = self.plates.as_mut().and_then(|p| p.take(event, unix_now())) {
+            if let Some(line) = self.plates.as_mut().and_then(|p| p.take(event, now)) {
                 self.plates_done(&line);
             }
             if event["kind"] == "ask"

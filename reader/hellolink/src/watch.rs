@@ -405,6 +405,18 @@ fn happening_json(kind: u8, v: &[u32]) -> Event {
         4 => json!({"kind": "ring", "what": "money", "change": -i64::from(at(0))}),
         5 => json!({"kind": "ring", "what": "xp", "xp": at(0)}),
         6 => json!({"kind": "ring", "what": "level", "level": at(0)}),
-        _ => json!({"kind": "ring", "what": "death"}),
+        7 => json!({"kind": "ring", "what": "death"}),
+        // an action used (docs/specs/406.md, section 5): 0 is not known, said as null
+        _ => {
+            let known = |x: u32| if x == 0 { Value::Null } else { json!(x) };
+            let what = match at(1) {
+                1 => json!("spell"),
+                2 => json!("item"),
+                3 => json!("macro"),
+                _ => Value::Null,
+            };
+            json!({"kind": "ring", "what": "action", "slot": known(at(0)), "type": what,
+                "id": known(at(2))})
+        }
     }
 }
