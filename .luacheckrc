@@ -32,7 +32,8 @@ files["HelloTrade/*.lua"] = {
         "BINDING_HEADER_HELLOTRADE", "BINDING_NAME_HELLOTRADE_MODE" },
     read_globals = {
         "CreateFrame", "C_Timer", "C_AuctionHouse", "C_Item", "C_Container", "C_Mail", "GetMoney", "GetTime", "date",
-        "GetInboxNumItems", "GetInboxHeaderInfo", "AutoLootMailItem", "ERR_VENDOR_DOESNT_BUY",
+        "GetInboxNumItems", "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "AutoLootMailItem", "ERR_VENDOR_DOESNT_BUY",
+        "HelloForeverDB", "HelloLinkDB", "GetPhysicalScreenSize", "UIParent",
     },
 }
 

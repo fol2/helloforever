@@ -1,0 +1,281 @@
+{
+  "name": "messages over the 128-byte reserve: no chunk",
+  "about": "Twelve `quote` messages of 8 body bytes each take 12 x (4 + 8) = 144 bytes, over the reserve of 128: the frame carries no chunk (index 65535) though a scan is in the carousel (`chunks` 1); the carousel goes on at the next frame.",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "area squares": 4000,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 5,
+    "per line": 960,
+    "flags": 67,
+    "flags named": ["trader mode", "auction house open", "a request in flight"],
+    "money": 123456,
+    "bag slots": 12,
+    "last seq": 30,
+    "last result": 15,
+    "last result named": "pending",
+    "request": 2,
+    "request age": 3,
+    "mail seq": 0,
+    "scan id": 1796065261,
+    "cut": 1,
+    "chunks": 1,
+    "messages": 12
+  },
+  "messages": [
+    {
+      "number": 41,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1001,
+        "total": 1001
+      },
+      "body bytes": "1E9D1401E907E907"
+    },
+    {
+      "number": 42,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1002,
+        "total": 1002
+      },
+      "body bytes": "1E9D1401EA07EA07"
+    },
+    {
+      "number": 43,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1003,
+        "total": 1003
+      },
+      "body bytes": "1E9D1401EB07EB07"
+    },
+    {
+      "number": 44,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1004,
+        "total": 1004
+      },
+      "body bytes": "1E9D1401EC07EC07"
+    },
+    {
+      "number": 45,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1005,
+        "total": 1005
+      },
+      "body bytes": "1E9D1401ED07ED07"
+    },
+    {
+      "number": 46,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1006,
+        "total": 1006
+      },
+      "body bytes": "1E9D1401EE07EE07"
+    },
+    {
+      "number": 47,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1007,
+        "total": 1007
+      },
+      "body bytes": "1E9D1401EF07EF07"
+    },
+    {
+      "number": 48,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1008,
+        "total": 1008
+      },
+      "body bytes": "1E9D1401F007F007"
+    },
+    {
+      "number": 49,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1009,
+        "total": 1009
+      },
+      "body bytes": "1E9D1401F107F107"
+    },
+    {
+      "number": 50,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1010,
+        "total": 1010
+      },
+      "body bytes": "1E9D1401F207F207"
+    },
+    {
+      "number": 51,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1011,
+        "total": 1011
+      },
+      "body bytes": "1E9D1401F307F307"
+    },
+    {
+      "number": 52,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 8,
+      "body": {
+        "seq": 30,
+        "item id": 2589,
+        "quantity": 1,
+        "unit price": 1012,
+        "total": 1012
+      },
+      "body bytes": "1E9D1401F407F407"
+    }
+  ],
+  "chunk": {
+    "index": 65535,
+    "length": 0,
+    "check": "none"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "05"],
+    ["per line", "03C0"],
+    ["flags", "43"],
+    ["money", "00000001E240"],
+    ["bag slots", "0C"],
+    ["last seq", "001E"],
+    ["last result", "0F"],
+    ["request", "02"],
+    ["request age", "03"],
+    ["mail seq", "0000"],
+    ["scan id", "6B0DC7ED"],
+    ["cut", "01"],
+    ["chunks", "0001"],
+    ["messages", "0C"],
+    ["message 1: number", "0029"],
+    ["message 1: kind", "02"],
+    ["message 1: length", "08"],
+    ["message 1: body", "1E9D1401E907E907"],
+    ["message 2: number", "002A"],
+    ["message 2: kind", "02"],
+    ["message 2: length", "08"],
+    ["message 2: body", "1E9D1401EA07EA07"],
+    ["message 3: number", "002B"],
+    ["message 3: kind", "02"],
+    ["message 3: length", "08"],
+    ["message 3: body", "1E9D1401EB07EB07"],
+    ["message 4: number", "002C"],
+    ["message 4: kind", "02"],
+    ["message 4: length", "08"],
+    ["message 4: body", "1E9D1401EC07EC07"],
+    ["message 5: number", "002D"],
+    ["message 5: kind", "02"],
+    ["message 5: length", "08"],
+    ["message 5: body", "1E9D1401ED07ED07"],
+    ["message 6: number", "002E"],
+    ["message 6: kind", "02"],
+    ["message 6: length", "08"],
+    ["message 6: body", "1E9D1401EE07EE07"],
+    ["message 7: number", "002F"],
+    ["message 7: kind", "02"],
+    ["message 7: length", "08"],
+    ["message 7: body", "1E9D1401EF07EF07"],
+    ["message 8: number", "0030"],
+    ["message 8: kind", "02"],
+    ["message 8: length", "08"],
+    ["message 8: body", "1E9D1401F007F007"],
+    ["message 9: number", "0031"],
+    ["message 9: kind", "02"],
+    ["message 9: length", "08"],
+    ["message 9: body", "1E9D1401F107F107"],
+    ["message 10: number", "0032"],
+    ["message 10: kind", "02"],
+    ["message 10: length", "08"],
+    ["message 10: body", "1E9D1401F207F207"],
+    ["message 11: number", "0033"],
+    ["message 11: kind", "02"],
+    ["message 11: length", "08"],
+    ["message 11: body", "1E9D1401F307F307"],
+    ["message 12: number", "0034"],
+    ["message 12: kind", "02"],
+    ["message 12: length", "08"],
+    ["message 12: body", "1E9D1401F407F407"],
+    ["chunk: index", "FFFF"],
+    ["chunk: length", "0000"],
+    ["check", "BDAC"]
+  ],
+  "frame": "0112670009020503C04300000001E2400C001E0F020300006B0DC7ED0100010C002902081E9D1401E907E907002A02081E9D1401EA07EA07002B02081E9D1401EB07EB07002C02081E9D1401EC07EC07002D02081E9D1401ED07ED07002E02081E9D1401EE07EE07002F02081E9D1401EF07EF07003002081E9D1401F007F007003102081E9D1401F107F107003202081E9D1401F207F207003302081E9D1401F307F307003402081E9D1401F407F407FFFF0000BDAC",
+  "frame length": 182,
+  "squares in the area": 4000,
+  "data squares": 162,
+  "expect": "accepted: the header, every message and the chunk"
+}

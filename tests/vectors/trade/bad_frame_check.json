@@ -1,0 +1,110 @@
+{
+  "name": "a wrong frame check: refused whole",
+  "about": "The `scan2` frame with one message, its frame check's second byte one more than right. Every other byte is right, the chunk check included.",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "area squares": 4000,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 5,
+    "per line": 960,
+    "flags": 3,
+    "flags named": ["trader mode", "auction house open"],
+    "money": 123456,
+    "bag slots": 12,
+    "last seq": 7,
+    "last result": 1,
+    "last result named": "ok",
+    "request": 0,
+    "request age": 0,
+    "mail seq": 0,
+    "scan id": 1796065261,
+    "cut": 1,
+    "chunks": 1,
+    "messages": 1
+  },
+  "messages": [
+    {
+      "number": 1,
+      "kind": 1,
+      "kind name": "result",
+      "length": 4,
+      "body": {
+        "seq": 7,
+        "result": 1,
+        "units": 5,
+        "total": 50
+      },
+      "body bytes": "07010532"
+    }
+  ],
+  "chunk": {
+    "index": 0,
+    "length": 20,
+    "items": [
+      {
+        "id": 2589,
+        "units": 45,
+        "lowest price": 100,
+        "units at the lowest": 25,
+        "further levels": [
+          [120, 10],
+          [150, 1]
+        ],
+        "vendor price": 13,
+        "commodity flag": 1,
+        "bytes": "9D142D641902140A1E010D01"
+      },
+      {
+        "id": 4306,
+        "units": 1,
+        "lowest price": 99,
+        "units at the lowest": 1,
+        "further levels": [],
+        "vendor price": 0,
+        "commodity flag": 2,
+        "bytes": "B50D016301000002"
+      }
+    ],
+    "bytes": "9D142D641902140A1E010D01B50D016301000002",
+    "check": "E79C"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "05"],
+    ["per line", "03C0"],
+    ["flags", "03"],
+    ["money", "00000001E240"],
+    ["bag slots", "0C"],
+    ["last seq", "0007"],
+    ["last result", "01"],
+    ["request", "00"],
+    ["request age", "00"],
+    ["mail seq", "0000"],
+    ["scan id", "6B0DC7ED"],
+    ["cut", "01"],
+    ["chunks", "0001"],
+    ["messages", "01"],
+    ["message 1: number", "0001"],
+    ["message 1: kind", "01"],
+    ["message 1: length", "04"],
+    ["message 1: body", "07010532"],
+    ["chunk: index", "0000"],
+    ["chunk: length", "0014"],
+    ["chunk: bytes", "9D142D641902140A1E010D01B50D016301000002"],
+    ["chunk: check", "E79C"],
+    ["check", "6C80"]
+  ],
+  "frame": "0112670009020503C00300000001E2400C000701000000006B0DC7ED010001010001010407010532000000149D142D641902140A1E010D01B50D016301000002E79C6C80",
+  "frame length": 68,
+  "squares in the area": 4000,
+  "data squares": 61,
+  "expect": "refused whole: nothing of this frame is read (not the header, the message or the chunk)"
+}

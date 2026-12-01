@@ -22,9 +22,31 @@ CreateFrame = function()
     self.events[e] = true
   end
   function f:UnregisterEvent(e) self.events[e] = nil end
+  -- the widget calls the trade strip makes (Strip.lua): the area and its squares
+  f.textures, f.shown = {}, true
+  function f:SetFrameStrata() end
+  function f:SetFrameLevel() end
+  function f:SetSize() end
+  function f:ClearAllPoints() end
+  function f:SetPoint() end
+  function f:Show() self.shown = true end
+  function f:Hide() self.shown = false end
+  function f:CreateTexture()
+    local t = {}
+    function t:SetSize() end
+    function t:ClearAllPoints() end
+    function t:SetPoint() end
+    function t:Hide() t.hidden = true end
+    function t:Show() t.hidden = false end
+    function t.SetColorTexture(_, r, g, b) t.rgb = { r, g, b }; f.writes = (f.writes or 0) + 1 end
+    f.textures[#f.textures + 1] = t
+    return t
+  end
   frames[#frames + 1] = f
   return f
 end
+local uiScale = 1
+UIParent = { GetEffectiveScale = function() return uiScale end }
 
 -- The fixture: the auction-house part generated from the in-game dump, the rest hand-entered.
 local API = dofile("tests/fixtures/auction_api_16001.lua")
@@ -142,7 +164,8 @@ end
 
 -- The double's state; each case sets what it needs (reset()).
 local money, free, pending, inbox, bags, calls
-local refuses = {}   -- item id -> true: the vendor will not buy it (a UI error follows, no money)
+local refuses = {}   -- item id -> true: the vendor will not buy it (no money); "gone": the slot empties, no money;
+                     -- "stays": money comes but the item stays
 local function rec(s) calls[#calls + 1] = s end
 local function key(id, level, suffix)
   return { itemID = id, itemLevel = level or 0, itemSuffix = suffix or 0, battlePetSpeciesID = 0 }
@@ -198,7 +221,12 @@ C_Container = api("C_Container", {
   UseContainerItem = function(bag, slot)   -- sells at 7 copper an item
     rec("use " .. bag .. " " .. slot)
     local i = bags[bag][slot]
-    if not refuses[i.itemID] then money = money + 7 * i.stackCount; bags[bag][slot] = nil end
+    if refuses[i.itemID] == "gone" then bags[bag][slot] = nil   -- the slot empties, no money comes
+    elseif refuses[i.itemID] == "stays" then money = money + 1   -- money from elsewhere, the item stays
+    elseif refuses[i.itemID] == "late" then   -- the slot empties now, the money 0.3 s later
+      bags[bag][slot] = nil
+      timers[#timers + 1] = { at = now + 0.3, fn = function() money = money + 7 * i.stackCount end }
+    elseif not refuses[i.itemID] then money = money + 7 * i.stackCount; bags[bag][slot] = nil end
   end,
 })
 C_Mail = api("C_Mail", { IsCommandPending = function() return pending end })
@@ -213,7 +241,15 @@ AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
   local m = table.remove(inbox, i)
   if not m.player then money = money + (m.money or 0) end   -- a player's gold waits for its dialog
+  if m.id then   -- its item lands in bag 4
+    bags[4] = bags[4] or {}
+    bags[4][#bags[4] + 1] = item(m.id, m.count)
+  end
 end)
+GetInboxInvoiceInfo = checked("GetInboxInvoiceInfo", function(i)   -- an invoice: the auction house's mail
+  if inbox[i].invoice then return "seller", "Item", "Someone", 0, 0, 0, 0, 0, 0, 0, 1, false end
+end)
+GetPhysicalScreenSize = checked("GetPhysicalScreenSize", function() return 1920, 1080 end)
 
 -- HelloForever's saved data: HelloTrade never writes it.
 local function dump(v)
@@ -239,9 +275,11 @@ local function fire(event, ...)   -- the client delivers a documented event to a
   if n > #payload then error(("fixture: %s: %d values, the client sends %d"):format(event, n, #payload), 0) end
   local a = { ... }
   for i, s in ipairs(payload) do conform(event, s, a[i]) end
-  if f and f.events[event] then
+  if f then
     inEvent = event
-    run(f.scripts.OnEvent, f, event, ...)
+    for _, fr in ipairs(frames) do   -- every frame that registered it, in the order they did
+      if fr.events[event] then run(fr.scripts.OnEvent, fr, event, ...) end
+    end
     inEvent = nil
   end
 end
@@ -254,6 +292,9 @@ end
 local function load()   -- the client loads the addon: on a /reload, all but HelloTradeDB is new
   frames, timers, SlashCmdList, HelloTrade, HelloTradeDB = {}, {}, {}, nil, copy(HelloTradeDB)
   local chunk, err = loadfile("./HelloTrade/HelloTrade.lua")
+  if not chunk then error(err) end
+  run(chunk, "HelloTrade", {})
+  chunk, err = loadfile("./HelloTrade/Strip.lua")
   if not chunk then error(err) end
   run(chunk, "HelloTrade", {})
   f = frames[1]
@@ -375,6 +416,7 @@ do
   fire("COMMODITY_PURCHASE_SUCCEEDED")
   slash(s .. " buy 1 5 10")
   check("a repeated seq after its result is answered with the recorded result", res(s) == "ok" and count("^start") == 1)
+  check("and with what the buy paid: its units and total", msg("result", s).units == 5 and msg("result", s).total == 50)
   slash(s .. " ping")
   check("a repeated seq is answered whatever verb comes with it", res(s) == "ok" and count("^start") == 1)
 end
@@ -475,6 +517,9 @@ end
 do
   local s = quote(11, 55, 5, 10)
   check("unit above max: cancel, over, no confirm", res(s) == "over" and calls[2] == "cancel" and count("^confirm") == 0)
+  local m = msg("result", s)
+  check("an over result carries no units or total: 0 and 0 on the strip", m.units == nil and m.total == nil
+    and HelloTrade.strip.message(m):sub(-2) == "\0\0")
   s = quote(10, 40, 5, 10)
   check("total not unit x qty: cancel, over, no confirm", res(s) == "over" and calls[2] == "cancel" and count("^confirm") == 0)
   money = 49
@@ -622,7 +667,7 @@ end
 local function mailing(n)
   reset()
   fire("MAIL_SHOW")
-  for i = 1, n do inbox[i] = { money = 100 * i } end
+  for i = 1, n do inbox[i] = { money = 100 * i, invoice = true } end   -- the auction house's
   return ht("mail")
 end
 do
@@ -699,11 +744,15 @@ do
   check("mail: nothing before the first tick", #calls == 0 and res(s) == "pending")
   advance(0.01)
   check("mail takes the last mail first", calls[1] == "loot 3")
-  local m = msg("mail", s)
-  check("mail taken is reported: sender kind, item, count, money",
-    m.sender == "player" and m.item == 17 and m.count == 4 and m.listed == 300)
-  advance(0.8)
-  check("one mail every 0.4 s, from the last down", calls[2] == "loot 2" and calls[3] == "loot 1")
+  advance(0.4)
+  local m = msg("mail taken", s)
+  check("mail taken: the item by the bag change, with the sender kind (2 a player)",
+    m.sender == 2 and m.item == 17 and m.count == 4 and m.money == 0)
+  check("one mail every 0.4 s, from the last down", calls[2] == "loot 2")
+  advance(0.4)
+  m = msg("mail taken", s)
+  check("mail taken: the money by the rise in GetMoney(), item 0, sender kind 1 (an invoice)",
+    calls[3] == "loot 1" and m.item == 0 and m.count == 0 and m.money == 200 and m.sender == 1)
   advance(0.4)
   local r = msg("result", s)
   check("an empty inbox stops it: ok, with what was taken", res(s) == "ok" and r.taken == 3)
@@ -794,9 +843,11 @@ do
   local s = selling("7")
   advance(0.2)
   check("sell uses the first matching slot after 0.2 s", calls[1] == "use 0 1")
-  local m = msg("sell", s)
-  check("an item sold is reported: item, count, listed money", m.item == 7 and m.count == 5 and m.listed == 35)
-  advance(0.4)
+  check("no sold message before the merchant took it", msg("sold", s) == nil)
+  advance(0.2)
+  local m = msg("sold", s)
+  check("sold once the slot changed and the money rose: item, count, money", m.item == 7 and m.count == 5 and m.money == 35)
+  advance(0.2)
   check("one slot every 0.2 s, only the matching ones", calls[2] == "use 0 3" and calls[3] == "use 1 2")
   advance(0.2)
   local r = msg("result", s)
@@ -807,22 +858,23 @@ do
   bags[0][3] = item(9)   -- the slot changed after the command
   advance(0.8)
   check("a slot read again and found changed is skipped", calls[1] == "use 0 1" and calls[2] == "use 1 2" and #calls == 2)
-  check("the skip is reported", msg("sell", s).item == 7 and (function()
-    for _, x in ipairs(HelloTrade.messages) do if x.skipped == "changed" then return true end end
-  end)())
+  local r = msg("refused", s)
+  check("the skip is a refused message, why 3", r.item == 7 and r.count == 2 and r.why == 3)
 end
 do
-  selling("7")
+  local s = selling("7")
   bags[0][1] = item(7, 5, true)   -- the vendor pays nothing for it: never used
   advance(0.8)
   check("a slot the vendor pays nothing for is skipped", calls[1] == "use 0 3" and #calls == 2)
+  local r = msg("refused", s)
+  check("it is a refused message, why 2", r.item == 7 and r.count == 5 and r.why == 2)
 end
 do
   local s = selling("7")
   advance(0.2)
   fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
-  local e = msg("uierror", s)
-  check("a vendor's refusal is reported with the item", e and e.item == 7 and e.error:find("merchant") ~= nil)
+  local e = msg("refused", s)
+  check("a vendor's refusal is a refused message at once, why 1", e and e.item == 7 and e.why == 1 and msg("sold", s) == nil)
   fire("MERCHANT_CLOSED")
   advance(1)
   check("a closed merchant stops it: closed", res(s) == "closed" and #calls == 1)
@@ -931,23 +983,40 @@ do
   refuses[7] = true
   advance(0.2)
   fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
-  local e = msg("uierror", s)
-  check("sell: a refusal names the refused item", e.refused == true and e.item == 7)
+  local function refusals() local n = 0 for _, x in ipairs(HelloTrade.messages) do if x.kind == "refused" then n = n + 1 end end return n end
+  local e = msg("refused", s)
+  check("sell: a refusal names the refused item, why 1", refusals() == 1 and e.item == 7 and e.count == 5 and e.why == 1)
   fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
-  check("a second error with no new sale refuses nothing more", msg("uierror", s).refused == false)
+  check("a second error with no new sale refuses nothing more", refusals() == 1)
   advance(0.2)
   fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
   advance(0.2)
-  advance(0.2)
+  check("a sale with no error and no money: no message before 1 s", refusals() == 2 and #calls == 3)
+  advance(1.4)
   local r = msg("result", s)
-  check("refused sales are taken out of the count; the money is what arrived",
-    res(s) == "ok" and r.sold == 1 and r.money == 0 and #calls == 3)
+  check("then refused too; nothing sold, no money", refusals() == 3 and msg("sold", s) == nil
+    and res(s) == "ok" and r.sold == 0 and r.money == 0)
+end
+do
+  local s = selling("7")
+  refuses[7] = "gone"
+  advance(0.4)
+  check("a slot that empties with no money in 1 s is no sale", msg("sold", s) == nil and msg("refused", s) == nil)
+  advance(1)
+  local r = msg("refused", s)
+  check("it is refused (why 1) after 1 s", r and r.why == 1 and msg("sold", s) == nil)
+end
+do
+  local s = selling("7")
+  refuses[7] = "stays"
+  advance(1.6)
+  check("money that rises while the item stays in its slot is no sale", msg("sold", s) == nil and msg("refused", s).why == 1)
 end
 do
   local s = selling("7")
   advance(0.2)
   fire("UI_ERROR_MESSAGE", 51, "You don't have enough money.")
-  check("another error during sell (e.g. a repair) undoes no sale", msg("uierror", s).refused == false)
+  check("another error during sell (e.g. a repair) refuses no sale", msg("refused", s) == nil)
   advance(0.6)
   check("so every stack stays counted as sold", msg("result", s).sold == 3)
 end
@@ -978,7 +1047,249 @@ do
   check("the late timer then changes nothing", res(s) == "noanswer" and count("^cancel") == 1)
 end
 
--- 14. The whole run.
+-- 14. The trade strip as drawn (Strip.lua, docs/specs/414-strip.md section 8): the squares read back.
+local floor = math.floor
+local function area() return frames[3] end   -- HelloTrade's frame, the strip's loader, the area
+local function readArea()   -- the squares as a reader names them, then the frame's fields
+  local a = area()
+  if not (a and a.shown and #a.textures > 0) then return nil end
+  local t = a.textures
+  local function digit(i) local c = t[i].rgb; return c[1] * 4 + c[2] * 2 + c[3] end
+  local finder = {}
+  for i = 1, 8 do finder[i] = digit(i) end
+  local bits = digit(9) == 7 and 9 or 6
+  local start = bits == 9 and 31 or 73
+  local acc, have, bytes = 0, 0, {}
+  for i = start + 1, #t do
+    local c = t[i].rgb
+    local code
+    if bits == 9 then
+      local function lv(v) return math.max(0, floor((v - 0.29) / (0.71 / 7) + 0.5)) end
+      code = (lv(c[1]) * 8 + lv(c[2])) * 8 + lv(c[3])
+    else
+      code = (floor(c[1] * 3 + 0.5) * 4 + floor(c[2] * 3 + 0.5)) * 4 + floor(c[3] * 3 + 0.5)
+    end
+    acc, have = acc * 2 ^ bits + code, have + bits
+    while have >= 8 do
+      local unit = 2 ^ (have - 8)
+      bytes[#bytes + 1] = floor(acc / unit)
+      acc, have = acc % unit, have - 8
+    end
+  end
+  local p = 1
+  local function u(n) local v = 0 for _ = 1, n do v = v * 256 + bytes[p]; p = p + 1 end return v end
+  local function var() local v, m = 0, 1 repeat local b = bytes[p]; p = p + 1; v = v + b % 128 * m; m = m * 128 until b < 128 return v end
+  local function sums(a, b) local s1, s2 = 0, 0 for i = a, b do s1 = (s1 + bytes[i]) % 255; s2 = (s2 + s1) % 255 end return s1, s2 end
+  local r = { finder = table.concat(finder), bits = bits, format = u(1), session = u(2), seq = u(2), side = u(1), lines = u(1),
+    per = u(2), flags = u(1), money = u(6), bagSlots = u(1), lastSeq = u(2), lastResult = u(1), request = u(1),
+    age = u(1), mailSeq = u(2), scanId = u(4), cut = u(1), chunks = u(2), messages = {} }
+  for _ = 1, u(1) do
+    local m = { n = u(2), kind = u(1), body = {} }
+    local stop = p + u(1)
+    while p < stop do m.body[#m.body + 1] = var() end
+    r.messages[#r.messages + 1] = m
+  end
+  local at = p
+  r.index, r.length = u(2), u(2)
+  if r.index ~= 65535 then
+    p = p + r.length
+    local s1, s2 = sums(at, p - 1)
+    r.chunkOk = s1 == bytes[p] and s2 == bytes[p + 1]
+    p = p + 2
+  end
+  local s1, s2 = sums(1, p - 1)
+  r.checkOk = s1 == bytes[p] and s2 == bytes[p + 1]
+  return r
+end
+local function frameNow() advance(0.1); return readArea() end
+local function kinds(r, kind, seq)   -- a frame's messages of a kind (and seq: its first body value)
+  local out = {}
+  for _, m in ipairs(r and r.messages or {}) do
+    if m.kind == kind and (seq == nil or m.body[1] == seq) then out[#out + 1] = m end
+  end
+  return out
+end
+
+HelloLinkDB = { size2 = 2, y = 0 }   -- the MacBook Pro's strip: squares of 2 pixels at the top
+do
+  reset()
+  local r = frameNow()
+  check("mode on: the area is drawn: the finder, the depth digit 7, a frame with good checks",
+    r and r.finder == "42170635" and r.bits == 9 and r.format == 1 and r.checkOk)
+  check("the header: session, side 2, 960 a line, 5 lines (4,000 squares), flag 1",
+    r.session == HelloTradeDB.session and r.side == 2 and r.per == 960 and r.lines == 5 and r.flags % 2 == 1)
+  check("the header: money, bag slots, the last seq and result (mode on's ok)",
+    r.money == 100000 and r.bagSlots == 12 and r.lastSeq == seqN and r.lastResult == 1)
+  check("the area is 4,000 squares", #area().textures == 4000)
+  local seq0 = r.seq
+  r = frameNow()
+  check("a new frame each 0.1 s: seq one more", r.seq == (seq0 + 1) % 65536)
+  local before = area().writes
+  frameNow()
+  check("only the squares whose colour changes are written (a few for a new seq and check)", area().writes - before < 40)
+  local p = ht("ping")
+  r = frameNow()
+  local m = kinds(r, 1, p)[1]
+  check("a result is a message too: kind 1, seq, result, units, total",
+    m and m.body[2] == 1 and m.body[3] == 0 and m.body[4] == 0 and r.lastSeq == p)
+  local inFrames = 1
+  for _ = 1, 3 do if #kinds(frameNow(), 1, p) > 0 then inFrames = inFrames + 1 end end
+  check("a message stays in 3 frames, then goes", inFrames == 3)
+  local session = HelloTradeDB.session
+  load()
+  ht("mode on")
+  r = frameNow()
+  check("the session is one more after a UI load", r.session == session % 65535 + 1)
+end
+do   -- the scan's carousel (414 section 5.1)
+  reset()
+  local items = {}
+  for id = 1, 300 do items[id] = "3," .. (100 + id) .. ",1;" .. (200 + id) .. ":2" end
+  local real = HelloForeverDB
+  HelloForeverDB = guard({ auction = guard({ v = 1, at = 1796000000, done = true, items = guard(items) }) })
+  slash("strip bits 7")
+  check("strip bits takes 9 or 6 only", S().result == "bad" and HelloTradeDB.settings.bits == nil)
+  slash("strip squares 4001")
+  check("strip squares takes 1,000 to 4,000", S().result == "bad" and HelloTradeDB.settings.squares == nil)
+  slash("strip squares 1000")
+  local r = frameNow()
+  check("a scan: its id, cut 1, its chunks, chunk 0 with a good check",
+    r.scanId == 1796000000 and r.cut == 1 and r.chunks == 4 and r.index == 0 and r.chunkOk and r.checkOk)
+  local idx = {}
+  for i = 1, 4 do idx[i] = frameNow().index end
+  check("the chunks go round", table.concat(idx, ",") == "1,2,3,0")
+  slash("strip bits 6")
+  r = frameNow()
+  check("bits 6: the depth digit 5, a new cut, the frame reads", r.bits == 6 and r.cut == 2 and r.checkOk and r.chunkOk)
+  slash("strip bits 9")
+  slash("strip squares 4000")
+  r = frameNow()
+  check("bits 9 and 4,000 squares (one new geometry): one chunk, cut 3", r.chunks == 1 and r.cut == 3 and r.chunkOk)
+  for _ = 1, 20 do ht("ping") end
+  r = frameNow()
+  local n = 0
+  for _ in ipairs(r.messages) do n = n + 1 end
+  check("messages over the 128-byte reserve: no chunk in that frame", n >= 20 and r.index == 65535 and r.checkOk)
+  frameNow(); frameNow()
+  r = frameNow()
+  check("the chunk comes back once the messages have shown", r.index == 0 and r.chunkOk)
+  HelloForeverDB = real
+end
+do   -- mode off: the tail, then nothing; answers given meanwhile drawn first at mode on
+  reset()
+  fire("AUCTION_HOUSE_SHOW")
+  local b = ht("buy 1 2 10")
+  local r = frameNow()
+  check("a request in flight: flag 64, request 2 (buy start)", floor(r.flags / 64) % 2 == 1 and r.request == 2)
+  fire("COMMODITY_PRICE_UPDATED", 10, 20)
+  local off = ht("mode off")
+  r = frameNow()
+  check("after mode off: flag 128, not flag 1, no chunk, request 3 (confirm)",
+    floor(r.flags / 128) == 1 and r.flags % 2 == 0 and r.index == 65535 and r.request == 3 and #kinds(r, 2, b) == 1)
+  advance(5)
+  fire("COMMODITY_PURCHASE_SUCCEEDED")
+  r = frameNow()
+  local m = kinds(r, 1, b)[1]
+  check("a buy that ends in the tail: its result message with units and total", m and m.body[2] == 1 and m.body[3] == 2
+    and m.body[4] == 20 and r.lastSeq == b and floor(r.flags / 128) == 1)
+  advance(1.95 - 0.1)
+  local late = ht("cancel")
+  local inFrames = 0
+  for _ = 1, 5 do if #kinds(frameNow(), 1, late) > 0 then inFrames = inFrames + 1 end end
+  check("a result given late in the tail is a message in 3 frames", inFrames == 3)
+  advance(1.4)
+  r = readArea()
+  check("and the tail shows it for 2 s from it: still drawn 1.9 s after, with that result in the header",
+    r and r.lastSeq == late and r.lastResult == 14 and floor(r.flags / 128) == 1)
+  advance(0.3)
+  check("then nothing is drawn", readArea() == nil and off > 0)
+  local hidden = {}
+  for i = 1, 20 do hidden[i] = ht("ping") end
+  advance(1)
+  check("answers given while nothing is drawn do not draw the area", readArea() == nil)
+  local on = ht("mode on")
+  local seen = {}
+  for _ = 1, 3 do
+    for _, x in ipairs(frameNow().messages) do if x.kind == 1 then seen[#seen + 1] = x.body[1] end end
+  end
+  check("mode on: the 16 newest hidden answers are drawn first, then mode on's own ok",
+    seen[1] == hidden[5] and seen[16] == hidden[20] and seen[17] == on)
+end
+do   -- mail and sell on the strip
+  local s = mailing(1)
+  inbox[1].id, inbox[1].count = 17, 4
+  advance(0.8)
+  local r = readArea()
+  local got = kinds(r, 5, s)
+  check("mail taken on the strip: kind 5, the item and the money as two messages",
+    #got == 2 and got[1].body[3] == 17 and got[1].body[4] == 4 and got[2].body[3] == 0 and got[2].body[5] == 100)
+  s = selling("7")
+  advance(0.4)
+  r = readArea()
+  local sold = kinds(r, 6, s)[1]
+  check("sold on the strip: kind 6, item, count, money", sold and sold.body[2] == 7 and sold.body[3] == 5 and sold.body[4] == 35)
+end
+HelloLinkDB = nil
+
+-- 15. Review round 1 of #431: a repeat across a reload with what it paid; the UI scale and fewer squares;
+-- a merchant that closes while a sale settles.
+HelloLinkDB = { size2 = 2, y = 0 }
+do
+  reset()
+  fire("AUCTION_HOUSE_SHOW")
+  local s = ht("buy 1 3 10")
+  fire("COMMODITY_PRICE_UPDATED", 10, 30)
+  fire("COMMODITY_PURCHASE_SUCCEEDED")
+  load()
+  slash(s .. " buy 1 3 10")
+  local m = msg("result", s)
+  check("a repeated seq after a reload: ok with its units and total", m.result == "ok" and m.units == 3 and m.total == 30)
+end
+do
+  reset()
+  local items = {}
+  for id = 1, 300 do items[id] = "3," .. (100 + id) .. ",1" end
+  local real = HelloForeverDB
+  HelloForeverDB = guard({ auction = guard({ v = 1, at = 1796000000, done = true, items = guard(items) }) })
+  local r = frameNow()
+  local cut = r.cut
+  uiScale = 0.8
+  r = frameNow()
+  check("a new UI scale at the same resolution: a new geometry, a new cut", r.cut == cut + 1 and r.chunkOk)
+  uiScale = 1
+  local visible = function() local n = 0 for _, t in ipairs(area().textures) do if not t.hidden then n = n + 1 end end return n end
+  check("4,000 squares drawn", visible() == 4000)
+  slash("strip squares 1000")
+  r = frameNow()
+  check("fewer squares: the squares past the new area are hidden", visible() == 1000 and r.lines == 2 and r.checkOk)
+  HelloForeverDB = real
+end
+do
+  local s = selling("7")
+  refuses[7] = "late"
+  bags[0] = { item(7, 5) }
+  bags[1] = nil
+  advance(0.2)
+  fire("MERCHANT_CLOSED")
+  advance(0.2)
+  check("the merchant closes while a sale settles: no result yet, nothing refused", res(s) == "pending" and msg("refused", s) == nil)
+  advance(0.4)
+  local m = msg("sold", s)
+  check("the money comes: sold, then closed", m and m.money == 35 and res(s) == "closed" and msg("refused", s) == nil)
+end
+do
+  local s = selling("7")
+  refuses[7] = "late"
+  advance(0.2)
+  fire("MERCHANT_CLOSED")
+  fire("MERCHANT_SHOW")   -- open again before the payment lands
+  advance(1)
+  check("closed and opened again while a sale settles: only that stack sold, result closed",
+    calls[1] == "use 0 1" and #calls == 1 and msg("sold", s).money == 35 and res(s) == "closed")
+end
+HelloLinkDB = nil
+
+-- 16. The whole run.
 check("no restricted call outside a hardware event, no confirm outside the price event", #violations == 0)
 check("at most one restricted call a command", maxRestricted == 1)
 check("no addon error", #errors == 0)

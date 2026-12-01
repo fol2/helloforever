@@ -1,0 +1,101 @@
+{
+  "name": "a mail take: the item and the money as two `mail taken` messages",
+  "about": "Mail command seq 12 at the mailbox (flags 1 + 4): one auction-house mail (sender kind 1) gave 20 of item 2589 (count by the bag change, money 0) and 500 copper (item id 0, count 0, money by GetMoney() before and after). The command still runs (last result pending).",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "area squares": 4000,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 5,
+    "per line": 960,
+    "flags": 5,
+    "flags named": ["trader mode", "mailbox open"],
+    "money": 123956,
+    "bag slots": 11,
+    "last seq": 12,
+    "last result": 15,
+    "last result named": "pending",
+    "request": 0,
+    "request age": 0,
+    "mail seq": 0,
+    "scan id": 0,
+    "cut": 0,
+    "chunks": 0,
+    "messages": 2
+  },
+  "messages": [
+    {
+      "number": 5,
+      "kind": 5,
+      "kind name": "mail taken",
+      "length": 6,
+      "body": {
+        "seq": 12,
+        "sender kind": 1,
+        "item id": 2589,
+        "count": 20,
+        "money": 0
+      },
+      "body bytes": "0C019D141400"
+    },
+    {
+      "number": 6,
+      "kind": 5,
+      "kind name": "mail taken",
+      "length": 6,
+      "body": {
+        "seq": 12,
+        "sender kind": 1,
+        "item id": 0,
+        "count": 0,
+        "money": 500
+      },
+      "body bytes": "0C010000F403"
+    }
+  ],
+  "chunk": {
+    "index": 65535,
+    "length": 0,
+    "check": "none"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "05"],
+    ["per line", "03C0"],
+    ["flags", "05"],
+    ["money", "00000001E434"],
+    ["bag slots", "0B"],
+    ["last seq", "000C"],
+    ["last result", "0F"],
+    ["request", "00"],
+    ["request age", "00"],
+    ["mail seq", "0000"],
+    ["scan id", "00000000"],
+    ["cut", "00"],
+    ["chunks", "0000"],
+    ["messages", "02"],
+    ["message 1: number", "0005"],
+    ["message 1: kind", "05"],
+    ["message 1: length", "06"],
+    ["message 1: body", "0C019D141400"],
+    ["message 2: number", "0006"],
+    ["message 2: kind", "05"],
+    ["message 2: length", "06"],
+    ["message 2: body", "0C010000F403"],
+    ["chunk: index", "FFFF"],
+    ["chunk: length", "0000"],
+    ["check", "8EE7"]
+  ],
+  "frame": "0112670009020503C00500000001E4340B000C0F000000000000000000000002000505060C019D141400000605060C010000F403FFFF00008EE7",
+  "frame length": 58,
+  "squares in the area": 4000,
+  "data squares": 52,
+  "expect": "accepted: the header, every message and the chunk"
+}

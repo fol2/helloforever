@@ -1,9 +1,10 @@
 ## Interface: 16001
 ## Title: HelloTrade
-## Notes: Runs a trading app's commands (/ht <seq> <verb> <args>): commodity buy, cancel, take all mail, sell to a vendor; keeps the live state for the trade strip. Decides nothing itself; off until /ht <seq> mode on.
+## Notes: Runs a trading app's commands (/ht <seq> <verb> <args>): commodity buy, cancel, take all mail, sell to a vendor; draws the trade strip for the app to read. Decides nothing itself; off until /ht <seq> mode on.
 ## Author: James To
-## Version: 0.1.0
-## OptionalDeps: HelloForever
+## Version: 0.2.0
+## OptionalDeps: HelloForever, HelloLink
 ## SavedVariables: HelloTradeDB
 
 HelloTrade.lua
+Strip.lua

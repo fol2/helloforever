@@ -1,0 +1,350 @@
+-- The trade strip (docs/specs/414-strip.md, section 8): HelloTrade's live state, its messages and
+-- HelloForever's scan as squares the reader reads from the same capture as today's strip.
+-- A frame every 0.1 s while it draws; only the squares whose colour changes are written.
+--
+-- What it draws (414 section 4): in trader mode the whole frame; after mode off the header and the
+-- messages (flag 128, no chunk) while a command runs, the last result is under 2 s old or a message
+-- has not shown in 3 frames; else nothing (the area hidden). Messages posted while nothing is drawn
+-- are kept, the 16 newest, and drawn first when it draws again.
+-- The pure parts (bytes, squares, the scan's chunks) are HelloTrade.strip, for the tests and the
+-- vectors in tests/vectors/trade/.
+
+local H = HelloTrade
+local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
+local DWELL, RESERVE, HIDDEN, SHOWN, BUILD = 0.1, 128, 16, 3, 500   -- s; bytes; messages; frames; items a frame
+local FINDER = { 4, 2, 1, 7, 0, 6, 3, 5 }
+local START = { [9] = 31, [6] = 73 }   -- the first data square: finder, depth, references
+local RESULT = { ok = 1, over = 2, money = 3, busy = 4, closed = 5, unsupported = 6, noanswer = 7, failed = 8,
+    wedged = 9, bad = 10, off = 11, cancelled = 12, late = 13, none = 14, pending = 15 }
+local REQUEST = { search = 1, start = 2, confirm = 3, bid = 4 }
+-- each message kind: its number, then the fields of HelloTrade.messages that make its body, in order
+local KINDS = {
+    result = { 1, "seq", "result", "units", "total" },
+    quote = { 2, "seq", "item", "qty", "unit", "total" },
+    listing = { 3, "seq", "item", "auction", "qty", "buyout" },
+    bid = { 4, "seq", "auction", "result" },
+    ["mail taken"] = { 5, "seq", "sender", "item", "count", "money" },
+    sold = { 6, "seq", "item", "count", "money" },
+    refused = { 7, "seq", "item", "count", "why" },
+}
+
+----------------------------------------------------------------------
+-- Bytes (section 8 and docs/STRIP.md, sections 2 and 3)
+----------------------------------------------------------------------
+local E = {}
+H.strip = E
+
+function E.varint(out, n)
+    n = max(0, floor(tonumber(n) or 0))
+    while n >= 128 do
+        out[#out + 1] = n % 128 + 128
+        n = floor(n / 128)
+    end
+    out[#out + 1] = n
+end
+
+function E.put(out, n, width)   -- big-endian
+    for i = width - 1, 0, -1 do out[#out + 1] = floor(n / 256 ^ i) % 256 end
+end
+
+function E.check(t, first, last)
+    local s1, s2 = 0, 0
+    for i = first, last do
+        s1 = (s1 + t[i]) % 255
+        s2 = (s2 + s1) % 255
+    end
+    return s1, s2
+end
+
+local function add(out, s) for i = 1, #s do out[#out + 1] = s:byte(i) end end
+local function str(t) local p = {} for i, b in ipairs(t) do p[i] = string.char(b) end return table.concat(p) end
+
+-- A message as its bytes: number (2), kind (1), length (1), body (varints); nil for a kind the strip
+-- does not carry (raw events stay in HelloTrade's log only).
+function E.message(m)
+    local k = KINDS[m.kind]
+    if not k then return end
+    local body = {}
+    for i = 2, #k do
+        local v = m[k[i]]
+        if k[i] == "result" then v = RESULT[v] or 0 end
+        E.varint(body, v)
+    end
+    local out = {}
+    E.put(out, m.n % 65536, 2)
+    out[#out + 1], out[#out + 2] = k[1], #body
+    for _, b in ipairs(body) do out[#out + 1] = b end
+    return str(out)
+end
+
+-- One scan item after its id (HelloForever's "units,lowest,atLowest;price:units;..."): units, lowest
+-- price, units at it, the count of further levels, each (its price less the one before, units),
+-- the vendor price, the commodity flag. nil for an entry that is not a depth string.
+function E.item(text, vendor, flag)
+    local units, low, atLow, rest = tostring(text):match("^(%d+),(%d+),(%d+)(.*)$")
+    if not units then return end
+    local out, levels = {}, {}
+    for p, u in rest:gmatch(";(%d+):(%d+)") do levels[#levels + 1] = { tonumber(p), tonumber(u) } end
+    E.varint(out, units); E.varint(out, low); E.varint(out, atLow); E.varint(out, #levels)
+    local prev = tonumber(low)
+    for _, l in ipairs(levels) do
+        E.varint(out, l[1] - prev); E.varint(out, l[2])
+        prev = l[1]
+    end
+    E.varint(out, vendor); E.varint(out, flag)
+    return str(out)
+end
+
+-- The scan's chunks: whole items of at most `size` bytes, each chunk's first id from 0. `items` is
+-- { { id, bytes }, ... } sorted by id. A scan with no items is one chunk of no bytes.
+function E.cut(items, size)
+    local chunks, cur, n, last = {}, {}, 0, 0
+    for _, it in ipairs(items) do
+        local head = {}
+        E.varint(head, it[1] - last)
+        local s = str(head) .. it[2]
+        if n > 0 and n + #s > size then
+            chunks[#chunks + 1] = table.concat(cur)
+            cur, n = {}, 0
+            head = {}
+            E.varint(head, it[1])
+            s = str(head) .. it[2]
+        end
+        cur[#cur + 1], n, last = s, n + #s, it[1]
+    end
+    chunks[#chunks + 1] = table.concat(cur)
+    return chunks
+end
+
+-- A frame's bytes. `f`: the header's fields (section 8's names, camel case), `messages` (strings from
+-- E.message), `chunk` { index, data } or nil (index 65535: no chunk).
+function E.frame(f)
+    local t = { 1 }
+    E.put(t, f.session, 2); E.put(t, f.seq, 2); t[#t + 1] = f.side; t[#t + 1] = f.lines
+    E.put(t, f.perLine, 2); t[#t + 1] = f.flags; E.put(t, f.money, 6); t[#t + 1] = f.bagSlots
+    E.put(t, f.lastSeq, 2); t[#t + 1] = f.lastResult; t[#t + 1] = f.request; t[#t + 1] = f.requestAge
+    E.put(t, f.mailSeq, 2); E.put(t, f.scanId, 4); t[#t + 1] = f.cut; E.put(t, f.chunks, 2)
+    t[#t + 1] = #f.messages
+    for _, m in ipairs(f.messages) do add(t, m) end
+    if f.chunk then
+        local at = #t + 1
+        E.put(t, f.chunk.index, 2); E.put(t, #f.chunk.data, 2); add(t, f.chunk.data)
+        local s1, s2 = E.check(t, at, #t)
+        t[#t + 1], t[#t + 2] = s1, s2
+    else
+        E.put(t, 65535, 2); E.put(t, 0, 2)
+    end
+    local s1, s2 = E.check(t, 1, #t)
+    t[#t + 1], t[#t + 2] = s1, s2
+    return t
+end
+
+-- Bytes to squares, `bits` a square, most significant first, the last filled with 0 bits.
+function E.squares(bytes, bits)
+    local out, acc, have = {}, 0, 0
+    for i = 1, #bytes do
+        acc, have = acc * 256 + bytes[i], have + 8
+        while have >= bits do
+            local unit = 2 ^ (have - bits)
+            local s = floor(acc / unit)
+            out[#out + 1] = s
+            acc, have = acc - s * unit, have - bits
+        end
+    end
+    if have > 0 then out[#out + 1] = acc * 2 ^ (bits - have) end
+    return out
+end
+
+-- The references: at 9 bits the ramp (code 0, then levels 1 to 7 of red, green, blue), at 6 bits
+-- the drawn palette (the 64 codes in order).
+E.REFERENCES = { [9] = { 0 }, [6] = {} }
+for _, step in ipairs({ 64, 8, 1 }) do
+    for k = 1, 7 do E.REFERENCES[9][#E.REFERENCES[9] + 1] = k * step end
+end
+for c = 0, 63 do E.REFERENCES[6][c + 1] = c end
+E.FINDER, E.START = FINDER, START
+
+-- A frame's bytes room for `area` squares at `bits`, and the chunk size: the room with no message
+-- less the header (32), the chunk's index, length and check (6), the frame check (2) and the reserve.
+function E.room(area, bits) return floor((area - START[bits]) * bits / 8) end
+function E.chunkSize(area, bits) return E.room(area, bits) - 32 - 6 - 2 - RESERVE end
+
+----------------------------------------------------------------------
+-- The scan (414 section 5.1): HelloForever's, read only, with the vendor price and commodity flag.
+----------------------------------------------------------------------
+local scan = { id = 0, cut = 0, chunks = {}, next = 0 }   -- what the carousel sends
+local build                                               -- a scan being prepared over frames
+
+local function vendorPrice(id)
+    local p = select(11, C_Item.GetItemInfo(id))
+    return type(p) == "number" and p >= 0 and floor(p) or 0
+end
+
+local function commodity(id)   -- 1 a commodity, 0 not, 2 not known (not cached)
+    local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(id))
+    if type(info) ~= "table" or info.isCommodity == nil then return 2 end
+    return info.isCommodity and 1 or 0
+end
+
+local function scanStep(size, geometry)
+    local a = type(HelloForeverDB) == "table" and HelloForeverDB.auction
+    if type(a) == "table" and a.done == true and type(a.at) == "number" and type(a.items) == "table"
+        and a.at ~= scan.id and not (build and build.at == a.at) then
+        local ids = {}
+        for id, text in pairs(a.items) do
+            if type(id) == "number" and type(text) == "string" then ids[#ids + 1] = id end
+        end
+        table.sort(ids)
+        build = { at = a.at, items = a.items, ids = ids, done = {}, i = 0 }
+    end
+    if build then   -- BUILD items a frame
+        for _ = 1, BUILD do
+            build.i = build.i + 1
+            local id = build.ids[build.i]
+            if not id then break end
+            local b = E.item(build.items[id], vendorPrice(id), commodity(id))
+            if b then build.done[#build.done + 1] = { id, b } end
+        end
+        if build.i > #build.ids then
+            scan = { id = build.at, cut = 0, items = build.done, next = 0, chunks = {} }
+            build = nil
+        end
+    end
+    if scan.id ~= 0 and scan.geometry ~= geometry then   -- a new cut for a new scan or a new geometry
+        scan.chunks, scan.cut, scan.next, scan.geometry = E.cut(scan.items, size), scan.cut % 255 + 1, 0, geometry
+    end
+end
+
+----------------------------------------------------------------------
+-- Drawing
+----------------------------------------------------------------------
+local function level9(k) return 0.29 + k * 0.71 / 7 end
+local COLOUR = {}   -- key -> { r, g, b }: digits 1000 + d, 9-bit codes c, 6-bit codes 2000 + c, black -1
+for d = 0, 7 do COLOUR[1000 + d] = { floor(d / 4), floor(d / 2) % 2, d % 2 } end
+for c = 0, 511 do COLOUR[c] = { level9(floor(c / 64)), level9(floor(c / 8) % 8), level9(c % 8) } end
+for c = 0, 63 do COLOUR[2000 + c] = { floor(c / 16) / 3, floor(c / 4) % 4 / 3, c % 4 / 3 } end
+COLOUR[-1] = { 0, 0, 0 }
+
+local area, cells, shown, unit = nil, {}, {}, 1
+local session, seq, lastN, drawn, ticker = 0, 0, 0, false, nil
+local pending = {}   -- messages to draw: { n, bytes, times }
+local where          -- the geometry the cells are placed for
+
+local function settings()
+    local s = HelloTradeDB and HelloTradeDB.settings or {}
+    local bits = s.bits == 6 and 6 or 9
+    return bits, min(4000, max(1000, floor(tonumber(s.squares) or 4000)))
+end
+
+local function paint(i, key, side, per)
+    if shown[i] == key then return end
+    shown[i] = key
+    local t = cells[i]
+    if not t then
+        t = area:CreateTexture(nil, "OVERLAY")
+        t:SetSize(side * unit, side * unit)
+        t:SetPoint("TOPLEFT", area, "TOPLEFT", (i - 1) % per * side * unit, -floor((i - 1) / per) * side * unit)
+        cells[i] = t
+    end
+    local c = COLOUR[key]
+    t:SetColorTexture(c[1], c[2], c[3], 1)
+end
+
+local function pull()   -- new messages of the kinds the strip carries
+    for _, m in ipairs(H.messages) do
+        if m.n > lastN then
+            lastN = m.n
+            local b = E.message(m)
+            if b then pending[#pending + 1] = { m.n, b, 0 } end
+        end
+    end
+end
+
+local function step()
+    local S = H.refresh()
+    pull()
+    local whole = S.mode
+    if not (whole or S.tail or (drawn and #pending > 0)) then   -- nothing drawn
+        if drawn then area:Hide() end
+        drawn, H.drawn = false, false
+        while #pending > HIDDEN do table.remove(pending, 1) end
+        if ticker then ticker:Cancel(); ticker = nil end
+        return
+    end
+    local bits, squares = settings()
+    local link = type(HelloLinkDB) == "table" and HelloLinkDB or {}
+    local side = min(4, max(1, floor(tonumber(link.size2) or 1)))
+    local y = max(0, floor(tonumber(link.y) or 0)) + 8
+    local width, height = GetPhysicalScreenSize()
+    local per = floor(width / side)
+    local scale = 768 / height / UIParent:GetEffectiveScale()   -- UI units a pixel
+    local geometry = table.concat({ bits, squares, side, per, y, scale }, ":")
+    if where ~= geometry then   -- place the area and its cells again; repaint everything
+        unit = scale
+        area:ClearAllPoints()
+        area:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, -y * unit)
+        for i, t in pairs(cells) do
+            if i > squares then   -- fewer squares: the cells past the area go
+                t:Hide()
+                cells[i] = nil
+            else
+                t:SetSize(side * unit, side * unit)
+                t:ClearAllPoints()
+                t:SetPoint("TOPLEFT", area, "TOPLEFT", (i - 1) % per * side * unit, -floor((i - 1) / per) * side * unit)
+            end
+        end
+        shown, where = {}, geometry
+    end
+    if not drawn then area:Show() end
+    drawn, H.drawn = true, true
+    scanStep(E.chunkSize(squares, bits), geometry)
+    -- messages first, as many as fit; a chunk only in trader mode and with messages within the reserve
+    local room, used, list = E.room(squares, bits) - 32 - 4 - 2, 0, {}
+    for _, p in ipairs(pending) do
+        if used + #p[2] > room then break end
+        list[#list + 1], used = p[2], used + #p[2]
+        p[3] = p[3] + 1
+    end
+    local chunk
+    if whole and #scan.chunks > 0 and used <= RESERVE then
+        chunk = { index = scan.next, data = scan.chunks[scan.next + 1] }
+        scan.next = (scan.next + 1) % #scan.chunks
+    end
+    for i = #pending, 1, -1 do if pending[i][3] >= SHOWN then table.remove(pending, i) end end
+    seq = (seq + 1) % 65536
+    local flags = (whole and 1 or 128) + (S.house and 2 or 0) + (S.mailbox and 4 or 0) + (S.merchant and 8 or 0)
+        + (S.mailMoney and 16 or 0) + (S.channel == "wedged" and 32 or 0) + (S.inflight and 64 or 0)
+    local bytes = E.frame({ session = session, seq = seq, side = side, lines = ceil(squares / per), perLine = per,
+        flags = flags, money = S.money, bagSlots = min(255, S.free), lastSeq = S.seq, lastResult = RESULT[S.result] or 0,
+        request = REQUEST[S.inflight] or 0, requestAge = S.inflight and min(255, floor(S.age * 10)) or 0,
+        mailSeq = S.mailSeq, scanId = scan.id, cut = scan.id ~= 0 and scan.cut or 0, chunks = #scan.chunks,
+        messages = list, chunk = chunk })
+    -- the squares: finder, depth, references, data, black to the area's end
+    for i = 1, 8 do paint(i, 1000 + FINDER[i], side, per) end
+    paint(9, 1000 + (bits == 9 and 7 or 5), side, per)
+    local base = bits == 9 and 0 or 2000
+    for i, c in ipairs(E.REFERENCES[bits]) do paint(9 + i, base + c, side, per) end
+    local data = E.squares(bytes, bits)
+    for i, c in ipairs(data) do paint(START[bits] + i, base + c, side, per) end
+    for i = START[bits] + #data + 1, squares do paint(i, -1, side, per) end
+end
+
+-- HelloTrade.lua calls this when it posts a message (a result too): the strip starts its frames.
+function H.wake()
+    if not ticker and area then ticker = C_Timer.NewTicker(DWELL, step) end
+end
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("ADDON_LOADED")
+loader:SetScript("OnEvent", function(_, _, name)
+    if name ~= "HelloTrade" or area then return end
+    if type(HelloTradeDB) ~= "table" then HelloTradeDB = {} end
+    HelloTradeDB.session = (tonumber(HelloTradeDB.session) or 0) % 65535 + 1   -- one more at every UI load
+    session = HelloTradeDB.session
+    area = CreateFrame("Frame", nil, UIParent)
+    area:SetFrameStrata("TOOLTIP")
+    area:SetFrameLevel(9000)
+    area:SetSize(1, 1)
+    area:Hide()
+    H.wake()
+end)
