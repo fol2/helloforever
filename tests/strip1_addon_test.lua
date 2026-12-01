@@ -1191,6 +1191,27 @@ GetPhysicalScreenSize = function() return 2560, 1440 end
 for i = 1, 40 do BAGS[0][3 + i] = nil end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED"); events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
+-- ---------------- #406: an action used, painted in the row and read by the reader ----------------
+-- (docs/specs/406.md, section 6, test 7) the first frame read sets the ring's counter; the press
+-- comes after it, so the next frames carry it as new
+do
+  local keptInfo = GetActionInfo
+  GetActionInfo = function(slot) if slot == 12 then return "spell", 133 end end
+  local paths = {}
+  for _ = 1, 3 do tick(0.1); paths[#paths + 1] = dump() end
+  UseAction(12)
+  for _ = 1, 3 do tick(0.1); paths[#paths + 1] = dump() end
+  GetActionInfo = keptInfo
+  local told = replay(read(paths))
+  local said = 0
+  for line in told:gmatch("[^\n]+") do
+    if has(line, '"what": "action"') and has(line, '"slot": 12') and has(line, '"type": "spell"')
+      and has(line, '"id": 133') then said = said + 1 end
+  end
+  check("#406: an action painted in the row comes back from the reader once, with its slot, type and id",
+    said == 1, told:sub(-600))
+end
+
 -- ---------------- compression by the client ----------------
 local function rawDeflate(text)
   local f = assert(io.open(DIR .. "/raw.txt", "wb")); f:write(text); f:close()
