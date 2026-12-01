@@ -3,10 +3,11 @@
 -- does what it names and no more (section 10). It presses no key and casts nothing
 -- (docs/code-standards.md, rule 3).
 --
--- The trade strip encoder (Strip.lua, plan task 2) reads two things and nothing else:
---   HelloTrade.state     the header (section 5.2); call HelloTrade.refresh() before each frame
---   HelloTrade.messages  quotes, results and raw events (section 5.3), each with a number `n`
--- state.mode true: draw the whole area; state.tail true: draw the header only (section 4); else nothing.
+-- The trade strip (Strip.lua, docs/specs/414-strip.md section 8) reads two things and nothing else:
+--   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
+--   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
+--                        section 8 (result, quote, listing, bid, mail taken, sold, refused) with its fields
+-- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 --
 -- Restricted calls (StartCommoditiesPurchase, PlaceBid) run only inside the slash command's own
 -- hardware event; ConfirmCommoditiesPurchase runs only inside COMMODITY_PRICE_UPDATED (P2).
@@ -16,7 +17,7 @@
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
-local SELL_TICK, BAGS = 0.2, 5                          -- s; bags 0 (the backpack) to 5 (the reagent bag)
+local SELL_TICK, SALE_WAIT, BAGS = 0.2, 1, 5             -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
@@ -62,6 +63,7 @@ local function post(m)
     local q = H.messages
     q[#q + 1] = m
     while #q > MSG_MAX do table.remove(q, 1) end
+    if H.wake then H.wake() end   -- the strip draws it (Strip.lua)
 end
 
 local function raw(e, a1, a2)
@@ -92,10 +94,62 @@ local function report(seq, result, m)
     H.refresh()
 end
 
+-- Item id -> count over bags 0 to BAGS.
+local function bagCounts()
+    local n = {}
+    for bag = 0, BAGS do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info then n[info.itemID] = (n[info.itemID] or 0) + info.stackCount end
+        end
+    end
+    return n
+end
+
+-- Mail: what the client has handed over since the last look, as `mail taken` messages (414-strip
+-- section 8): each item by the bag change, the money by the rise in GetMoney(); the sender kind of
+-- the mail taken last (1 the auction house, 2 a player, 3 another). A player's gold comes after its
+-- dialog, while the ticker waits on it, so it is still the mail taken last.
+local function mailTaken(c)
+    local now = bagCounts()
+    for id, n in pairs(now) do
+        local more = n - (c.bags[id] or 0)
+        if more > 0 then post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = id, count = more, money = 0 }) end
+    end
+    local purse = GetMoney()
+    if purse > c.purse then
+        post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = 0, count = 0, money = purse - c.purse })
+    end
+    c.bags, c.purse = now, purse
+end
+
+-- Sell: the last sale is `sold` only once the merchant took it (the slot changed and the money rose);
+-- `refused` (why 1) when that has not happened within SALE_WAIT, or at once when `force`. Returns
+-- false while it still waits.
+local function settle(c, force)
+    local p = c.sale
+    if not p then return true end
+    local info = C_Container.GetContainerItemInfo(p.bag, p.slot)
+    local rise = GetMoney() - p.purse
+    if (not info or info.itemID ~= p.id) and rise > 0 then
+        c.sold = c.sold + 1
+        post({ kind = "sold", seq = c.seq, item = p.id, count = p.count, money = rise })
+    elseif not force and GetTime() - p.at < SALE_WAIT then
+        return false
+    else
+        post({ kind = "refused", seq = c.seq, item = p.id, count = p.count, why = 1 })
+    end
+    c.sale = nil
+    return true
+end
+
 local function finish(result, m)
     local c = cmd
     cmd = nil
     m = m or {}
+    if c.verb == "mail" then mailTaken(c) end
+    if c.verb == "sell" then settle(c, true) end
+    if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
         -- ponytail: the purse change over the command; a purchase the player makes meanwhile counts against
@@ -185,16 +239,15 @@ local function mailTick()
         return
     end
     c.pending = nil
+    mailTaken(c)
     c.i = math.min(c.i, (GetInboxNumItems()))
     if c.i < 1 then return finish("ok") end
-    local _, _, _, _, money, cod, _, items, _, _, _, canReply, _, count, link = GetInboxHeaderInfo(c.i)
+    local _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 or (items or 0) > 0 then
-        c.last = link and tonumber(link:match("item:(%d+)"))
+        c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
         AutoLootMailItem(c.i)
-        c.taken = c.taken + 1   -- gold from a player arrives only once its dialog is accepted
-        post({ kind = "mail", seq = c.seq, sender = canReply and "player" or "system", item = c.last,
-            count = count, items = items, listed = money })
+        c.taken = c.taken + 1
     end
     c.i = c.i - 1
 end
@@ -203,17 +256,18 @@ end
 local function sellTick()
     local c = cmd
     if not S.merchant then return finish("closed") end
+    if not settle(c) then return end
     local s = table.remove(c.q, 1)
     if not s then return finish("ok") end
     local info = C_Container.GetContainerItemInfo(s.bag, s.slot)
-    if not info or info.itemID ~= s.id or info.hasNoValue then   -- changed, or the vendor pays nothing
-        return post({ kind = "sell", seq = c.seq, item = s.id, skipped = info and info.itemID == s.id and "novalue" or "changed" })
+    if not info or info.itemID ~= s.id then   -- the slot changed before the sale
+        return post({ kind = "refused", seq = c.seq, item = s.id, count = s.count, why = 3 })
     end
-    c.last = s.id
+    if info.hasNoValue then   -- the vendor pays nothing: never used (it could be used, not sold)
+        return post({ kind = "refused", seq = c.seq, item = s.id, count = info.stackCount, why = 2 })
+    end
+    c.sale = { bag = s.bag, slot = s.slot, id = s.id, count = info.stackCount, purse = GetMoney(), at = GetTime() }
     C_Container.UseContainerItem(s.bag, s.slot)
-    c.sold = c.sold + 1   -- until a UI error says the vendor refused it
-    post({ kind = "sell", seq = c.seq, item = s.id, count = info.stackCount,
-        listed = (select(11, C_Item.GetItemInfo(s.id)) or 0) * info.stackCount })
 end
 
 local function uint(s) return s and s:match("^%d+$") and tonumber(s) end
@@ -238,6 +292,14 @@ local VERBS = {
         return stop()
     end,
     ping = function(_, a) return #a == 0 and "ok" or "bad" end,
+    -- the trade strip's settings (414-strip section 8): `strip bits 9|6`, `strip squares 1000..4000`
+    strip = function(_, a)
+        local n = uint(a[2])
+        if #a == 2 and a[1] == "bits" and (n == 9 or n == 6) then db().settings.bits = n
+        elseif #a == 2 and a[1] == "squares" and n and n >= 1000 and n <= 4000 then db().settings.squares = n
+        else return "bad" end
+        return "ok"
+    end,
     buy = function(seq, a)
         local id, qty, max = nums(a, 3)
         if not id or id < 1 or qty < 1 then return "bad" end
@@ -259,7 +321,7 @@ local VERBS = {
         if why then return why end
         if buyout < 1 or listed[auction] ~= buyout then return "bad" end
         if buyout > GetMoney() then return "money" end
-        cmd = { seq = seq, verb = "bid", phase = "money" }
+        cmd = { seq = seq, verb = "bid", phase = "money", auction = auction }
         cmd.req = send("bid", { auction = auction })
         C_AuctionHouse.PlaceBid(auction, buyout)
         return "pending"
@@ -280,7 +342,8 @@ local VERBS = {
         if #a > 0 then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
-        cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney() }
+        cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
+            bags = bagCounts(), purse = GetMoney(), sender = 3 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
@@ -299,7 +362,9 @@ local VERBS = {
         for bag = 0, BAGS do
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
-                if info and want[info.itemID] then q[#q + 1] = { bag = bag, slot = slot, id = info.itemID } end
+                if info and want[info.itemID] then
+                    q[#q + 1] = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount }
+                end
             end
         end
         cmd = { seq = seq, verb = "sell", phase = "ticker", q = q, sold = 0, money0 = GetMoney() }
@@ -308,12 +373,13 @@ local VERBS = {
     end,
 }
 
--- `/ht <seq> <verb> <args>` (section 6). The slash command is the hardware event.
+-- `/ht <seq> <verb> <args>` (section 6). The slash command is the hardware event. A person may leave
+-- out the seq for `mode`, `cancel` and `strip` (answered as seq 0).
 local function run(line)
     local seq, verb, rest = line:match("^%s*(%d+)%s+(%a+)(.*)$")
     if not seq then   -- typed by a person: `/ht mode on|off` and `/ht cancel` need no seq (answered as 0)
         verb, rest = line:match("^%s*(%a+)(.*)$")
-        if verb ~= "mode" and verb ~= "cancel" then return report(0, "bad") end
+        if verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return report(0, "bad") end
         seq = 0
     else
         seq = tonumber(seq)
@@ -327,7 +393,7 @@ local function run(line)
     for word in rest:gmatch("%S+") do a[#a + 1] = word end
     local v = VERBS[verb]
     if not v then return report(seq, "bad") end
-    if not S.mode and verb ~= "mode" and verb ~= "cancel" then return report(seq, "off") end
+    if not S.mode and verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return report(seq, "off") end
     local result = v(seq, a)
     if result then report(seq, result) end
 end
@@ -410,6 +476,8 @@ local ON = {
                 out[#out + 1] = { auction = r.auctionID, qty = r.quantity, buyout = r.buyoutAmount,
                     own = r.containsOwnerItem, link = r.itemLink }
                 listed[r.auctionID] = r.buyoutAmount
+                post({ kind = "listing", seq = cmd.seq, item = key.itemID, auction = r.auctionID, qty = r.quantity,
+                    buyout = r.buyoutAmount or 0 })
             end
         end
         finish("ok", { item = key.itemID, listings = out })
@@ -431,11 +499,13 @@ local ON = {
     PLAYER_MONEY = function() if S.mailMoney then S.mailMoney, S.mailSeq = false, 0 end end,
     UI_ERROR_MESSAGE = function(_, message)   -- e.g. a vendor that refuses an item
         if not (cmd and cmd.phase == "ticker") then return end
-        -- only the vendor's own refusal undoes the last sale (another error, e.g. a repair, does not)
-        local refused = cmd.verb == "sell" and cmd.last ~= nil and message == ERR_VENDOR_DOESNT_BUY
-        post({ kind = "uierror", seq = cmd.seq, verb = cmd.verb, item = cmd.last, error = message, refused = refused })
-        log("%s: %s (item %s)", cmd.verb, message, tostring(cmd.last))
-        if refused then cmd.sold, cmd.last = cmd.sold - 1, nil end
+        log("%s: %s", cmd.verb, message)
+        -- the vendor's own refusal of the last sale: refused at once (another error, e.g. a repair, is not one)
+        local p = cmd.verb == "sell" and cmd.sale
+        if p and message == ERR_VENDOR_DOESNT_BUY then
+            post({ kind = "refused", seq = cmd.seq, item = p.id, count = p.count, why = 1 })
+            cmd.sale = nil
+        end
     end,
 }
 

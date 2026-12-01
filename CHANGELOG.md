@@ -2,6 +2,23 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.2.0 — 2026-12-01 (the trade strip)
+
+**Added: the trade strip** (#414, `docs/specs/414-strip.md` section 8, plan task 2): `HelloTrade/Strip.lua` draws the
+area below the live-state strip (x 0, the strip's y + 8, the strip's square side): a frame every 0.1 s with the
+header, the messages and the scan's chunks (HelloForever's scan with the vendor price and the commodity flag), only
+the squares whose colour changes written. 9 bits a square by default; `/ht strip bits 6` and `/ht strip squares
+1000` to `4000` (4,000 by default) are its settings. After mode off it draws the header and the messages (flag 128)
+until no command runs, the last result is 2 s old and every message has shown in 3 frames; then it hides. Answers
+given while it is hidden are kept, the 16 newest, and drawn first at mode on. The hand-built vectors are
+`tests/vectors/trade/`.
+
+**Changed: what mail and sell report.** `mail taken`: one message for each item by the bag change and one for the
+money by the rise in `GetMoney()`, with the sender kind (1 the auction house, 2 a player, 3 another). `sold`: only
+once the merchant took it (the slot changed and the money rose). `refused`: an item not sold, with why (1 the vendor
+refused it, 2 it has no value, 3 the slot changed before the sale). A bid's outcome and each gear listing are
+messages too (still behind live check L1). Not yet seen in the game: plan task L.
+
 ## HelloForever 0.21.1 — 2026-12-01 (each auction-house visit's steps)
 
 **Added: `HelloForeverDB.auctionVisits`** (#424, `docs/SCHEMA.md`): the last 8 visits to the house, each

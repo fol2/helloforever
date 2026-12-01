@@ -7,10 +7,10 @@
 -- Blizzard_APIDocumentationGenerated as published in the public forever-branch UI source mirror
 -- (Ketho/wow-ui-source-forever at d9c22e3, "1.60.1 (71139)", the same build as the dump):
 -- ContainerDocumentation, MailInfoDocumentation, UITimerDocumentation, SystemTimeDocumentation,
--- PlayerScriptDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
+-- PlayerScriptDocumentation, ScreenDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation. Replace it with a jq run on a
 -- new in-game dump of those systems.
--- Section `undocumented`: three mail globals the generated documentation does not hold. Their
+-- Section `undocumented`: four mail globals the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
 -- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
 return {
@@ -62,6 +62,11 @@ functions = {
     returns = { { "result", "number", false } },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
+  ["GetPhysicalScreenSize"] = {
+    args = {  },
+    returns = { { "sizeX", "number", false }, { "sizeY", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
   -- undocumented
   ["GetInboxNumItems"] = {
     args = {  },
@@ -72,6 +77,11 @@ functions = {
     args = { { "index", "luaIndex", false } },
     returns = { { "packageIcon", "fileID", true }, { "stationeryIcon", "fileID", false }, { "sender", "string", true }, { "subject", "string", false }, { "money", "number", false }, { "CODAmount", "number", false }, { "daysLeft", "number", false }, { "itemCount", "number", true }, { "wasRead", "bool", false }, { "wasReturned", "bool", false }, { "textCreated", "bool", false }, { "canReply", "bool", false }, { "isGM", "bool", false }, { "firstItemQuantity", "number", true }, { "firstItemLink", "string", true } },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["GetInboxInvoiceInfo"] = {
+    args = { { "index", "luaIndex", false } },
+    returns = { { "invoiceType", "string", true }, { "itemName", "string", true }, { "playerName", "string", true }, { "bid", "number", true }, { "buyout", "number", true }, { "deposit", "number", true }, { "consignment", "number", true }, { "moneyDelay", "number", true }, { "etaHour", "number", true }, { "etaMin", "number", true }, { "count", "number", true }, { "commerceAuction", "bool", true } },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
   ["AutoLootMailItem"] = {
     args = { { "index", "luaIndex", false } },
