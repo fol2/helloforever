@@ -4437,5 +4437,35 @@ do
   events.OnEvent(events, "SPELLS_CHANGED"); watch(20)
 end
 
+-- #406 (docs/specs/406.md, section 6, test 4; review of #422): a client with no UseAction, or one that
+-- refuses the hook, loads HelloLink and runs it on, with no kind 8; the slot is asked about through
+-- issecretvalue before anything else reads it
+do
+  local keptUse, keptHook = UseAction, hooksecurefunc
+  UseAction = nil
+  local okMissing, nsMissing, _, rowMissing = pcall(load)
+  if okMissing then rowMissing.OnUpdate(rowMissing, 0.1) end
+  UseAction, hooksecurefunc = keptUse, function() error("refused") end
+  local okRefused, nsRefused, _, rowRefused = pcall(load)
+  if okRefused then rowRefused.OnUpdate(rowRefused, 0.1) end
+  hooksecurefunc = keptHook
+  check("#406: with no UseAction, HelloLink loads and draws", okMissing and nsMissing.Strip2 ~= nil, tostring(nsMissing))
+  check("#406: with the hook refused, HelloLink loads and draws, and UseAction adds no action",
+    okRefused and nsRefused.Strip2 ~= nil and (function()
+      local before = #nsRefused.Strip2.ring
+      pcall(UseAction, 1)
+      return #nsRefused.Strip2.ring == before
+    end)(), tostring(nsRefused))
+  local fresh = load()
+  local asked, realSecret = 0, issecretvalue
+  issecretvalue = function(v) if v == SECRET then asked = asked + 1 end return realSecret(v) end
+  fresh.Strip2.ring = {}
+  UseAction(SECRET)
+  issecretvalue = realSecret
+  local e = fresh.Strip2.ring[#fresh.Strip2.ring]
+  check("#406: a secret slot is asked about through issecretvalue and gives slot 0",
+    asked >= 1 and e and e[2] == 8 and e[3] == 0, asked)
+end
+
 print_real(("== %d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)

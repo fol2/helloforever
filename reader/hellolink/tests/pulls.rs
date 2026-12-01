@@ -545,3 +545,35 @@ fn replay_takes_a_frame_whole() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["acts"], json!([[10, 9, "spell", 133]]));
 }
+
+#[test]
+fn an_event_read_just_before_t0_stays_before_it() {
+    // review of #422: 30 ms before t0 rounds to 0 tenths; an event before the pull is at most -1
+    let mut p = Pulls::new("abc");
+    p.frame(&[state(false, 1), action(3, 100)], 99.97);
+    p.frame(&[state(true, 2)], 100.0);
+    assert_eq!(p.end().unwrap()["acts"], json!([[-1, 3, "spell", 100]]));
+}
+
+#[test]
+fn replay_keeps_two_frames_of_one_time_apart() {
+    // review of #422: a capture time rounded to the millisecond can be one for two frames; the
+    // second frame's state starts a frame of its own, so its action is not the ended pull's
+    let at = |mut e: Value, t: f64| {
+        e["t"] = json!(t);
+        e
+    };
+    let text = [
+        json!({"kind": "record", "started": 1794516378.0}),
+        at(state(true, 1), 0.0),
+        at(state(false, 2), 1.0),
+        at(state(false, 3), 1.0),
+        at(action(9, 133), 1.0),
+    ]
+    .iter()
+    .map(|e| e.to_string() + "\n")
+    .collect::<String>();
+    let lines = from_replay(text.as_bytes(), "abc").unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["acts"], json!([]));
+}

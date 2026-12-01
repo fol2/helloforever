@@ -300,7 +300,12 @@ impl Pull {
     /// An action, a UI error or a `ring-lost` event at `at` (docs/PULLS.md: `acts`, `errs`,
     /// `lost`); `dt` is when the reader saw it.
     fn ring(&mut self, event: &Value, at: f64) {
-        let dt = tenths(self.t0, at);
+        // an event read before t0 stays before it after the rounding: at most -1
+        let dt = if at < self.t0 {
+            tenths(self.t0, at).min(-1)
+        } else {
+            tenths(self.t0, at)
+        };
         match (event["kind"].as_str(), event["what"].as_str()) {
             (Some("ring"), Some("action")) => {
                 self.acts
@@ -450,8 +455,10 @@ pub fn from_replay(events: &[u8], reader: &str) -> Result<Vec<Value>, String> {
     let mut out = vec![];
     for run in timed_runs(events)? {
         let mut pulls = Pulls::new(reader);
-        // a frame's events share its capture time: each frame is taken whole
-        for frame in run.chunk_by(|a, b| a.1 == b.1) {
+        // each frame whole: a frame's events share its capture time, and a frame read anew starts
+        // with its `state` (the ring events come only after their frame's state), so two frames of
+        // one millisecond stay apart
+        for frame in run.chunk_by(|a, b| a.1 == b.1 && b.0["kind"] != "state") {
             let events: Vec<Value> = frame.iter().map(|(e, _)| e.clone()).collect();
             out.extend(pulls.frame(&events, frame[0].1));
         }
