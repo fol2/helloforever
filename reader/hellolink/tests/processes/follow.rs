@@ -1933,6 +1933,8 @@ struct Run {
     ends: bool,
     /// What the capture tool says the window's width is now.
     width_now: Option<i64>,
+    /// The game closes while the window's width is listed.
+    ends_at_lookup: bool,
 }
 
 /// `watch --json --remember PLACE` with `trade_image` frames of each stream's own crop, 5 a stream;
@@ -1947,8 +1949,13 @@ fn traded(name: &str, run: Run) -> (Traded, PathBuf) {
     let running = Rc::new(Cell::new(true));
     let g = running.clone();
     w.game = Box::new(move || Ok(g.get()));
-    let width_now = run.width_now;
-    w.window_width = Box::new(move |_| width_now);
+    let (width_now, ends_at_lookup, g) = (run.width_now, run.ends_at_lookup, running.clone());
+    w.window_width = Box::new(move |_| {
+        if ends_at_lookup {
+            g.set(false);
+        }
+        width_now
+    });
     let image = trade_image(1, 1920, 120);
     w.locate = Box::new(move |_, _| {
         Ok(Ok((
@@ -1970,6 +1977,8 @@ fn traded(name: &str, run: Run) -> (Traded, PathBuf) {
         let at = if command[1] == "--window" { 7 } else { 5 };
         let size = |i: usize| command[i].parse::<usize>().unwrap();
         let (width, height) = (size(at), size(at + 1).min(120));
+        // the capture tool refuses a frame over 16,384 pixels wide: no frame
+        let refused = width > 16384;
         let (which, c, g, seq) = (st.borrow().len(), c.clone(), running.clone(), seq.clone());
         lazily(move |n| {
             if ends {
@@ -1977,6 +1986,7 @@ fn traded(name: &str, run: Run) -> (Traded, PathBuf) {
             }
             c.set(c.get() + 0.1);
             Some(match n {
+                _ if refused => Err(Halt::Failed("too wide".into())),
                 n if n < 5 => {
                     seq.set(seq.get() + 1); // the row's seq goes on across the streams
                     Ok(Some(trade_image(seq.get(), width, height)))
@@ -2137,4 +2147,43 @@ fn a_display_stream_reads_no_trade_area() {
         r.streams,
         r.told.len()
     );
+}
+
+#[test]
+fn a_game_that_closes_while_the_width_is_listed_gets_no_stream() {
+    // review of #438, round 2: the list may wait seconds between the game check and the stream
+    let (r, _) = traded(
+        "trade-width-game",
+        Run {
+            kept: r#"{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": 18}"#,
+            streams: 1,
+            ends_at_lookup: true,
+            ..Run::default()
+        },
+    );
+    assert!(
+        r.streams.is_empty(),
+        "no stream for a game that ended during the list ({:?})",
+        r.streams
+    );
+}
+
+#[test]
+fn a_crop_that_never_showed_the_row_is_not_kept_in_the_band() {
+    // review of #438, round 2: a remembered crop too wide for the capture tool gives no frame; the
+    // search's band is streamed and kept, not grown to that crop
+    let (r, place) = traded(
+        "trade-band-bad",
+        Run {
+            kept: r#"{"display": -1, "left": 0, "top": 0, "width": 20000, "lines": 18}"#,
+            streams: 2,
+            ..Run::default()
+        },
+    );
+    assert!(
+        r.streams.len() == 2 && r.streams[1][4..9] == ["0", "0", "0", "1920", "18"],
+        "the search's band ({:?})",
+        r.streams
+    );
+    assert_eq!(kept_place(&place)["width"], 1920);
 }
