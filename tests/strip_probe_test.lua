@@ -22,7 +22,7 @@ local function texture()
   local t = { shown = true, writes = 0 }
   function t:SetSize() end
   function t:ClearAllPoints() end
-  function t:SetPoint() end
+  function t:SetPoint(_, _, _, x, y) self.at = { x, y } end
   function t:Show() self.shown = true end
   function t:Hide() self.shown = false end
   function t:SetColorTexture(r, g, b) self.rgb = { r, g, b }; self.writes = self.writes + 1 end
@@ -135,30 +135,47 @@ for j = 1, 2000 do second = second + area.tex[j].writes end
 second = second - writes
 check("the next frame writes only the squares that change (not the finder or references)",
   second > 0 and second < 2000 - 8 - 64)
-check("each frame drawn is in the sent record with its time",
-  #HelloStripProbeDB.sent == 2 and HelloStripProbeDB.sent[2][1] == 2 and HelloStripProbeDB.sent[2][2] == now)
+local unit = 768 / 1080 -- UI units a pixel at the mock's 1080 lines and scale 1
+local function near(a, b) return math.abs(a - b) < 1e-9 end
+check("square 961 starts the second line, 2 px down",
+  near(area.tex[960].at[1], 959 * 2 * unit) and near(area.tex[960].at[2], 0) and near(area.tex[961].at[1], 0)
+  and near(area.tex[961].at[2], -2 * unit))
+tick(area, 0.8) -- the second ends (one sample of 2 frames), then frame 3
 cmd("off")
 local run = HelloStripProbeDB.runs[1]
 check("off stops the run and keeps its numbers",
-  not area.shown and area.scripts.OnUpdate == nil and run and run.frames == 2 and run.squares == 2000
+  not area.shown and area.scripts.OnUpdate == nil and run and run.frames == 3 and run.squares == 2000
   and run.bits == 6 and run.writes > 0)
+check("the run keeps one sample a second", #run.samples == 1 and run.samples[1].frames == 2
+  and run.samples[1].fps == 60 and run.samples[1].writes > 0 and run.samplesDropped == 0)
+check("the run keeps each frame drawn, with its time", run.sent == "1 " .. now .. "\n2 " .. now .. "\n3 " .. now .. "\n"
+  and run.sentDropped == 0)
 check("off with nothing running says so", (cmd("off") or true) and said[#said]:find("nothing is running") ~= nil)
 
 -- 3. A bad argument is refused and starts nothing.
-for _, bad in ipairs({ "on 0 8 2 2000 7", "on 0 8 0 2000 6", "on 0 8 2 0 6", "on -1 8 2 2000 6", "on 0 8 2 2000" }) do
+for _, bad in ipairs({ "on 0 8 2 2000 7", "on 0 8 0 2000 6", "on 0 8 2 0 6", "on -1 8 2 2000 6", "on 0 8 2 2000",
+  "on 0 8 2 4001 6" }) do
   cmd(bad)
   check("refused: " .. bad, said[#said]:find("usage") ~= nil and not area.shown)
 end
 cmd("on 0 8 2 40 9")
 check("refused: too few squares for a payload", said[#said]:find("no room") ~= nil and not area.shown)
+cmd("on 1919 0 2 100 6")
+check("refused: no square fits right of x", said[#said]:find("does not fit") ~= nil and not area.shown)
+cmd("on 0 1072 2 4000 6")
+check("refused: lines below the window", said[#said]:find("5 lines run below") ~= nil and not area.shown)
+cmd("on 0 8 1 4000 9")
+check("1-pixel squares: 1920 a line, square 1921 on the second line",
+  area.shown and near(area.tex[1921].at[1], 0) and near(area.tex[1921].at[2], -unit))
+cmd("off")
 
 -- 4. base: frames with no area, for the frame rate alone.
 cmd("base")
 area.scripts.OnUpdate(area, 1.0)
 cmd("off")
-local base = HelloStripProbeDB.runs[2]
+local base = HelloStripProbeDB.runs[#HelloStripProbeDB.runs]
 check("base runs with no squares and no sent frames", base.squares == 0 and base.frames == 1
-  and #HelloStripProbeDB.sent == 2 and base.fpsMean == 60)
+  and base.sent == "" and base.fpsMean == 60)
 
 -- 5. The payload of a scan: varints of the depth, the vendor price and the flag.
 C_Item = { GetItemInfo = function(id) if id == 2589 then return "x", nil, nil, nil, nil, nil, nil, nil, nil, nil, 13 end end }
@@ -167,6 +184,26 @@ C_AuctionHouse = { MakeItemKey = function(id) return id end,
 local bytes, items, unknown = ns.scanPayload({ [2589] = "45,100,25;120:10;150:1", [4306] = "1,99,1" })
 check("a scan payload: items by id, depth varints, vendor price, flag",
   table.concat(bytes, ",") == "157,20,45,100,25,2,20,10,30,1,13,1,181,13,1,99,1,0,0,2" and items == 2 and unknown == 1)
+
+-- 6. /hsp payload prepares the scan over frames (400 items a frame), then compresses it once, timed.
+local scanItems = {}
+for id = 1, 1000 do scanItems[id] = "1,10,1" end
+HelloForeverDB = { auction = { items = scanItems } }
+local deflated
+LibStub = setmetatable({}, { __call = function(_, name) if name == "LibDeflate" then return { CompressDeflate =
+  function(_, s) deflated = s; return s:sub(1, 10) end } end end })
+cmd("payload")
+local prep = frames[#frames]
+local updates = 0
+while prep.scripts.OnUpdate do
+  prep.scripts.OnUpdate(prep, 0.016)
+  updates = updates + 1
+end
+local all = ns.scanPayload(scanItems)
+local p = HelloStripProbeDB.payload
+check("payload: prepared over 3 frames, the whole scan compressed once, sizes kept",
+  updates == 3 and p.items == 1000 and p.raw == #all and #deflated == #all and p.compressed == 10
+  and p.compressMs > 0)
 
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

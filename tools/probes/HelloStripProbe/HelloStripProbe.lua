@@ -2,10 +2,10 @@
 -- It draws frames of a known layout and measures their paint. Never shipped; removed after the measurements.
 --
 -- A frame, square by square: the finder (the strip's eight digits); the references (the 8 colours at 3 bits,
--- the 64 at 6 bits, the 8-level ramp of red, green and blue at 9 bits); a header (the frame id in two bytes and
--- the strip's check over them, as 3-bit squares), twice; the payload (a Park-Miller stream chosen by the frame
--- id, and the check over it) at the run's bits; black to the end. The payloads are made at `on`; the paint timer
--- covers the packing, the colour lookup and the texture writes only.
+-- the 64 of the drawn palette at 6 bits, the strip's 22-square ramp at 9 bits: docs/STRIP.md, the levels
+-- square); a header (the frame id in two bytes and the strip's check over them, as 3-bit squares), twice; the
+-- payload (a Park-Miller stream chosen by the frame id, and the check over it) at the run's bits; black to the
+-- end. The payloads are made at `on`; the paint timer covers the packing, the colour lookup and the writes.
 local _, ns = ...
 local floor, min = math.floor, math.min
 
@@ -14,7 +14,9 @@ local HEADER = 11          -- squares: 4 bytes at 3 bits (32 bits; the last squa
 local POOL = 16            -- payloads made at `on`; frame id `f` takes payload `f % POOL`
 local DWELL = 0.1          -- s a frame stays, as the strip's
 local MODULUS = 2147483647 -- Park-Miller: x * 16807 stays under 2^53, so Lua 5.1 and Rust agree
-local SENT_MAX, PAINTS_MAX = 20000, 3000
+local SQUARES_MAX = 4000   -- the plan's largest setting
+local SAMPLES_MAX, SENT_MAX, RUNS_MAX = 900, 6000, 50 -- a run's seconds and frames kept; runs kept
+local ITEMS_A_FRAME = 400  -- items of `/hsp payload` prepared a frame
 
 ns.FINDER, ns.HEADER, ns.POOL, ns.DWELL = FINDER, HEADER, POOL, DWELL
 
@@ -63,32 +65,31 @@ end
 ns.squaresInto = squaresInto
 
 -- The colour of square value `s` at `bits`: one table each, made once, so the paint compares tables.
+-- 3 bits: each channel on or off. 6 bits: the drawn palette ("Depth 4", level k at k/3). 9 bits: code
+-- (red × 8 + green) × 8 + blue, level k at 0.29 + k × 0.71 / 7 (the strip's ramp, docs/STRIP.md).
+local function rampLevel(k) return 0.29 + k * 0.71 / 7 end
+ns.rampLevel = rampLevel
 local COLOURS = {}
 for _, bits in ipairs({ 3, 6, 9 }) do
     local t = {}
     for s = 0, 2 ^ bits - 1 do
         if bits == 3 then t[s] = { floor(s / 4), floor(s / 2) % 2, s % 2 }
         elseif bits == 6 then t[s] = { floor(s / 16) / 3, floor(s / 4) % 4 / 3, s % 4 / 3 }
-        else t[s] = { floor(s / 64) / 7, floor(s / 8) % 8 / 7, s % 8 / 7 } end
+        else t[s] = { rampLevel(floor(s / 64)), rampLevel(floor(s / 8) % 8), rampLevel(s % 8) } end
     end
     COLOURS[bits] = t
 end
 local BLACK = COLOURS[3][0]
 ns.COLOURS = COLOURS
 
-local REFERENCES = {}
+-- The references: all 8 (3 bits) or 64 (6 bits) colours in order; at 9 bits the ramp's order: code 0, then
+-- red levels 1 to 7 (codes 64 to 448), green (8 to 56), blue (1 to 7): 22 squares.
+local REFERENCES = { [3] = {}, [6] = {}, [9] = { COLOURS[9][0] } }
 for _, bits in ipairs({ 3, 6 }) do
-    local t = {}
-    for s = 0, 2 ^ bits - 1 do t[#t + 1] = COLOURS[bits][s] end
-    REFERENCES[bits] = t
+    for s = 0, 2 ^ bits - 1 do REFERENCES[bits][#REFERENCES[bits] + 1] = COLOURS[bits][s] end
 end
-REFERENCES[9] = {}
-for channel = 1, 3 do
-    for level = 0, 7 do
-        local c = { 0, 0, 0 }
-        c[channel] = level / 7
-        REFERENCES[9][#REFERENCES[9] + 1] = c
-    end
+for _, step in ipairs({ 64, 8, 1 }) do
+    for k = 1, 7 do REFERENCES[9][#REFERENCES[9] + 1] = COLOURS[9][k * step] end
 end
 ns.REFERENCES = REFERENCES
 
@@ -114,7 +115,7 @@ ns.payload = payload
 
 local headerBytes, symbols = {}, {}
 
--- Frame `id` (0 to 65535) into `out` (a colour table a square); returns nothing. The pool is payload(k, n) by k.
+-- Frame `id` (0 to 65535) into `out` (a colour table a square). The pool is payload(k, n) by k.
 local function frame(out, id, squares, bits, pool)
     local i = 0
     for j = 1, #FINDER do i = i + 1; out[i] = COLOURS[3][FINDER[j]] end
@@ -144,43 +145,66 @@ local function say(msg) print("|cff66ccffHelloStripProbe|r: " .. msg) end
 local function db()
     _G.HelloStripProbeDB = type(_G.HelloStripProbeDB) == "table" and _G.HelloStripProbeDB or {}
     local d = _G.HelloStripProbeDB
-    d.runs, d.sent = d.runs or {}, d.sent or {}
+    d.runs = type(d.runs) == "table" and d.runs or {}
     return d
 end
 
+-- A run's numbers: its whole span, and one sample a second (paint ms a frame, µs a square, writes, fps).
 local function summary(r)
-    local paints = {}
-    for j = 1, #r.paints do paints[j] = r.paints[j] end
-    table.sort(paints)
     local frames = r.frames
     return {
         name = r.name, bits = r.bits, squares = r.squares, size = r.size, x = r.x, y = r.y,
         from = r.from, to = time(), frames = frames,
-        paintMs = frames > 0 and r.paintSum / frames or 0,
-        paintP95Ms = paints[math.max(1, floor(#paints * 0.95))] or 0,
-        paintMaxMs = r.paintMax,
+        paintMs = frames > 0 and r.paintSum / frames or 0, paintMaxMs = r.paintMax,
         usPerSquare = (frames > 0 and r.squares > 0) and 1000 * r.paintSum / frames / r.squares or 0,
         writes = frames > 0 and r.writes / frames or 0,
         fpsMean = r.fpsN > 0 and r.fpsSum / r.fpsN or 0, fpsMin = r.fpsMin or 0,
+        samples = r.samples, samplesDropped = r.samplesDropped,
+        sent = table.concat(r.sent), sentDropped = r.sentDropped,
     }
 end
 
 local function report(s)
-    say(("%s: %d frames, paint %.2f ms (p95 %.2f, max %.2f), %.2f us a square, %.0f writes a frame, fps %.1f (min %.1f)%s")
-        :format(s.name, s.frames, s.paintMs, s.paintP95Ms, s.paintMaxMs, s.usPerSquare, s.writes, s.fpsMean,
-            s.fpsMin, s.fpsMean < 30 and s.squares > 0 and ", UNDER 30 fps" or ""))
+    say(("%s: %d frames, paint %.2f ms (max %.2f), %.2f us a square, %.0f writes a frame, fps %.1f (min %.1f)%s")
+        :format(s.name, s.frames, s.paintMs, s.paintMaxMs, s.usPerSquare, s.writes, s.fpsMean, s.fpsMin,
+            s.fpsMean < 30 and s.squares > 0 and ", UNDER 30 fps" or ""))
 end
 
 local function stop()
     if not run then return end
     local s = summary(run)
-    local d = db()
-    d.runs[#d.runs + 1] = s
+    local runs = db().runs
+    runs[#runs + 1] = s
+    while #runs > RUNS_MAX do table.remove(runs, 1) end
     report(s)
     run = nil
     if area then
         area:Hide()
         area:SetScript("OnUpdate", nil)
+    end
+end
+
+-- Closes the last second: one sample, kept up to SAMPLES_MAX a run.
+local function closeSecond(r)
+    local fps = _G.GetFramerate and _G.GetFramerate()
+    fps = type(fps) == "number" and fps or nil
+    if fps then
+        r.fpsSum, r.fpsN = r.fpsSum + fps, r.fpsN + 1
+        r.fpsMin = r.fpsMin and min(r.fpsMin, fps) or fps
+    end
+    local f = r.secFrames
+    local sample = {
+        frames = f, paintMs = f > 0 and r.secPaint / f or 0, writes = f > 0 and r.secWrites / f or 0,
+        usPerSquare = (f > 0 and r.squares > 0) and 1000 * r.secPaint / f / r.squares or 0, fps = fps,
+    }
+    if #r.samples < SAMPLES_MAX then r.samples[#r.samples + 1] = sample
+    else r.samplesDropped = r.samplesDropped + 1 end
+    r.secFrames, r.secPaint, r.secWrites = 0, 0, 0
+    r.tens = r.tens + 1
+    if r.tens >= 10 then
+        r.tens = 0
+        say(("%s: the last second: %.2f ms a frame, %.0f writes, fps %s"):format(r.name, sample.paintMs,
+            sample.writes, fps and ("%.1f"):format(fps) or "?"))
     end
 end
 
@@ -190,13 +214,7 @@ local function onUpdate(_, elapsed)
     r.wait, r.second = r.wait + elapsed, r.second + elapsed
     if r.second >= 1 then
         r.second = r.second - 1
-        local fps = _G.GetFramerate and _G.GetFramerate()
-        if type(fps) == "number" then
-            r.fpsSum, r.fpsN = r.fpsSum + fps, r.fpsN + 1
-            r.fpsMin = r.fpsMin and min(r.fpsMin, fps) or fps
-        end
-        r.tens = r.tens + 1
-        if r.tens >= 10 then r.tens = 0; report(summary(r)) end
+        closeSecond(r)
     end
     if r.wait < DWELL then return end
     r.wait = 0
@@ -217,17 +235,28 @@ local function onUpdate(_, elapsed)
     end
     local dt = debugprofilestop() - t0
     r.frames, r.paintSum, r.writes = r.frames + 1, r.paintSum + dt, r.writes + writes
+    r.secFrames, r.secPaint, r.secWrites = r.secFrames + 1, r.secPaint + dt, r.secWrites + writes
     if dt > r.paintMax then r.paintMax = dt end
-    if #r.paints < PAINTS_MAX then r.paints[#r.paints + 1] = dt end
     if r.squares > 0 then
-        local sent = db().sent
-        if #sent < SENT_MAX then sent[#sent + 1] = { r.id, time() } end
+        if #r.sent < SENT_MAX then r.sent[#r.sent + 1] = r.id .. " " .. time() .. "\n"
+        else r.sentDropped = r.sentDropped + 1 end
     end
 end
 
-local function start(name, x, y, size, squares, bits)
-    stop()
+-- Where the area lies, or nil and why: it must fit the window whole.
+local function footprint(x, y, size, squares)
     local width, height = _G.GetPhysicalScreenSize()
+    local perLine = floor((width - x) / size)
+    if perLine < 1 then return nil, "no square fits right of x" end
+    local lines = math.ceil(squares / perLine)
+    if y + lines * size > height then return nil, ("%d lines run below the window"):format(lines) end
+    return perLine, lines
+end
+ns.footprint = footprint
+
+local function start(name, x, y, size, squares, bits, perLine)
+    stop()
+    local _, height = _G.GetPhysicalScreenSize()
     local unit = 768 / height / UIParent:GetEffectiveScale()
     if not area then
         area = CreateFrame("Frame", nil, UIParent)
@@ -238,7 +267,6 @@ local function start(name, x, y, size, squares, bits)
     area:ClearAllPoints()
     area:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x * unit, -y * unit)
     area:SetSize(1, 1)
-    local perLine = floor((width - x) / size)
     local side = size * unit
     for j, t in pairs(area.tex) do if j > squares then t:Hide() end end
     for j = 1, squares do
@@ -260,7 +288,9 @@ local function start(name, x, y, size, squares, bits)
     run = {
         name = name, x = x, y = y, size = size, squares = squares, bits = bits, from = time(),
         id = 0, wait = 0, second = 0, tens = 0, frames = 0, paintSum = 0, paintMax = 0, writes = 0,
-        fpsSum = 0, fpsN = 0, paints = {}, out = {}, shown = {}, tex = area.tex, pool = pool,
+        secFrames = 0, secPaint = 0, secWrites = 0, fpsSum = 0, fpsN = 0,
+        samples = {}, samplesDropped = 0, sent = {}, sentDropped = 0,
+        out = {}, shown = {}, tex = area.tex, pool = pool,
     }
     area:SetScript("OnUpdate", onUpdate)
     area:Show()
@@ -269,7 +299,8 @@ local function start(name, x, y, size, squares, bits)
 end
 
 ----------------------------------------------------------------------
--- The in-client payload (measurement 4): HelloForever's scan with the client's vendor price and commodity flag.
+-- The in-client payload (measurement 4): HelloForever's scan with the client's vendor price and commodity
+-- flag. Prepared ITEMS_A_FRAME items a frame; only the compression is timed.
 ----------------------------------------------------------------------
 local function varint(out, n)
     while n >= 128 do
@@ -296,45 +327,54 @@ local function commodity(id)
     return info.isCommodity and 1 or 0
 end
 
--- Bytes of the whole payload: items by id; each the depth's fields as varints, then the vendor price and the flag.
-local function scanPayload(items)
+-- One item's bytes onto `out` after the item `last`: the depth's fields as varints, the vendor price, the
+-- flag. Returns the flag, or nil for an entry that is not a depth string.
+local function encodeItem(out, id, last, text)
+    local units, low, atLow, rest = tostring(text):match("^(%d+),(%d+),(%d+)(.*)$")
+    if not units then return nil end
+    local levels = {}
+    for p, u in rest:gmatch(";(%d+):(%d+)") do levels[#levels + 1] = { tonumber(p), tonumber(u) } end
+    varint(out, id - last)
+    varint(out, tonumber(units)); varint(out, tonumber(low)); varint(out, tonumber(atLow))
+    varint(out, #levels)
+    local prev = tonumber(low)
+    for _, l in ipairs(levels) do
+        varint(out, l[1] - prev); prev = l[1]
+        varint(out, l[2])
+    end
+    varint(out, vendorPrice(id))
+    local flag = commodity(id)
+    out[#out + 1] = flag
+    return flag
+end
+
+local function sortedIds(items)
     local ids = {}
     for id in pairs(items) do if type(id) == "number" then ids[#ids + 1] = id end end
     table.sort(ids)
+    return ids
+end
+
+-- The whole payload at once (the tests' path): bytes, items, flags not known.
+ns.scanPayload = function(items)
     local out, last, unknown = {}, 0, 0
-    for _, id in ipairs(ids) do
-        local units, low, atLow, rest = tostring(items[id]):match("^(%d+),(%d+),(%d+)(.*)$")
-        if units then
-            local levels = {}
-            for p, u in rest:gmatch(";(%d+):(%d+)") do levels[#levels + 1] = { tonumber(p), tonumber(u) } end
-            varint(out, id - last); last = id
-            varint(out, tonumber(units)); varint(out, tonumber(low)); varint(out, tonumber(atLow))
-            varint(out, #levels)
-            local prev = tonumber(low)
-            for _, l in ipairs(levels) do
-                varint(out, l[1] - prev); prev = l[1]
-                varint(out, l[2])
-            end
-            varint(out, vendorPrice(id))
-            local flag = commodity(id)
+    for _, id in ipairs(sortedIds(items)) do
+        local flag = encodeItem(out, id, last, items[id])
+        if flag then
+            last = id
             if flag == 2 then unknown = unknown + 1 end
-            out[#out + 1] = flag
         end
     end
-    return out, #ids, unknown
+    return out, #sortedIds(items), unknown
 end
-ns.scanPayload = scanPayload
 
-local function measurePayload()
-    local scan = type(_G.HelloForeverDB) == "table" and _G.HelloForeverDB.auction
-    if type(scan) ~= "table" or type(scan.items) ~= "table" then
-        return say("no scan: HelloForeverDB.auction is not loaded.")
-    end
-    local bytes, items, unknown = scanPayload(scan.items)
+local preparing  -- the frame that prepares `/hsp payload`, while it runs
+
+local function finishPayload(job)
     local parts = {}
-    for j = 1, #bytes, 4096 do parts[#parts + 1] = string.char(unpack(bytes, j, min(#bytes, j + 4095))) end
+    for j = 1, #job.out, 4096 do parts[#parts + 1] = string.char(unpack(job.out, j, min(#job.out, j + 4095))) end
     local raw = table.concat(parts)
-    local result = { at = time(), items = items, unknownFlag = unknown, raw = #raw }
+    local result = { at = time(), items = #job.ids, unknownFlag = job.unknown, raw = #raw }
     local stub = _G.LibStub
     local deflate = type(stub) == "table" and stub("LibDeflate", true)
     if deflate then
@@ -344,9 +384,34 @@ local function measurePayload()
         result.compressed = packed and #packed or nil
     end
     db().payload = result
-    say(("payload: %d items, %d bytes raw, %s; %d flags not known."):format(items, #raw,
+    say(("payload: %d items, %d bytes raw, %s; %d flags not known."):format(result.items, #raw,
         result.compressed and ("%d bytes deflated in %.0f ms"):format(result.compressed, result.compressMs)
-            or "no LibDeflate: compression not measured", unknown))
+            or "no LibDeflate: compression not measured", job.unknown))
+end
+
+local function measurePayload()
+    local scan = type(_G.HelloForeverDB) == "table" and _G.HelloForeverDB.auction
+    if type(scan) ~= "table" or type(scan.items) ~= "table" then
+        return say("no scan: HelloForeverDB.auction is not loaded.")
+    end
+    if not preparing then preparing = CreateFrame("Frame") end
+    local job = { items = scan.items, ids = sortedIds(scan.items), next = 1, out = {}, last = 0, unknown = 0 }
+    preparing:SetScript("OnUpdate", function(self)
+        for _ = 1, ITEMS_A_FRAME do
+            local id = job.ids[job.next]
+            if not id then
+                self:SetScript("OnUpdate", nil)
+                return finishPayload(job)
+            end
+            job.next = job.next + 1
+            local flag = encodeItem(job.out, id, job.last, job.items[id])
+            if flag then
+                job.last = id
+                if flag == 2 then job.unknown = job.unknown + 1 end
+            end
+        end
+    end)
+    say(("payload: preparing %d items, %d a frame."):format(#job.ids, ITEMS_A_FRAME))
 end
 
 ----------------------------------------------------------------------
@@ -363,16 +428,18 @@ ns.command = function(text)
     local verb = words[1]
     if verb == "on" then
         local x, y, size = whole(words[2], 0, 8000), whole(words[3], 0, 8000), whole(words[4], 1, 8)
-        local squares, bits = whole(words[5], 1, 8000), whole(words[6], 3, 9)
+        local squares, bits = whole(words[5], 1, SQUARES_MAX), whole(words[6], 3, 9)
         if not (x and y and size and squares and (bits == 3 or bits == 6 or bits == 9)) then
-            return say("usage: /hsp on <x> <y> <size 1-8> <squares 1-8000> <bits 3|6|9>")
+            return say(("usage: /hsp on <x> <y> <size 1-8> <squares 1-%d> <bits 3|6|9>"):format(SQUARES_MAX))
         end
         if not payloadLength(squares, bits) then
             return say(("%d squares at %d bits leave no room for a payload."):format(squares, bits))
         end
-        start(("%d bits, %d squares, %d px"):format(bits, squares, size), x, y, size, squares, bits)
+        local perLine, why = footprint(x, y, size, squares)
+        if not perLine then return say("the area does not fit the window: " .. why .. ".") end
+        start(("%d bits, %d squares, %d px"):format(bits, squares, size), x, y, size, squares, bits, perLine)
     elseif verb == "base" then
-        start("base (no area)", 0, 0, 1, 0, 3)
+        start("base (no area)", 0, 0, 1, 0, 3, 1)
     elseif verb == "off" then
         if not run then return say("nothing is running.") end
         stop()

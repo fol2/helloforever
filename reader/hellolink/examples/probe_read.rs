@@ -4,10 +4,12 @@
 //! docs/specs/414-strip.md, section 8.
 //!
 //! cargo run --release --example probe_read -- CAPTURE --x X --y Y --size S --squares N --bits K
-//!     [--sent FILE --from UNIX --to UNIX]
+//!     [--sent SAVED --run R --from UNIX --to UNIX]
 //!
 //! CAPTURE is the capture tool's frames ("HLC1", tools/strip_capture.swift) of a band that starts
-//! at the window's top-left. FILE has the probe's sent record, one "id unix-time" a line.
+//! at the window's top-left. SAVED is the probe's saved data (`HelloStripProbe.lua` under the
+//! account's SavedVariables, after a `/reload`); R is the run's place in `runs` (from 1), whose
+//! `sent` string holds one "id unix-time" a line.
 
 use hellolink::bitmap::{Bitmap, frames_from};
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,7 +64,7 @@ fn bytes_of(squares: &[u32], bits: u32, n: usize) -> Vec<u8> {
 }
 
 fn references(bits: u32) -> usize {
-    if bits == 9 { 24 } else { 1 << bits }
+    if bits == 9 { 22 } else { 1 << bits }
 }
 
 /// The payload's bytes (its check not counted), as the probe's payloadLength.
@@ -158,10 +160,19 @@ fn read_capture(bmp: &Bitmap, s: &Setting, pool: &[Vec<u8>]) -> Read {
                 .sum::<i32>()
         };
         if s.bits == 9 {
-            // channel by channel: the nearest level of that channel's ramp
+            // channel by channel (docs/STRIP.md, "Naming"): the nearest level of that channel's
+            // ramp, the lower of two equally near. The ramp: code 0, then levels 1 to 7 of red,
+            // of green, of blue; level 0 of a channel is that channel of the first square.
             (0..3).fold(0, |v, k| {
+                let at = |l: usize| {
+                    if l == 0 {
+                        refs[0][k]
+                    } else {
+                        refs[k * 7 + l][k]
+                    }
+                };
                 let level = (0..8)
-                    .min_by_key(|&l| (c[k] as i32 - refs[k * 8 + l][k] as i32).abs())
+                    .min_by_key(|&l| (c[k] as i32 - at(l) as i32).abs())
                     .unwrap() as u32;
                 v << 3 | level
             })
@@ -182,7 +193,8 @@ fn read_capture(bmp: &Bitmap, s: &Setting, pool: &[Vec<u8>]) -> Read {
         .filter(|(a, b)| a != b)
         .count();
     let bytes = bytes_of(&got, s.bits, n + 2);
-    let good = check(&bytes[..n]) == (bytes[n], bytes[n + 1]) && bytes == *want;
+    // Delivered by the check alone, as a reader would judge it (plan, section 3).
+    let good = check(&bytes[..n]) == (bytes[n], bytes[n + 1]);
     Read::Frame {
         id,
         wrong,
@@ -225,6 +237,36 @@ fn summarise(reads: impl IntoIterator<Item = Read>) -> Summary {
     s
 }
 
+/// The sent record of run `run` (from 1) in the probe's saved data: the `run`-th
+/// `["sent"] = "..."` string, its "\n" escapes as lines of "id unix-time". An error when the
+/// run or a line is not there as expected, so a wrong file never counts as nothing sent.
+fn sent_of(saved: &str, run: usize) -> Result<Vec<(u32, usize)>, String> {
+    let key = "[\"sent\"] = \"";
+    let start = saved
+        .match_indices(key)
+        .nth(run.checked_sub(1).ok_or("--run counts from 1")?)
+        .ok_or(format!("no run {run} with a sent record in the saved data"))?
+        .0
+        + key.len();
+    let end = saved[start..]
+        .find('"')
+        .ok_or("the sent record has no end")?;
+    saved[start..start + end]
+        .split("\\n")
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let w: Vec<&str> = l.split(' ').collect();
+            match w[..] {
+                [id, t] => match (id.parse::<u32>(), t.parse::<usize>()) {
+                    (Ok(id), Ok(t)) if id < 65536 => Ok((id, t)),
+                    _ => Err(format!("a bad sent line: {l:?}")),
+                },
+                _ => Err(format!("a bad sent line: {l:?}")),
+            }
+        })
+        .collect()
+}
+
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opt = |name: &str| -> Option<&str> {
@@ -262,19 +304,17 @@ fn main() -> Result<(), String> {
     let sum = summarise(reads);
     let (from, to) = (num("--from").ok(), num("--to").ok());
     let sent: Option<BTreeSet<u32>> = match (opt("--sent"), from, to) {
-        (Some(path), Some(from), Some(to)) => Some(
-            std::fs::read_to_string(path)
-                .map_err(|e| format!("{path}: {e}"))?
-                .lines()
-                .filter_map(|l| {
-                    let mut w = l.split_whitespace().map(|v| v.parse::<usize>());
-                    match (w.next(), w.next()) {
-                        (Some(Ok(id)), Some(Ok(t))) if t > from && t + 1 < to => Some(id as u32),
-                        _ => None,
-                    }
-                })
-                .collect(),
-        ),
+        (Some(path), Some(from), Some(to)) => {
+            let saved = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            let record = sent_of(&saved, num("--run")?)?;
+            Some(
+                record
+                    .into_iter()
+                    .filter(|&(_, t)| t > from && t + 1 < to)
+                    .map(|(id, _)| id)
+                    .collect(),
+            )
+        }
         _ => None,
     };
     decode_ms.sort_by(f64::total_cmp);
@@ -305,23 +345,38 @@ mod tests {
     /// The colour of square value `v` at `bits`, as the probe's COLOURS (0 to 255 a channel).
     fn colour(bits: u32, v: u32) -> [u8; 3] {
         let level = |l: u32, top: u32| ((l * 255 + top / 2) / top) as u8;
+        let ramp = |l: u32| ((0.29 + l as f64 * 0.71 / 7.0) * 255.0).round() as u8;
         match bits {
             3 => [level(v >> 2 & 1, 1), level(v >> 1 & 1, 1), level(v & 1, 1)],
             6 => [level(v >> 4, 3), level(v >> 2 & 3, 3), level(v & 3, 3)],
-            _ => [level(v >> 6, 7), level(v >> 3 & 7, 7), level(v & 7, 7)],
+            _ => [ramp(v >> 6), ramp(v >> 3 & 7), ramp(v & 7)],
         }
+    }
+
+    #[test]
+    fn the_sent_record_is_read_from_the_saved_data_by_run() {
+        let saved = "HelloStripProbeDB = {\n[\"runs\"] = {\n{\n[\"sent\"] = \"1 100\\n2 101\\n\",\n},\n\
+                     {\n[\"sent\"] = \"\",\n},\n{\n[\"sent\"] = \"7 200\\n\",\n},\n},\n}\n";
+        assert_eq!(sent_of(saved, 1), Ok(vec![(1, 100), (2, 101)]));
+        assert_eq!(sent_of(saved, 2), Ok(vec![]));
+        assert_eq!(sent_of(saved, 3), Ok(vec![(7, 200)]));
+        assert!(sent_of(saved, 4).is_err(), "no fourth run");
+        assert!(sent_of(saved, 0).is_err(), "runs count from 1");
+        assert!(sent_of("[\"sent\"] = \"1 x\\n\"", 1).is_err(), "a bad line");
+        assert!(
+            sent_of("{ 1, 100 }", 1).is_err(),
+            "not the probe's saved data"
+        );
     }
 
     /// The probe's frame `id`, square by square.
     fn frame(id: u32, s: &Setting, pool: &[Vec<u8>]) -> Vec<[u8; 3]> {
         let mut out: Vec<[u8; 3]> = FINDER.iter().map(|&d| colour(3, d as u32)).collect();
         if s.bits == 9 {
-            for k in 0..3 {
-                for l in 0..8 {
-                    let mut c = [0; 3];
-                    c[k] = colour(9, l)[2];
-                    out.push(c);
-                }
+            // the ramp's order: code 0, then red, green and blue levels 1 to 7
+            out.push(colour(9, 0));
+            for step in [64, 8, 1] {
+                out.extend((1..8).map(|k| colour(9, k * step)));
             }
         } else {
             out.extend((0..1 << s.bits).map(|v| colour(s.bits, v)));
