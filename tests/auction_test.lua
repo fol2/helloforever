@@ -184,5 +184,32 @@ end
 local vs = HelloForeverDB.auctionVisits
 check("the last 8 visits, oldest out first", #vs == 8 and vs[1] ~= v1 and vs[1].skip == "gate")
 
+-- 8. A list event before the request, none after it: `listed` stays empty, so the record says that
+-- no list came for the request.
+advance(1000)
+fire("AUCTION_HOUSE_SHOW")
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(21)
+fire("AUCTION_HOUSE_CLOSED")
+local v8 = HelloForeverDB.auctionVisits[8]
+check("visit 1 is recorded when a list follows the request", v1.listed and v1.listed >= v1.asked)
+check("a list only before the request: asked, lists 1, nothing listed, read or saved", asks == 5
+  and v8.asked and v8.lists == 1 and v8.listed == nil and v8.read == nil and v8.saved == nil)
+
+-- 9. A saved list with a gap or a key that is not a visit starts again, so the limit holds.
+HelloForeverDB.auctionVisits = { [1000] = { opened = 1 } }
+for _ = 1, 9 do
+  advance(10)
+  fire("AUCTION_HOUSE_SHOW")
+  fire("AUCTION_HOUSE_CLOSED")
+end
+local count = 0
+for _ in pairs(HelloForeverDB.auctionVisits) do count = count + 1 end
+check("a saved list with a gap: 8 visits after nine opens", count == 8 and #HelloForeverDB.auctionVisits == 8)
+HelloForeverDB.auctionVisits = { { opened = 1 }, "not a visit" }
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_CLOSED")
+check("a saved list with a value that is not a visit: 1 visit", #HelloForeverDB.auctionVisits == 1)
+
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
