@@ -727,11 +727,7 @@ impl Reader<'_> {
         if let Some(record) = &mut self.record {
             record.note(row.as_ref(), now).map_err(fatal)?;
         }
-        if let Some(grid) = row
-            .as_ref()
-            .filter(|_| false)
-            .and_then(|r| r.grid)
-        {
+        if let Some(grid) = row.as_ref().filter(|_| false).and_then(|r| r.grid) {
             self.trade_area(bmp, grid)?;
         }
         Ok(self.watcher.feed_row(row, now))
