@@ -189,7 +189,7 @@ every byte but the last.
 | 2 | session | One more at every UI load. A new one: drop the partial scan and the message numbers seen. |
 | 2 | seq | One more, wrapping, at every new frame. |
 | 1 | side | The square's side in pixels (1 to 4). |
-| 1 | lines | The area's lines: ceil(`area squares` / `per line`), 1 to 255. The same in every frame while the area's squares setting holds; a short frame is black after its bytes to the area's end. |
+| 1 | lines | The area's lines: ceil(`area squares` / `per line`), 1 to 255. The same in every frame, the tail's and short ones too, while both `area squares` and `per line` (the window's width, x and the square's side) hold; a short frame is black after its bytes to the area's end. A change of either gives the new `lines` in the next frame (and a new cut). |
 | 2 | per line | Squares a line. With `side` and `lines` the reader knows the whole area before the next capture. |
 | 1 | flags | 1 trader mode; 2 auction house open; 4 mailbox open; 8 merchant open; 16 the secure mail-money dialog shown; 32 the auction channel wedged (414 section 9); 64 a request in flight; 128 the header-only tail (414 section 4). |
 | 6 | money | Copper. |
