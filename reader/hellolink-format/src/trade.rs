@@ -1,0 +1,330 @@
+//! The trade strip's frame (docs/specs/414-strip.md, section 8): HelloTrade's header, messages
+//! and scan chunks, after the strip's squares. The shared vectors are tests/vectors/trade/.
+
+use crate::three::check;
+
+/// The strip's finder, as digits (docs/STRIP.md, section 1).
+pub const FINDER: [u32; 8] = [4, 2, 1, 7, 0, 6, 3, 5];
+/// The chunk index that means "no chunk in this frame".
+pub const NO_CHUNK: u16 = 65535;
+/// The header's length with the message count (31 bytes, then the count).
+pub const HEADER: usize = 32;
+
+/// The fixed header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header {
+    pub format: u8,
+    pub session: u16,
+    pub seq: u16,
+    pub side: u8,
+    pub lines: u8,
+    pub per_line: u16,
+    pub flags: u8,
+    pub money: u64,
+    pub bag_slots: u8,
+    pub last_seq: u16,
+    pub last_result: u8,
+    pub request: u8,
+    pub request_age: u8,
+    pub mail_seq: u16,
+    pub scan_id: u32,
+    pub cut: u8,
+    pub chunks: u16,
+}
+
+/// A message: its number, its kind and its body's varints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub number: u16,
+    pub kind: u8,
+    pub values: Vec<u64>,
+}
+
+/// The frame's chunk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chunk {
+    /// Index 65535: no chunk in this frame.
+    None,
+    /// A chunk whose own check holds.
+    Good { index: u16, bytes: Vec<u8> },
+    /// A chunk whose own check is wrong: dropped; it comes round again.
+    Bad { index: u16 },
+}
+
+/// One frame whose check holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub header: Header,
+    pub messages: Vec<Message>,
+    pub chunk: Chunk,
+}
+
+/// An item of the scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub id: u64,
+    pub units: u64,
+    pub lowest: u64,
+    pub at_lowest: u64,
+    /// The further levels: (price, units), price rising.
+    pub levels: Vec<(u64, u64)>,
+    pub vendor: u64,
+    /// 0 not a commodity, 1 a commodity, 2 not known.
+    pub commodity: u8,
+}
+
+/// The names of a message kind's body values, in order (section 8, "Messages").
+pub fn body_names(kind: u8) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        1 => &["seq", "result", "units", "total"],
+        2 => &["seq", "item id", "quantity", "unit price", "total"],
+        3 => &["seq", "item id", "auction id", "quantity", "buyout"],
+        4 => &["seq", "auction id", "result"],
+        5 => &["seq", "sender kind", "item id", "count", "money"],
+        6 => &["seq", "item id", "count", "money"],
+        7 => &["seq", "item id", "count", "why"],
+        _ => return None,
+    })
+}
+
+/// Reads big-endian numbers off the front of a slice.
+struct Bytes<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Bytes<'a> {
+    fn take(&mut self, n: usize, what: &str) -> Result<&'a [u8], String> {
+        let end = self.at + n;
+        if end > self.data.len() {
+            return Err(format!("the frame ends in its {what}"));
+        }
+        let out = &self.data[self.at..end];
+        self.at = end;
+        Ok(out)
+    }
+
+    fn uint(&mut self, n: usize, what: &str) -> Result<u64, String> {
+        Ok(self
+            .take(n, what)?
+            .iter()
+            .fold(0u64, |v, &b| v << 8 | b as u64))
+    }
+}
+
+/// The varints of a body or a chunk: 7 bits a byte, low group first, the top bit on every byte but
+/// the last. An error for one cut short or above 64 bits.
+pub fn varints(bytes: &[u8]) -> Result<Vec<u64>, String> {
+    let (mut out, mut value, mut shift) = (Vec::new(), 0u64, 0u32);
+    for &b in bytes {
+        if shift > 63 || (shift == 63 && b & 0x7E != 0) {
+            return Err("a varint above 64 bits".into());
+        }
+        value |= ((b & 0x7F) as u64) << shift;
+        if b & 0x80 == 0 {
+            out.push(value);
+            (value, shift) = (0, 0);
+        } else {
+            shift += 7;
+        }
+    }
+    if shift != 0 {
+        return Err("a varint cut short".into());
+    }
+    Ok(out)
+}
+
+/// A frame's bytes (zeros after it, from black squares, are left alone). An error when the format
+/// is not 1, the frame ends early, or the frame's check is wrong: a reader drops it whole.
+pub fn decode(data: &[u8]) -> Result<Frame, String> {
+    let mut b = Bytes { data, at: 0 };
+    let format = b.uint(1, "format")? as u8;
+    if format != 1 {
+        return Err(format!("format {format}, not 1"));
+    }
+    let header = Header {
+        format,
+        session: b.uint(2, "session")? as u16,
+        seq: b.uint(2, "seq")? as u16,
+        side: b.uint(1, "side")? as u8,
+        lines: b.uint(1, "lines")? as u8,
+        per_line: b.uint(2, "per line")? as u16,
+        flags: b.uint(1, "flags")? as u8,
+        money: b.uint(6, "money")?,
+        bag_slots: b.uint(1, "bag slots")? as u8,
+        last_seq: b.uint(2, "last seq")? as u16,
+        last_result: b.uint(1, "last result")? as u8,
+        request: b.uint(1, "request")? as u8,
+        request_age: b.uint(1, "request age")? as u8,
+        mail_seq: b.uint(2, "mail seq")? as u16,
+        scan_id: b.uint(4, "scan id")? as u32,
+        cut: b.uint(1, "cut")? as u8,
+        chunks: b.uint(2, "chunks")? as u16,
+    };
+    if !(1..=4).contains(&header.side) || header.lines == 0 || header.per_line == 0 {
+        return Err(format!(
+            "side {}, lines {}, per line {}: out of section 8",
+            header.side, header.lines, header.per_line
+        ));
+    }
+    let count = b.uint(1, "message count")?;
+    let mut messages = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let number = b.uint(2, "message number")? as u16;
+        let kind = b.uint(1, "message kind")? as u8;
+        let length = b.uint(1, "message length")? as usize;
+        let values = varints(b.take(length, "message body")?)?;
+        // A known kind has exactly its values; an unknown kind is kept for a newer encoder, and a
+        // reader may pass it on or leave it.
+        if let Some(names) = body_names(kind)
+            && values.len() != names.len()
+        {
+            return Err(format!(
+                "message {number} of kind {kind} has {} values, not {}",
+                values.len(),
+                names.len()
+            ));
+        }
+        messages.push(Message {
+            number,
+            kind,
+            values,
+        });
+    }
+    let chunk_at = b.at;
+    let index = b.uint(2, "chunk index")? as u16;
+    let length = b.uint(2, "chunk length")? as usize;
+    let chunk = if index == NO_CHUNK {
+        if length != 0 {
+            return Err(format!("no chunk, but a length of {length}"));
+        }
+        Chunk::None
+    } else {
+        if index >= header.chunks {
+            return Err(format!("chunk {index} of {} chunks", header.chunks));
+        }
+        let bytes = b.take(length, "chunk")?.to_vec();
+        let own = b.take(2, "chunk check")?;
+        if check(&data[chunk_at..b.at - 2]) == [own[0], own[1]] {
+            Chunk::Good { index, bytes }
+        } else {
+            Chunk::Bad { index }
+        }
+    };
+    let body = b.at;
+    let sum = b.take(2, "check")?;
+    if check(&data[..body]) != [sum[0], sum[1]] {
+        return Err("the frame's check is wrong".into());
+    }
+    Ok(Frame {
+        header,
+        messages,
+        chunk,
+    })
+}
+
+/// The items of a chunk (section 8, "The scan's chunks"): each id a difference from the one
+/// before, from 0 at the chunk's start; each further level's price a difference from the one
+/// before it.
+pub fn items(bytes: &[u8]) -> Result<Vec<Item>, String> {
+    fn next(v: &mut impl Iterator<Item = u64>, what: &str) -> Result<u64, String> {
+        v.next()
+            .ok_or_else(|| format!("an item cut short at its {what}"))
+    }
+    let mut v = varints(bytes)?.into_iter();
+    let (mut out, mut last) = (Vec::new(), 0u64);
+    while let Some(delta) = v.next() {
+        let id = last.checked_add(delta).ok_or("an id above 64 bits")?;
+        last = id;
+        let units = next(&mut v, "units")?;
+        let lowest = next(&mut v, "lowest price")?;
+        let at_lowest = next(&mut v, "units at the lowest")?;
+        let count = next(&mut v, "level count")?;
+        if count > 4 {
+            return Err(format!("{count} further levels, more than 4"));
+        }
+        let mut levels = Vec::with_capacity(count as usize);
+        let mut price = lowest;
+        for _ in 0..count {
+            let above = next(&mut v, "level price")?;
+            if above == 0 {
+                return Err(format!("item {id}: a further level at the price before it"));
+            }
+            price = price.checked_add(above).ok_or("a price above 64 bits")?;
+            levels.push((price, next(&mut v, "level units")?));
+        }
+        let vendor = next(&mut v, "vendor price")?;
+        let commodity = next(&mut v, "commodity flag")?;
+        if commodity > 2 {
+            return Err(format!("commodity flag {commodity}"));
+        }
+        out.push(Item {
+            id,
+            units,
+            lowest,
+            at_lowest,
+            levels,
+            vendor,
+            commodity: commodity as u8,
+        });
+    }
+    Ok(out)
+}
+
+/// The area's geometry from the first 9 bytes of a frame alone (format, session, seq, side,
+/// lines, per line), before the rest is read: (side, lines, per line), or None when they are not
+/// a format 1 frame's. A reader grows its band by it; the frame's check still judges the frame.
+pub fn geometry(prefix: &[u8]) -> Option<(u8, u8, u16)> {
+    if prefix.len() < 9 || prefix[0] != 1 {
+        return None;
+    }
+    let (side, lines, per_line) = (
+        prefix[5],
+        prefix[6],
+        u16::from_be_bytes([prefix[7], prefix[8]]),
+    );
+    ((1..=4).contains(&side) && lines > 0 && per_line > 0).then_some((side, lines, per_line))
+}
+
+/// The first square of a frame's bytes: 31 at 9 bits, 73 at 6 bits; None for any other.
+pub fn first_data_square(bits: u32) -> Option<usize> {
+    match bits {
+        9 => Some(8 + 1 + 22),
+        6 => Some(8 + 1 + 64),
+        _ => None,
+    }
+}
+
+/// The square codes of a frame: the finder, the depth square (7 for 9 bits, 5 for 6), the
+/// references (the 9-bit ramp's order, or the 64 colours), then the bytes `bits` a square, most
+/// significant first, the last square filled with 0.
+pub fn squares(bytes: &[u8], bits: u32) -> Result<Vec<u32>, String> {
+    let (depth, references): (u32, Vec<u32>) = match bits {
+        9 => {
+            let mut r = vec![0];
+            for step in [64, 8, 1] {
+                r.extend((1..8).map(|k| k * step));
+            }
+            (7, r)
+        }
+        6 => (5, (0..64).collect()),
+        _ => return Err(format!("{bits} bits a square is not offered")),
+    };
+    let mut out: Vec<u32> = FINDER.to_vec();
+    out.push(depth);
+    out.extend(references);
+    let (mut acc, mut have) = (0u64, 0u32);
+    for &b in bytes {
+        acc = acc << 8 | b as u64;
+        have += 8;
+        while have >= bits {
+            out.push((acc >> (have - bits)) as u32 & ((1 << bits) - 1));
+            have -= bits;
+            acc &= (1 << have) - 1;
+        }
+    }
+    if have > 0 {
+        out.push(((acc << (bits - have)) as u32) & ((1 << bits) - 1));
+    }
+    Ok(out)
+}

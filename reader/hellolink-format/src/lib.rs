@@ -32,6 +32,7 @@
 
 pub mod objects;
 pub mod three;
+pub mod trade;
 
 use serde_json::{Map, Number, Value};
 
