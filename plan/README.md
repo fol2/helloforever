@@ -32,7 +32,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
 - **Installed now:**
   - HelloForever 0.21.2 (#433, diagnostics of the depth request) on the MacBook Pro, on 1 Dec 2026 at 20:01:08, in the
     trading session's game-closed window (checked closed by the executable path at 20:01:07). Both accounts'
-    `HelloForever.lua` and the old 0.21.1 folder were backed up first in `~/Library/Application Support/HelloLink/backups/`.
+    `HelloForever.lua` and the old 0.21.1 folder were backed up first in `~/Library/Application Support/HelloLink/backups/`
+    (`before-hf-0.21.2-20261201T200107/`), as earlier MacBook Pro installs: a departure from Deploy's
+    `dist/sv-backup-before-<version>/`, a folder of a checkout that machine does not keep.
     The folder is the release zip of main e4d11e6 (`hellolink package --no-tests`, as Deploy says), unpacked: `diff -r`
     equal; SHA-256 `HelloForever.toc` 2e4c0b3cbe0abf9a..., `Snapshot.lua` 7c7ef9a199018586..., `Core.lua`
     685dc501229ded2d... The mini keeps 0.21.0.
