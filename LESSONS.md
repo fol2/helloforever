@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Check the game again after any wait that comes between the game check and a capture
+- Cause: in #438 (round 2 of its review) a new call that lists the game's window, which may wait up to 3 s, was put between the loop's game check and the start of a window stream. A game that ended during the list would still have got a stream: the gate of #348 went stale, as in the search of #349.
+- Fix: #438 (the game checked again after the list; a test with a game that ends during it, red first)
+- Done right: when a change adds any call that can wait (a process, a list, a lock) before a capture, put a game check right after it, as the search does, and test a game that ends during that call.
+- Seen: 1× (2026-12-01)
+
 ### Never wait with `gh pr checks --watch` when a check stays pending by a lead decision
 - Cause: on 1 Dec 2026 two background waits (#426, #427) ran `gh pr checks <n> --watch` and then the merge gate. After a lead decision at round 2, `ai-sdlc/review-on-head` stays pending by design, so `--watch` never ended and the merges waited until the lead stopped the waits by hand. A second wait polled the other checks but read them twice, and a check that went back to pending between the two reads made the gate fail once.
 - Fix: #426 and #427 merged by hand behind the lead-decision gate
