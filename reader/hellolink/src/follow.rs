@@ -762,6 +762,8 @@ impl Reader<'_> {
                 ))?;
             }
         }
+        // this rectangle showed the row decoded: it joins the band of the run
+        self.band = Some(self.band.map_or(rect, |b| union(b, rect)));
         let band = trade_band(rect, width, rect[2] + top, side);
         if band != rect {
             self.resize = Some(band);
@@ -918,18 +920,17 @@ impl Reader<'_> {
                 }
             };
             let window = rectangle[0] == crate::capture::GAME_WINDOW_INDEX;
-            // the band of this run never shrinks, a new search included (step 4)
+            // the band of this run never shrinks, a new search included (step 4): the largest
+            // window rectangle that showed the row decoded (a crop that never did is not kept)
             let rectangle = match (window, self.band) {
                 (true, Some(band)) => union(rectangle, band),
                 _ => rectangle,
             };
-            if window {
-                if searched.is_some()
-                    && let Some(path) = &self.args.remember
-                {
-                    self.keep(path, rectangle)?;
-                }
-                self.band = Some(rectangle);
+            if window
+                && searched.is_some()
+                && let Some(path) = &self.args.remember
+            {
+                self.keep(path, rectangle)?;
             }
             self.watcher.hint = None; // the place is given in the new rectangle's own pixels
             let [display, left, upper, width, lines] = rectangle;
@@ -937,7 +938,21 @@ impl Reader<'_> {
             // changed size since a remembered place was kept), else the rectangle's right edge
             let source = match (window, searched) {
                 (true, Some(w)) => Some(w),
-                (true, None) => Some((self.world.window_width)(tool).unwrap_or(left + width)),
+                (true, None) => {
+                    let listed = (self.world.window_width)(tool);
+                    // the list may take seconds: no stream for a game that ended meanwhile (#348)
+                    if self.no_game().is_some() {
+                        *place = Some(rectangle);
+                        continue;
+                    }
+                    if listed.is_none() {
+                        self.note(
+                            "the game's window was not listed: its trade area is read with the \
+                             place's right edge as the window's width until the next stream",
+                        )?;
+                    }
+                    Some(listed.unwrap_or(left + width))
+                }
                 (false, _) => None,
             };
             let numbers = [display, left, upper, width, lines, self.args.fps];
