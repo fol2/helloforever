@@ -743,6 +743,19 @@ browser cannot read it. Another program of the same user on the same computer ca
 nothing on disk. It is HTTP and not a WebSocket because the data goes one way, and a
 WebSocket is open to any web page unless the server checks where the page came from.
 
+**The trade block.** HelloTrade's trade strip is a separate area under this row, from the game
+window's left edge (`docs/specs/414-strip.md`, section 8). The reader reads it only from a stream
+of the game's window, in a capture where this row decodes, and only when its presence marker is
+there. A candidate row with the trade area's marker is never taken for this row. The first time
+the row is found at a place or side, the reader grows the window's stream to the area's band
+at its largest, never smaller in a run (from x 0 and the window's top to the row's top + 8 + ceil(4,000 / per line) ×
+side), keeps that rectangle in the `--remember` file, and starts the stream again through the
+game check. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
+the header's fields by name, the last 64 messages, the scan's progress (`scan id`, `cut`,
+`chunks`, `have`) and the last complete scan (`complete`). `GET /trade/scan` gives the last
+complete scan (`scan id`, `cut`, `at`, `items`), 404 before one; a partial scan is never served.
+Neither is in `--record`. The reasons: `docs/plans/414-T2.md`.
+
 ## 11. Saved data, not on the strip: the character's looks
 
 One thing HelloLink gives is not on the strip and not in the API of section 10: the

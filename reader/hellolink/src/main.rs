@@ -180,6 +180,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 world.frames = Arc::clone(&api.orders); // the frames order (#377)
                 let told = Arc::clone(&api);
                 world.tell = Box::new(move |event| told.tell(event));
+                let told = Arc::clone(&api);
+                world.trade = Box::new(move |trade, scan| told.tell_trade(trade, scan));
                 Some(api)
             }
         };

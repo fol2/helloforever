@@ -585,3 +585,57 @@ fn frames_start_stop_and_status() {
     let (code, _) = ask(port, "POST", "/state", &[]);
     assert_eq!(code, 501, "POST is for /frames only");
 }
+
+// --- the trade block (docs/plans/414-T2.md, step 6) and /trade/scan (step 7) ---
+
+#[test]
+fn the_trade_block_and_the_scan() {
+    use hellolink::trade_state::Scan;
+    use std::sync::Arc;
+    let rs = Api::start(0, wait()).unwrap();
+    assert!(
+        present(rs.port).get("trade").is_none(),
+        "no trade block before a trade frame: /state is as it was"
+    );
+    let (status, _, _) = get(rs.port, "/trade/scan", None, "GET");
+    assert_eq!(status, 404, "no complete scan yet");
+    rs.tell_trade(
+        json!({"at": 1.0, "age": 0.0, "header": {"seq": 7}, "messages": [], "scan": {}, "complete": null}),
+        None,
+    );
+    let trade = present(rs.port)["trade"].clone();
+    assert_eq!(
+        trade["header"]["seq"], 7,
+        "the trade block in /state ({trade})"
+    );
+    assert!(
+        trade["age"].as_f64().is_some_and(|a| a < 1.0),
+        "its age now ({trade})"
+    );
+    // a new trade result reaches /state while HelloLink's own state stays the same
+    rs.tell(&json!({"kind": "state", "seq": 5, "session": 1}));
+    rs.tell_trade(json!({"at": 2.0, "header": {"seq": 8}}), None);
+    let p = present(rs.port);
+    assert!(
+        p["state"]["seq"] == 5 && p["trade"]["header"]["seq"] == 8,
+        "the trade block moves on its own ({p})"
+    );
+    let scan = Scan {
+        session: 1,
+        scan_id: 9,
+        cut: 1,
+        at: 2.0,
+        items: vec![],
+    };
+    rs.tell_trade(json!({"at": 3.0}), Some(Arc::new(scan)));
+    let (status, head, body) = get(rs.port, "/trade/scan", None, "GET");
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        status == 200
+            && head.contains("application/json")
+            && body == json!({"scan id": 9, "cut": 1, "at": 2.0, "items": []}),
+        "the complete scan ({status}, {body})"
+    );
+    let (status, _, _) = get(rs.port, "/trade/scan", Some("evil.example"), "GET");
+    assert_eq!(status, 403, "behind the same Host check as /state");
+}
