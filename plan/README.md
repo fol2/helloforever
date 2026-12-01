@@ -30,6 +30,27 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - #406 (ring kind 8, an action; the pull line's `acts`, `errs` and `lost`) on both Macs on 1 Dec 2026, in the order of
+    `docs/specs/406.md` section 7, the readers first:
+    - The reader of main a0103b6 (#422), by the handshake. The mini: the app closed at 15:31:47, a release build in the
+      main checkout with `RUSTUP_TOOLCHAIN=1.98.1` (its reader stopped), `install-reader` at 15:32:14 (`VERSION`
+      a0103b6c462e..., the earlier 8b6996224024 kept as `reader-previous-10`); the app back at 15:32:22, `/state`
+      `waiting` (no game there). The MacBook Pro: the trading lane stopped by its stop file at 15:50:58, the app closed at
+      15:51:14; the procedure of `tools/diagnostics/README.md` (a bundle of main, a clone in `/tmp/hf-ci`, `pgrep` empty
+      first); `install-reader` at 15:51:42 (`VERSION` a0103b6c462e..., the earlier kept as `reader-previous-5`); the app
+      back at 15:51:56 and the reader reading the game at 15:52:34. One departure: `/tmp/hf-target` did not exist, so
+      the command made it first (`mkdir -p`).
+    - HelloLink 0.21.0.3 and 200 slots (`hellolink install`), each with its game closed (checked by `pgrep '^World of
+      Warcra'` and each candidate's executable by `lsof`) and HelloLink's saved data and old folder backed up first in
+      `~/Library/Application Support/HelloLink/backups/before-0.21.0.3-<time>/`. The MacBook Pro at 16:23:18, in the
+      trading session's window (the game closed at 16:22:03), from a clone of main aa04c2d at the path its reader was
+      built from; the mini at 16:25:38 from the main checkout (aa04c2d). `diff -r` equal to main on both; SHA-256
+      `Strip.lua` 63cf7f97adeb1b59..., `Probe.lua` 06777c7a5f21cf96..., `HelloLink.toc` e35ac6c1c9dc1c66... It takes
+      effect at each game's next start.
+  - HelloForever 0.21.1 (#425, each auction-house visit's steps) on the MacBook Pro only, at 16:23:18 in the same
+    window: the folder from main aa04c2d moved in whole, the old one and both accounts' `HelloForever.lua` backed up in
+    the same backup folder. `diff -r` equal to main; SHA-256 `Snapshot.lua` d9f6d1bd52a97228..., `HelloForever.toc`
+    805a8aeebe435078... The mini keeps 0.21.0.
   - HelloTrade 0.1.0 (#421, main 079b165) on the MacBook Pro, on 1 Dec 2026 at 10:22:19, in the trading session's
     window: the game closed by that session at 10:22:09 and checked closed first (`pgrep '^World of Warcra'`, each
     candidate's executable path by `lsof`); the folder from `git archive 079b165 HelloTrade`, unpacked beside the AddOns
