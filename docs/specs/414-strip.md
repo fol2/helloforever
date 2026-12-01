@@ -171,7 +171,8 @@ after the last. A frame's bytes start at square 31 at 9 bits and 73 at 6 bits.
   levels; at 6 bits the nearest palette colour), as `docs/STRIP.md` names today's.
 - Bits: 9 by default (`(red × 8 + green) × 8 + blue`), the fastest setting that read clean on both Macs.
   `/ht strip bits 6` is for a display that reads 9 bits wrongly. 3 bits is not offered.
-- Squares (the area squares): a setting, `/ht strip squares 1000` to `4000`, 4,000 by default and at most; that is 5 lines of 960 on the MacBook Pro and 2 lines of 2,560 on the mini. A frame
+- Squares: the area's squares are a setting (`area squares`, 4,000 by default and at most); every frame draws the whole
+  area, black after its bytes. 4,000 squares are 5 lines of 960 on the MacBook Pro and 2 lines of 2,560 on the mini. A frame
   holds `floor((squares − 31) × 9 / 8)` bytes at 9 bits (4,465 at 4,000 squares) and `floor((squares − 73) × 6 / 8)` at
   6 bits (2,945). **A design target, not measured:** 4,000 squares at 9 bits (section 7 ran 9 bits at 2,000 squares:
   0.53 to 0.70 µs a square, so about 2.1 to 2.8 ms a frame). Task 2's live acceptance measures its paint, the reader's
@@ -188,7 +189,7 @@ every byte but the last.
 | 2 | session | One more at every UI load. A new one: drop the partial scan and the message numbers seen. |
 | 2 | seq | One more, wrapping, at every new frame. |
 | 1 | side | The square's side in pixels (1 to 4). |
-| 1 | lines | The area's lines: ceil(area squares / `per line`), the same in every frame while the setting holds (5 at 4,000 squares and 960 a line). After the frame's bytes the squares are black to the area's end. |
+| 1 | lines | The area's lines: ceil(`area squares` / `per line`), 1 to 255. The same in every frame, the tail's and short ones too, while both `area squares` and `per line` (the window's width, x and the square's side) hold; a short frame is black after its bytes to the area's end. A change of either gives the new `lines` in the next frame (and a new cut). |
 | 2 | per line | Squares a line. With `side` and `lines` the reader knows the whole area before the next capture. |
 | 1 | flags | 1 trader mode; 2 auction house open; 4 mailbox open; 8 merchant open; 16 the secure mail-money dialog shown; 32 the auction channel wedged (414 section 9); 64 a request in flight; 128 the header-only tail (414 section 4). |
 | 6 | money | Copper. |
@@ -221,7 +222,8 @@ varints, in this order:
 | 6 | sold | seq, item id, count, money |
 | 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale) |
 
-What HelloTrade puts in them:
+What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
+are not these):
 
 - `mail taken`: one message for each item the client took from a mail (item id, count by the bag change, money 0), and
   one for the mail's money (item id 0, count 0, the money by `GetMoney()` before and after), each with the mail's sender
@@ -235,14 +237,14 @@ What HelloTrade puts in them:
 
 **Mode off and the tail** (414 section 4). In trader mode every frame is drawn whole. After mode off the area draws the
 header and the messages, with no chunk and flag 128, until no command runs, the last result has shown for 2 s, and every
-message has shown in 3 frames; then the area is black (HelloTrade hides it: no presence marker). Every result is a `result` message as well as the header's
+message has shown in 3 frames; then the area is black. Every result is a `result` message as well as the header's
 last `seq` and result. A result given while the area is black (`off`, `none`) is kept as a message, at most the 16
 newest; when mode is on again they are drawn first, each in 3 frames, before the `mode` command's own `ok`. So the
 header alone never has to carry a hidden answer. A buy that ends in the tail has its `result` message (units and
 total) drawn in the tail, so the app gets it before the area goes black.
 
 **The scan's chunks.** The scan's bytes are items sorted by id, each one: id, units, lowest price, units at the lowest,
-the count of further levels (0 to 4), each further level (its price less the one before, units), the vendor price (0 when
+the count of further levels (0 to 4), each further level (price above the one before, units), the vendor price (0 when
 not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id as a difference from the item before.
 
 - A cut is made once for a scan id and kept while it lasts: the chunk size is the frame's room with no message less a
@@ -259,8 +261,7 @@ not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id a
 
 **What this leaves to task 2** (`plan/06-hellotrade.md`: the encoder is the trading session's, the reader's `trade`
 block this lane's): both, with the round-trip test against these tables written first; and section 9's acceptance, the
-presence marker in the band, the 4,000-square 9-bit target and the tail, checked live. The hand-built vectors are
-`tests/vectors/trade/` (each field by its name here); `tests/hellotrade_strip_test.lua` holds the encoder to them.
+presence marker in the band, the 4,000-square 9-bit target and the tail, checked live.
 
 ## 9. Acceptance
 
