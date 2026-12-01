@@ -42,7 +42,7 @@ Entry format (newest first):
 ## 2026-12-01: Commits in this repository use the GitHub noreply address
 - Decision: The repository-local git user.email is the owner's GitHub noreply address (set on 30 Nov 2026), so new commits carry no private address. Commits already pushed are not rewritten.
 - Why: Owner, 30 Nov 2026, in this lane's chat, to the question whether to set it: "Yes, noreply".
-- Scope: New commits from a checkout of this repository. A new checkout or machine sets it again: read the address from `gh api user` (`<id>+<login>@users.noreply.github.com`), check that the answer is a whole address, then `git config user.email <address>`.
+- Scope: New commits from a checkout of this repository. A new checkout or machine sets it again to the same address.
 
 ## 2026-11-30: Two failed review rounds on one PR mean a redesign, not more patches
 - Decision: When one PR gets `REQUEST CHANGES` in two review rounds, the lead stops patching it. It writes a redesign note on the PR (the class the findings share, the root cause in the design, the redesign), then builds the redesign and has it reviewed as a new round 1. `REVIEW.md`, Rounds.
