@@ -304,7 +304,7 @@ mod tests {
 
     /// The colour of square value `v` at `bits`, as the probe's COLOURS (0 to 255 a channel).
     fn colour(bits: u32, v: u32) -> [u8; 3] {
-        let level = |l: u32, top: u32| (l * 255 + top / 2) / top;
+        let level = |l: u32, top: u32| ((l * 255 + top / 2) / top) as u8;
         match bits {
             3 => [level(v >> 2 & 1, 1), level(v >> 1 & 1, 1), level(v & 1, 1)],
             6 => [level(v >> 4, 3), level(v >> 2 & 3, 3), level(v & 3, 3)],
