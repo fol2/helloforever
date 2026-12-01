@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Check whether the game runs only with the executable's path; never `pgrep Wow`
+- Cause: on 1 Dec 2026 at 02:19 the new account's first session checked the mini's game with `pgrep -l Wow`, which never matches (the process name is "World of Warcraft", cut to 16 characters), and wrote "no game process" into #419. The game was in fact closed then (the companion's report), so the claim held by luck; the same check was used on 23 Nov 2026 before an install. The local memory had the rule; the check was typed from habit.
+- Fix: #419 (the claim now cites the companion's report; the game's start time taken from the right process)
+- Done right: run the game check exactly as `docs/STRIP.md` gives it ("No picture while the game is not running"), every step of it. Never `pgrep Wow` or `pgrep -x`.
+- Seen: 2× (2026-11-23, 2026-12-01)
+
 ### Run another machine's build or install by its written procedure, not from memory
 - Cause: on 30 Nov 2026 this lane built reader 8b69962 on the MacBook Pro while its reader ran (to save time in a short install window), and with that machine's default Rust. `docs/code-standards.md` forbids this lane a build there while the reader runs. The procedure it names (`tools/diagnostics/README.md`) sets `RUSTUP_TOOLCHAIN=1.98.1`. The first build failed on Rust 1.88. The companion's session had agreed to the early build and set its times, but the rule was not read first; the review of #413 found it.
 - Fix: #413 (the install record states the departure and the failed build)
@@ -102,12 +108,3 @@ Entry format (newest first):
 - Fix: #206 (lead decision in the PR body), #207 (the accepted races, as notes)
 - Done right: after round two, read each finding against a real path on this machine. Fix a P0, or a P1 that can happen in use. For a rare race, make it visible (a warning, an error, no silent drop), write it under "ACCEPTED limits" with a note issue, and merge. Code that only answers a reviewer's corner makes the app heavier.
 - Seen: 1× (2026-11-20)
-
-### Count a mutation as red only when its test fails at the check it aims at
-- Cause: in #206 the install tests installed from this repository's commit. Any mutation of `src/` changed the program's build digest, so the first install was refused and the test failed at its first line, whatever the mutation was. Several red runs of rounds 0 to 4 were that refusal, not the check they named; two "red" mutations did not even build. The review found the same blindness from the other side: a shell's `; :` made a test's exit-code check always pass.
-- Fix: #206 (the tests install from a copy of the working tree; `mut3b-final` in the PR)
-- Again on 20 Nov 2026 (#206): a mutation that panicked mid-test left its `sleep 60` runner in the test's folder, and the next eleven mutations went red at their first install ("runs from"), not at their own checks. Each runner is now a guard that stops its process group on drop, a panic included.
-- Done right: read where each red run failed: the line must be the assertion the mutation targets, and the run must have built. A mutation script reports "did not build" and "timed out" apart from "red", and prints the failing file:line. A test whose first step depends on the code being unchanged (a digest, a commit, a cache) cannot judge a mutation. A test that starts processes stops them on drop, so a red run leaves nothing for the next one.
-- Seen: 2× (2026-11-19, 2026-11-20)
-
-

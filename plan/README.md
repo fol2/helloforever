@@ -43,10 +43,11 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - The reader of main 8b69962 (#410: object formats 6 and 7, `--plates` format 2), on 30 Nov 2026 by the handshake, on
     both Macs. The mini: the app closed at 10:31:52, `install-reader` from clean main (`VERSION` 8b6996224024, the
     earlier 28b364d2a1e6 kept as `reader-previous-9`), and the app started it at 10:32:27; the game was closed there
-    (`waiting`), so its stream is not seen yet. The MacBook Pro: built by this lane in a clean clone (`/tmp/hf-ci`)
+    (`waiting`), so its stream was not seen then; seen on 1 Dec 2026 at about 02:26 (the reader started at 00:11:55,
+    the game at 02:25:09): `--window Wow stream 0 0 0 2560 6 60` and `/state` live, `age` 0.1 s. The MacBook Pro: built by this lane in a clean temporary clone
     while the reader there still ran, at background QoS with 2 to 4 jobs: a departure from `docs/code-standards.md`
     ("This lane runs no suite or build there while its reader runs"), agreed with the companion's session after a
-    missed install window (it set the times: stopped at 10:57 before the banker and Walker, resumed after Walker's tests
+    missed install window (it set the times: stopped at 10:57 before the bank character's cycle and Walker, resumed after Walker's tests
     at 11:09, done at 11:21). The first build failed: it skipped the procedure of `tools/diagnostics/README.md`, which
     sets `RUSTUP_TOOLCHAIN=1.98.1` (the default 1.88 cannot build this code); built again with 1.98.1. Then the app closed
     at 11:36:08, `install-reader` at 11:39:37 (`VERSION` 8b6996224024), and the app started it at 11:40:17. Seen at
