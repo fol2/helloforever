@@ -161,6 +161,12 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
         cut: b.uint(1, "cut")? as u8,
         chunks: b.uint(2, "chunks")? as u16,
     };
+    if !(1..=4).contains(&header.side) || header.lines == 0 || header.per_line == 0 {
+        return Err(format!(
+            "side {}, lines {}, per line {}: out of section 8",
+            header.side, header.lines, header.per_line
+        ));
+    }
     let count = b.uint(1, "message count")?;
     let mut messages = Vec::with_capacity(count as usize);
     for _ in 0..count {
@@ -168,6 +174,17 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
         let kind = b.uint(1, "message kind")? as u8;
         let length = b.uint(1, "message length")? as usize;
         let values = varints(b.take(length, "message body")?)?;
+        // A known kind has exactly its values; an unknown kind is kept for a newer encoder, and a
+        // reader may pass it on or leave it.
+        if let Some(names) = body_names(kind)
+            && values.len() != names.len()
+        {
+            return Err(format!(
+                "message {number} of kind {kind} has {} values, not {}",
+                values.len(),
+                names.len()
+            ));
+        }
         messages.push(Message {
             number,
             kind,
@@ -183,6 +200,9 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
         }
         Chunk::None
     } else {
+        if index >= header.chunks {
+            return Err(format!("chunk {index} of {} chunks", header.chunks));
+        }
         let bytes = b.take(length, "chunk")?.to_vec();
         let own = b.take(2, "chunk check")?;
         if check(&data[chunk_at..b.at - 2]) == [own[0], own[1]] {
@@ -226,9 +246,11 @@ pub fn items(bytes: &[u8]) -> Result<Vec<Item>, String> {
         let mut levels = Vec::with_capacity(count as usize);
         let mut price = lowest;
         for _ in 0..count {
-            price = price
-                .checked_add(next(&mut v, "level price")?)
-                .ok_or("a price above 64 bits")?;
+            let above = next(&mut v, "level price")?;
+            if above == 0 {
+                return Err(format!("item {id}: a further level at the price before it"));
+            }
+            price = price.checked_add(above).ok_or("a price above 64 bits")?;
             levels.push((price, next(&mut v, "level units")?));
         }
         let vendor = next(&mut v, "vendor price")?;
@@ -247,6 +269,21 @@ pub fn items(bytes: &[u8]) -> Result<Vec<Item>, String> {
         });
     }
     Ok(out)
+}
+
+/// The area's geometry from the first 9 bytes of a frame alone (format, session, seq, side,
+/// lines, per line), before the rest is read: (side, lines, per line), or None when they are not
+/// a format 1 frame's. A reader grows its band by it; the frame's check still judges the frame.
+pub fn geometry(prefix: &[u8]) -> Option<(u8, u8, u16)> {
+    if prefix.len() < 9 || prefix[0] != 1 {
+        return None;
+    }
+    let (side, lines, per_line) = (
+        prefix[5],
+        prefix[6],
+        u16::from_be_bytes([prefix[7], prefix[8]]),
+    );
+    ((1..=4).contains(&side) && lines > 0 && per_line > 0).then_some((side, lines, per_line))
 }
 
 /// The first square of a frame's bytes: 31 at 9 bits, 73 at 6 bits; None for any other.
