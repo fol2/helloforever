@@ -38,9 +38,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       `RUSTUP_TOOLCHAIN=1.98.1`. `install-reader` exited 0 at 15:32:14. The installed `VERSION` was the whole sha of
       a0103b6. The earlier 8b69962 is kept as `reader-previous-10`. The app session started its app again at 15:32:22;
       `/state` said `waiting` (no game there).
-    - The reader of main a0103b6 on the MacBook Pro, by the handshake, in the window the trading session set (15:52 to
-      16:12, after its 15:48 slot). The trading session stopped its cycle at 15:50:58. The app session closed its app
-      at 15:51:14. This lane ran the procedure of `tools/diagnostics/README.md` ("The suite or an install build on the
+    - The reader of main a0103b6 on the MacBook Pro, by the handshake. The trading session had proposed 15:52 to 16:12
+      for it, after its 15:48 slot. It stopped its cycle at 15:50:58 and sent "go" then, after the slot's proof. The app
+      session closed its app at 15:51:14 and said so. The install began on those two messages, before the 15:52 of
+      the proposal. This lane ran the procedure of `tools/diagnostics/README.md` ("The suite or an install build on the
       MacBook Pro") with the install build. `pgrep` exited 1 in step 1 and again inside the build call.
       `install-reader` exited 0 at 15:51:42, and the installed `VERSION` was the whole sha of a0103b6. The earlier one
       is kept as `reader-previous-5`. The app session started its app again at 15:51:56. This lane read `/state` at
