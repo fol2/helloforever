@@ -36,6 +36,8 @@ CreateFrame = function()
     function t:SetSize() end
     function t:ClearAllPoints() end
     function t:SetPoint() end
+    function t:Hide() t.hidden = true end
+    function t:Show() t.hidden = false end
     function t.SetColorTexture(_, r, g, b) t.rgb = { r, g, b }; f.writes = (f.writes or 0) + 1 end
     f.textures[#f.textures + 1] = t
     return t
@@ -43,7 +45,8 @@ CreateFrame = function()
   frames[#frames + 1] = f
   return f
 end
-UIParent = { GetEffectiveScale = function() return 1 end }
+local uiScale = 1
+UIParent = { GetEffectiveScale = function() return uiScale end }
 
 -- The fixture: the auction-house part generated from the in-game dump, the rest hand-entered.
 local API = dofile("tests/fixtures/auction_api_16001.lua")
@@ -220,6 +223,9 @@ C_Container = api("C_Container", {
     local i = bags[bag][slot]
     if refuses[i.itemID] == "gone" then bags[bag][slot] = nil   -- the slot empties, no money comes
     elseif refuses[i.itemID] == "stays" then money = money + 1   -- money from elsewhere, the item stays
+    elseif refuses[i.itemID] == "late" then   -- the slot empties now, the money 0.3 s later
+      bags[bag][slot] = nil
+      timers[#timers + 1] = { at = now + 0.3, fn = function() money = money + 7 * i.stackCount end }
     elseif not refuses[i.itemID] then money = money + 7 * i.stackCount; bags[bag][slot] = nil end
   end,
 })
@@ -410,6 +416,7 @@ do
   fire("COMMODITY_PURCHASE_SUCCEEDED")
   slash(s .. " buy 1 5 10")
   check("a repeated seq after its result is answered with the recorded result", res(s) == "ok" and count("^start") == 1)
+  check("and with what the buy paid: its units and total", msg("result", s).units == 5 and msg("result", s).total == 50)
   slash(s .. " ping")
   check("a repeated seq is answered whatever verb comes with it", res(s) == "ok" and count("^start") == 1)
 end
@@ -510,6 +517,9 @@ end
 do
   local s = quote(11, 55, 5, 10)
   check("unit above max: cancel, over, no confirm", res(s) == "over" and calls[2] == "cancel" and count("^confirm") == 0)
+  local m = msg("result", s)
+  check("an over result carries no units or total: 0 and 0 on the strip", m.units == nil and m.total == nil
+    and HelloTrade.strip.message(m):sub(-2) == "\0\0")
   s = quote(10, 40, 5, 10)
   check("total not unit x qty: cancel, over, no confirm", res(s) == "over" and calls[2] == "cancel" and count("^confirm") == 0)
   money = 49
@@ -1186,8 +1196,12 @@ do   -- mode off: the tail, then nothing; answers given meanwhile drawn first at
   local late = ht("cancel")
   local inFrames = 0
   for _ = 1, 5 do if #kinds(frameNow(), 1, late) > 0 then inFrames = inFrames + 1 end end
-  check("a message given at the end of the tail keeps the area drawn until it has shown in 3 frames", inFrames == 3)
-  advance(0.5)
+  check("a result given late in the tail is a message in 3 frames", inFrames == 3)
+  advance(1.4)
+  r = readArea()
+  check("and the tail shows it for 2 s from it: still drawn 1.9 s after, with that result in the header",
+    r and r.lastSeq == late and r.lastResult == 14 and floor(r.flags / 128) == 1)
+  advance(0.3)
   check("then nothing is drawn", readArea() == nil and off > 0)
   local hidden = {}
   for i = 1, 20 do hidden[i] = ht("ping") end
@@ -1217,7 +1231,55 @@ do   -- mail and sell on the strip
 end
 HelloLinkDB = nil
 
--- 15. The whole run.
+-- 15. Review round 1 of #431: a repeat across a reload with what it paid; the UI scale and fewer squares;
+-- a merchant that closes while a sale settles.
+HelloLinkDB = { size2 = 2, y = 0 }
+do
+  reset()
+  fire("AUCTION_HOUSE_SHOW")
+  local s = ht("buy 1 3 10")
+  fire("COMMODITY_PRICE_UPDATED", 10, 30)
+  fire("COMMODITY_PURCHASE_SUCCEEDED")
+  load()
+  slash(s .. " buy 1 3 10")
+  local m = msg("result", s)
+  check("a repeated seq after a reload: ok with its units and total", m.result == "ok" and m.units == 3 and m.total == 30)
+end
+do
+  reset()
+  local items = {}
+  for id = 1, 300 do items[id] = "3," .. (100 + id) .. ",1" end
+  local real = HelloForeverDB
+  HelloForeverDB = guard({ auction = guard({ v = 1, at = 1796000000, done = true, items = guard(items) }) })
+  local r = frameNow()
+  local cut = r.cut
+  uiScale = 0.8
+  r = frameNow()
+  check("a new UI scale at the same resolution: a new geometry, a new cut", r.cut == cut + 1 and r.chunkOk)
+  uiScale = 1
+  local visible = function() local n = 0 for _, t in ipairs(area().textures) do if not t.hidden then n = n + 1 end end return n end
+  check("4,000 squares drawn", visible() == 4000)
+  slash("strip squares 1000")
+  r = frameNow()
+  check("fewer squares: the squares past the new area are hidden", visible() == 1000 and r.lines == 2 and r.checkOk)
+  HelloForeverDB = real
+end
+do
+  local s = selling("7")
+  refuses[7] = "late"
+  bags[0] = { item(7, 5) }
+  bags[1] = nil
+  advance(0.2)
+  fire("MERCHANT_CLOSED")
+  advance(0.2)
+  check("the merchant closes while a sale settles: no result yet, nothing refused", res(s) == "pending" and msg("refused", s) == nil)
+  advance(0.4)
+  local m = msg("sold", s)
+  check("the money comes: sold, then closed", m and m.money == 35 and res(s) == "closed" and msg("refused", s) == nil)
+end
+HelloLinkDB = nil
+
+-- 16. The whole run.
 check("no restricted call outside a hardware event, no confirm outside the price event", #violations == 0)
 check("at most one restricted call a command", maxRestricted == 1)
 check("no addon error", #errors == 0)

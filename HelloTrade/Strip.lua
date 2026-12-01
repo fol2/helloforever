@@ -266,7 +266,7 @@ local function step()
     local whole = S.mode
     if not (whole or S.tail or (drawn and #pending > 0)) then   -- nothing drawn
         if drawn then area:Hide() end
-        drawn = false
+        drawn, H.drawn = false, false
         while #pending > HIDDEN do table.remove(pending, 1) end
         if ticker then ticker:Cancel(); ticker = nil end
         return
@@ -277,20 +277,26 @@ local function step()
     local y = max(0, floor(tonumber(link.y) or 0)) + 8
     local width, height = GetPhysicalScreenSize()
     local per = floor(width / side)
-    local geometry = bits .. ":" .. squares .. ":" .. side .. ":" .. per .. ":" .. y
+    local scale = 768 / height / UIParent:GetEffectiveScale()   -- UI units a pixel
+    local geometry = table.concat({ bits, squares, side, per, y, scale }, ":")
     if where ~= geometry then   -- place the area and its cells again; repaint everything
-        unit = 768 / height / UIParent:GetEffectiveScale()
+        unit = scale
         area:ClearAllPoints()
         area:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, -y * unit)
         for i, t in pairs(cells) do
-            t:SetSize(side * unit, side * unit)
-            t:ClearAllPoints()
-            t:SetPoint("TOPLEFT", area, "TOPLEFT", (i - 1) % per * side * unit, -floor((i - 1) / per) * side * unit)
+            if i > squares then   -- fewer squares: the cells past the area go
+                t:Hide()
+                cells[i] = nil
+            else
+                t:SetSize(side * unit, side * unit)
+                t:ClearAllPoints()
+                t:SetPoint("TOPLEFT", area, "TOPLEFT", (i - 1) % per * side * unit, -floor((i - 1) / per) * side * unit)
+            end
         end
         shown, where = {}, geometry
     end
     if not drawn then area:Show() end
-    drawn = true
+    drawn, H.drawn = true, true
     scanStep(E.chunkSize(squares, bits), geometry)
     -- messages first, as many as fit; a chunk only in trader mode and with messages within the reserve
     local room, used, list = E.room(squares, bits) - 32 - 4 - 2, 0, {}

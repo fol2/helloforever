@@ -47,6 +47,7 @@ local function db()
     if type(d.seen) ~= "table" or type(d.seen.list) ~= "table" or type(d.seen.result) ~= "table" then
         d.seen = { list = {}, result = {} }
     end
+    if type(d.seen.paid) ~= "table" then d.seen.paid = {} end   -- seq -> { units, total } of a buy's ok
     if type(d.log) ~= "table" then d.log = {} end
     return d
 end
@@ -84,12 +85,21 @@ end
 
 -- One result for one seq: a message carries it, the window records it, the header shows it.
 -- Only a finishing command and mode off (re)start the header tail (section 4).
+-- A result carries units and a total only for a buy's `ok` (414-strip section 8): 0 and 0 otherwise. A result
+-- given while the header still shows (trader mode off, the tail drawn) shows for 2 s from it.
 local function report(seq, result, m)
     m = m or {}
     m.kind, m.seq, m.result = "result", seq, result
+    if result ~= "ok" then m.units, m.total = nil, nil end
+    local now = GetTime()
+    if not S.mode and (cmd or now - resultAt < TAIL or H.drawn) then resultAt = now end
     post(m)
     S.seq, S.result = seq, result
-    if seq > 0 then db().seen.result[seq] = result end
+    if seq > 0 then
+        local w = db().seen
+        w.result[seq] = result
+        if m.units then w.paid[seq] = { m.units, m.total } end
+    end
     log("%d %s", seq, result)
     H.refresh()
 end
@@ -255,8 +265,8 @@ end
 -- Sell: one slot a tick, read again just before (section 6, `sell`).
 local function sellTick()
     local c = cmd
+    if not settle(c) then return end   -- a sale asked for settles first, the merchant closed or not
     if not S.merchant then return finish("closed") end
-    if not settle(c) then return end
     local s = table.remove(c.q, 1)
     if not s then return finish("ok") end
     local info = C_Container.GetContainerItemInfo(s.bag, s.slot)
@@ -385,9 +395,15 @@ local function run(line)
         seq = tonumber(seq)
         if seq < 1 or seq > 65535 then return report(0, "bad") end
         local w = db().seen
-        if w.result[seq] then return report(seq, w.result[seq]) end   -- a repeat: answered, not run
+        if w.result[seq] then   -- a repeat: answered with its recorded result (and what a buy paid), not run
+            local paid = w.paid[seq]
+            return report(seq, w.result[seq], paid and { units = paid[1], total = paid[2] })
+        end
         w.list[#w.list + 1], w.result[seq] = seq, "pending"
-        while #w.list > WINDOW do w.result[table.remove(w.list, 1)] = nil end
+        while #w.list > WINDOW do
+            local old = table.remove(w.list, 1)
+            w.result[old], w.paid[old] = nil, nil
+        end
     end
     local a = {}
     for word in rest:gmatch("%S+") do a[#a + 1] = word end
