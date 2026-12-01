@@ -15,6 +15,8 @@ use crate::record::Recorder;
 use crate::rows::dumps;
 use crate::slots;
 use crate::strip1::{GROUPS, LEVEL_NAMES, Row, read_row};
+use crate::trade_area::{self, MAX_SQUARES};
+use crate::trade_state::{Scan, TradeState};
 use crate::watch::{Event, Watcher};
 use serde_json::{Value, json};
 use std::convert::Infallible;
@@ -279,6 +281,9 @@ pub struct World {
     pub game: Box<dyn FnMut() -> Result<bool, String>>,
     /// The order for frames of the game's window (#377), from the local API.
     pub frames: Arc<Orders>,
+    /// Gets the trade block of `/state` and the last complete scan after each good trade frame
+    /// (docs/plans/414-T2.md, step 6).
+    pub trade: Box<dyn FnMut(Value, Option<Arc<Scan>>)>,
 }
 
 impl World {
@@ -347,6 +352,7 @@ impl World {
             tell: Box::new(|_| {}),
             game: Box::new(move || capture::game_runs_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
+            trade: Box::new(|_, _| {}),
         }
     }
 }
@@ -385,6 +391,24 @@ fn whole_points([display, left, top, width, lines]: [i64; 5]) -> [i64; 5] {
         top + lines + (top + lines) % 2,
     );
     [display, x, y, right - x, bottom - y]
+}
+
+/// The rectangle a stream of the game's window needs for the trade area (docs/plans/414-T2.md,
+/// step 4): `rect`, the one in use, grown to the area's band at its largest, from x 0 to the
+/// window's `width` and from the window's top to the row's `top` (in the window) + 8 + ceil(4,000 /
+/// per line) × `side` (a whole number of pixels), in whole points. The band never shrinks: `rect`
+/// itself when it holds the band already.
+pub fn trade_band(rect: [i64; 5], width: i64, top: i64, side: f64) -> [i64; 5] {
+    let [display, left, upper, w, lines] = rect;
+    let per = (width as f64 / side).floor().max(1.0);
+    let bottom = top + 8 + ((MAX_SQUARES as f64 / per).ceil() * side) as i64;
+    whole_points([
+        display,
+        0,
+        0,
+        (left + w).max(width),
+        (upper + lines).max(bottom),
+    ])
 }
 
 /// The place of the row at the last run, kept in the file of --remember: the display (-1: the
@@ -486,6 +510,16 @@ impl Drop for Outlet {
     }
 }
 
+/// Why a stream was left.
+enum Left {
+    /// A new search (or the stream ended).
+    Search,
+    /// One look at the game's window, from a display (#395).
+    Look,
+    /// The game's window again, on this larger rectangle: the trade area's band (docs/plans/414-T2.md, step 4).
+    Resize([i64; 5]),
+}
+
 struct Reader<'a> {
     args: &'a Args,
     world: &'a mut World,
@@ -504,6 +538,17 @@ struct Reader<'a> {
     tries: usize,
     /// The note about replayd was given (once a run, #113).
     hinted: bool,
+    /// The stream of the game's window in use: its rectangle and the window's width (None: a
+    /// display's stream, where no trade area is read; docs/plans/414-T2.md, step 1).
+    view: Option<([i64; 5], i64)>,
+    /// The window's width as the capture tool gave it at the last search (a remembered place has
+    /// only its rectangle: then its right edge).
+    window_width: Option<i64>,
+    /// The band the trade area needs, larger than the stream's: the stream is left for it.
+    resize: Option<[i64; 5]>,
+    trade: TradeState,
+    /// Pending scans dropped past the budget, as said on stderr.
+    dropped_said: usize,
 }
 
 impl Reader<'_> {
@@ -672,7 +717,44 @@ impl Reader<'_> {
         if let Some(record) = &mut self.record {
             record.note(row.as_ref(), now).map_err(fatal)?;
         }
+        if let Some(grid) = row
+            .as_ref()
+            .filter(|r| r.frame.is_some())
+            .and_then(|r| r.grid)
+        {
+            self.trade_area(bmp, grid)?;
+        }
         Ok(self.watcher.feed_row(row, now))
+    }
+
+    /// The trade area under a row that decoded, in a stream of the game's window
+    /// (docs/plans/414-T2.md, steps 1 to 4): its frame into the state, which is handed on; and
+    /// the band it needs, when the stream's is smaller.
+    fn trade_area(&mut self, bmp: &Bitmap, (_, top, side): (f64, i64, f64)) -> Result<(), Halt> {
+        let Some((rect, width)) = self.view else {
+            return Ok(());
+        };
+        let side = side.round(); // the area's squares are whole pixels; the row's are measured
+        // x 0 of the window is the capture's -left; a refused frame is dropped whole
+        if let Ok(Some(frame)) =
+            trade_area::read(bmp, -rect[1] as f64, (top + 8) as f64, side, width as usize)
+        {
+            let at = unix_now();
+            self.trade.take(&frame, at);
+            (self.world.trade)(self.trade.json(at), self.trade.scan());
+            if self.trade.dropped > self.dropped_said {
+                self.dropped_said = self.trade.dropped;
+                self.note(&format!(
+                    "a trade scan was dropped: its chunks passed {} bytes",
+                    crate::trade_state::BUDGET
+                ))?;
+            }
+        }
+        let band = trade_band(rect, width, rect[2] + top, side);
+        if band != rect {
+            self.resize = Some(band);
+        }
+        Ok(())
     }
 
     /// The events of time alone, without `relocate`.
@@ -803,6 +885,16 @@ impl Reader<'_> {
                         // a row of 1-pixel squares may have 4 lanes (docs/specs/232.md, part C)
                         (side + 0.999) as i64 + if side < 1.5 { 5 } else { 2 },
                     ]);
+                    // the game's window: the trade area's band from the start (docs/plans/414-T2.md,
+                    // step 4), and the window's width as the tool gave it (step 1)
+                    let window = display == crate::capture::GAME_WINDOW_INDEX;
+                    if window {
+                        self.window_width = Some(width);
+                    }
+                    let rectangle = match window {
+                        true => trade_band(rectangle, width, top, side.round()),
+                        false => rectangle,
+                    };
                     if let Some(path) = &self.args.remember {
                         self.keep(path, rectangle)?;
                     }
@@ -815,9 +907,13 @@ impl Reader<'_> {
             let command = self.args.colour.stream(tool, &numbers);
             let mut stream = (self.world.stream)(&command, 0.5);
             let window = display == crate::capture::GAME_WINDOW_INDEX;
+            // a remembered place has no width of the window: its right edge stands for it
+            self.view = window.then(|| (rectangle, self.window_width.unwrap_or(left + width)));
+            self.resize = None;
             let read = self.read_stream(&mut stream, window);
+            self.view = None;
             // the look at the window is said before the display's stream is closed (review of #396)
-            if matches!(read, Ok(true)) {
+            if matches!(read, Ok(Left::Look)) {
                 let now = self.now();
                 let events = self.watcher.idle(now);
                 self.no_row(LOOKING_AGAIN, events, now)?;
@@ -831,10 +927,19 @@ impl Reader<'_> {
                     return Err(Halt::Failed(format!("{why}; {capture}")));
                 }
                 (Err(halt), _) | (Ok(_), Err(halt)) => return Err(halt),
-                (Ok(false), Ok(())) => {}
+                (Ok(Left::Search), Ok(())) => {}
+                // the trade area's band: the window again on the larger rectangle, kept, through
+                // the loop's start, which checks the game first (step 4)
+                (Ok(Left::Resize(band)), Ok(())) => {
+                    if let Some(path) = &self.args.remember {
+                        self.keep(path, band)?;
+                    }
+                    *place = Some(band);
+                    continue;
+                }
                 // a display read while the window comes first, for WINDOW_AGAIN s: one look at the
                 // window; the row there is streamed, else the same display again, with no search
-                (Ok(true), Ok(())) => {
+                (Ok(Left::Look), Ok(())) => {
                     // no picture with no game (#348): the loop's start waits for it, on this display
                     if self.no_game().is_some() {
                         *place = Some(rectangle);
@@ -887,10 +992,11 @@ impl Reader<'_> {
         }
     }
 
-    /// Follows one stream until it ends or asks for a new search (Ok(false)), or for one look at the
-    /// game's window (Ok(true): a display read for WINDOW_AGAIN s while the window comes first), or fails. `window`: it
-    /// is the game's window, which alone takes the frames order (#377).
-    fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<bool, Halt> {
+    /// Follows one stream until it ends or asks for a new search (Left::Search), or for one look at
+    /// the game's window (Left::Look: a display read for WINDOW_AGAIN s while the window comes
+    /// first), or for a larger band (Left::Resize), or fails. `window`: it is the game's window,
+    /// which alone takes the frames order (#377).
+    fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<Left, Halt> {
         let (began, mut answered) = (self.now(), false);
         let mut checked = began;
         let mut sent = None;
@@ -901,13 +1007,13 @@ impl Reader<'_> {
             if now - checked >= GAME_PAUSE {
                 checked = now;
                 if self.no_game().is_some() {
-                    return Ok(false); // the search that follows waits for the game
+                    return Ok(Left::Search); // the search that follows waits for the game
                 }
             }
             if window {
                 match self.give_order(stream, sent) {
                     Ok(now) => sent = now,
-                    Err(()) => return Ok(false), // the game ended: the search that follows waits
+                    Err(()) => return Ok(Left::Search), // the game ended: the search that follows waits
                 }
             }
             if !answered {
@@ -929,14 +1035,18 @@ impl Reader<'_> {
             }
             let events = self.feed(frame.as_ref(), now)?;
             if self.handle(events)? {
-                return Ok(false); // look for the row again
+                return Ok(Left::Search); // look for the row again
+            }
+            // the band the trade area needs: the same source again, larger (step 4)
+            if let Some(band) = self.resize.take() {
+                return Ok(Left::Resize(band));
             }
             // a display read while the game's window comes first: the window is looked at again
             if !window && self.args.window() && now - began >= WINDOW_AGAIN {
-                return Ok(true);
+                return Ok(Left::Look);
             }
         }
-        Ok(false)
+        Ok(Left::Search)
     }
 
     fn keep(&mut self, path: &Path, place: [i64; 5]) -> Result<(), Halt> {
@@ -1073,6 +1183,11 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         said: None,
         tries: 0,
         hinted: false,
+        view: None,
+        window_width: None,
+        resize: None,
+        trade: TradeState::default(),
+        dropped_said: 0,
     };
     let done = reader.run();
     // the pull open when the reader stops: its end was not seen

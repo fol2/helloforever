@@ -37,6 +37,23 @@ impl Names {
         Some(Names::Ramp(levels))
     }
 
+    /// From the 64 drawn colours at 6 bits (index (red × 4 + green) × 4 + blue), or None when in
+    /// a channel the squares of one level are not all above those of the level below.
+    fn palette(refs: Vec<[u8; 3]>) -> Option<Names> {
+        for c in 0..3 {
+            let level = |i: usize| [i / 16, i / 4 % 4, i % 4][c];
+            let (mut low, mut high) = ([u8::MAX; 4], [0u8; 4]);
+            for (i, colour) in refs.iter().enumerate() {
+                low[level(i)] = low[level(i)].min(colour[c]);
+                high[level(i)] = high[level(i)].max(colour[c]);
+            }
+            if (1..4).any(|l| high[l - 1] >= low[l]) {
+                return None;
+            }
+        }
+        Some(Names::Palette(refs))
+    }
+
     /// A square's code: at 9 bits each channel's nearest level (the lower of two as near), as
     /// `(red × 8 + green) × 8 + blue`; at 6 bits the nearest palette colour's index.
     fn code(&self, c: [u8; 3]) -> u32 {
@@ -78,6 +95,38 @@ fn bytes_of(codes: &[u32], bits: u32) -> Vec<u8> {
     out
 }
 
+/// The presence marker (section 5) from the squares `at` gives: the finder, the depth square (7: 9
+/// bits, 5: 6 bits), and references that rise in each channel. None: no marker.
+fn marker(at: &dyn Fn(usize) -> Option<[u8; 3]>) -> Option<(u32, Names)> {
+    if (0..8).any(|k| at(k).map(digit) != Some(FINDER[k])) {
+        return None;
+    }
+    let bits = match at(8).map(digit)? {
+        7 => 9,
+        5 => 6,
+        _ => return None,
+    };
+    let first = trade::first_data_square(bits).expect("9 or 6 bits");
+    let refs: Vec<[u8; 3]> = (9..first).map(at).collect::<Option<_>>()?;
+    let names = match bits {
+        9 => Names::ramp(&refs)?,
+        _ => Names::palette(refs)?,
+    };
+    Some((bits, names))
+}
+
+/// Whether a finder whose first square is at (`left`, `top`), squares of `side` pixels, is the
+/// trade area's, not HelloLink's row (docs/plans/414-T2.md, step 5): its presence marker, with
+/// the squares read along the capture's line.
+pub fn signature(bmp: &Bitmap, left: f64, top: f64, side: f64) -> bool {
+    let side = side.round();
+    if side < 1.0 {
+        return false;
+    }
+    let at = |k: usize| bmp.rgb(left + (k as f64 + 0.5) * side, top + side / 2.0);
+    marker(&at).is_some()
+}
+
 /// The trade area whose first square is at (`left`, `top`) in the capture, in squares of `side`
 /// pixels, the window `width` pixels wide (lines start at the window's left edge). Ok(None): no
 /// presence marker, nothing more is read. Err: the marker is there but the frame does not fit
@@ -102,42 +151,14 @@ pub fn read(
             top + (k / per) as f64 * side + side / 2.0,
         )
     };
-    for (k, &d) in FINDER.iter().enumerate() {
-        match at(k) {
-            Some(c) if digit(c) == d => {}
-            _ => return Ok(None),
-        }
-    }
-    let bits = match at(8).map(digit) {
-        Some(7) => 9,
-        Some(5) => 6,
-        _ => return Ok(None),
+    let Some((bits, names)) = marker(&at) else {
+        return Ok(None);
     };
     let first = trade::first_data_square(bits).expect("9 or 6 bits");
-    let mut refs = Vec::with_capacity(first - 9);
-    for k in 9..first {
-        match at(k) {
-            Some(c) => refs.push(c),
-            None => return Ok(None),
-        }
-    }
-    let names = if bits == 9 {
-        match Names::ramp(&refs) {
-            Some(n) => n,
-            None => return Ok(None), // a ramp that does not rise: not the marker
-        }
-    } else {
-        Names::Palette(refs)
-    };
     let name = |k: usize| at(k).map(|c| names.code(c));
-    // The geometry from the header's first 9 bytes, before the rest is read.
+    // the geometry from the header's first 9 bytes, before the rest is read; like every square,
+    // they go on to the next line when the line ends
     let head_squares = (9 * 8usize).div_ceil(bits as usize);
-    if per < first + head_squares {
-        return Err(format!(
-            "{per} squares a line: the {bits}-bit header needs {} on the first line",
-            first + head_squares
-        ));
-    }
     let head: Option<Vec<u32>> = (first..first + head_squares).map(name).collect();
     let head = head.ok_or("the area's header runs off the capture")?;
     let (g_side, lines, g_per) = trade::geometry(&bytes_of(&head, bits))

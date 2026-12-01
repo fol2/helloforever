@@ -4,9 +4,11 @@
 //! ```text
 //! GET /state    the present: the last state, the last levels, the last of each object,
 //!               the row's condition and the age of the state in seconds
+//!               (and `trade`, the trade block, once a trade frame came)
 //! GET /events   server-sent events, `data: <JSON>` and an empty line: first the present
 //!               (`{"kind": "snapshot", ...}`, what /state gives), then every event after
 //!               it, the JSON that `watch --json` prints; nothing is missed in between
+//! GET /trade/scan  the last complete trade scan (docs/plans/414-T2.md, step 7); 404 before one
 //! GET /frames   the order for frames of the game's window (#377, src/frames.rs), or null
 //! POST /frames/start?fps=&scale=&seconds=&cap=&dir=   a new order; POST /frames/stop
 //! ```
@@ -20,6 +22,7 @@
 
 use crate::frames::{Order, Orders};
 use crate::rows::dumps;
+use crate::trade_state::{Scan, scan_json};
 use crate::watch::KEY_OLD;
 use serde_json::{Map, Value, json};
 use std::io::{self, Read, Write};
@@ -72,6 +75,10 @@ struct Present {
     names_unwritten: bool,
     condition: &'static str,
     when: Option<Instant>,
+    /// The trade block (docs/plans/414-T2.md, step 6), when it was told, and the last complete scan.
+    trade: Value,
+    trade_when: Option<Instant>,
+    scan: Option<Arc<Scan>>,
     listeners: Vec<Listener>,
     next_id: u64,
     closed: bool,
@@ -144,6 +151,13 @@ impl Present {
                 .is_some_and(|f| f >= 2)
         {
             out.insert("names".into(), Value::Object(self.names.clone()));
+        }
+        // the trade block once a trade frame came, its age now (docs/plans/414-T2.md, step 6)
+        if let (Value::Object(trade), Some(when)) = (&self.trade, self.trade_when) {
+            let mut trade = trade.clone();
+            let age = (when.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+            trade.insert("age".into(), json!(age));
+            out.insert("trade".into(), Value::Object(trade));
         }
         // format 2: the keyframe's age now, not at the state's event
         if let (Some(key), Some(age)) = (self.state.get("keyAge").and_then(Value::as_f64), age) {
@@ -238,6 +252,15 @@ impl Api {
 
     pub fn snapshot(&self) -> Value {
         Value::Object(lock(&self.present).value())
+    }
+
+    /// Takes the trade block and the last complete scan after a good trade frame (docs/plans/414-T2.md,
+    /// step 6). The scan is shared, and made JSON only when `/trade/scan` asks for it.
+    pub fn tell_trade(&self, trade: Value, scan: Option<Arc<Scan>>) {
+        let mut p = lock(&self.present);
+        p.trade = trade;
+        p.trade_when = Some(Instant::now());
+        p.scan = scan;
     }
 
     /// Takes one event of the reader. Never waits: a client that is QUEUE events behind is
@@ -379,6 +402,9 @@ fn state_body(objects: &[(String, Value)], p: &Map<String, Value>) -> String {
         .map_or(String::new(), |a| format!(", \"keyAge\": {}", dumps(a)));
     if let Some(names) = p.get("names") {
         key_age += &format!(", \"names\": {}", dumps(names));
+    }
+    if let Some(trade) = p.get("trade") {
+        key_age += &format!(", \"trade\": {}", dumps(trade));
     }
     format!(
         "{{\"state\": {}, \"levels\": {}, \"objects\": {{{}}}, \"condition\": {}, \"age\": {}{}}}\n",
@@ -523,6 +549,19 @@ fn serve(
         };
         let body = state_body(&objects, &p); // written after the lock: `tell` does not wait
         return answer(&mut out, 200, "application/json", body.as_bytes());
+    }
+    if route == "/trade/scan" {
+        let scan = lock(present).scan.clone();
+        return match scan {
+            // made JSON here, after the lock: the reader's capture loop does not wait for it
+            Some(scan) => answer(
+                &mut out,
+                200,
+                "application/json",
+                dumps(&scan_json(&scan)).as_bytes(),
+            ),
+            None => answer(&mut out, 404, "text/plain", b"no complete trade scan yet\n"),
+        };
     }
     if path != "/events" {
         return answer(&mut out, 404, "text/plain", b"GET /state or GET /events\n");
