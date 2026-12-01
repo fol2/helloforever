@@ -255,6 +255,8 @@ pub type LocateFn = Box<dyn FnMut(&Path, Note) -> Result<Result<Found, String>, 
 pub type StreamFn = Box<dyn FnMut(&[String], f64) -> Frames>;
 pub type TurnFn = Box<dyn FnMut(Note) -> Result<Option<Bitmap>, Halt>>;
 pub type WindowLookFn = Box<dyn FnMut(&Path, Note) -> Result<Option<Found>, Halt>>;
+/// The game window's width now, from the capture tool (None: not known).
+pub type WidthFn = Box<dyn FnMut(&Path) -> Option<i64>>;
 
 /// Everything `follow` does outside itself.
 pub struct World {
@@ -286,7 +288,7 @@ pub struct World {
     pub trade: Box<dyn FnMut(Value, Option<Arc<Scan>>)>,
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
     /// asked before a stream of a remembered place in the window. None: not known.
-    pub window_width: Box<dyn FnMut(&Path) -> Option<i64>>,
+    pub window_width: WidthFn,
 }
 
 impl World {
