@@ -29,7 +29,8 @@ The files hold the character's state. Keep them out of this repository.
  "samples": [[dt, map, x, y, facing, flags, hp, pw, petHp, tgtHp, thrP, thrPet, cast], ...],
  "units": [{"i": 1, "id": 740, "g": null, "lvl": 35, "cls": "normal", "seen": 5, "last": 15,
             "dead": 15, "thr": [[5, 3], [15, 2]], "thrPet": [], "tgt": [[5, "player"], [15, "pet"]]}],
- "near": [[5, 1], [15, 0]], "gaps": [[9, 35]], "gclash": false}
+ "near": [[5, 1], [15, 0]], "gaps": [[9, 35]], "gclash": false,
+ "acts": [[-6, 1, "spell", 133], [12, 61, "macro", null]], "errs": [[13, 50]], "lost": []}
 ```
 
 Every `dt` is tenths of a second from `t0`, a whole number. `null` is unknown, never 0. A reader
@@ -80,6 +81,20 @@ of this format ignores keys it does not know.
   creature with no `g` at once (the reader then tells them apart by their place in the client's
   list, which can change), a unit with no `g` gone from the list and back (the same creature, or
   another of its kind), or the same `g`. Units of such a pull may be mixed up.
+- `acts` (#406, `docs/specs/406.md`; readers of 1 Dec 2026 on): `[dt, slot, type, id]` for each action used from an
+  action bar (a call of `UseAction`), in order. `type` is `"spell"`, `"item"` or `"macro"`; `id` a spell's or an
+  item's id, for a macro its spell. `null` each when not known: a macro whose spell is not readable gives
+  `"macro"` and `null`, never the macro's index. An action used another way (`/cast` in a chat line, a spell
+  button) is not in it. `[]` from a HelloLink before 0.21.0.3: the line cannot tell that from no action used (the
+  install record, `plan/README.md`, says which HelloLink ran).
+- `errs`: `[dt, error]` for each UI error, in order; `error` the client's number. Nothing links an error to an
+  action.
+- `lost`: `[dt, count]` for each place where `count` events of the ring were not said; `acts` and `errs` can
+  miss some up to that `dt`. Not every loss is seen (a new strip session, a reader start): a `gaps` entry marks
+  the other places to distrust.
+- In `acts`, `errs` and `lost`, `dt` is when the reader saw the event, not when it happened: late by up to one
+  dwell (0.1 s by default), more after a wait. The 3 s before `t0` go in too, with a negative `dt` (the opening
+  press comes before the in-combat flag). The events of the frame that ends the pull are its own, at `t1`.
 
 ## Size
 

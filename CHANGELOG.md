@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.21.0.3 and the reader — 2026-12-01 (the actions used and the UI errors of each pull)
+
+**Added: ring kind 8, an action** (#406, `docs/specs/406.md`): each call of `UseAction` (an action bar's
+button) goes in the strip's event ring with its slot, type and id (a macro's spell). An action leaves the ring
+after 3 s, the other events after 10 s, always from the oldest. **Install the reader first**: a reader before
+this one refuses every frame that carries an action.
+
+- The reader says it as a `ring` event `"what": "action"`, and the pull line (`docs/PULLS.md`) gets `acts`,
+  `errs` and `lost`, with the 3 s before `t0`. A frame is taken whole: the events of the frame that ends a pull
+  are that pull's.
+- The probe keeps each UI error number it sees with the client's constant name and a count (`uiErrors` in
+  the saved data at logout), never the error's text.
+
 ## HelloTrade 0.1.0 — 2026-12-01 (a new addon: the trading app's commands in the game)
 
 **Added: HelloTrade** (#414, `docs/specs/414.md`, plan task 1): a separate addon that runs the commands a
