@@ -30,6 +30,25 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - Task 2 of #414 (the trade strip, both sides) on 1 Dec 2026, by the handshake with the companion's app session and
+    in the trading session's game-closed window (21:22 to 21:44, after its 21:18 slot's proof). No one else played.
+    - The reader of main 6c3a109 (#437, #438: the trade block) on the mini. The app session closed its app at 21:16:52.
+      This lane checked that no reader ran (`pgrep` exit 1), built in the main checkout at background priority
+      (`taskpolicy -b nice -n 10`, `RUSTUP_TOOLCHAIN=1.98.1`; the mini's game was closed), and `install-reader` exited 0
+      at 21:18:23. The installed `VERSION` was the whole sha of 6c3a109; the earlier a0103b6 is kept as
+      `reader-previous-11`. The app started again at 21:18:28; `/state` said `waiting` (no game there).
+    - HelloTrade 0.2.0 (#431) on the MacBook Pro at 21:22:08. The trading session closed the game at 21:22:01; this
+      lane checked it closed (`pgrep '^World of Warcra'`, each candidate's executable by `lsof`) in the same call. The
+      folder from `git archive 6c3a109 HelloTrade`, unpacked beside the AddOns and moved in whole; 0.1.0 moved to
+      `Interface/HelloTrade-0.1.0-before-0.2.0` (outside AddOns). SHA-256 equal to main's: `Bindings.xml` e21570cf...,
+      `HelloTrade.lua` 91669528..., `HelloTrade.toc` 9634d7af..., `Strip.lua` b3fa36d0.... No other folder touched.
+    - The reader of main 6c3a109 on the MacBook Pro. The app session closed its app at 21:22:13. This lane ran the
+      procedure of `tools/diagnostics/README.md` ("The suite or an install build on the MacBook Pro") with the install
+      build: `pgrep` exited 1 in step 1 and inside the build call; `install-reader` exited 0; `VERSION` read back at
+      21:22:36 was the whole sha of 6c3a109; the earlier a0103b6 is kept as `reader-previous-6`. The app started again
+      at 21:22:44. The game came back at 21:22:49; the reader's search found the row at 21:23:38.98 and streamed the
+      band `--window Wow stream 0 0 0 1920 18 60` from 21:23:48 (the place file now says 18 lines); `/state` live at
+      21:23:49. Section 9's measurements, with trader mode on from about 21:23:58 to 21:40:04: #414.
   - HelloForever 0.21.2 (#433, diagnostics of the depth request) on the MacBook Pro, on 1 Dec 2026 at 20:01:08, in the
     trading session's game-closed window (checked closed by the executable path at 20:01:07). Both accounts'
     `HelloForever.lua` and the old 0.21.1 folder were backed up first in `~/Library/Application Support/HelloLink/backups/`

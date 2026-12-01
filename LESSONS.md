@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Check the game again after any wait that comes between the game check and a capture
+- Cause: in #438 (round 2 of its review) a new call that lists the game's window, which may wait up to 3 s, was put between the loop's game check and the start of a window stream. A game that ended during the list would still have got a stream: the gate of #348 went stale, as in the search of #349.
+- Fix: #438 (the game checked again after the list; a test with a game that ends during it, red first)
+- Done right: when a change adds any call that can wait (a process, a list, a lock) before a capture, put a game check right after it, as the search does, and test a game that ends during that call.
+- Seen: 1× (2026-12-01)
+
 ### Never wait with `gh pr checks --watch` when a check stays pending by a lead decision
 - Cause: on 1 Dec 2026 two background waits (#426, #427) ran `gh pr checks <n> --watch` and then the merge gate. After a lead decision at round 2, `ai-sdlc/review-on-head` stays pending by design, so `--watch` never ended and the merges waited until the lead stopped the waits by hand. A second wait polled the other checks but read them twice, and a check that went back to pending between the two reads made the gate fail once.
 - Fix: #426 and #427 merged by hand behind the lead-decision gate
@@ -97,8 +103,3 @@ Entry format (newest first):
 - Done right: a check that compares two measures states its margin and the reason in the spec. After a change that moves memory or time, read the push's CI result before the review, not only the local run.
 - Seen: 2× (2026-11-21, 2026-11-23)
 
-### Never run Python, not even a version check
-- Cause: the owner, 20 Nov 2026: "remember we wont go back to python. we are in fully rust". On 20 Nov an agent ran `python3 --version` and made an empty `.py` file; on 21 Nov, in the HelloLink 1.0.0 work, a shell call held `python3 --version >/dev/null` again, a line copied out of habit. Nothing read its output, but the rule is that nothing runs Python.
-- Fix: #233 (this entry)
-- Done right: before a shell call, read it for `python`, `python3`, `pip` and `.py`. A check uses `jq`, `luajit`, `perl`, `sed` or a Rust tool. Never test for Python's presence either. The rule holds for the reviewer too: in #262 codex ran Python in its own sandbox, so every review prompt says "Never run Python".)
-- Seen: 2× (2026-11-20, 2026-11-21)
