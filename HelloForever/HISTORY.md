@@ -565,7 +565,16 @@ characters[key].baselineResetAt            -- now written by /hello baseline res
 **Untested in the game (0.10.0):** the line after a real fight (`plan/05-assistant-link.md`,
 section 7).
 
-## v0.21.1 — each auction-house visit's steps (current)
+## v0.21.2 — what the client saw after a request (current)
+
+- `Snapshot.lua`, section 7 (#424): each visit in `HelloForeverDB.auctionVisits` also keeps the throttle events after
+  its request (`throttle`: counts of `sent`, `queued`, `dropped`, `response`, `ready`), every
+  `AUCTION_HOUSE_SHOW_ERROR` of the visit (`errors`, at most 5, each with its time and number), and the list's count
+  when a request ends unread (`nEnd`); a visit that ends by a reload or logout with the house open has `ended` in place
+  of `closed`. Diagnostics only: when the depth is asked, read and saved is unchanged. Why: on 1 Dec 2026 four slots in a
+  row had a request and no list event, and the record could not say what the client saw.
+
+## v0.21.1 — each auction-house visit's steps
 
 - `Snapshot.lua`, section 7 (#424): `HelloForeverDB.auctionVisits` keeps the last 8 visits to the house:
   the open, the request or why there was none (`gate`, `busy`), the list events, the read's start and the
