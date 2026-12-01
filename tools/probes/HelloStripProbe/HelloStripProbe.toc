@@ -1,8 +1,0 @@
-## Interface: 16001
-## Title: HelloStripProbe
-## Notes: Temporary: draws a test area of the trade strip and measures its paint cost (docs/plans/414-S.md). Never shipped.
-## Author: James To
-## Version: 0.1.0
-## SavedVariables: HelloStripProbeDB
-
-HelloStripProbe.lua

@@ -30,6 +30,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloStripProbe (a temporary measuring addon, #428, task S of #414; `docs/plans/414-S.md`), main 9237b0d. The MacBook
+    Pro: installed on 1 Dec 2026 at 17:52:04 in the trading session's window (the game closed at 17:51:43, checked by the
+    executable path first), `diff -r` equal to main; removed at 19:24:45 in the trading session's next game-closed
+    window (the game checked closed the same way first). The mini: installed at 19:00:22 (game closed since 18:43, checked the same way) and
+    removed at 19:14:18 after the game was quit. Its saved data (`HelloStripProbe.lua`) stays in each account's
+    SavedVariables; it holds the measurements only.
   - #406 (ring kind 8, an action; the pull line's `acts`, `errs` and `lost`) on both Macs on 1 Dec 2026. The order is
     that of `docs/specs/406.md` section 7: the readers first, then HelloLink. Play: the owner was asleep and had asked
     for full autonomy; no one played on either Mac.
