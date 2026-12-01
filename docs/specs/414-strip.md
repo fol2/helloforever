@@ -171,7 +171,8 @@ after the last. A frame's bytes start at square 31 at 9 bits and 73 at 6 bits.
   levels; at 6 bits the nearest palette colour), as `docs/STRIP.md` names today's.
 - Bits: 9 by default (`(red × 8 + green) × 8 + blue`), the fastest setting that read clean on both Macs.
   `/ht strip bits 6` is for a display that reads 9 bits wrongly. 3 bits is not offered.
-- Squares: at most 4,000 a frame; that is 5 lines of 960 on the MacBook Pro and 2 lines of 2,560 on the mini. A frame
+- Squares: the area's squares are a setting (`area squares`, 4,000 by default and at most); every frame draws the whole
+  area, black after its bytes. 4,000 squares are 5 lines of 960 on the MacBook Pro and 2 lines of 2,560 on the mini. A frame
   holds `floor((squares − 31) × 9 / 8)` bytes at 9 bits (4,465 at 4,000 squares) and `floor((squares − 73) × 6 / 8)` at
   6 bits (2,945). **A design target, not measured:** 4,000 squares at 9 bits (section 7 ran 9 bits at 2,000 squares:
   0.53 to 0.70 µs a square, so about 2.1 to 2.8 ms a frame). Task 2's live acceptance measures its paint, the reader's
@@ -188,7 +189,7 @@ every byte but the last.
 | 2 | session | One more at every UI load. A new one: drop the partial scan and the message numbers seen. |
 | 2 | seq | One more, wrapping, at every new frame. |
 | 1 | side | The square's side in pixels (1 to 4). |
-| 1 | lines | The area's lines this frame (1 to 255). |
+| 1 | lines | The area's lines: ceil(`area squares` / `per line`), 1 to 255. The same in every frame, the tail's and short ones too, while both `area squares` and `per line` (the window's width, x and the square's side) hold; a short frame is black after its bytes to the area's end. A change of either gives the new `lines` in the next frame (and a new cut). |
 | 2 | per line | Squares a line. With `side` and `lines` the reader knows the whole area before the next capture. |
 | 1 | flags | 1 trader mode; 2 auction house open; 4 mailbox open; 8 merchant open; 16 the secure mail-money dialog shown; 32 the auction channel wedged (414 section 9); 64 a request in flight; 128 the header-only tail (414 section 4). |
 | 6 | money | Copper. |
