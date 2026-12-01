@@ -1,0 +1,78 @@
+{
+  "name": "empty at 6 bits",
+  "about": "The frame of `empty` at 6 bits (`/ht strip bits 6`): its bytes are the same (no byte names the bits); its squares differ: the depth digit 5, the drawn palette (the 64 codes in order), the data from square 73, 6 bits a square.",
+  "bits": 6,
+  "side": 2,
+  "per line": 960,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 1,
+    "per line": 960,
+    "flags": 3,
+    "flags named": ["trader mode", "auction house open"],
+    "money": 123456,
+    "bag slots": 12,
+    "last seq": 0,
+    "last result": 0,
+    "last result named": "none yet",
+    "request": 0,
+    "request age": 0,
+    "mail seq": 0,
+    "scan id": 0,
+    "cut": 0,
+    "chunks": 0,
+    "messages": 0
+  },
+  "messages": [],
+  "chunk": {
+    "index": 65535,
+    "length": 0,
+    "check": "none"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "01"],
+    ["per line", "03C0"],
+    ["flags", "03"],
+    ["money", "00000001E240"],
+    ["bag slots", "0C"],
+    ["last seq", "0000"],
+    ["last result", "00"],
+    ["request", "00"],
+    ["request age", "00"],
+    ["mail seq", "0000"],
+    ["scan id", "00000000"],
+    ["cut", "00"],
+    ["chunks", "0000"],
+    ["messages", "00"],
+    ["chunk: index", "FFFF"],
+    ["chunk: length", "0000"],
+    ["check", "7D60"]
+  ],
+  "frame": "0112670009020103C00300000001E2400C000000000000000000000000000000FFFF00007D60",
+  "frame length": 38,
+  "squares in the area": 124,
+  "expect": "accepted: the header, every message and the chunk",
+  "square codes": {
+    "finder": [4, 2, 1, 7, 0, 6, 3, 5],
+    "depth": 5,
+    "references": [
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
+      44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63
+    ],
+    "first data square": 73,
+    "data": [
+      0, 17, 9, 39, 0, 0, 36, 2, 0, 16, 15, 0, 0, 48, 0, 0, 0, 0, 7, 34, 16, 0,
+      48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 63,
+      63, 48, 0, 0, 31, 22, 0
+    ],
+    "after the data": "black"
+  }
+}

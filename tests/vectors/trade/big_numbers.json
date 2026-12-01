@@ -1,0 +1,81 @@
+{
+  "name": "money above 2^32; varints of three bytes",
+  "about": "Money 5,000,000,000 copper (above 2^32) in its 6 bytes. A quote with a unit price of 16384 (the smallest three-byte varint, 80 80 01) and a total of 1,234,567 (three bytes, 87 AD 4B); the buy's request (2, buy start) in flight 1.5 s (age 15, flag 64).",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 1,
+    "per line": 960,
+    "flags": 67,
+    "flags named": ["trader mode", "auction house open", "a request in flight"],
+    "money": 5000000000,
+    "bag slots": 12,
+    "last seq": 21,
+    "last result": 15,
+    "last result named": "pending",
+    "request": 2,
+    "request age": 15,
+    "mail seq": 0,
+    "scan id": 0,
+    "cut": 0,
+    "chunks": 0,
+    "messages": 1
+  },
+  "messages": [
+    {
+      "number": 300,
+      "kind": 2,
+      "kind name": "quote",
+      "length": 10,
+      "body": {
+        "seq": 21,
+        "item id": 2589,
+        "quantity": 75,
+        "unit price": 16384,
+        "total": 1234567
+      },
+      "body bytes": "159D144B80800187AD4B"
+    }
+  ],
+  "chunk": {
+    "index": 65535,
+    "length": 0,
+    "check": "none"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "01"],
+    ["per line", "03C0"],
+    ["flags", "43"],
+    ["money", "00012A05F200"],
+    ["bag slots", "0C"],
+    ["last seq", "0015"],
+    ["last result", "0F"],
+    ["request", "02"],
+    ["request age", "0F"],
+    ["mail seq", "0000"],
+    ["scan id", "00000000"],
+    ["cut", "00"],
+    ["chunks", "0000"],
+    ["messages", "01"],
+    ["message 1: number", "012C"],
+    ["message 1: kind", "02"],
+    ["message 1: length", "0A"],
+    ["message 1: body", "159D144B80800187AD4B"],
+    ["chunk: index", "FFFF"],
+    ["chunk: length", "0000"],
+    ["check", "C056"]
+  ],
+  "frame": "0112670009020103C04300012A05F2000C00150F020F00000000000000000001012C020A159D144B80800187AD4BFFFF0000C056",
+  "frame length": 52,
+  "squares in the area": 78,
+  "expect": "accepted: the header, every message and the chunk"
+}

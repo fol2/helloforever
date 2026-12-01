@@ -1,0 +1,80 @@
+{
+  "name": "one result message (a buy's ok)",
+  "about": "A buy of 5 units, seq 7, ended ok for 50 copper: the header's last seq and result, and one `result` message (number 1) with its units and total.",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 1,
+    "per line": 960,
+    "flags": 3,
+    "flags named": ["trader mode", "auction house open"],
+    "money": 123406,
+    "bag slots": 12,
+    "last seq": 7,
+    "last result": 1,
+    "last result named": "ok",
+    "request": 0,
+    "request age": 0,
+    "mail seq": 0,
+    "scan id": 0,
+    "cut": 0,
+    "chunks": 0,
+    "messages": 1
+  },
+  "messages": [
+    {
+      "number": 1,
+      "kind": 1,
+      "kind name": "result",
+      "length": 4,
+      "body": {
+        "seq": 7,
+        "result": 1,
+        "units": 5,
+        "total": 50
+      },
+      "body bytes": "07010532"
+    }
+  ],
+  "chunk": {
+    "index": 65535,
+    "length": 0,
+    "check": "none"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "01"],
+    ["per line", "03C0"],
+    ["flags", "03"],
+    ["money", "00000001E20E"],
+    ["bag slots", "0C"],
+    ["last seq", "0007"],
+    ["last result", "01"],
+    ["request", "00"],
+    ["request age", "00"],
+    ["mail seq", "0000"],
+    ["scan id", "00000000"],
+    ["cut", "00"],
+    ["chunks", "0000"],
+    ["messages", "01"],
+    ["message 1: number", "0001"],
+    ["message 1: kind", "01"],
+    ["message 1: length", "04"],
+    ["message 1: body", "07010532"],
+    ["chunk: index", "FFFF"],
+    ["chunk: length", "0000"],
+    ["check", "990B"]
+  ],
+  "frame": "0112670009020103C00300000001E20E0C0007010000000000000000000000010001010407010532FFFF0000990B",
+  "frame length": 46,
+  "squares in the area": 72,
+  "expect": "accepted: the header, every message and the chunk"
+}

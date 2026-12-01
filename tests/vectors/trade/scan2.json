@@ -1,0 +1,90 @@
+{
+  "name": "a 2-item scan in one chunk",
+  "about": "Scan id 1796065261, cut 1, one chunk (index 0). Item 2589: units 45, lowest price 100, 25 units at it, two further levels 120 x 10 and 150 x 1 (each price as its difference from the level before: 20, 30), vendor price 13, a commodity (1). Item 4306 (its id as 1717, the difference from 2589): 1 unit at 99, no further level, vendor price 0 (not known), commodity flag 2 (not known). The chunk check is over the chunk's index, length and bytes.",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 1,
+    "per line": 960,
+    "flags": 3,
+    "flags named": ["trader mode", "auction house open"],
+    "money": 123456,
+    "bag slots": 12,
+    "last seq": 0,
+    "last result": 0,
+    "last result named": "none yet",
+    "request": 0,
+    "request age": 0,
+    "mail seq": 0,
+    "scan id": 1796065261,
+    "cut": 1,
+    "chunks": 1,
+    "messages": 0
+  },
+  "messages": [],
+  "chunk": {
+    "index": 0,
+    "length": 20,
+    "items": [
+      {
+        "id": 2589,
+        "units": 45,
+        "lowest price": 100,
+        "units at the lowest": 25,
+        "further levels": [
+          [120, 10],
+          [150, 1]
+        ],
+        "vendor price": 13,
+        "commodity flag": 1,
+        "bytes": "9D142D641902140A1E010D01"
+      },
+      {
+        "id": 4306,
+        "units": 1,
+        "lowest price": 99,
+        "units at the lowest": 1,
+        "further levels": [],
+        "vendor price": 0,
+        "commodity flag": 2,
+        "bytes": "B50D016301000002"
+      }
+    ],
+    "bytes": "9D142D641902140A1E010D01B50D016301000002",
+    "check": "E79C"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "01"],
+    ["per line", "03C0"],
+    ["flags", "03"],
+    ["money", "00000001E240"],
+    ["bag slots", "0C"],
+    ["last seq", "0000"],
+    ["last result", "00"],
+    ["request", "00"],
+    ["request age", "00"],
+    ["mail seq", "0000"],
+    ["scan id", "6B0DC7ED"],
+    ["cut", "01"],
+    ["chunks", "0001"],
+    ["messages", "00"],
+    ["chunk: index", "0000"],
+    ["chunk: length", "0014"],
+    ["chunk: bytes", "9D142D641902140A1E010D01B50D016301000002"],
+    ["chunk: check", "E79C"],
+    ["check", "1AF7"]
+  ],
+  "frame": "0112670009020103C00300000001E2400C000000000000006B0DC7ED01000100000000149D142D641902140A1E010D01B50D016301000002E79C1AF7",
+  "frame length": 60,
+  "squares in the area": 85,
+  "expect": "accepted: the header, every message and the chunk"
+}

@@ -1,0 +1,80 @@
+{
+  "name": "the header-only tail after mode off",
+  "about": "After `mode off` (seq 8, ok) with a scan in the carousel: flag 128 (the tail), trader mode off, no chunk (index 65535, length 0, no check) though `chunks` is 1. The `result` message of the mode command is drawn in the tail.",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "header": {
+    "format": 1,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 1,
+    "per line": 960,
+    "flags": 130,
+    "flags named": ["auction house open", "the header-only tail"],
+    "money": 123456,
+    "bag slots": 12,
+    "last seq": 8,
+    "last result": 1,
+    "last result named": "ok",
+    "request": 0,
+    "request age": 0,
+    "mail seq": 0,
+    "scan id": 1796065261,
+    "cut": 1,
+    "chunks": 1,
+    "messages": 1
+  },
+  "messages": [
+    {
+      "number": 2,
+      "kind": 1,
+      "kind name": "result",
+      "length": 4,
+      "body": {
+        "seq": 8,
+        "result": 1,
+        "units": 0,
+        "total": 0
+      },
+      "body bytes": "08010000"
+    }
+  ],
+  "chunk": {
+    "index": 65535,
+    "length": 0,
+    "check": "none"
+  },
+  "fields": [
+    ["format", "01"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "01"],
+    ["per line", "03C0"],
+    ["flags", "82"],
+    ["money", "00000001E240"],
+    ["bag slots", "0C"],
+    ["last seq", "0008"],
+    ["last result", "01"],
+    ["request", "00"],
+    ["request age", "00"],
+    ["mail seq", "0000"],
+    ["scan id", "6B0DC7ED"],
+    ["cut", "01"],
+    ["chunks", "0001"],
+    ["messages", "01"],
+    ["message 1: number", "0002"],
+    ["message 1: kind", "01"],
+    ["message 1: length", "04"],
+    ["message 1: body", "08010000"],
+    ["chunk: index", "FFFF"],
+    ["chunk: length", "0000"],
+    ["check", "4790"]
+  ],
+  "frame": "0112670009020103C08200000001E2400C000801000000006B0DC7ED010001010002010408010000FFFF00004790",
+  "frame length": 46,
+  "squares in the area": 72,
+  "expect": "accepted: the header, every message and the chunk"
+}
