@@ -25,7 +25,7 @@ Entry format (newest first):
 - Scope: HelloTrade's trade area and the reader change it needs. Spec: docs/specs/414-strip.md (PR #417).
 
 ## 2026-12-01: HelloTrade's scan results reach the companion through a new strip line
-- Decision: HelloTrade scans the auction house in the game and sends its results to the companion's app live through a new strip line of its own (its own format and compression, drawn only while trading), not through the saved files and a /reload. Research only so far: it needs a spec agreed with this lane, because the reader must read the new line from its own capture stream.
+- Decision: HelloTrade scans the auction house in the game and sends its results to the companion's app live through a new strip line of its own (its own format and compression, drawn only while trading), not through the saved files and a /reload. The requirements draft is on #417 (docs/specs/414-strip.md); the encoding waits for task S, agreed with this lane, because the reader must read the new line from its own capture stream.
 - Why: Owner, 30 Nov 2026 at about 22:5x, relayed by the trading session: "strip can transfer data pretty intensive should be easy ... we use new strip, the format and compress can be adjust. i am quite confident strip can do that. you can ask helloforever." Recorded for the handover.
 - Scope: HelloTrade and a future reader change. The existing strip's format does not change by this entry.
 
