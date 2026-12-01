@@ -16,7 +16,7 @@
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
-local SELL_TICK, BAGS = 0.2, 4                          -- s; bags 0 (the backpack) to 4
+local SELL_TICK, BAGS = 0.2, 5                          -- s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
@@ -35,7 +35,7 @@ local req           -- HelloTrade's auction request in flight: { kind = "start"|
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
 local listed = {}   -- auction id -> buyout, from the last search's results
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
-local resultAt, msgN = -math.huge, 0
+local resultAt, msgN = -math.huge, 0   -- resultAt: when the header tail last (re)started
 
 local function db()
     if type(HelloTradeDB) ~= "table" then HelloTradeDB = {} end
@@ -80,12 +80,14 @@ function H.refresh()
     return S
 end
 
--- One result for one seq: the header shows it, a message carries it, the window records it.
-local function report(seq, result, m)
+-- One result for one seq: a message carries it, the window records it, the header shows it (not
+-- when `quiet`: the answer to mode on, so the header keeps the result given while mode was off).
+-- Only a finishing command and mode off (re)start the header tail (section 4).
+local function report(seq, result, m, quiet)
     m = m or {}
     m.kind, m.seq, m.result = "result", seq, result
     post(m)
-    S.seq, S.result, resultAt = seq, result, GetTime()
+    if not quiet then S.seq, S.result = seq, result end
     if seq > 0 then db().seen.result[seq] = result end
     log("%d %s", seq, result)
     H.refresh()
@@ -94,7 +96,12 @@ end
 local function finish(result, m)
     local c = cmd
     cmd = nil
-    if c.ticker then c.ticker:Cancel() end
+    m = m or {}
+    if c.ticker then   -- what was taken or sold, and the money it truly brought in
+        c.ticker:Cancel()
+        m.taken, m.sold, m.money = c.taken, c.sold, GetMoney() - c.money0
+    end
+    resultAt = GetTime()
     if c.verb == "mail" then S.mailSeq = 0 end
     report(c.seq, result, m)
 end
@@ -120,6 +127,7 @@ end
 
 -- The answer of the request in flight of this kind: true when the running command waited on it.
 local function answered(kind, matches)
+    if req and GetTime() - req.at >= WAIT then expire() end   -- its 10 s ran out first (a late timer)
     if not (req and req.kind == kind and matches ~= false) then return false end
     local r = req
     req = nil
@@ -134,14 +142,18 @@ local function stop()
         C_AuctionHouse.CancelCommoditiesPurchase()
         cancelQuote = true
     end
-    finish("cancelled", { taken = cmd.taken, sold = cmd.sold, money = cmd.money })
+    finish("cancelled")
     return "cancelled"
 end
 
-local function setMode(on)
+-- Mode on or off, answered (section 4): mode off starts the header tail; the answer to mode on
+-- leaves the header as it was, so the result given while mode was off is read first.
+local function setMode(seq, on)
     if not on then stop() end
     S.mode = on
     db().settings.mode = on
+    if not on then resultAt = GetTime() end
+    report(seq, "ok", nil, on)
 end
 
 local function needAuction()
@@ -158,29 +170,29 @@ end
 -- Mail: one mail a tick from the last down (section 6, `mail`).
 local function mailTick()
     local c, now = cmd, GetTime()
-    if not S.mailbox then return finish("closed", { taken = c.taken, money = c.money }) end
+    if not S.mailbox then return finish("closed") end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
-        if now - c.dialog >= MAIL_MONEY then return finish("failed", { taken = c.taken, money = c.money }) end
+        if now - c.dialog >= MAIL_MONEY then return finish("failed") end
         return
     end
     c.dialog = nil
     if C_Mail.IsCommandPending() then
         c.pending = c.pending or now
-        if now - c.pending >= MAIL_PENDING then return finish("noanswer", { taken = c.taken, money = c.money }) end
+        if now - c.pending >= MAIL_PENDING then return finish("noanswer") end
         return
     end
     c.pending = nil
     c.i = math.min(c.i, (GetInboxNumItems()))
-    if c.i < 1 then return finish("ok", { taken = c.taken, money = c.money }) end
+    if c.i < 1 then return finish("ok") end
     local _, _, _, _, money, cod, _, items, _, _, _, canReply, _, count, link = GetInboxHeaderInfo(c.i)
-    if cod > 0 then return finish("ok", { taken = c.taken, money = c.money, stop = "cod" }) end
+    if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 or (items or 0) > 0 then
         c.last = link and tonumber(link:match("item:(%d+)"))
         AutoLootMailItem(c.i)
-        c.taken, c.money = c.taken + 1, c.money + money
+        c.taken = c.taken + 1   -- gold from a player arrives only once its dialog is accepted
         post({ kind = "mail", seq = c.seq, sender = canReply and "player" or "system", item = c.last,
-            count = count, items = items, money = money })
+            count = count, items = items, listed = money })
     end
     c.i = c.i - 1
 end
@@ -188,18 +200,18 @@ end
 -- Sell: one slot a tick, read again just before (section 6, `sell`).
 local function sellTick()
     local c = cmd
-    if not S.merchant then return finish("closed", { sold = c.sold, money = c.money }) end
+    if not S.merchant then return finish("closed") end
     local s = table.remove(c.q, 1)
-    if not s then return finish("ok", { sold = c.sold, money = c.money }) end
+    if not s then return finish("ok") end
     local info = C_Container.GetContainerItemInfo(s.bag, s.slot)
     if not info or info.itemID ~= s.id or info.hasNoValue then   -- changed, or the vendor pays nothing
         return post({ kind = "sell", seq = c.seq, item = s.id, skipped = info and info.itemID == s.id and "novalue" or "changed" })
     end
     c.last = s.id
     C_Container.UseContainerItem(s.bag, s.slot)
-    local money = (select(11, C_Item.GetItemInfo(s.id)) or 0) * info.stackCount
-    c.sold, c.money = c.sold + 1, c.money + money
-    post({ kind = "sell", seq = c.seq, item = s.id, count = info.stackCount, money = money })
+    c.sold = c.sold + 1   -- until a UI error says the vendor refused it
+    post({ kind = "sell", seq = c.seq, item = s.id, count = info.stackCount,
+        listed = (select(11, C_Item.GetItemInfo(s.id)) or 0) * info.stackCount })
 end
 
 local function uint(s) return s and s:match("^%d+$") and tonumber(s) end
@@ -213,12 +225,11 @@ local function nums(a, n)   -- exactly n unsigned integers, or nothing
     return unpack(out, 1, n)
 end
 
--- Each verb returns its result, or "pending" when it now runs (its result follows).
+-- Each verb returns its result, or "pending" when it now runs (its result follows); mode answers itself.
 local VERBS = {
-    mode = function(_, a)
+    mode = function(seq, a)
         if #a ~= 1 or (a[1] ~= "on" and a[1] ~= "off") then return "bad" end
-        setMode(a[1] == "on")
-        return "ok"
+        setMode(seq, a[1] == "on")
     end,
     cancel = function(_, a)
         if #a > 0 then return "bad" end
@@ -267,7 +278,7 @@ local VERBS = {
         if #a > 0 then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
-        cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money = 0 }
+        cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney() }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
@@ -289,7 +300,7 @@ local VERBS = {
                 if info and want[info.itemID] then q[#q + 1] = { bag = bag, slot = slot, id = info.itemID } end
             end
         end
-        cmd = { seq = seq, verb = "sell", phase = "ticker", q = q, sold = 0, money = 0 }
+        cmd = { seq = seq, verb = "sell", phase = "ticker", q = q, sold = 0, money0 = GetMoney() }
         cmd.ticker = C_Timer.NewTicker(SELL_TICK, sellTick)
         return "pending"
     end,
@@ -298,27 +309,31 @@ local VERBS = {
 -- `/ht <seq> <verb> <args>` (section 6). The slash command is the hardware event.
 local function run(line)
     local seq, verb, rest = line:match("^%s*(%d+)%s+(%a+)(.*)$")
-    seq = tonumber(seq)
-    if not seq or seq < 1 or seq > 65535 then return report(0, "bad") end
-    local w = db().seen
-    if w.result[seq] then return report(seq, w.result[seq]) end   -- a repeat: answered, not run
-    w.list[#w.list + 1], w.result[seq] = seq, "pending"
-    while #w.list > WINDOW do w.result[table.remove(w.list, 1)] = nil end
+    if not seq then   -- typed by a person: `/ht mode on|off` and `/ht cancel` need no seq (answered as 0)
+        verb, rest = line:match("^%s*(%a+)(.*)$")
+        if verb ~= "mode" and verb ~= "cancel" then return report(0, "bad") end
+        seq = 0
+    else
+        seq = tonumber(seq)
+        if seq < 1 or seq > 65535 then return report(0, "bad") end
+        local w = db().seen
+        if w.result[seq] then return report(seq, w.result[seq]) end   -- a repeat: answered, not run
+        w.list[#w.list + 1], w.result[seq] = seq, "pending"
+        while #w.list > WINDOW do w.result[table.remove(w.list, 1)] = nil end
+    end
     local a = {}
     for word in rest:gmatch("%S+") do a[#a + 1] = word end
     local v = VERBS[verb]
     if not v then return report(seq, "bad") end
     if not S.mode and verb ~= "mode" and verb ~= "cancel" then return report(seq, "off") end
-    report(seq, v(seq, a))
+    local result = v(seq, a)
+    if result then report(seq, result) end
 end
 SLASH_HELLOTRADE1 = "/ht"
 SlashCmdList.HELLOTRADE = run
 
 -- The binding (Bindings.xml): mode on or off, with no seq (answered as seq 0). It fires on key down only.
-function HelloTrade_Mode()
-    setMode(not S.mode)
-    report(0, "ok")
-end
+function HelloTrade_Mode() setMode(0, not S.mode) end
 
 local ON = {
     ADDON_LOADED = function(name)
@@ -400,7 +415,7 @@ local ON = {
 
     -- The auction channel (section 9), whoever sent the request.
     AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = function() chan.queued, chan.wait = nil, chan.wait or GetTime() end,
-    AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function() chan.wait = nil end,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function() chan.wait, chan.queued = nil, nil end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = function() chan.queued = chan.queued or GetTime() end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function() log("auction message dropped") end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() log("auction channel ready") end,
@@ -413,10 +428,11 @@ local ON = {
     SECURE_TRANSFER_CANCEL = function() S.mailMoney, S.mailSeq = false, 0 end,
     PLAYER_MONEY = function() if S.mailMoney then S.mailMoney, S.mailSeq = false, 0 end end,
     UI_ERROR_MESSAGE = function(_, message)   -- e.g. a vendor that refuses an item
-        if cmd and cmd.phase == "ticker" then
-            post({ kind = "uierror", seq = cmd.seq, verb = cmd.verb, item = cmd.last, error = message })
-            log("%s: %s (item %s)", cmd.verb, message, tostring(cmd.last))
-        end
+        if not (cmd and cmd.phase == "ticker") then return end
+        local refused = cmd.verb == "sell" and cmd.last ~= nil   -- the last sale did not happen
+        post({ kind = "uierror", seq = cmd.seq, verb = cmd.verb, item = cmd.last, error = message, refused = refused })
+        log("%s: %s (item %s)", cmd.verb, message, tostring(cmd.last))
+        if refused then cmd.sold, cmd.last = cmd.sold - 1, nil end
     end,
 }
 

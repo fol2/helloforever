@@ -142,6 +142,7 @@ end
 
 -- The double's state; each case sets what it needs (reset()).
 local money, free, pending, inbox, bags, calls
+local refuses = {}   -- item id -> true: the vendor will not buy it (a UI error follows, no money)
 local function rec(s) calls[#calls + 1] = s end
 local function key(id, level, suffix)
   return { itemID = id, itemLevel = level or 0, itemSuffix = suffix or 0, battlePetSpeciesID = 0 }
@@ -193,9 +194,10 @@ C_Container = api("C_Container", {
     local i = bags[bag] and bags[bag][slot]
     if i then return i end
   end,
-  UseContainerItem = function(bag, slot)
+  UseContainerItem = function(bag, slot)   -- sells at 7 copper an item
     rec("use " .. bag .. " " .. slot)
-    bags[bag][slot] = nil
+    local i = bags[bag][slot]
+    if not refuses[i.itemID] then money = money + 7 * i.stackCount; bags[bag][slot] = nil end
   end,
 })
 C_Mail = api("C_Mail", { IsCommandPending = function() return pending end })
@@ -208,7 +210,8 @@ GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
 end)
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
-  table.remove(inbox, i)
+  local m = table.remove(inbox, i)
+  if not m.player then money = money + (m.money or 0) end   -- a player's gold waits for its dialog
 end)
 
 -- HelloForever's saved data: HelloTrade never writes it.
@@ -284,7 +287,7 @@ local function count(pat)
   return n
 end
 local function reset()   -- a fresh install: mode on, nothing open
-  money, free, pending, inbox, bags, calls, found = 100000, 12, false, {}, {}, {}, {}
+  money, free, pending, inbox, bags, calls, found, refuses = 100000, 12, false, {}, {}, {}, {}, {}
   HelloTradeDB = nil
   load()
   ht("mode on")
@@ -421,8 +424,10 @@ do
   check("the header stays 1.9 s after the last result", S().tail == true)
   advance(0.2)
   check("then nothing is drawn (2 s after the last result)", S().tail == false)
+  local before = S().seq
   HelloTrade_Mode()
-  check("the binding turns mode on (answered as seq 0)", S().mode == true and S().seq == 0 and S().result == "ok")
+  check("the binding turns mode on (answered as seq 0, in the messages only)",
+    S().mode == true and res(0) == "ok" and S().seq == before)
   HelloTrade_Mode()
   check("the binding turns mode off", S().mode == false)
 end
@@ -625,7 +630,7 @@ do
   local c = ht("cancel")
   local m = msg("result", s)
   check("ticker, cancel: cancelled, what was taken is reported", res(s) == "cancelled" and res(c) == "cancelled"
-    and m.taken == 1 and m.money == 300)
+    and m.taken == 1 and m.money == 300 and m.sold == nil)
   advance(2)
   check("ticker, cancel: the ticker stops", count("^loot") == 1)
 end
@@ -695,12 +700,13 @@ do
   check("mail takes the last mail first", calls[1] == "loot 3")
   local m = msg("mail", s)
   check("mail taken is reported: sender kind, item, count, money",
-    m.sender == "player" and m.item == 17 and m.count == 4 and m.money == 300)
+    m.sender == "player" and m.item == 17 and m.count == 4 and m.listed == 300)
   advance(0.8)
   check("one mail every 0.4 s, from the last down", calls[2] == "loot 2" and calls[3] == "loot 1")
   advance(0.4)
   local r = msg("result", s)
-  check("an empty inbox stops it: ok, with what was taken", res(s) == "ok" and r.taken == 3 and r.money == 600)
+  check("an empty inbox stops it: ok, with what was taken", res(s) == "ok" and r.taken == 3)
+  check("its money is what arrived, not the player's gold still waiting for its dialog", r.money == 300)
 end
 do
   local s = mailing(3)
@@ -788,7 +794,7 @@ do
   advance(0.2)
   check("sell uses the first matching slot after 0.2 s", calls[1] == "use 0 1")
   local m = msg("sell", s)
-  check("an item sold is reported: item, count, money", m.item == 7 and m.count == 5 and m.money == 35)
+  check("an item sold is reported: item, count, listed money", m.item == 7 and m.count == 5 and m.listed == 35)
   advance(0.4)
   check("one slot every 0.2 s, only the matching ones", calls[2] == "use 0 3" and calls[3] == "use 1 2")
   advance(0.2)
@@ -859,7 +865,111 @@ do
   check("a response: ok", S().channel == "ok")
 end
 
--- 10. The whole run.
+-- 10. Typed by a person: mode and cancel need no seq (section 4: `/ht mode off`).
+reset()
+do
+  slash("mode off")
+  check("/ht mode off with no seq turns mode off (answered as seq 0)", S().mode == false and res(0) == "ok")
+  slash("mode on")
+  check("/ht mode on with no seq turns mode on", S().mode == true)
+  slash("cancel")
+  check("/ht cancel with no seq is answered as seq 0", res(0) == "none")
+  slash("ping")
+  check("any other verb still needs a seq", S().seq == 0 and S().result == "bad")
+  fire("AUCTION_HOUSE_SHOW")
+  calls = {}
+  slash("buy 1 1 10")
+  check("a buy with no seq is bad and calls nothing", S().result == "bad" and #calls == 0)
+  local s = ht("buy 1 2 10")
+  slash("cancel")
+  check("/ht cancel with no seq cancels the running command", res(s) == "cancelled" and res(0) == "cancelled")
+  check("a seq-less command is not kept in the window", HelloTradeDB.seen.result[0] == nil)
+end
+
+-- 11. The header tail does not come back, and mode on keeps the header (section 4).
+reset()
+do
+  ht("mode off")
+  advance(2.1)
+  check("the tail is over", S().tail == false)
+  local p = ht("ping")
+  check("an off answer while nothing is drawn does not start the tail again", res(p) == "off" and S().tail == false)
+  local c = ht("cancel")
+  check("nor does a none answer", res(c) == "none" and S().tail == false)
+  local on = ht("mode on")
+  check("mode on: the header keeps the last result given while off", S().mode == true and S().seq == c
+    and S().result == "none" and res(on) == "ok")
+end
+
+-- 12. Mail and sell money: what truly arrived (GetMoney() at the end minus at the start).
+do
+  reset()
+  fire("MAIL_SHOW")
+  inbox = { { money = 100 }, { money = 500, player = true } }
+  local s = ht("mail")
+  advance(0.4)
+  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+  advance(1)
+  money = money + 500   -- the app clicks Accept: the gold arrives
+  fire("PLAYER_MONEY")
+  advance(0.8)
+  check("mail: the player's gold counts once its dialog is accepted", res(s) == "ok" and msg("result", s).money == 600)
+  reset()
+  fire("MAIL_SHOW")
+  inbox = { { money = 100 }, { money = 500, player = true } }
+  s = ht("mail")
+  advance(0.4)
+  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+  advance(1)
+  ht("cancel")
+  check("mail cancelled while the dialog shows: the waiting gold is not counted",
+    res(s) == "cancelled" and msg("result", s).money == 0 and msg("result", s).taken == 1)
+end
+do
+  local s = selling("7")
+  refuses[7] = true
+  advance(0.2)
+  fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
+  local e = msg("uierror", s)
+  check("sell: a refusal names the refused item", e.refused == true and e.item == 7)
+  fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
+  check("a second error with no new sale refuses nothing more", msg("uierror", s).refused == false)
+  advance(0.2)
+  fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
+  advance(0.2)
+  advance(0.2)
+  local r = msg("result", s)
+  check("refused sales are taken out of the count; the money is what arrived",
+    res(s) == "ok" and r.sold == 1 and r.money == 0 and #calls == 3)
+end
+do
+  reset()
+  fire("MERCHANT_SHOW")
+  bags[5] = { item(7, 3) }
+  local s = ht("sell 7")
+  advance(0.4)
+  check("sell reaches the reagent bag (5)", calls[1] == "use 5 1" and res(s) == "ok" and msg("result", s).money == 21)
+end
+
+-- 13. A response clears both channel timers; a quote past its 10 s is never confirmed.
+reset()
+do
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  advance(20.1)
+  check("a response ends the queue wait too", S().channel == "ok")
+end
+do
+  local s = buying()
+  now = now + 10   -- the 10 s timer has not run yet (a late callback)
+  fire("COMMODITY_PRICE_UPDATED", 10, 20)
+  check("a quote handled after its 10 s: noanswer, cancelled, never confirmed",
+    res(s) == "noanswer" and count("^confirm") == 0 and count("^cancel") == 1)
+  advance(1)
+  check("the late timer then changes nothing", res(s) == "noanswer" and count("^cancel") == 1)
+end
+
+-- 14. The whole run.
 check("no restricted call outside a hardware event, no confirm outside the price event", #violations == 0)
 check("at most one restricted call a command", maxRestricted == 1)
 check("no addon error", #errors == 0)
