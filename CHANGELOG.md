@@ -19,6 +19,12 @@ once the merchant took it (the slot changed and the money rose). `refused`: an i
 refused it, 2 it has no value, 3 the slot changed before the sale). A bid's outcome and each gear listing are
 messages too (still behind live check L1). Not yet seen in the game: plan task L.
 
+## HelloForever 0.21.2 — 2026-12-01 (what the client saw after a depth request)
+
+**Added to `HelloForeverDB.auctionVisits`** (#424, `docs/SCHEMA.md`): the throttle events after the request by kind, the
+house's errors with their numbers, the list's count when a request ends unread, and `ended` for a visit that a reload or
+logout ended. Diagnostics only. Four slots in a row had a request and no list on 1 Dec 2026; the next one says more.
+
 ## HelloForever 0.21.1 — 2026-12-01 (each auction-house visit's steps)
 
 **Added: `HelloForeverDB.auctionVisits`** (#424, `docs/SCHEMA.md`): the last 8 visits to the house, each

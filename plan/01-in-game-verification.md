@@ -195,3 +195,15 @@ companion's `/reload` at the slots, and after a hand visit.
 - [ ] A hand visit within 15 min of a request: its visit has `skip = "gate"` and `closed`.
 - [ ] A slot with a request and no saved scan (if one comes): note which of `listed`, `read`,
       `saved` and `closed` it has, and write the cause on #424.
+
+## 13. What the client saw after a depth request (0.21.2, #424)
+
+With 0.21.2 loaded on the MacBook Pro's companion character. Read `HelloForeverDB.auctionVisits` after the slots'
+`/reload`.
+
+- [ ] A slot with a saved scan: its visit has `throttle` counts (at least one `sent` and one `response` are expected
+      after the request) and no `nEnd` (the list was read).
+- [ ] A slot with a request and no list (if one comes): note its `throttle` counts, its `errors` (numbers and times
+      against `asked`) and its `nEnd`, and write them on #424.
+- [ ] A visit ended by the slot's `/reload` with the house open has `ended` and no `closed`; one closed first has
+      `closed`.
