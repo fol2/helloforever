@@ -244,7 +244,7 @@ message has shown in 3 frames; then the area is hidden: nothing is drawn, so no 
 last `seq` and result. A result given while the area is hidden (no presence marker: `off`, `none`) is kept as a message, at most the 16
 newest; when mode is on again they are drawn first, each in 3 frames, before the `mode` command's own `ok`. So the
 header alone never has to carry a hidden answer. A buy that ends in the tail has its `result` message (units and
-total) drawn in the tail, so the app gets it before the area goes black.
+total) drawn in the tail, so the app gets it before the area is hidden.
 
 **The scan's chunks.** The scan's bytes are items sorted by id, each one: id, units, lowest price, units at the lowest,
 the count of further levels (0 to 4), each further level (price above the one before, units), the vendor price (0 when
