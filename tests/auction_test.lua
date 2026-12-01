@@ -108,6 +108,12 @@ fire("REPLICATE_ITEM_LIST_UPDATE")
 advance(1)
 check("a second update in the same visit is not read again", HelloForeverDB.auction == a)
 fire("AUCTION_HOUSE_CLOSED")
+local v = HelloForeverDB.auctionVisits
+local v1 = v and v[1]
+check("visit 1 is recorded: open, request, two list events, the first list's count",
+  v1 and #v == 1 and v1.opened == 1795900000 and v1.asked == asked and v1.lists == 2 and v1.n == 11)
+check("visit 1: the read, the save and the close", v1 and v1.read >= asked and v1.saved == a.at
+  and v1.closed >= v1.saved and v1.skip == nil)
 
 -- 2. A second visit within 15 min: no request.
 advance(600)
@@ -115,6 +121,9 @@ fire("AUCTION_HOUSE_SHOW")
 advance(60)
 check("no request within 15 min of the last", asks == 1)
 fire("AUCTION_HOUSE_CLOSED")
+local v2 = HelloForeverDB.auctionVisits[2]
+check("visit 2: no request, by the gate", v2 and v2.skip == "gate" and v2.asked == nil and v2.lists == nil
+  and v2.closed)
 
 -- 3. After 15 min: a request; the house closes while the list is read, so the old scan stays.
 advance(400)
@@ -127,6 +136,9 @@ fire("REPLICATE_ITEM_LIST_UPDATE")
 fire("AUCTION_HOUSE_CLOSED")
 advance(1)
 check("a scan cut short keeps the previous complete one", HelloForeverDB.auction == a)
+local v3 = HelloForeverDB.auctionVisits[3]
+check("visit 3: asked, a list of 4500, the read started, no save, the close", v3 and v3.asked and v3.lists == 1
+  and v3.n == 4500 and v3.read and v3.saved == nil and v3.closed)
 
 -- 4. A browse that never goes quiet: no request after 150 s.
 advance(1000)
@@ -136,6 +148,7 @@ check("no request while the browse never stops (150 s at most)", asks == 2)
 advance(30)
 check("still none after the last browse result, past 150 s", asks == 2)
 fire("AUCTION_HOUSE_CLOSED")
+check("visit 4: no request, the browse never went quiet", HelloForeverDB.auctionVisits[4].skip == "busy")
 
 -- 5. A large list is read over several frames and saved whole.
 advance(1000)
@@ -161,6 +174,15 @@ advance(1)
 local e = HelloForeverDB.auction
 check("an empty list is a complete scan with no items", asks == 4 and e ~= b and e.done == true
   and e.listings == 0 and next(e.items) == nil)
+
+-- 7. Only the last 8 visits are kept, oldest out first.
+for _ = 1, 3 do
+  advance(100)
+  fire("AUCTION_HOUSE_SHOW")
+  fire("AUCTION_HOUSE_CLOSED")
+end
+local vs = HelloForeverDB.auctionVisits
+check("the last 8 visits, oldest out first", #vs == 8 and vs[1] ~= v1 and vs[1].skip == "gate")
 
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
