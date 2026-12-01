@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never wait with `gh pr checks --watch` when a check stays pending by a lead decision
+- Cause: on 1 Dec 2026 two background waits (#426, #427) ran `gh pr checks <n> --watch` and then the merge gate. After a lead decision at round 2, `ai-sdlc/review-on-head` stays pending by design, so `--watch` never ended and the merges waited until the lead stopped the waits by hand. A second wait polled the other checks but read them twice, and a check that went back to pending between the two reads made the gate fail once.
+- Fix: #426 and #427 merged by hand behind the lead-decision gate
+- Done right: when a check stays pending by decision, poll the other checks in one read (`gh pr checks <n> --json name,bucket`, leaving that check out) until none is pending, then run the gate of the merge lesson below on a fresh read, and merge.
+- Seen: 2× (2026-12-01)
+
 ### Check whether the game runs only with the executable's path; never `pgrep Wow`
 - Cause: on 1 Dec 2026 at 02:19 the new account's first session checked the mini's game with `pgrep -l Wow`, which never matches (the process name is "World of Warcraft", cut to 16 characters), and wrote "no game process" into #419. The game was in fact closed then (the companion's report), so the claim held by luck; the same check was used on 23 Nov 2026 before an install. The local memory had the rule; the check was typed from habit.
 - Fix: #419 (the claim now cites the companion's report; the game's start time taken from the right process)
@@ -96,15 +102,3 @@ Entry format (newest first):
 - Fix: #233 (this entry)
 - Done right: before a shell call, read it for `python`, `python3`, `pip` and `.py`. A check uses `jq`, `luajit`, `perl`, `sed` or a Rust tool. Never test for Python's presence either. The rule holds for the reviewer too: in #262 codex ran Python in its own sandbox, so every review prompt says "Never run Python".)
 - Seen: 2× (2026-11-20, 2026-11-21)
-
-### Read the staged list before a commit that changes an ignore file
-- Cause: in #210 a change removed two lines of `reader/.gitignore`. Those lines ignored rust-anything's recorded cases (11 MB). The next `git add -A` staged 1,853 files, 1,813 of them generated cases. The commit was seen and undone before the push.
-- Fix: #210 (the generated folder deleted, the commit made again)
-- Done right: when a change removes an ignore line, delete only what is confirmed disposable output, or stage the intended paths by name. Read `git diff --cached --stat` before the commit. Stop when the count does not fit the change.
-- Seen: 1× (2026-11-20)
-
-### Stop at two review rounds; then judge what is left yourself
-- Cause: #206 had two full rounds and seven check reviews, each REQUEST CHANGES, while REVIEW.md allows two. Every finding was fixed as asked. The later ones were races that need two installs and a reader in the same few milliseconds (a link to the program, a folder named like a kept install, another case of that name), and each fix gave the reviewer a new corner. The owner, 20 Nov 2026: "do not overgate ... please do not blindless accept their review result ... the fix itself is not needed".
-- Fix: #206 (lead decision in the PR body), #207 (the accepted races, as notes)
-- Done right: after round two, read each finding against a real path on this machine. Fix a P0, or a P1 that can happen in use. For a rare race, make it visible (a warning, an error, no silent drop), write it under "ACCEPTED limits" with a note issue, and merge. Code that only answers a reviewer's corner makes the app heavier.
-- Seen: 1× (2026-11-20)

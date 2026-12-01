@@ -36,6 +36,12 @@ files["HelloTrade/*.lua"] = {
     },
 }
 
+-- Temporary: the trade strip's measuring addon (docs/plans/414-S.md), deleted after the measurements.
+files["tools/probes/HelloStripProbe/*.lua"] = {
+    globals = { "HelloStripProbeDB", "SlashCmdList", "SLASH_HELLOSTRIPPROBE1" },
+    read_globals = { "CreateFrame", "UIParent", "time", "debugprofilestop" },
+}
+
 files["tests/*.lua"] = {
     ignore = { "111", "112", "113", "121", "122", "131", "211", "212", "213", "311", "411", "421", "431", "432", "542", "611", "612", "631" },
 }

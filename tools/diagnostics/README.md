@@ -80,7 +80,7 @@ Only while no reader runs there (during a reader install the companion has close
           ln -s /tmp/hf-target reader/target && sh tests/run_all.sh; s=$?; cd /; rm -rf /tmp/hf-ci /tmp/hf-ci.bundle; exit $s'
 
    For an install build, replace `sh tests/run_all.sh` with `cd reader && cargo build --release --locked -q && target/release/hellolink install-reader`. Then read the installed `VERSION` back (`ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"'`): it must be the whole sha of the commit you built. Only then send the companion "reader installed" with it.
-4. It has passed only on exit status 0 (the suite ends `== 18 steps, 0 failed`). Delete the local bundle.
+4. It has passed only on exit status 0 (the suite ends `== N steps, 0 failed`, N its number of steps). Delete the local bundle.
 
 
 ## How the 29 Nov 2026 causes were found (the method to repeat)
