@@ -62,7 +62,8 @@ Messages go before the carousel in each frame: a command's answer never waits be
   out, so any reader polls with the last number it saw and no read consumes anything; scan
   progress) and the scan once all its chunks are in (`/trade/scan`, or a file the app reads).
 - Off trader mode the reader only checks a fixed presence marker (a few squares at the area's known first position, in
-  the capture it already makes) each capture; it decodes the area only while the marker says trader mode.
+  the capture it already makes) each capture; it decodes the area while the marker is drawn: in trader mode, and in
+  the header-only tail after mode off (414 section 4), so a result given in that tail reaches `/state`.
 - No new process and no second stream. Its CPU at the larger area is measured (today ~1.7 % at 49 captures a second
   on the mini).
 
