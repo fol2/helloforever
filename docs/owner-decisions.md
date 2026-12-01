@@ -20,7 +20,7 @@ Entry format (newest first):
 ## Decisions
 
 ## 2026-12-01: HelloTrade's data goes in a dedicated trade area; today's HelloLink strip is not touched
-- Decision: The trade data (the scan and the small live messages) go in a dedicated area of its own, as many lines as needed, drawn only in trader mode (it may cover the UI), read by the same reader from the same capture stream. Today's HelloLink strip is not changed for it. This states how the entries above fit together: 'never touches the strip' means today's HelloLink strip, and the new strip line is this dedicated area.
+- Decision: The trade data (the scan and the small live messages) go in a dedicated area of its own, as many lines as needed, drawn only in trader mode (it may cover the UI), read by the same reader from the same capture stream. Today's HelloLink strip is not changed for it. This states how the entries of 30 Nov below fit together: 'never touches the strip' means today's HelloLink strip, and the new strip line is this dedicated area.
 - Why: Owner, 30 Nov 2026, relayed by the trading session on 1 Dec 2026 as the owner's direction for the strip: "a DEDICATED area, as many lines as needed, drawn only in trader mode (covering the UI is fine), read by the same reader from the same capture; today's strip is not touched" (the session's words for the owner's direction). Recorded for the handover.
 - Scope: HelloTrade's trade area and the reader change it needs. Spec: docs/specs/414-strip.md (PR #417).
 
