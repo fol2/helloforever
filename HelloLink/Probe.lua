@@ -707,6 +707,24 @@ for _, name in ipairs(COUNTED) do
     local ok, registered = pcall(f.RegisterEvent, f, name)   -- the client says false for one it lacks
     seen[name] = ok and registered ~= false and { n = 0, units = {} } or "refused"
 end
+-- (#406, docs/specs/406.md section 4) the UI error numbers seen: for each, a count and the client's
+-- constant name (GetGameMessageInfo's first value), at most 64 numbers. Its own handler reads the first
+-- argument only: the event's text can hold names from the game, so it is never read, counted or kept.
+local UI_ERRORS_KEPT = 64
+local uiErrors, uiErrorsN = {}, 0
+pcall(f.RegisterEvent, f, "UI_ERROR_MESSAGE")
+local function uiError(n)
+    if secret(n) or type(n) ~= "number" then return end
+    local e = uiErrors[n]
+    if not e then
+        if uiErrorsN >= UI_ERRORS_KEPT then return end
+        local ok, name = pcall(call, "GetGameMessageInfo", n)
+        if not ok or secret(name) or type(name) ~= "string" or name == "absent" then name = nil end
+        e = { number = n, count = 0, name = name }
+        uiErrors[n], uiErrorsN = e, uiErrorsN + 1
+    end
+    e.count = e.count + 1
+end
 -- (2.2.1) the counts of a whole play, written as the game closes or the UI reloads: the saved data is
 -- written then, and a run at the login counts only its first seconds
 pcall(f.RegisterEvent, f, "PLAYER_LOGOUT")
@@ -740,6 +758,14 @@ f:SetScript("OnEvent", function(_, event, ...)
             list[#list + 1] = s
         end
         db.eventsSessions = list
+        local errors = {}
+        for _, e in pairs(uiErrors) do errors[#errors + 1] = { number = e.number, name = e.name, count = e.count } end
+        table.sort(errors, function(a, b) return a.number < b.number end)
+        db.uiErrors = errors
+        return
+    end
+    if event == "UI_ERROR_MESSAGE" then
+        uiError((...))   -- the number only, never the text
         return
     end
     local s = seen[event]

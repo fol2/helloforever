@@ -772,7 +772,7 @@ do
     S2.SLOW_FPS, S2.slow, S2.rateAt = 20, false, 0
     -- The head before a chunk at most: the frame head, the fast section, a directory of S2.IDS
     -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
-    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 5 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0)
+    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406)
 
     -- The fast section's 67 bytes at bytes[at + 1]: the mask, then every group at full size, an
     -- unknown one as 0, so that every group is always at the same place. The place after it.
@@ -958,17 +958,18 @@ do
     -- The event ring (section 6, section 3): the last 8 events of the last 10 s, and a counter
     -- of every event. Kinds and the bytes after the kind byte: 1 loot (item 3, quantity 1),
     -- 2 UI error (number 2), 3 money gained (copper 4), 4 money lost (copper 4), 5 XP gained (3),
-    -- 6 a new level (1), 7 death (none). Taken from the client's events and from what the addon
-    -- reads anyway: no client call. An event of the client is stamped with the time of the next
-    -- frame (S2.ringNow), so that it costs no GetTime (rule 4).
-    S2.KINDS = { { 3, 1 }, { 2 }, { 4 }, { 4 }, { 3 }, { 1 }, {} }
-    S2.RING_KEEP, S2.RING_MAX = 10, 8
+    -- 6 a new level (1), 7 death (none), 8 an action used (slot 1, type 1, id 3; docs/specs/406.md).
+    -- Taken from the client's events and from what the addon reads anyway. An event of the client is
+    -- stamped with the time of the next frame (S2.ringNow), so that it costs no GetTime (rule 4).
+    S2.KINDS = { { 3, 1 }, { 2 }, { 4 }, { 4 }, { 3 }, { 1 }, {}, { 1, 1, 3 } }
+    -- An action leaves the ring's head after 3 s, the others after 10 s (docs/specs/406.md, section 3).
+    S2.RING_KEEP, S2.RING_KEEP_ACTION, S2.RING_MAX = 10, 3, 8
     S2.ring, S2.ringCount, S2.ringWas = {}, 0, {}
-    function S2.happen(now, kind, a, b)
+    function S2.happen(now, kind, a, b, c)
         local r = S2.ring
         S2.ringCount = (S2.ringCount + 1) % 256
         if #r == S2.RING_MAX then table.remove(r, 1) end
-        r[#r + 1] = { now, kind, a, b }
+        r[#r + 1] = { now, kind, a, b, c }
     end
     -- What changed since the state before: XP and money. A group that is unknown now keeps the
     -- value before it, so a group that comes back says only the change. A level and a death come
@@ -999,7 +1000,10 @@ do
     function S2.ringNow(now)
         local r = S2.ring
         for i = 1, #r do r[i][1] = r[i][1] or now end
-        while r[1] and r[1][1] < now - S2.RING_KEEP do table.remove(r, 1) end
+        -- only the head leaves, so the kept events stay the last ones (the reader counts on it)
+        while r[1] and r[1][1] < now - (r[1][2] == 8 and S2.RING_KEEP_ACTION or S2.RING_KEEP) do
+            table.remove(r, 1)
+        end
         return r
     end
 end
@@ -1111,6 +1115,38 @@ end
 -- A whole number of a size JSON and the reader can take: not NaN, not infinite.
 local function finite(v)
     return type(v) == "number" and v == v and v > -2147483648 and v < 2147483648
+end
+
+-- Ring kind 8 (docs/specs/406.md, section 3): each call of UseAction (an action bar's button) as the
+-- slot, the type (1 spell, 2 item, 3 macro, 0 not known) and the id (a macro's spell; 0 not known,
+-- never the macro's index). Read after the call; the hook calls only GetActionInfo and, for a
+-- macro, GetMacroSpell, and puts no table: the values go in the ring's own entry.
+local ACTION_TYPES = { spell = 1, item = 2, macro = 3 }
+local actionValues, actionMacro = {}, {}
+local function actionWhole(v, top)
+    return finite(v) and v == floor(v) and v >= 1 and v <= top and v or 0
+end
+local function actionUsed(slot)
+    slot = actionWhole(plain(slot), 255)
+    local kind, id = 0, 0
+    if slot > 0 then
+        local ok, info = readInto(actionValues, "GetActionInfo", slot)
+        kind = ok and ACTION_TYPES[plain(info[1])] or 0
+        if kind > 0 then
+            id = num(plain(info[2]))
+            if kind == 3 and id and plain(info[3]) ~= "spell" then
+                local okMacro, macro = readInto(actionMacro, "GetMacroSpell", id)
+                id = okMacro and num(plain(macro[1])) or nil
+            end
+            id = actionWhole(id, 16777215)
+        end
+    end
+    ns.Strip2.happen(nil, 8, slot, kind, id)
+end
+-- Registered and run under pcall: a client with no UseAction, or a refused hook, leaves kind 8 out
+-- and HelloLink runs on; an error in the hook never reaches its caller.
+if type(_G.hooksecurefunc) == "function" and type(rawget(_G, "UseAction")) == "function" then
+    pcall(_G.hooksecurefunc, "UseAction", function(slot) pcall(actionUsed, slot) end)
 end
 
 ----------------------------------------------------------------------
