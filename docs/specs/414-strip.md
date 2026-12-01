@@ -132,8 +132,9 @@ today's band):
 | mini | 8 lines, area on | 0.6 to 2.2 % | 2.3 to 2.6 % |
 | mini | 6 lines (today) | 1.0 to 1.8 % | 2.1 to 2.4 % |
 
-`probe_read` decoded a capture of 2,000 squares in 0.02 to 0.09 ms (release build), so the trade area's decode adds
-under 0.5 % of one core at about 49 captures a second.
+`probe_read` decoded a capture of 2,000 squares in 0.02 to 0.09 ms (median, release build). From those medians the trade
+area's decode would add under 0.5 % of one core at about 49 captures a second: an estimate, not a measure at the final
+geometry (4,000 squares, bands of 18 and 10 lines), which task 2 measures.
 
 **4. The scan** (HelloForever's scan of 7,288 items, the client's vendor price and commodity flag added; LibDeflate 1.0.2
 in the client): 114,975 bytes raw (15.8 an item), 79,339 bytes at deflate level 5 (69 %) in 188 ms, in one frame. The
@@ -147,14 +148,16 @@ references (the 9-bit ramp, or the 6-bit drawn palette), the same check; a reade
 **The place.** HelloTrade draws the area at x 0, y = the strip's row y + 8 pixels (8 on the MacBook Pro; on the mini 8,
 two lines lower than the measured 6), in squares of the strip's own side (`/hlink strip size`: 2 pixels on the MacBook
 Pro, 1 on the mini; both read clean). Square `k` (from 0) of a frame is at x + (k mod `per line`) × side, y +
-floor(k / `per line`) × side, where `per line` = floor((window width − x) / side): every line starts at x. `/ht strip at
-<x> <y>` moves it; the reader then finds it by the presence marker in its band (below).
+floor(k / `per line`) × side, where `per line` = floor((window width − x) / side): every line starts at x. The place is
+fixed (no command moves it): the reader's first capture then always holds the finder, the depth square, the references
+and the header up to `lines` (38 squares at 9 bits, 83 at 6 bits), all on the first line of any window over 166 pixels
+wide. When the strip's row moves (`/hlink strip at`), the area moves with it.
 
 **The reader's band.** The reader's capture always holds the area's first line (to y + side), so it sees the presence
 marker in every capture: on the MacBook Pro 0, 0, 1920 x 10 (today 4 lines), on the mini 0, 0, 2560 x 9 (today 6).
 While the marker is drawn, it grows its band to the area's last line, from the header's `lines`: at most y + 5 lines of
-2 pixels = 18 on the MacBook Pro, y + 2 lines of 1 pixel = 10 on the mini. Section 7, point 3 measured bands of that
-size.
+2 pixels = 18 on the MacBook Pro, y + 2 lines of 1 pixel = 10 on the mini. Section 7, point 3 measured bands of 14 and
+8 lines; the bands of 18 and 10 are measured in task 2.
 
 **The squares of a frame.** The finder (8 squares, the strip's digits `4 2 1 7 0 6 3 5`); the depth square (one 3-bit
 digit: 7 for 9 bits, 5 for 6 bits; refuse another); the references (at 9 bits the ramp, 22 squares: code 0, then levels
@@ -199,7 +202,7 @@ every byte but the last.
 | 1 | cut | One more each time the scan is cut into chunks again (a new scan id starts at 1). |
 | 2 | chunks | The scan's chunk count in this cut, at least 1 with a scan, 0 with none. |
 | 1 | messages | The count of messages that follow, then each: number (2), kind (1), length (1), body (length). |
-| 2 + 2 | chunk | Its index (0 to `chunks` − 1) and its length (0 and index 0: no chunk in this frame), then its bytes, then the chunk's own check (2, `docs/STRIP.md` section 3, over its index, length and bytes). |
+| 2 + 2 | chunk | Its index (0 to `chunks` − 1) and its length, then its bytes, then the chunk's own check (2, `docs/STRIP.md` section 3, over its index, length and bytes). Index 65535 with length 0 and no check: no chunk in this frame. |
 | 2 | check | The strip's check over every byte of the frame before it. A frame with a wrong check is dropped whole. |
 
 The fixed header is the first 32 bytes (31, then the message count). The chunk has its own check (section 6) as well as
@@ -214,25 +217,30 @@ varints, in this order:
 | 2 | quote | seq, item id, quantity, unit price, total |
 | 3 | listing | seq, item id, auction id, quantity, buyout (copper); one a listing (gear search) |
 | 4 | bid | seq, auction id, result |
-| 5 | mail taken | seq, sender kind, item id (0: money only), count, money |
+| 5 | mail taken | seq, sender kind, item id (0: the mail's money), count, money |
 | 6 | sold | seq, item id, count, money |
+| 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale) |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
 
-- `mail taken`: sender kind 1 the auction house (the mail's sender is the auction house, an invoice or a sale), 2 a
-  player (the mail can be answered), 3 another; money and count are what the client took: the money by `GetMoney()`
-  before and after the take, the items by the bag change. A mail whose take fails gives no message (the command's
-  result says why).
+- `mail taken`: one message for each item the client took from a mail (item id, count by the bag change, money 0), and
+  one for the mail's money (item id 0, count 0, the money by `GetMoney()` before and after), each with the mail's sender
+  kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
+  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money at the rise in
+  `GetMoney()` (for a player's gold, after the secure dialog is accepted, which can come seconds later). A take that
+  fails gives no message (the command's result says why).
 - `sold`: posted only when the merchant took the item (the bag slot changed and the money rose); money by `GetMoney()`
-  before and after. An item the vendor refused gives no `sold` message; the command's result is `failed`.
+  before and after. An item not sold gives a `refused` message with its id and why (the producer's UI error and its
+  skipped slots), so the app tells a refused item from a skipped one.
 
 **Mode off and the tail** (414 section 4). In trader mode every frame is drawn whole. After mode off the area draws the
 header and the messages, with no chunk and flag 128, until no command runs, the last result has shown for 2 s, and every
-message has shown in 3 frames; then the area is black. A result given while the area is black (`off`, `none`) is kept in
-the header's last `seq` and result, which are the first thing the app reads when mode is on again; those answers have no
-message body. A buy that ends in the tail has its `result` message (units and total) drawn in the tail, so the app gets
-it before the area goes black.
+message has shown in 3 frames; then the area is black. Every result is a `result` message as well as the header's
+last `seq` and result. A result given while the area is black (`off`, `none`) is kept as a message, at most the 16
+newest; when mode is on again they are drawn first, each in 3 frames, before the `mode` command's own `ok`. So the
+header alone never has to carry a hidden answer. A buy that ends in the tail has its `result` message (units and
+total) drawn in the tail, so the app gets it before the area goes black.
 
 **The scan's chunks.** The scan's bytes are items sorted by id, each one: id, units, lowest price, units at the lowest,
 the count of further levels (0 to 4), each further level (price above the one before, units), the vendor price (0 when
@@ -241,11 +249,12 @@ not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id a
 - A cut is made once for a scan id and kept while it lasts: the chunk size is the frame's room with no message less a
   reserve of 128 bytes for messages (at 9 bits and 4,000 squares: 4,465 − 32 − 4 − 2 − 2 − 128 = 4,297 bytes). A chunk
   holds whole items only and its first id is a difference from 0, so each chunk can be applied alone.
-- A frame whose messages take more than the reserve carries no chunk (index 0, length 0); the carousel goes on at the
-  next frame. Messages never change a chunk's index or bytes.
+- A frame whose messages take more than the reserve, and every frame of the tail, carries no chunk (index 65535,
+  length 0); the carousel goes on at the next frame. Messages never change a chunk's index or bytes.
 - A change of the bits, the squares or the place makes a new cut: `cut` goes up and the reader drops the chunks of the
   cut before. The reader keys chunks by (scan id, cut).
-- A scan with no items is one chunk of length 0 (`chunks` 1); no scan is scan id 0 and `chunks` 0.
+- A scan with no items is one chunk, index 0, of length 0 with its check (`chunks` 1); no scan is scan id 0 and `chunks`
+  0. Only index 65535 means "no chunk in this frame".
 - The measured scan (114,975 bytes) needs at least 27 chunks of 4,297 bytes; cutting at whole items adds at most one
   item's bytes a chunk. At 10 frames a second a round takes about 2.7 to 3 s; a lost chunk comes round again.
 
