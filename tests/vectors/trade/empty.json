@@ -1,15 +1,16 @@
 {
   "name": "empty: trader mode, house open, no scan, no message",
-  "about": "The smallest frame: no scan (scan id 0, chunks 0), no message, no chunk (index 65535, length 0, no check). With its square codes at 9 bits: finder digits, the depth digit 7, the 22-square ramp (codes), the data from square 31. In every vector `lines` is the area's lines this frame: ceil(`squares in the area` / `per line`), with `squares in the area` = the first data square (31 at 9 bits, 73 at 6) + ceil(`frame length` x 8 / `bits`); `per line` 960 is the MacBook Pro's (1,920 pixels, side 2). Data squares are packed by `docs/STRIP.md`, section 2, the last one filled with 0 bits.",
+  "about": "The smallest frame: no scan (scan id 0, chunks 0), no message, no chunk (index 65535, length 0, no check). With its square codes at 9 bits: finder digits, the depth digit 7, the 22-square ramp (codes), the data from square 31. In every vector `area squares` is the setting (default 4,000, at most 4,000) and `lines` is the area's: ceil(`area squares` / `per line`), 5 at 960 a line, the same in every frame while the setting holds; `squares in the area` is the setting. The frame's bytes take `data squares` = ceil(`frame length` x 8 / `bits`) from the first data square (31 at 9 bits, 73 at 6); the squares after them are black to the area's end. `per line` 960 is the MacBook Pro's (1,920 pixels, side 2). Data squares are packed by `docs/STRIP.md`, section 2, the last one filled with 0 bits.",
   "bits": 9,
   "side": 2,
   "per line": 960,
+  "area squares": 4000,
   "header": {
     "format": 1,
     "session": 4711,
     "seq": 9,
     "side": 2,
-    "lines": 1,
+    "lines": 5,
     "per line": 960,
     "flags": 3,
     "flags named": ["trader mode", "auction house open"],
@@ -37,7 +38,7 @@
     ["session", "1267"],
     ["seq", "0009"],
     ["side", "02"],
-    ["lines", "01"],
+    ["lines", "05"],
     ["per line", "03C0"],
     ["flags", "03"],
     ["money", "00000001E240"],
@@ -53,18 +54,19 @@
     ["messages", "00"],
     ["chunk: index", "FFFF"],
     ["chunk: length", "0000"],
-    ["check", "7D60"]
+    ["check", "81D8"]
   ],
-  "frame": "0112670009020103C00300000001E2400C000000000000000000000000000000FFFF00007D60",
+  "frame": "0112670009020503C00300000001E2400C000000000000000000000000000000FFFF000081D8",
   "frame length": 38,
-  "squares in the area": 65,
+  "squares in the area": 4000,
+  "data squares": 34,
   "expect": "accepted: the header, every message and the chunk",
   "square codes": {
     "finder": [4, 2, 1, 7, 0, 6, 3, 5],
     "depth": 7,
     "references": [0, 64, 128, 192, 256, 320, 384, 448, 8, 16, 24, 32, 40, 48, 56, 1, 2, 3, 4, 5, 6, 7],
     "first data square": 31,
-    "data": [2, 73, 312, 0, 288, 128, 129, 448, 6, 0, 0, 0, 60, 144, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 31, 511, 384, 0, 250, 384],
-    "after the data": "black"
+    "data": [2, 73, 312, 0, 288, 129, 129, 448, 6, 0, 0, 0, 60, 144, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 31, 511, 384, 0, 259, 352],
+    "after the data": "black, squares 65 to 3999 (the area's end)"
   }
 }

@@ -4,12 +4,13 @@
   "bits": 9,
   "side": 2,
   "per line": 960,
+  "area squares": 4000,
   "header": {
     "format": 1,
     "session": 4711,
     "seq": 9,
     "side": 2,
-    "lines": 1,
+    "lines": 5,
     "per line": 960,
     "flags": 3,
     "flags named": ["trader mode", "auction house open"],
@@ -77,7 +78,7 @@
     ["session", "1267"],
     ["seq", "0009"],
     ["side", "02"],
-    ["lines", "01"],
+    ["lines", "05"],
     ["per line", "03C0"],
     ["flags", "03"],
     ["money", "00000001E240"],
@@ -99,10 +100,11 @@
     ["chunk: length", "0014"],
     ["chunk: bytes", "9D142D641902140A1E010D01B50D016301000002"],
     ["chunk: check", "E89C"],
-    ["check", "6990"]
+    ["check", "6D81"]
   ],
-  "frame": "0112670009020103C00300000001E2400C000701000000006B0DC7ED010001010001010407010532000000149D142D641902140A1E010D01B50D016301000002E89C6990",
+  "frame": "0112670009020503C00300000001E2400C000701000000006B0DC7ED010001010001010407010532000000149D142D641902140A1E010D01B50D016301000002E89C6D81",
   "frame length": 68,
-  "squares in the area": 92,
+  "squares in the area": 4000,
+  "data squares": 61,
   "expect": "the header and the message are read; the chunk is dropped (its check is wrong) and comes round again"
 }

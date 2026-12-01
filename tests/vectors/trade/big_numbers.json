@@ -4,12 +4,13 @@
   "bits": 9,
   "side": 2,
   "per line": 960,
+  "area squares": 4000,
   "header": {
     "format": 1,
     "session": 4711,
     "seq": 9,
     "side": 2,
-    "lines": 1,
+    "lines": 5,
     "per line": 960,
     "flags": 67,
     "flags named": ["trader mode", "auction house open", "a request in flight"],
@@ -52,7 +53,7 @@
     ["session", "1267"],
     ["seq", "0009"],
     ["side", "02"],
-    ["lines", "01"],
+    ["lines", "05"],
     ["per line", "03C0"],
     ["flags", "43"],
     ["money", "00012A05F200"],
@@ -72,10 +73,11 @@
     ["message 1: body", "159D144B80800187AD4B"],
     ["chunk: index", "FFFF"],
     ["chunk: length", "0000"],
-    ["check", "C056"]
+    ["check", "C407"]
   ],
-  "frame": "0112670009020103C04300012A05F2000C00150F020F00000000000000000001012C020A159D144B80800187AD4BFFFF0000C056",
+  "frame": "0112670009020503C04300012A05F2000C00150F020F00000000000000000001012C020A159D144B80800187AD4BFFFF0000C407",
   "frame length": 52,
-  "squares in the area": 78,
+  "squares in the area": 4000,
+  "data squares": 47,
   "expect": "accepted: the header, every message and the chunk"
 }

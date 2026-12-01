@@ -4,12 +4,13 @@
   "bits": 9,
   "side": 2,
   "per line": 960,
+  "area squares": 4000,
   "header": {
     "format": 1,
     "session": 4711,
     "seq": 9,
     "side": 2,
-    "lines": 1,
+    "lines": 5,
     "per line": 960,
     "flags": 5,
     "flags named": ["trader mode", "mailbox open"],
@@ -66,7 +67,7 @@
     ["session", "1267"],
     ["seq", "0009"],
     ["side", "02"],
-    ["lines", "01"],
+    ["lines", "05"],
     ["per line", "03C0"],
     ["flags", "05"],
     ["money", "00000001E434"],
@@ -90,10 +91,11 @@
     ["message 2: body", "0C010000F403"],
     ["chunk: index", "FFFF"],
     ["chunk: length", "0000"],
-    ["check", "8A1F"]
+    ["check", "8EE7"]
   ],
-  "frame": "0112670009020103C00500000001E4340B000C0F000000000000000000000002000505060C019D141400000605060C010000F403FFFF00008A1F",
+  "frame": "0112670009020503C00500000001E4340B000C0F000000000000000000000002000505060C019D141400000605060C010000F403FFFF00008EE7",
   "frame length": 58,
-  "squares in the area": 83,
+  "squares in the area": 4000,
+  "data squares": 52,
   "expect": "accepted: the header, every message and the chunk"
 }
