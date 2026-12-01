@@ -80,14 +80,13 @@ function H.refresh()
     return S
 end
 
--- One result for one seq: a message carries it, the window records it, the header shows it (not
--- when `quiet`: the answer to mode on, so the header keeps the result given while mode was off).
+-- One result for one seq: a message carries it, the window records it, the header shows it.
 -- Only a finishing command and mode off (re)start the header tail (section 4).
-local function report(seq, result, m, quiet)
+local function report(seq, result, m)
     m = m or {}
     m.kind, m.seq, m.result = "result", seq, result
     post(m)
-    if not quiet then S.seq, S.result = seq, result end
+    S.seq, S.result = seq, result
     if seq > 0 then db().seen.result[seq] = result end
     log("%d %s", seq, result)
     H.refresh()
@@ -99,6 +98,8 @@ local function finish(result, m)
     m = m or {}
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
+        -- ponytail: the purse change over the command; a purchase the player makes meanwhile counts against
+        -- it (rare: the app sends nothing else while mail or sell runs)
         m.taken, m.sold, m.money = c.taken, c.sold, GetMoney() - c.money0
     end
     resultAt = GetTime()
@@ -146,14 +147,15 @@ local function stop()
     return "cancelled"
 end
 
--- Mode on or off, answered (section 4): mode off starts the header tail; the answer to mode on
--- leaves the header as it was, so the result given while mode was off is read first.
+-- Mode on or off, answered (section 4): mode off starts the header tail. Answers given while nothing
+-- was drawn (`off`, `none`) stay in HelloTrade.messages, which the strip sends before the scan, so
+-- they are read first after mode on; the header shows mode on's own answer (section 6).
 local function setMode(seq, on)
     if not on then stop() end
     S.mode = on
     db().settings.mode = on
     if not on then resultAt = GetTime() end
-    report(seq, "ok", nil, on)
+    report(seq, "ok")
 end
 
 local function needAuction()
@@ -429,7 +431,8 @@ local ON = {
     PLAYER_MONEY = function() if S.mailMoney then S.mailMoney, S.mailSeq = false, 0 end end,
     UI_ERROR_MESSAGE = function(_, message)   -- e.g. a vendor that refuses an item
         if not (cmd and cmd.phase == "ticker") then return end
-        local refused = cmd.verb == "sell" and cmd.last ~= nil   -- the last sale did not happen
+        -- only the vendor's own refusal undoes the last sale (another error, e.g. a repair, does not)
+        local refused = cmd.verb == "sell" and cmd.last ~= nil and message == ERR_VENDOR_DOESNT_BUY
         post({ kind = "uierror", seq = cmd.seq, verb = cmd.verb, item = cmd.last, error = message, refused = refused })
         log("%s: %s (item %s)", cmd.verb, message, tostring(cmd.last))
         if refused then cmd.sold, cmd.last = cmd.sold - 1, nil end

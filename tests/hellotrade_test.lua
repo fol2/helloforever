@@ -150,6 +150,7 @@ end
 local found = {}   -- the search results: { auctionID, buyoutAmount }
 GetTime = checked("GetTime", function() return now end)
 GetMoney = checked("GetMoney", function() return money end)
+ERR_VENDOR_DOESNT_BUY = "The merchant doesn't want that item."   -- the client's global string
 C_Item = api("C_Item", {
   GetItemInfo = function(id)   -- sell price 7 copper an item
     return "Item" .. id, "|Hitem:" .. id .. "|h", 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 134400,
@@ -426,8 +427,8 @@ do
   check("then nothing is drawn (2 s after the last result)", S().tail == false)
   local before = S().seq
   HelloTrade_Mode()
-  check("the binding turns mode on (answered as seq 0, in the messages only)",
-    S().mode == true and res(0) == "ok" and S().seq == before)
+  check("the binding turns mode on (answered as seq 0 in the header)",
+    S().mode == true and res(0) == "ok" and S().seq == 0 and before ~= nil)
   HelloTrade_Mode()
   check("the binding turns mode off", S().mode == false)
 end
@@ -886,7 +887,7 @@ do
   check("a seq-less command is not kept in the window", HelloTradeDB.seen.result[0] == nil)
 end
 
--- 11. The header tail does not come back, and mode on keeps the header (section 4).
+-- 11. The header tail does not come back; after mode on the answers given while off are in the messages (section 4).
 reset()
 do
   ht("mode off")
@@ -897,8 +898,8 @@ do
   local c = ht("cancel")
   check("nor does a none answer", res(c) == "none" and S().tail == false)
   local on = ht("mode on")
-  check("mode on: the header keeps the last result given while off", S().mode == true and S().seq == c
-    and S().result == "none" and res(on) == "ok")
+  check("mode on: its own answer in the header (section 6); the none given while off stays in the messages",
+    S().mode == true and S().seq == on and S().result == "ok" and msg("result", c).result == "none")
 end
 
 -- 12. Mail and sell money: what truly arrived (GetMoney() at the end minus at the start).
@@ -941,6 +942,14 @@ do
   local r = msg("result", s)
   check("refused sales are taken out of the count; the money is what arrived",
     res(s) == "ok" and r.sold == 1 and r.money == 0 and #calls == 3)
+end
+do
+  local s = selling("7")
+  advance(0.2)
+  fire("UI_ERROR_MESSAGE", 51, "You don't have enough money.")
+  check("another error during sell (e.g. a repair) undoes no sale", msg("uierror", s).refused == false)
+  advance(0.6)
+  check("so every stack stays counted as sold", msg("result", s).sold == 3)
 end
 do
   reset()
