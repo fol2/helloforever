@@ -102,8 +102,9 @@ Divergences: only the MacBook Pro runs a trading character). Both on their game 
 | mini | 3, 6, 9 bits, 2,000 squares, 1 pixel | 0.65, 0.61, 1.07 ms | 0.32, 0.31, 0.53 µs | 37 to 38 / 33.8 |
 | mini | 6 bits, 4,000 squares, 1 pixel | 1.40 ms (max 4.69) | 0.35 µs | 37.3 / 35.2 |
 
-Probe 12's 5.3 µs a square was the cost of `math.random`, not of the paint. 4,000 squares cost under 1.7 ms a frame
-on both Macs. The mini's own rate was about 37 with or without the area (it was swapping hard, load about 11).
+Probe 12 measured 5.3 µs a square with `math.random` in its loop; the probe made its bytes before its timer, which most
+likely explains the difference (not isolated). At 6 bits, 4,000 squares cost under 1.7 ms a frame on average on both
+Macs (the mini's worst frame 4.7 ms); 4,000 squares at 9 bits were not run. The mini's own rate was about 37 with or without the area (it was swapping hard, load about 11).
 
 **2. Read errors** (2,000 squares, 10 to 15 s a setting, the frame ids matched against the probe's sent record):
 
@@ -117,8 +118,8 @@ on both Macs. The mini's own rate was about 37 with or without the area (it was 
 | mini | 6 bits, 2 px | 554 | 0 of 1,055,924 | 124 / 139 / 139 / 1 | 13.2 KB |
 
 "Sent" counts the run less a second at each end, so "seen" can be larger. No capture had a wrong square, a bad header
-or a bad check. The four missed frames on the loaded mini were never captured (a frame shown for less than one capture's
-interval). The MacBook Pro's 3-bit runs were not drawn (two lines typed with no reader to check the chat box went
+or a bad check. The four missed frames on the loaded mini were never captured; the capture keeps no times, so why is not known (a
+frame shown for less than one capture's interval is the likely reason under that load). The MacBook Pro's 3-bit runs were not drawn (two lines typed with no reader to check the chat box went
 nowhere); 3 bits carries less in each square than 6 and 9, which read clean, so it was not taken again.
 
 **3. The reader's CPU** (the installed reader alone, 60 s, `ps` every 5 s; a band to the area's last line against
@@ -140,29 +141,40 @@ commodity flag was not known (item key not cached) for 7,061 of 7,288 items.
 
 ## 8. Encoding
 
-Chosen from the numbers above. The trade area is a second row of the strip's own kind: the same finder, the same 9-bit
-ramp, the same check; a reader adds one decoder, not a new method.
+Chosen from the numbers above. The trade area is a second row of the strip's own kind: the same finder, the strip's
+references (the 9-bit ramp, or the 6-bit drawn palette), the same check; a reader adds one decoder, not a new method.
 
-**The area.**
+**The place.** HelloTrade draws the area at x 0, y = the strip's row y + 8 pixels (8 on the MacBook Pro; on the mini 8,
+two lines lower than the measured 6), in squares of the strip's own side (`/hlink strip size`: 2 pixels on the MacBook
+Pro, 1 on the mini; both read clean). Square `k` (from 0) of a frame is at x + (k mod `per line`) × side, y +
+floor(k / `per line`) × side, where `per line` = floor((window width − x) / side): every line starts at x. `/ht strip at
+<x> <y>` moves it; the reader then finds it by the presence marker in its band (below).
 
-- Place: x 0, from the first line under the reader's band of today's strip (the y the measurements used: 8 on the MacBook
-  Pro, 6 on the mini), to the window's right edge, then the next line. `/ht strip at <x> <y>` moves it; the reader
-  takes it from the presence marker (below).
-- Square size: the strip's own (`/hlink strip size`): 2 pixels on the MacBook Pro, 1 on the mini. Both read clean.
-- Squares: at most 4,000 a frame (under 1.7 ms of paint on both Macs). On the MacBook Pro that is 5 lines of 960
-  (10 pixels high, to y 18); on the mini 2 lines of 2,560 (to y 8). The reader's band grows to the area's last line.
-- Bits: 9 a square, code `(red × 8 + green) × 8 + blue`, levels from the floor 0.29 (`docs/STRIP.md`, the levels
-  square). The fastest setting that read clean on both Macs. `/ht strip bits 6` (the 64-colour drawn palette) is the
-  setting for a display that reads 9 bits wrongly; 3 bits is not offered.
+**The reader's band.** The reader's capture always holds the area's first line (to y + side), so it sees the presence
+marker in every capture: on the MacBook Pro 0, 0, 1920 x 10 (today 4 lines), on the mini 0, 0, 2560 x 9 (today 6).
+While the marker is drawn, it grows its band to the area's last line, from the header's `lines`: at most y + 5 lines of
+2 pixels = 18 on the MacBook Pro, y + 2 lines of 1 pixel = 10 on the mini. Section 7, point 3 measured bands of that
+size.
+
+**The squares of a frame.** The finder (8 squares, the strip's digits `4 2 1 7 0 6 3 5`); the depth square (one 3-bit
+digit: 7 for 9 bits, 5 for 6 bits; refuse another); the references (at 9 bits the ramp, 22 squares: code 0, then levels
+1 to 7 of red, of green, of blue, levels from the floor 0.29 as in `docs/STRIP.md`; at 6 bits the drawn palette, the 64
+colours in order); then the frame's bytes, `bits` a square by "Bytes from squares" (`docs/STRIP.md`, section 2); black
+after the last. A frame's bytes start at square 31 at 9 bits and 73 at 6 bits.
+
+- The **presence marker** is the finder, a depth digit of 7 or 5, and, at 9 bits, a ramp that rises in each channel. A
+  capture without it at the area's place is "no trade area", and the reader decodes nothing more. With it, the reader
+  names each square by the references of the same capture (at 9 bits channel by channel, the lower of two equally near
+  levels; at 6 bits the nearest palette colour), as `docs/STRIP.md` names today's.
+- Bits: 9 by default (`(red × 8 + green) × 8 + blue`), the fastest setting that read clean on both Macs.
+  `/ht strip bits 6` is for a display that reads 9 bits wrongly. 3 bits is not offered.
+- Squares: at most 4,000 a frame; that is 5 lines of 960 on the MacBook Pro and 2 lines of 2,560 on the mini. A frame
+  holds `floor((squares − 31) × 9 / 8)` bytes at 9 bits (4,465 at 4,000 squares) and `floor((squares − 73) × 6 / 8)` at
+  6 bits (2,945). **A design target, not measured:** 4,000 squares at 9 bits (section 7 ran 9 bits at 2,000 squares:
+  0.53 to 0.70 µs a square, so about 2.1 to 2.8 ms a frame). Task 2's live acceptance measures its paint, the reader's
+  decode cost a capture and the frame rate with the house open, and lowers the squares if section 9's budget fails.
 - A new frame every 0.1 s (the strip's dwell). Only the squares whose colour changes are written.
-- Compression: none. Deflate saved 31 % at 188 ms in one frame; at 4,000 squares of 9 bits the whole raw scan takes
-  about 3 s (below), well under section 9's 30 s.
-
-**The squares of a frame.** The finder (8 squares, the strip's digits `4 2 1 7 0 6 3 5`), the ramp (22 squares: code 0,
-then levels 1 to 7 of red, of green, of blue), then the frame's bytes at 9 bits a square by "Bytes from squares"
-(`docs/STRIP.md`, section 2), black after the last. The finder and a rising ramp at the area's place are the presence
-marker: off trader mode the area is black, and a reader that sees no finder there spends nothing more. At 4,000 squares
-a frame holds `floor((4,000 − 30) × 9 / 8)` = 4,466 bytes.
+- Compression: none. Deflate saved 31 % at 188 ms in one frame.
 
 **The frame's bytes.** Numbers unsigned, big-endian; a varint is 7 bits a byte, low group first, the top bit set on
 every byte but the last.
@@ -172,42 +184,74 @@ every byte but the last.
 | 1 | format | 1. Refuse another. |
 | 2 | session | One more at every UI load. A new one: drop the partial scan and the message numbers seen. |
 | 2 | seq | One more, wrapping, at every new frame. |
+| 1 | side | The square's side in pixels (1 to 4). |
+| 1 | lines | The area's lines this frame (1 to 255). |
+| 2 | per line | Squares a line. With `side` and `lines` the reader knows the whole area before the next capture. |
 | 1 | flags | 1 trader mode; 2 auction house open; 4 mailbox open; 8 merchant open; 16 the secure mail-money dialog shown; 32 the auction channel wedged (414 section 9); 64 a request in flight; 128 the header-only tail (414 section 4). |
 | 6 | money | Copper. |
 | 1 | bag slots | Free bag slots, at most 255. |
 | 2 | last seq | The last command's `seq` (0: none yet). |
-| 1 | last result | 414 section 7 in its order: 1 `ok`, 2 `over`, 3 `money`, 4 `busy`, 5 `closed`, 6 `unsupported`, 7 `noanswer`, 8 `failed`, 9 `wedged`, 10 `bad`, 11 `off`, 12 `cancelled`, 13 `late`, 14 `none`; 0 none yet. |
-| 1 | in flight | The request in flight: 0 none, 1 search, 2 buy, 3 bid, 4 cancel. |
-| 1 | in flight age | Tenths of a second, at most 255. |
-| 2 | mail seq | The `seq` of the `mail` command when the secure dialog showed (414 section 5.2); 0 none. |
-| 4 | scan id | The carousel's scan: `HelloForeverDB.auction.at`; 0 none. |
-| 2 | chunks | The scan's chunk count; 0 none. |
+| 1 | last result | 414 section 7 in its order: 1 `ok`, 2 `over`, 3 `money`, 4 `busy`, 5 `closed`, 6 `unsupported`, 7 `noanswer`, 8 `failed`, 9 `wedged`, 10 `bad`, 11 `off`, 12 `cancelled`, 13 `late`, 14 `none`; and 15 `pending` (the answer to a repeated `seq` whose command still runs); 0 none yet. |
+| 1 | request | HelloTrade's own auction request in flight: 0 none, 1 search (`SendSearchQuery`), 2 buy start (`StartCommoditiesPurchase`), 3 buy confirm (`ConfirmCommoditiesPurchase`), 4 bid (`PlaceBid`). Flag 64 is set exactly when this is not 0. |
+| 1 | request age | Tenths of a second since that request, at most 255; 0 when none. |
+| 2 | mail seq | The `seq` of the `mail` command that was running when the secure mail-money dialog showed (414 section 5.2); 0 when none was, and 0 again once that command ends. |
+| 4 | scan id | The scan in the carousel: `HelloForeverDB.auction.at`; 0: no scan. |
+| 1 | cut | One more each time the scan is cut into chunks again (a new scan id starts at 1). |
+| 2 | chunks | The scan's chunk count in this cut, at least 1 with a scan, 0 with none. |
 | 1 | messages | The count of messages that follow, then each: number (2), kind (1), length (1), body (length). |
-| 2 + 2 | chunk | Its index and its length (0: no chunk in this frame), then its bytes. |
-| 2 | check | The strip's check (`docs/STRIP.md`, section 3) over every byte before it. A frame with a wrong check is dropped whole. |
+| 2 + 2 | chunk | Its index (0 to `chunks` − 1) and its length (0 and index 0: no chunk in this frame), then its bytes, then the chunk's own check (2, `docs/STRIP.md` section 3, over its index, length and bytes). |
+| 2 | check | The strip's check over every byte of the frame before it. A frame with a wrong check is dropped whole. |
 
-The header is the first 27 bytes. Messages go before the chunk; a message stays in at least 3 frames and keeps its
-number. Message bodies are varints, in this order:
+The fixed header is the first 32 bytes (31, then the message count). The chunk has its own check (section 6) as well as
+the frame's, so a chunk read alone from a stored frame can still be verified.
+
+**Messages.** A message keeps its number and stays in at least 3 frames; messages go before the chunk. Bodies are
+varints, in this order:
 
 | Kind | Message | Body |
 |---|---|---|
-| 1 | result | seq, result (as above), units, total (copper; a buy's `ok`, else 0) |
+| 1 | result | seq, result (as above), units, total (copper; a buy's `ok`, else 0 and 0) |
 | 2 | quote | seq, item id, quantity, unit price, total |
 | 3 | listing | seq, item id, auction id, quantity, buyout (copper); one a listing (gear search) |
 | 4 | bid | seq, auction id, result |
-| 5 | mail taken | seq, sender kind (1 auction house, 2 player, 3 other), item id (0: money only), count, money |
+| 5 | mail taken | seq, sender kind, item id (0: money only), count, money |
 | 6 | sold | seq, item id, count, money |
+
+What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
+are not these):
+
+- `mail taken`: sender kind 1 the auction house (the mail's sender is the auction house, an invoice or a sale), 2 a
+  player (the mail can be answered), 3 another; money and count are what the client took: the money by `GetMoney()`
+  before and after the take, the items by the bag change. A mail whose take fails gives no message (the command's
+  result says why).
+- `sold`: posted only when the merchant took the item (the bag slot changed and the money rose); money by `GetMoney()`
+  before and after. An item the vendor refused gives no `sold` message; the command's result is `failed`.
+
+**Mode off and the tail** (414 section 4). In trader mode every frame is drawn whole. After mode off the area draws the
+header and the messages, with no chunk and flag 128, until no command runs, the last result has shown for 2 s, and every
+message has shown in 3 frames; then the area is black. A result given while the area is black (`off`, `none`) is kept in
+the header's last `seq` and result, which are the first thing the app reads when mode is on again; those answers have no
+message body. A buy that ends in the tail has its `result` message (units and total) drawn in the tail, so the app gets
+it before the area goes black.
 
 **The scan's chunks.** The scan's bytes are items sorted by id, each one: id, units, lowest price, units at the lowest,
 the count of further levels (0 to 4), each further level (price above the one before, units), the vendor price (0 when
-not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id as a difference from the item before. A
-chunk holds whole items only, and its first id is a difference from 0, so each chunk can be applied alone. At 4,000
-squares and no message, a chunk holds about 4,430 bytes: the measured scan (114,975 bytes) is 26 chunks, about 2.6 s a
-round at 10 frames a second; a lost chunk comes round again.
+not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id as a difference from the item before.
 
-**What this leaves to tasks 1 and 2** (`plan/06-hellotrade.md`): the encoder in HelloTrade and the reader's `trade` block,
-with the round-trip test of task 2 written against these tables first. Section 9's acceptance, the presence marker and
-the header-only tail are checked there.
+- A cut is made once for a scan id and kept while it lasts: the chunk size is the frame's room with no message less a
+  reserve of 128 bytes for messages (at 9 bits and 4,000 squares: 4,465 − 32 − 4 − 2 − 2 − 128 = 4,297 bytes). A chunk
+  holds whole items only and its first id is a difference from 0, so each chunk can be applied alone.
+- A frame whose messages take more than the reserve carries no chunk (index 0, length 0); the carousel goes on at the
+  next frame. Messages never change a chunk's index or bytes.
+- A change of the bits, the squares or the place makes a new cut: `cut` goes up and the reader drops the chunks of the
+  cut before. The reader keys chunks by (scan id, cut).
+- A scan with no items is one chunk of length 0 (`chunks` 1); no scan is scan id 0 and `chunks` 0.
+- The measured scan (114,975 bytes) needs at least 27 chunks of 4,297 bytes; cutting at whole items adds at most one
+  item's bytes a chunk. At 10 frames a second a round takes about 2.7 to 3 s; a lost chunk comes round again.
+
+**What this leaves to task 2** (`plan/06-hellotrade.md`: the encoder is the trading session's, the reader's `trade`
+block this lane's): both, with the round-trip test against these tables written first; and section 9's acceptance, the
+presence marker in the band, the 4,000-square 9-bit target and the tail, checked live.
 
 ## 9. Acceptance
 
