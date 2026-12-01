@@ -183,3 +183,15 @@ request (`HelloForeverDB.auctionAsked`). Read the saved data after the companion
       reached its save, and no listing's read failed. Calls made through `pcall` (the request, each
       listing, the realm) hide an error by design, so this does not prove there was none. No error
       counter is added for this.
+
+## 12. Each auction-house visit's steps (0.21.1, #424)
+
+With 0.21.1 loaded on the MacBook Pro's companion character. Read the saved data after the
+companion's `/reload` at the slots, and after a hand visit.
+
+- [ ] A slot with a saved scan: its visit in `HelloForeverDB.auctionVisits` has `opened`, `asked`,
+      `listed`, `read`, `n` and `saved`, with `asked` and `saved` equal to the `asked` and `at` of
+      `HelloForeverDB.auction`, and `n` equal to its `listings`.
+- [ ] A hand visit within 15 min of a request: its visit has `skip = "gate"` and `closed`.
+- [ ] A slot with a request and no saved scan (if one comes): note which of `listed`, `read`,
+      `saved` and `closed` it has, and write the cause on #424.

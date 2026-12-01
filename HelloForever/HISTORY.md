@@ -565,7 +565,15 @@ characters[key].baselineResetAt            -- now written by /hello baseline res
 **Untested in the game (0.10.0):** the line after a real fight (`plan/05-assistant-link.md`,
 section 7).
 
-## v0.21.0 — the auction-house depth (current)
+## v0.21.1 — each auction-house visit's steps (current)
+
+- `Snapshot.lua`, section 7 (#424): `HelloForeverDB.auctionVisits` keeps the last 8 visits to the house:
+  the open, the request or why there was none (`gate`, `busy`), the list events, the read's start and the
+  list's count, the save and the close (`docs/SCHEMA.md`, "Each visit's steps"). When a request is made,
+  read and saved is unchanged. Why: on 1 Dec 2026 two slots had a request but no saved scan, and the
+  saved data could not say whether no list came or the house closed during the read.
+
+## v0.21.0 — the auction-house depth
 
 - `Snapshot.lua`, section 7 (#368): at `AUCTION_HOUSE_SHOW`, one `C_AuctionHouse.ReplicateItems` request
   when the browse results have stopped for 10 s (20 s after the open at the soonest, 150 s at the latest,
