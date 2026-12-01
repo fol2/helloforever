@@ -548,7 +548,8 @@ HelloForeverDB.auctionVisits = {
 - `skip`: why there was no request: `"gate"` (15 min after the last request are not over) or `"busy"`
   (no 10 quiet seconds of browse results within 150 s of the open).
 - `lists`: the `REPLICATE_ITEM_LIST_UPDATE` events in the visit, before the request too.
-- `listed`: the first of those events after the request. A request with no `listed` got no list.
+- `listed`: the first of those events HelloForever saw after the request. No `listed`: it saw no list event after
+  its request.
 - `read`, `n`: when the read began and the list's count then.
 - `saved`: the scan's `at`. `closed`: `AUCTION_HOUSE_CLOSED`. `ended` (0.21.2): the visit ended by a reload or a
   logout with the house open (`PLAYER_LOGOUT`). A visit with neither ended before 0.21.2 could record it.
@@ -557,8 +558,8 @@ HelloForeverDB.auctionVisits = {
   kind that did not come has no key.
 - `errors` (0.21.2): each `AUCTION_HOUSE_SHOW_ERROR` of the visit, before the request too, at most 5:
   `{ at = <server time>, n = <the error's number> }`.
-- `nEnd` (0.21.2): for a request that was never read, `GetNumReplicateItems()` when the visit ended (a list the client
-  holds although its event never came shows here).
+- `nEnd` (0.21.2): for a request that was never read, the count `GetNumReplicateItems()` returned when the visit
+  ended. It does not tell which request filled the list.
 - A saved value that is not a list of visits (a gap, or a value that is not a table) starts again empty.
 
 ---

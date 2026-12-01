@@ -239,11 +239,24 @@ check("each error is kept with its number and time", v10.errors and #v10.errors 
   and v10.errors[2].n == 10 and v10.errors[2].at >= v10.asked)
 check("a request with no list: the list's count at the close", v10.nEnd == 3 and v10.closed and v10.listed == nil)
 
--- 11. A reload or logout with the house open ends the visit too, with the list's count.
+-- 10b. At most five errors a visit: the first five are kept.
+advance(1000)
+fire("AUCTION_HOUSE_SHOW")
+for n = 1, 7 do fire("AUCTION_HOUSE_SHOW_ERROR", n) end
+fire("AUCTION_HOUSE_CLOSED")
+local e5 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits].errors
+check("at most five errors a visit, the first five", #e5 == 5 and e5[1].n == 1 and e5[5].n == 5)
+
+-- 11. A reload or logout with the house open ends the visit too, with the list's count; HelloForever's other logout
+-- handler still runs.
 advance(1000)
 fire("AUCTION_HOUSE_SHOW")
 advance(21)
+local pushed, push = nil, ns.PushEvent
+ns.PushEvent = function(kind, ...) if kind == "logout" then pushed = true end return push(kind, ...) end
 fire("PLAYER_LOGOUT")
+ns.PushEvent = push
+check("the other logout handler still runs", pushed == true)
 local v11 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
 check("a logout with the house open: ended, the count, no close", v11.asked and v11.ended and v11.nEnd == 3
   and v11.closed == nil)
