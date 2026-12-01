@@ -1654,3 +1654,19 @@ After the installs (the reader first, `docs/specs/401.md` section 5), still to s
 - [ ] How often object 24 gets a new version in real play, and the squares painted a second, beside the perf
       test's raid (`tests/strip_perf_test.lua`: 936 a second with the answers changing every 5 s, 1,233 with them
       changing every 2 s, against the bar of 944).
+
+## 34. Actions used and UI errors in the pull line (HelloLink 0.21.0.3, #406): the game check
+
+Checked in the mock client and CI (`tests/strip1_addon_test.lua`, `tests/hellolink_probe_test.lua`,
+`tests/strip_perf_test.lua`, the reader's `pulls` and `strip3` tests): ring kind 8 from the `UseAction` hook, the
+action's 3 s keep from the head only, the round trip through the reader, and `acts`, `errs` and `lost` in the pull
+line. After the installs (the reader first on both Macs, then HelloLink 0.21.0.3; `docs/specs/406.md`, section 7),
+still to see in the game, as `docs/specs/406.md` section 8 gives each check:
+
+- [ ] Check 1, the gate: the controlled run of known presses, one `action` event each, in order.
+- [ ] Check 1b: the timing of each controlled press against the combat log, measured and put on #406.
+- [ ] Check 2: the `errs` of a use out of range and one facing away; the probe's `uiErrors` names their numbers;
+      the table written into `docs/PULLS.md`.
+- [ ] Check 3: the strip in combat (new frames a second, object 24's stale time) against a pull before the
+      install.
+- [ ] Check 4: the time from the opening press to `t0` in the five controlled pulls; free play's measured on #406.

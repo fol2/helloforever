@@ -38,7 +38,7 @@
 -- range answers and the record's `range` (outside the raid the stub has no UnitIsConnected, so the units' flags are unknown and no plate is asked).
 -- 1106220927 until the redesign of #411: `range`'s seq and clock are the last drawn frame's, and the raid's
 -- measured time adds a bag item (54321).
-local PICTURE = "669604912"
+local PICTURE = "328967922"   -- with a press every 0.5 s (#406)
 local BUDGET_KB = 20          -- a second of play; before #175 the strip asked for 133 (LuaJIT, no JIT), 449 (Lua 5.5)
 local FPS, SECONDS = 60, 30
 
@@ -58,6 +58,9 @@ SlashCmdList = {}
 C_Timer = { After = function() end }
 local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
 issecretvalue = function(v) return v == SECRET end
+-- the client's UseAction and hooksecurefunc (#406): a press every 0.5 s goes in the ring as kind 8
+UseAction = function() end
+hooksecurefunc = function(name, hook) local f = _G[name]; _G[name] = function(...) f(...); hook(...) end end
 GetPhysicalScreenSize = function() return 2560, 1440 end
 
 local textures, frames = {}, {}
@@ -217,6 +220,7 @@ local function frame(k)
     end
   end
   if k % (2 * FPS) < FPS then P.x = 0.3 + (k % 997) / 4000 end   -- walks for a second, stands for a second
+  if k % (FPS / 2) == 0 then UseAction(1 + (k / (FPS / 2)) % 12) end   -- a press every 0.5 s (#406)
   row.OnUpdate(row, 1 / FPS)
 end
 
@@ -309,7 +313,9 @@ end
 -- (LESSONS, #266). RAID_KB is format 2's 14.1 KB in the raid (section 5, rule 4, measured): format 3
 -- asks for about 9.6 KB here and asked for 13.2 KB on CI in that run, 6 % under it.
 local SQUARES, CURVES, MEMORY_KB = 759, 180, 11.2            -- the test play: format 2's measures
-local RAID_SQUARES, RAID_CURVES, RAID_KB = 944, 120, 14.1    -- the raid of 40 and 12 nameplates
+local RAID_SQUARES, RAID_CURVES, RAID_KB = 1020, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
+-- the action ring of #406 (a press every 0.5 s: 920 to 994 squares a second, measured 1 Dec 2026; docs/specs/406.md, section 6);
+-- KB: 14.1 and the same presses (CI's Lua 5.1 gave 14.3 KB with them, 1 Dec 2026; LuaJIT here 10.4 to 10.6)
 -- Each run's counts start after a warm-up of 20 s. After 5 s the carousel still sends what the run
 -- before left it (new versions of large objects, the refresh round's place), and the squares of
 -- two runs of the same play differed by up to 9 % (a raid: 887, 966, 1037); after 20 s they differ

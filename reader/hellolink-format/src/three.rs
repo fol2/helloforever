@@ -245,8 +245,9 @@ pub fn time(bytes: &[u8]) -> u16 {
 }
 
 /// The bytes of each kind's values after its kind byte: 1 loot (item, quantity), 2 UI error,
-/// 3 money gained, 4 money lost, 5 XP gained, 6 a new level, 7 death.
-pub const KINDS: [&[usize]; 7] = [&[3, 1], &[2], &[4], &[4], &[3], &[1], &[]];
+/// 3 money gained, 4 money lost, 5 XP gained, 6 a new level, 7 death, 8 an action used (slot,
+/// type, id; docs/specs/406.md).
+pub const KINDS: [&[usize]; 8] = [&[3, 1], &[2], &[4], &[4], &[3], &[1], &[], &[1, 1, 3]];
 
 /// An event of the ring: its kind and its values.
 pub type Happening = (u8, Vec<u32>);

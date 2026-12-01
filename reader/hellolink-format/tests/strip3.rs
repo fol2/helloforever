@@ -243,3 +243,16 @@ fn the_hand_written_binary_objects() {
         );
     }
 }
+
+#[test]
+fn an_action_of_kind_8_decodes_its_three_values() {
+    // docs/specs/406.md, section 3: the slot (1 byte), the type (1) and the id (3, big-endian)
+    let (counter, kept) = hellolink_format::three::ring(&[9, 8, 12, 1, 0, 0, 133]).unwrap();
+    assert_eq!((counter, kept), (9, vec![(8, vec![12, 1, 133])]));
+    assert_eq!(
+        hellolink_format::three::ring(&[9, 8, 12, 1, 0, 0])
+            .err()
+            .as_deref(),
+        Some("an event cut short")
+    );
+}

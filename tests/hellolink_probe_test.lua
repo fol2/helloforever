@@ -528,6 +528,26 @@ do
     _G.time = realTime
     check(db.eventsSessions[1].from == 1794516378 and db.eventsSessions[1].at == 1794516378 + 600,
       "2.6.1: from is when the UI loaded, at the logout: " .. tostring(db.eventsSessions[1].from))
+    -- #406 (docs/specs/406.md, section 4): the UI error numbers with the client's constant name and a
+    -- count; the event's text is in none of the probe's saved data
+    _G.GetGameMessageInfo = function(n) if n == 51 then return "ERR_OUT_OF_RANGE" end end
+    fire("UI_ERROR_MESSAGE", 51, "MARKED-TEXT of Somebody")
+    fire("UI_ERROR_MESSAGE", 51, "MARKED-TEXT")
+    fire("UI_ERROR_MESSAGE", 50, "MARKED-TEXT")
+    fire("UI_ERROR_MESSAGE", SECRET, "MARKED-TEXT")
+    fire("PLAYER_LOGOUT")
+    local u = db.uiErrors
+    check(type(u) == "table" and #u == 2 and u[1].number == 50 and u[1].count == 1 and u[1].name == nil
+      and u[2].number == 51 and u[2].count == 2 and u[2].name == "ERR_OUT_OF_RANGE",
+      "#406: each UI error number with its count and the client's name; a secret one is not counted")
+    local function holds(v, depth)
+      if type(v) == "string" then return v:find("MARKED", 1, true) ~= nil end
+      if type(v) ~= "table" or depth > 8 then return false end
+      for k, x in pairs(v) do if holds(k, depth + 1) or holds(x, depth + 1) then return true end end
+      return false
+    end
+    check(not holds(db.eventsAtLogout, 0) and not holds(db.eventsSessions, 0) and not holds(db.probe, 0)
+      and not holds(db.uiErrors, 0), "#406: the UI error's text is kept nowhere")
 end
 local runs = #db.probe
 targetOn = false

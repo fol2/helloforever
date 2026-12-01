@@ -527,11 +527,51 @@ fn the_ring_says_each_event_once_and_counts_what_it_lost() {
 }
 
 #[test]
+fn an_action_says_its_slot_type_and_id_with_null_for_0() {
+    // docs/specs/406.md, section 5: kind 8, the slot (1 byte), the type (1) and the id (3)
+    let events = replay_events(&[
+        line_ring(0.0, 4711, 1, &[1]),
+        line_ring(
+            0.1,
+            4711,
+            2,
+            &[
+                4, 8, 12, 1, 0, 0, 133, 8, 0, 0, 0, 0, 0, 8, 61, 3, 0x01, 0x86, 0xA0,
+            ],
+        ),
+        line_ring(0.2, 4711, 3, &[6, 8, 7, 2, 0, 0x4A, 0x38, 8, 7, 9, 0, 0, 1]),
+    ]);
+    let said: Vec<String> = events
+        .iter()
+        .filter(|e| e["kind"] == "ring")
+        .map(|e| {
+            let mut e = e.clone();
+            let m = e.as_object_mut().unwrap();
+            m.remove("t");
+            m.remove("kind");
+            Value::Object(m.clone()).to_string()
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            r#"{"id":133,"slot":12,"type":"spell","what":"action"}"#,
+            r#"{"id":null,"slot":null,"type":null,"what":"action"}"#,
+            r#"{"id":100000,"slot":61,"type":"macro","what":"action"}"#,
+            r#"{"id":19000,"slot":7,"type":"item","what":"action"}"#,
+            r#"{"id":1,"slot":7,"type":null,"what":"action"}"#,
+        ]
+    );
+}
+
+#[test]
 fn a_ring_of_an_unknown_kind_or_cut_short_refuses_the_frame() {
     use hellolink_format::three::{self, DIRECTORY, FAST, RING};
     let fast = [0u8; 67];
     for (ring, why) in [
-        (&[1u8, 8][..], "an event of unknown kind 8"),
+        (&[1u8, 9][..], "an event of unknown kind 9"),
+        // an action (kind 8, docs/specs/406.md) needs 5 value bytes
+        (&[1, 8, 12, 1, 0, 0][..], "an event cut short"),
         (&[1, 1, 0, 0][..], "an event cut short"),
         (&[][..], "an empty event ring"),
         (
