@@ -22,4 +22,6 @@ pub mod rows;
 pub mod slots;
 pub mod strip1;
 pub mod strip2;
+pub mod trade_area;
+pub mod trade_state;
 pub mod watch;
