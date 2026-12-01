@@ -1,0 +1,96 @@
+-- The client's documentation of the other calls and events HelloTrade uses (#414): mail, bags,
+-- merchant, the secure mail-money dialog, UI errors, timers, money and time. Same shape as
+-- auction_api_16001.lua, which tests/hellotrade_test.lua merges with this file.
+--
+-- HAND-ENTERED FROM THE CLIENT DOCUMENTATION, PENDING REGENERATION. The in-game dump of 30 Nov 2026
+-- holds only the auction-house system. Section `documented` was copied by hand from
+-- Blizzard_APIDocumentationGenerated as published in the public forever-branch UI source mirror
+-- (Ketho/wow-ui-source-forever at d9c22e3, "1.60.1 (71139)", the same build as the dump):
+-- ContainerDocumentation, MailInfoDocumentation, UITimerDocumentation, SystemTimeDocumentation,
+-- PlayerScriptDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
+-- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation. Replace it with a jq run on a
+-- new in-game dump of those systems.
+-- Section `undocumented`: three mail globals the generated documentation does not hold. Their
+-- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
+-- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
+return {
+build = { "1.60.1", "71139", "Nov 24 2026", 16001 },
+functions = {
+  -- documented
+  ["C_Container.CalculateTotalNumberOfFreeBagSlots"] = {
+    args = {  },
+    returns = { { "totalFreeSlots", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["C_Container.GetContainerNumSlots"] = {
+    args = { { "containerIndex", "BagIndex", false } },
+    returns = { { "numSlots", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_Container.GetContainerItemInfo"] = {
+    args = { { "containerIndex", "BagIndex", false }, { "slotIndex", "luaIndex", false } },
+    returns = { { "containerInfo", "ContainerItemInfo", false } },
+    mayReturnNothing = true, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_Container.UseContainerItem"] = {
+    args = { { "containerIndex", "BagIndex", false }, { "slotIndex", "luaIndex", false }, { "unitToken", "UnitToken", true }, { "bankType", "BankType", true }, { "reagentBankOpen", "bool", false, false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_Mail.IsCommandPending"] = {
+    args = {  },
+    returns = { { "isCommandPending", "bool", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["C_Timer.After"] = {
+    args = { { "seconds", "number", false }, { "callback", "TimerCallback", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_Timer.NewTicker"] = {
+    args = { { "seconds", "number", false }, { "callback", "TickerCallback", false }, { "iterations", "number", true } },
+    returns = { { "cbObject", "TickerCallback", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["GetTime"] = {
+    args = {  },
+    returns = { { "time", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["GetMoney"] = {
+    args = {  },
+    returns = { { "result", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  -- undocumented
+  ["GetInboxNumItems"] = {
+    args = {  },
+    returns = { { "numItems", "number", false }, { "totalItems", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["GetInboxHeaderInfo"] = {
+    args = { { "index", "luaIndex", false } },
+    returns = { { "packageIcon", "fileID", true }, { "stationeryIcon", "fileID", false }, { "sender", "string", true }, { "subject", "string", false }, { "money", "number", false }, { "CODAmount", "number", false }, { "daysLeft", "number", false }, { "itemCount", "number", true }, { "wasRead", "bool", false }, { "wasReturned", "bool", false }, { "textCreated", "bool", false }, { "canReply", "bool", false }, { "isGM", "bool", false }, { "firstItemQuantity", "number", true }, { "firstItemLink", "string", true } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["AutoLootMailItem"] = {
+    args = { { "index", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+},
+events = {
+  ADDON_LOADED = { { "addOnName", "cstring", false }, { "containsBindings", "bool", false } },
+  MAIL_SHOW = {  },
+  MAIL_CLOSED = {  },
+  MERCHANT_SHOW = {  },
+  MERCHANT_CLOSED = {  },
+  SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY = {  },
+  SECURE_TRANSFER_CANCEL = {  },
+  PLAYER_MONEY = {  },
+  UI_ERROR_MESSAGE = { { "errorType", "luaIndex", false }, { "message", "string", false } },
+},
+tables = {
+  ContainerItemInfo = { { "iconFileID", "fileID", false }, { "stackCount", "number", false }, { "isLocked", "bool", false }, { "quality", "ItemQuality", true }, { "isReadable", "bool", false }, { "hasLoot", "bool", false }, { "hyperlink", "string", false }, { "isFiltered", "bool", false }, { "hasNoValue", "bool", false }, { "itemID", "number", false }, { "isBound", "bool", false }, { "itemName", "string", false } },
+},
+}

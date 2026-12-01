@@ -1,0 +1,3 @@
+<Bindings>
+  <Binding name="HELLOTRADE_MODE" header="HELLOTRADE" category="ADDONS">HelloTrade_Mode()</Binding>
+</Bindings>
