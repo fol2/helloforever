@@ -2,6 +2,7 @@
 //! (tests/vectors/trade/*.json): each frame decodes to the fields the vector names, or is refused
 //! or loses its chunk as its `expect` says; the square codes of a frame are the vector's.
 
+use hellolink_format::three::check;
 use hellolink_format::trade::{self, Chunk};
 use serde_json::Value;
 
@@ -203,16 +204,86 @@ fn the_square_codes_are_the_vectors() {
     assert_eq!(seen, 2, "the 9-bit and the 6-bit cases");
 }
 
+/// A vector's frame with some bytes changed, its frame check made right again (the frame check
+/// is the last two bytes of a vector's frame).
+fn changed(name: &str, edits: &[(usize, u8)]) -> Vec<u8> {
+    let (_, v) = vectors().into_iter().find(|(n, _)| n == name).unwrap();
+    let mut bytes = hex(v["frame"].as_str().unwrap());
+    for &(at, b) in edits {
+        bytes[at] = b;
+    }
+    let end = bytes.len() - 2;
+    let sum = check(&bytes[..end]);
+    bytes[end..].copy_from_slice(&sum);
+    bytes
+}
+
 #[test]
 fn a_bad_format_or_a_cut_frame_is_refused() {
-    let (_, v) = vectors().into_iter().find(|(n, _)| n == "result").unwrap();
-    let bytes = hex(v["frame"].as_str().unwrap());
-    let mut other = bytes.clone();
-    other[0] = 2;
-    assert!(trade::decode(&other).is_err(), "format 2");
+    assert!(
+        trade::decode(&changed("result", &[])).is_ok(),
+        "the frame as it is"
+    );
+    assert!(
+        trade::decode(&changed("result", &[(0, 2)])).is_err(),
+        "format 2, its check right"
+    );
+    let bytes = changed("result", &[]);
     assert!(
         trade::decode(&bytes[..bytes.len() - 3]).is_err(),
         "cut short"
     );
     assert_eq!(trade::first_data_square(3), None, "3 bits is not offered");
+}
+
+#[test]
+fn a_frame_out_of_section_8_is_refused() {
+    // side (byte 5) 1 to 4; lines (6) and per line (7, 8) at least 1
+    for (what, edits) in [
+        ("side 0", vec![(5, 0)]),
+        ("side 5", vec![(5, 5)]),
+        ("lines 0", vec![(6, 0)]),
+        ("per line 0", vec![(7, 0), (8, 0)]),
+    ] {
+        assert!(trade::decode(&changed("result", &edits)).is_err(), "{what}");
+    }
+    // chunks (bytes 29, 30) below the chunk's index: scan2 has chunk 0 of chunks 1
+    assert!(trade::decode(&changed("scan2", &[])).is_ok());
+    assert!(
+        trade::decode(&changed("scan2", &[(29, 0), (30, 0)])).is_err(),
+        "a chunk with no chunks"
+    );
+    // a result message (kind 1) needs four values: make it a bid (kind 4, three values)
+    let at = 32 + 2; // the first message's kind, after the header and its number
+    assert!(
+        trade::decode(&changed("result", &[(at, 4)])).is_err(),
+        "a bid with four values"
+    );
+    // an unknown kind is kept for a newer encoder
+    let f = trade::decode(&changed("result", &[(at, 99)])).unwrap();
+    assert_eq!(f.messages[0].kind, 99);
+}
+
+#[test]
+fn a_level_at_the_price_before_is_refused() {
+    // 2589: units 45, lowest 100, at it 25, two levels (+0, 10), (+30, 1), vendor 13, a commodity
+    let bytes = [0x9D, 0x14, 45, 100, 25, 2, 0, 10, 30, 1, 13, 1];
+    assert!(trade::items(&bytes).is_err());
+}
+
+#[test]
+fn the_geometry_comes_from_the_header_alone() {
+    let bytes = changed("result", &[]);
+    assert_eq!(trade::geometry(&bytes[..9]), Some((2, 5, 960)));
+    assert_eq!(trade::geometry(&bytes[..8]), None, "cut before per line");
+    assert_eq!(
+        trade::geometry(&changed("result", &[(5, 0)])[..9]),
+        None,
+        "side 0"
+    );
+    assert_eq!(
+        trade::geometry(&changed("result", &[(0, 2)])[..9]),
+        None,
+        "format 2"
+    );
 }
