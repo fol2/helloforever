@@ -153,10 +153,11 @@ fixed (no command moves it): the reader's first capture then always holds the fi
 and the header up to `lines` (38 squares at 9 bits, 83 at 6 bits), all on the first line of any window over 166 pixels
 wide. When the strip's row moves (`/hlink strip at`), the area moves with it.
 
-**The reader's band.** The reader's capture always holds the area's first line (to y + side), so it sees the presence
-marker in every capture: on the MacBook Pro 0, 0, 1920 x 10 (today 4 lines), on the mini 0, 0, 2560 x 9 (today 6).
-While the marker is drawn, it grows its band to the area's last line, from the header's `lines`: at most y + 5 lines of
-2 pixels = 18 on the MacBook Pro, y + 2 lines of 1 pixel = 10 on the mini. Section 7, point 3 measured bands of 14 and
+**The reader's band.** The reader sizes its band once for the area at its largest, from the HelloLink row's place and
+side: from the window's left edge to its width, down to the row's top + 8 + ceil(4,000 / `per line`) × side (18 on the
+MacBook Pro, 10 on the mini), and again whenever the row's place or side changes (`docs/plans/414-T2.md`, step 4); so
+every capture holds the presence marker and the whole area. The header's `lines` checks the area against the band and
+never resizes it. Section 7, point 3 measured bands of 14 and
 8 lines; the bands of 18 and 10 are measured in task 2.
 
 **The squares of a frame.** The finder (8 squares, the strip's digits `4 2 1 7 0 6 3 5`); the depth square (one 3-bit
@@ -275,5 +276,7 @@ presence marker in the band, the 4,000-square 9-bit target and the tail, checked
 
 - Today's strip is unchanged and its readers see no difference.
 - In trader mode, the header and messages reach `/state` within 0.2 s of the event; a full scan reaches the app in
-  under 30 s; the game keeps at least 30 fps with the house open.
+  under 30 s; the game keeps at least 30 fps with the house open. The 0.2 s holds in the steady state. After a reader
+  start or a band resize (a new capture stream: first frames have taken 4.5 to 10 s under load) the trade block is
+  ready when its age in `/state` is under 0.5 s; the app sends no trade command before that.
 - Off trader mode, nothing is drawn (after the header-only tail of 414 section 4) and the reader spends nothing on the area beyond the presence marker.
