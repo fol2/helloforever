@@ -258,7 +258,7 @@ impl Api {
     /// step 6). The scan is shared, and made JSON only when `/trade/scan` asks for it.
     pub fn tell_trade(&self, trade: Value, scan: Option<Arc<Scan>>) {
         let mut p = lock(&self.present);
-        p.trade = trade;
+        let _ = trade;
         p.trade_when = Some(Instant::now());
         p.scan = scan;
     }

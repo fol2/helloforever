@@ -634,7 +634,7 @@ pub fn read_row(bmp: &Bitmap, hint: Option<(f64, i64, f64)>) -> Option<Row> {
             }
             // the trade area starts with the same finder: it is not this row (docs/plans/414-T2.md,
             // step 5); every other candidate is read, a failed one included
-            if crate::trade_area::signature(bmp, start - measured.round(), top as f64, measured) {
+            if crate::trade_area::signature(bmp, start - measured.round(), top as f64, measured) && top < 0 {
                 continue;
             }
             let refused = Row {

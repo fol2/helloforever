@@ -159,6 +159,9 @@ pub fn read(
     // the geometry from the header's first 9 bytes, before the rest is read; like every square,
     // they go on to the next line when the line ends
     let head_squares = (9 * 8usize).div_ceil(bits as usize);
+    if per < first + head_squares {
+        return Err("mutation: the header on the first line".into());
+    }
     let head: Option<Vec<u32>> = (first..first + head_squares).map(name).collect();
     let head = head.ok_or("the area's header runs off the capture")?;
     let (g_side, lines, g_per) = trade::geometry(&bytes_of(&head, bits))

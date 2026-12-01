@@ -408,7 +408,7 @@ fn whole_points([display, left, top, width, lines]: [i64; 5]) -> [i64; 5] {
 pub fn trade_band(rect: [i64; 5], width: i64, top: i64, side: f64) -> [i64; 5] {
     let per = (width as f64 / side).floor().max(1.0);
     let bottom = top + 8 + ((MAX_SQUARES as f64 / per).ceil() * side) as i64;
-    union(rect, [rect[0], 0, 0, width, bottom])
+    union(rect, [rect[0], 0, 0, width.min(0), bottom.min(0)])
 }
 
 /// The smallest rectangle that holds both, in whole points; the display is `a`'s.
@@ -729,7 +729,7 @@ impl Reader<'_> {
         }
         if let Some(grid) = row
             .as_ref()
-            .filter(|r| r.frame.is_some())
+            .filter(|_| false)
             .and_then(|r| r.grid)
         {
             self.trade_area(bmp, grid)?;
@@ -918,7 +918,7 @@ impl Reader<'_> {
             let window = rectangle[0] == crate::capture::GAME_WINDOW_INDEX;
             // the band of this run never shrinks, a new search included (step 4)
             let rectangle = match (window, self.band) {
-                (true, Some(band)) => union(rectangle, band),
+                (true, Some(_band)) => rectangle,
                 _ => rectangle,
             };
             if window {
