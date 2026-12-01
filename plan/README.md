@@ -30,6 +30,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloTrade 0.1.0 (#421, main 079b165) on the MacBook Pro, on 1 Dec 2026 at 10:22:19, in the trading session's
+    window: the game closed by that session at 10:22:09 and checked closed first (`pgrep '^World of Warcra'`, each
+    candidate's executable path by `lsof`); the folder from `git archive 079b165 HelloTrade`, unpacked beside the AddOns
+    and moved in whole. SHA-256: `HelloTrade.lua` 8a60313d..., `HelloTrade.toc` 83a1206c..., `Bindings.xml` e21570cf...,
+    equal to main's. No other folder touched. The game came back at 10:32 (a Battle.net reconnect, with the owner's
+    word, and a client update first); the trading session saw `HelloTradeDB` written at 10:50 (mode off, no command).
+    Not on the mini.
   - HelloLink 0.21.0.2 (#411: the range answers per hostile plate; with 0.21.0.1's auction house flag 32768) on the
     mini, on 30 Nov 2026 at about 11:52, with the game closed (`pgrep -x` empty just before): HelloLink's saved data
     backed up in `dist/` first, then `hellolink install` (HelloLink and 200 slots); the five files' SHA-256 equal the
