@@ -211,5 +211,44 @@ fire("AUCTION_HOUSE_SHOW")
 fire("AUCTION_HOUSE_CLOSED")
 check("a saved list with a value that is not a visit: 1 visit", #HelloForeverDB.auctionVisits == 1)
 
+-- 10. A request with no list (#424): the throttle events after it, the house's errors, and the list's count at the
+-- close are kept, so a slot with no scan says what the client saw.
+advance(1000)
+listings = {}
+for i = 1, 3 do listings[i] = { 10000 + i, 1, 10 } end
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY") -- before the request: not counted
+fire("AUCTION_HOUSE_SHOW_ERROR", 7)          -- an error is kept even before the request
+advance(21)
+check("a request was made", HelloForeverDB.auctionAsked == server or HelloForeverDB.auctionAsked >= server - 2)
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+fire("AUCTION_HOUSE_SHOW_ERROR", 10)
+advance(5)
+fire("AUCTION_HOUSE_CLOSED")
+local vs10 = HelloForeverDB.auctionVisits
+local v10 = vs10[#vs10]
+local th = v10.throttle or {}
+check("the throttle events after the request are counted by kind", th.sent == 1 and th.queued == 2
+  and th.dropped == 1 and th.response == 1 and th.ready == 1)
+check("each error is kept with its number and time", v10.errors and #v10.errors == 2 and v10.errors[1].n == 7
+  and v10.errors[2].n == 10 and v10.errors[2].at >= v10.asked)
+check("a request with no list: the list's count at the close", v10.nEnd == 3 and v10.closed and v10.listed == nil)
+
+-- 11. A reload or logout with the house open ends the visit too, with the list's count.
+advance(1000)
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("PLAYER_LOGOUT")
+local v11 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("a logout with the house open: ended, the count, no close", v11.asked and v11.ended and v11.nEnd == 3
+  and v11.closed == nil)
+fire("AUCTION_HOUSE_CLOSED")
+check("a close after the logout changes nothing", v11.closed == nil)
+
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
