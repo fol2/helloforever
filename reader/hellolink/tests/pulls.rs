@@ -577,3 +577,30 @@ fn replay_keeps_two_frames_of_one_time_apart() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["acts"], json!([]));
 }
+
+#[test]
+fn replay_puts_an_opener_of_the_same_time_before_t0() {
+    // review of #422, round 2: the frame before the pull and the pull's first frame share one `t`;
+    // the first frame's action is kept from before the pull (-1), the second frame's is at t0 (0)
+    let at = |mut e: Value, t: f64| {
+        e["t"] = json!(t);
+        e
+    };
+    let text = [
+        json!({"kind": "record", "started": 1794516378.0}),
+        at(state(false, 1), 1.0),
+        at(action(3, 100), 1.0),
+        at(state(true, 2), 1.0),
+        at(action(4, 101), 1.0),
+        at(state(false, 3), 2.0),
+    ]
+    .iter()
+    .map(|e| e.to_string() + "\n")
+    .collect::<String>();
+    let lines = from_replay(text.as_bytes(), "abc").unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0]["acts"],
+        json!([[-1, 3, "spell", 100], [0, 4, "spell", 101]])
+    );
+}

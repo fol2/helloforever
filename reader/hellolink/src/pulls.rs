@@ -206,7 +206,7 @@ impl Pulls {
                         };
                         for (t, e) in self.before.drain(..) {
                             if at - t <= BEFORE {
-                                pull.ring(&e, t);
+                                pull.ring(&e, t, true);
                             }
                         }
                         self.open = Some(pull);
@@ -245,7 +245,7 @@ impl Pulls {
             }
             Some("levels") => self.levels = event["levels"].clone(),
             Some("ring" | "ring-lost") if of_ring(event) => match &mut self.open {
-                Some(pull) => pull.ring(event, at),
+                Some(pull) => pull.ring(event, at, false),
                 None => {
                     self.before.retain(|(t, _)| at - t <= BEFORE);
                     self.before.push((at, event.clone()));
@@ -299,9 +299,10 @@ impl Pulls {
 impl Pull {
     /// An action, a UI error or a `ring-lost` event at `at` (docs/PULLS.md: `acts`, `errs`,
     /// `lost`); `dt` is when the reader saw it.
-    fn ring(&mut self, event: &Value, at: f64) {
-        // an event read before t0 stays before it after the rounding: at most -1
-        let dt = if at < self.t0 {
+    fn ring(&mut self, event: &Value, at: f64, before: bool) {
+        // an event kept from before the pull's first frame stays before it: at most -1, also
+        // when the rounding or a frame of the same time would make it 0
+        let dt = if before {
             tenths(self.t0, at).min(-1)
         } else {
             tenths(self.t0, at)
