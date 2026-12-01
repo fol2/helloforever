@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-01: HelloTrade's data goes in a dedicated trade area; today's HelloLink strip is not touched
+- Decision: The trade data (the scan and the small live messages) go in a dedicated area of its own, as many lines as needed, drawn only in trader mode (it may cover the UI), read by the same reader from the same capture stream. Today's HelloLink strip is not changed for it. This states how the entries above fit together: 'never touches the strip' means today's HelloLink strip, and the new strip line is this dedicated area.
+- Why: Owner, 30 Nov 2026, relayed by the trading session on 1 Dec 2026 as the owner's direction for the strip: "a DEDICATED area, as many lines as needed, drawn only in trader mode (covering the UI is fine), read by the same reader from the same capture; today's strip is not touched" (the session's words for the owner's direction). Recorded for the handover.
+- Scope: HelloTrade's trade area and the reader change it needs. Spec: docs/specs/414-strip.md (PR #417).
+
 ## 2026-12-01: HelloTrade's scan results reach the companion through a new strip line
 - Decision: HelloTrade scans the auction house in the game and sends its results to the companion's app live through a new strip line of its own (its own format and compression, drawn only while trading), not through the saved files and a /reload. Research only so far: it needs a spec agreed with this lane, because the reader must read the new line from its own capture stream.
 - Why: Owner, 30 Nov 2026 at about 22:5x, relayed by the trading session: "strip can transfer data pretty intensive should be easy ... we use new strip, the format and compress can be adjust. i am quite confident strip can do that. you can ask helloforever." Recorded for the handover.
