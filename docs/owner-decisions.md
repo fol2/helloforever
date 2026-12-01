@@ -19,6 +19,31 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-01: HelloTrade's data goes in a dedicated trade area; today's HelloLink strip is not touched
+- Decision: The trade data (the scan and the small live messages) go in a dedicated area of its own, as many lines as needed, drawn only in trader mode (it may cover the UI), read by the same reader from the same capture stream. Today's HelloLink strip is not changed for it. This states how the entries of 30 Nov below fit together: 'never touches the strip' means today's HelloLink strip, and the new strip line is this dedicated area.
+- Why: Owner, 30 Nov 2026, relayed by the trading session on 1 Dec 2026 as the owner's direction for the strip: "a DEDICATED area, as many lines as needed, drawn only in trader mode (covering the UI is fine), read by the same reader from the same capture; today's strip is not touched" (the session's words for the owner's direction). Recorded for the handover.
+- Scope: HelloTrade's trade area and the reader change it needs. Spec: docs/specs/414-strip.md (PR #417).
+
+## 2026-12-01: HelloTrade's scan results reach the companion through a new strip line
+- Decision: HelloTrade scans the auction house in the game and sends its results to the companion's app live through a new strip line of its own (its own format and compression, drawn only while trading), not through the saved files and a /reload. The requirements draft is on #417 (docs/specs/414-strip.md); the encoding waits for task S, agreed with this lane, because the reader must read the new line from its own capture stream.
+- Why: Owner, 30 Nov 2026 at about 22:5x, relayed by the trading session: "strip can transfer data pretty intensive should be easy ... we use new strip, the format and compress can be adjust. i am quite confident strip can do that. you can ask helloforever." Recorded for the handover.
+- Scope: HelloTrade and a future reader change. The existing strip's format does not change by this entry.
+
+## 2026-12-01: HelloTrade gives information and one-key actions; it does not trade by itself
+- Decision: HelloTrade shows information (listings under the vendor price) and offers one-key actions on a selected candidate. It decides nothing about money and never buys without a key press. The trader is the companion's app.
+- Why: Owner, 30 Nov 2026, quoted by the trading session in #417: "hellotrade won't do autotrade, it's just an addon provide information and QoL. the main trader is with the jevcompanion rs app". Recorded for the handover.
+- Scope: HelloTrade (#414, spec PR #417).
+
+## 2026-12-01: HelloTrade is a dedicated addon in this repository, developed by the trading session
+- Decision: A new addon folder HelloTrade/ lives in this repository beside HelloForever and HelloLink. The trading session (JevCompanion-Trader) develops and maintains it, under this repository's gate and review. For its scan it reads the auction house's replicate list; it never changes today's HelloLink strip or HelloForever's saved data; its trade actions run only on an explicit key press or command (the entry above on information and one-key actions).
+- Why: Owner, 30 Nov 2026 at about 17:15, relayed by the trading session: "Few minutes vs few seconds if that's what the difference, then should do. So we do helloTrade, different from main helloforever, it's dedicated module. Still in the helloforever set, but you'll be for the developing." Recorded for the handover.
+- Scope: HelloTrade. This lane stays code owner of the repository and reviews its PRs.
+
+## 2026-12-01: Commits in this repository use the GitHub noreply address
+- Decision: The repository-local git user.email is the owner's GitHub noreply address (set on 30 Nov 2026), so new commits carry no private address. Commits already pushed are not rewritten.
+- Why: Owner, 30 Nov 2026, in this lane's chat, to the question whether to set it: "Yes, noreply".
+- Scope: New commits from a checkout of this repository. A new checkout or machine sets it again to the same address.
+
 ## 2026-11-30: Two failed review rounds on one PR mean a redesign, not more patches
 - Decision: When one PR gets `REQUEST CHANGES` in two review rounds, the lead stops patching it. It writes a redesign note on the PR (the class the findings share, the root cause in the design, the redesign), then builds the redesign and has it reviewed as a new round 1. `REVIEW.md`, Rounds.
 - Why: Owner, 30 Nov 2026, relayed by the companion's app session at about 00:30: "if we keep patched the same PR that means design issue, we need to re-design … do all agents obey it?" Recorded the same day.
