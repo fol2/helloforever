@@ -2091,7 +2091,14 @@ ns.On("AUCTION_HOUSE_SHOW", function()
     local t = GetTime()
     -- Each visit's steps, in server time, so a missing scan says which step failed (#424).
     local visits = _G.HelloForeverDB.auctionVisits
-    if type(visits) ~= "table" then
+    local kept = 0
+    if type(visits) == "table" then
+        for _ in pairs(visits) do kept = kept + 1 end
+        for i = 1, kept do
+            if type(visits[i]) ~= "table" then kept = -1; break end
+        end
+    end
+    if kept < 0 or type(visits) ~= "table" then  -- not a list of visits: start again
         visits = {}
         _G.HelloForeverDB.auctionVisits = visits
     end
@@ -2112,7 +2119,9 @@ ns.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", browsed)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
     if not ah then return end
     ah.log.lists = (ah.log.lists or 0) + 1
-    if not ah.asked or ah.reading then return end
+    if not ah.asked then return end
+    ah.log.listed = ah.log.listed or serverNow()  -- the first list after the request
+    if ah.reading then return end
     local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
     if type(n) ~= "number" then return end
     ah.reading = true

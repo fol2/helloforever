@@ -535,11 +535,11 @@ read, leaves the stored scan as it is. A house with no listings saves a complete
 ### Each visit's steps (0.21.1, #424)
 
 The last 8 visits, oldest first, so a missing scan says which step failed. All times are
-`GetServerTime()`; a step that did not happen has no key.
+`GetServerTime()` (`time()` when the client gives none); a step that did not happen has no key.
 
 ```lua
 HelloForeverDB.auctionVisits = {
-  { opened = 1795900000, asked = 1795900062, lists = 2, read = 1795900070, n = 30812,
+  { opened = 1795900000, asked = 1795900062, lists = 2, listed = 1795900069, read = 1795900070, n = 30812,
     saved = 1795900074, closed = 1795900180 },
   { opened = 1795900600, skip = "gate", closed = 1795900660 },
 }
@@ -548,9 +548,11 @@ HelloForeverDB.auctionVisits = {
 - `skip`: why there was no request: `"gate"` (15 min after the last request are not over) or `"busy"`
   (no 10 quiet seconds of browse results within 150 s of the open).
 - `lists`: the `REPLICATE_ITEM_LIST_UPDATE` events in the visit, before the request too.
+- `listed`: the first of those events after the request. A request with no `listed` got no list.
 - `read`, `n`: when the read began and the list's count then.
 - `saved`: the scan's `at`. `closed`: `AUCTION_HOUSE_CLOSED`; no `closed` means the visit ended without
   it (a reload or a logout with the house open).
+- A saved value that is not a list of visits (a gap, or a value that is not a table) starts again empty.
 
 ---
 
