@@ -265,8 +265,9 @@ end
 -- Sell: one slot a tick, read again just before (section 6, `sell`).
 local function sellTick()
     local c = cmd
-    if not settle(c) then return end   -- a sale asked for settles first, the merchant closed or not
-    if not S.merchant then return finish("closed") end
+    if not S.merchant then c.closed = true end   -- a close ends the command, also if the merchant opens again
+    if not settle(c) then return end   -- a sale asked for settles first
+    if c.closed then return finish("closed") end
     local s = table.remove(c.q, 1)
     if not s then return finish("ok") end
     local info = C_Container.GetContainerItemInfo(s.bag, s.slot)
@@ -433,7 +434,10 @@ local ON = {
     MAIL_SHOW = function() S.mailbox = true end,
     MAIL_CLOSED = function() S.mailbox = false end,
     MERCHANT_SHOW = function() S.merchant = true end,
-    MERCHANT_CLOSED = function() S.merchant = false end,
+    MERCHANT_CLOSED = function()
+        S.merchant = false
+        if cmd and cmd.verb == "sell" then cmd.closed = true end
+    end,
 
     COMMODITY_PRICE_UPDATED = function(unit, total)
         if answered("start") then   -- the running buy's quote

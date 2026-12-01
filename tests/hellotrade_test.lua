@@ -1277,6 +1277,16 @@ do
   local m = msg("sold", s)
   check("the money comes: sold, then closed", m and m.money == 35 and res(s) == "closed" and msg("refused", s) == nil)
 end
+do
+  local s = selling("7")
+  refuses[7] = "late"
+  advance(0.2)
+  fire("MERCHANT_CLOSED")
+  fire("MERCHANT_SHOW")   -- open again before the payment lands
+  advance(1)
+  check("closed and opened again while a sale settles: only that stack sold, result closed",
+    calls[1] == "use 0 1" and #calls == 1 and msg("sold", s).money == 35 and res(s) == "closed")
+end
 HelloLinkDB = nil
 
 -- 16. The whole run.
