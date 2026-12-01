@@ -58,8 +58,18 @@ fn colour(k: usize, code: u32, bits: u32) -> [u8; 3] {
 /// A capture of `height` lines with the area's squares from (0, TOP), black after them; `noise`
 /// moves every channel of every square by up to that many levels (a fixed pattern).
 fn draw(codes: &[u32], bits: u32, height: usize, noise: i32) -> Bitmap {
-    let per = WIDTH / SIDE;
-    let mut px = vec![0u8; WIDTH * height * 4];
+    draw_in(codes, bits, height, noise, WIDTH)
+}
+
+/// `draw` on a capture `width` pixels wide, its lines `width / SIDE` squares.
+fn draw_in(codes: &[u32], bits: u32, height: usize, noise: i32, width: usize) -> Bitmap {
+    Bitmap::from_bgra(width, height, &pixels(codes, bits, height, noise, width)).unwrap()
+}
+
+/// The BGRA pixels of `draw_in`.
+fn pixels(codes: &[u32], bits: u32, height: usize, noise: i32, width: usize) -> Vec<u8> {
+    let per = width / SIDE;
+    let mut px = vec![0u8; width * height * 4];
     for (k, &code) in codes.iter().enumerate() {
         let mut c = colour(k, code, bits);
         if noise > 0 {
@@ -71,14 +81,14 @@ fn draw(codes: &[u32], bits: u32, height: usize, noise: i32) -> Bitmap {
         let (x0, y0) = (k % per * SIDE, TOP + k / per * SIDE);
         for dy in 0..SIDE {
             for dx in 0..SIDE {
-                let at = ((y0 + dy) * WIDTH + x0 + dx) * 4;
+                let at = ((y0 + dy) * width + x0 + dx) * 4;
                 if at + 4 <= px.len() {
                     px[at..at + 4].copy_from_slice(&[c[2], c[1], c[0], 255]);
                 }
             }
         }
     }
-    Bitmap::from_bgra(WIDTH, height, &px).unwrap()
+    px
 }
 
 fn area_height(v: &Value) -> usize {
@@ -179,17 +189,144 @@ fn a_frame_that_does_not_fit_the_capture_is_refused() {
     );
 }
 
+/// A vector's frame with its geometry made `side`, `lines` and `per` squares a line, its check made
+/// again.
+fn regeom(bytes: &[u8], side: u8, lines: u8, per: u16) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    out[5] = side;
+    out[6] = lines;
+    out[7..9].copy_from_slice(&per.to_be_bytes());
+    let end = out.len() - 2;
+    let sum = hellolink_format::three::check(&out[..end]);
+    out[end..].copy_from_slice(&sum);
+    out
+}
+
 #[test]
-fn a_line_too_short_for_the_header_is_refused() {
+fn a_short_line_is_read_across_lines() {
+    // review of #437, round 2: the header goes on to the next line like every square; at 84
+    // squares a line a 6-bit frame (73 squares of references, then its header) reads
     let (_, v) = vectors()
         .into_iter()
         .find(|(n, _)| n == "empty_6bits")
         .unwrap();
     let bytes = hex(v["frame"].as_str().unwrap());
-    let codes = trade::squares(&bytes, 6).unwrap();
-    let bmp = draw(&codes, 6, area_height(&v), 0);
-    // 84 squares a line: the 6-bit header's geometry needs 85
-    assert!(trade_area::read(&bmp, 0.0, TOP as f64, SIDE as f64, 84 * SIDE).is_err());
+    let squares = trade::squares(&bytes, 6).unwrap().len();
+    let lines = squares.div_ceil(84) as u8;
+    let short = regeom(&bytes, SIDE as u8, lines, 84);
+    let codes = trade::squares(&short, 6).unwrap();
+    let bmp = draw_in(&codes, 6, TOP + lines as usize * SIDE, 0, 84 * SIDE);
+    assert_eq!(
+        trade_area::read(&bmp, 0.0, TOP as f64, SIDE as f64, 84 * SIDE),
+        Ok(Some(trade::decode(&short).unwrap()))
+    );
+}
+
+// --- step 5: the trade area is not HelloLink's row ---
+
+/// A capture 1920 wide: HelloLink's row of session 4711 (2-pixel squares, depth 2, frame
+/// `frame`) at the top, from x `row_x` (None: no row), and under it, at y 8, the trade area of a vector (`None`:
+/// none).
+fn with_row(row_x: Option<usize>, frame: &[u8], area: Option<&str>) -> Bitmap {
+    use hellolink::strip1::row_colours;
+    let height = 40;
+    let mut px = match area {
+        Some(name) => {
+            let (_, v) = vectors().into_iter().find(|(n, _)| n == name).unwrap();
+            let bits = v["bits"].as_u64().unwrap() as u32;
+            let codes = trade::squares(&hex(v["frame"].as_str().unwrap()), bits).unwrap();
+            pixels(&codes, bits, height, 0, WIDTH)
+        }
+        None => pixels(&[], 9, height, 0, WIDTH),
+    };
+    let colours = match row_x {
+        Some(_) => row_colours(4711, 2, [Some(0.5), None, None, None], frame),
+        None => vec![],
+    };
+    let row_x = row_x.unwrap_or(0);
+    for (k, c) in colours.iter().enumerate() {
+        let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
+        for dy in 0..SIDE {
+            for dx in 0..SIDE {
+                let at = (dy * WIDTH + row_x + k * SIDE + dx) * 4;
+                px[at..at + 4].copy_from_slice(&[b, g, r, 255]);
+            }
+        }
+    }
+    Bitmap::from_bgra(WIDTH, height, &px).unwrap()
+}
+
+fn hello_frame() -> Vec<u8> {
+    use hellolink::strip1::{pack_fast, pack_frame};
+    pack_frame(4711, 1, 10, &pack_fast(&[("clock", &[("clock", 1)])]), None).unwrap()
+}
+
+#[test]
+fn a_trade_area_is_never_taken_for_hellolink_s_row() {
+    use hellolink::strip1::read_row;
+    for area in ["result", "empty_6bits"] {
+        let only = with_row(None, &[], Some(area));
+        assert!(
+            read_row(&only, None).is_none_or(|r| r.grid.is_none()),
+            "{area}: a capture with a trade area and no HelloLink row gives HelloLink no grid"
+        );
+        for x in [0, 600] {
+            let both = with_row(Some(x), &hello_frame(), Some(area));
+            let row = read_row(&both, None).expect("the row");
+            assert!(
+                row.frame.is_some() && row.grid.is_some_and(|g| g.1 == 0),
+                "{area}: HelloLink's row at x {x} is read above the trade area ({row:?})"
+            );
+            assert!(
+                trade_area::read(&both, 0.0, 8.0, 2.0, WIDTH).is_ok_and(|f| f.is_some()),
+                "{area}: and the area under it, at x 0"
+            );
+        }
+    }
+    // a HelloLink row that fails its read still goes to the watcher (it asks for fewer bits)
+    let mut broken = hello_frame();
+    let last = broken.len() - 1;
+    broken[last] ^= 0xff;
+    let row = read_row(&with_row(Some(0), &broken, Some("result")), None);
+    assert!(
+        row.as_ref().is_some_and(|r| r.frame.is_none()),
+        "a failed HelloLink read is kept ({row:?})"
+    );
+}
+
+// --- step 4: the band ---
+
+#[test]
+fn the_band_a_window_stream_needs() {
+    use hellolink::follow::trade_band;
+    // the MacBook Pro: 2-pixel squares, a window 3456 wide: 1728 a line, 3 lines of squares
+    let w = -1; // the game's window
+    assert_eq!(
+        trade_band([w, 0, 0, 3456, 6], 3456, 0, 2.0),
+        [w, 0, 0, 3456, 14],
+        "the row's top + 8 + 3 lines of 2 pixels"
+    );
+    // a crop with a non-zero left and top grows to x 0 and the window's top
+    assert_eq!(
+        trade_band([w, 40, 10, 3000, 6], 3456, 11, 2.0),
+        [w, 0, 0, 3456, 26]
+    );
+    // the band in use is big enough: the same rectangle, no resize
+    assert_eq!(
+        trade_band([w, 0, 0, 3456, 30], 3456, 0, 2.0),
+        [w, 0, 0, 3456, 30],
+        "the band never shrinks"
+    );
+    // the row moved 4 pixels down in a crop that still holds it: a larger band
+    assert_eq!(
+        trade_band([w, 0, 0, 3456, 14], 3456, 4, 2.0),
+        [w, 0, 0, 3456, 18]
+    );
+    // the mini: 1-pixel squares, 2560 wide: 2 lines
+    assert_eq!(
+        trade_band([w, 0, 0, 2560, 6], 2560, 0, 1.0),
+        [w, 0, 0, 2560, 10]
+    );
 }
 
 // --- the state ---
@@ -593,4 +730,26 @@ fn a_scan_dropped_past_the_budget_is_not_built_again() {
     }
     assert_eq!(s.dropped, 1, "dropped once, not rebuilt by the carousel");
     assert!(s.scan().is_none());
+}
+
+#[test]
+fn the_scan_s_progress_while_a_chunk_is_pending() {
+    // review of #437, round 2: the progress object pinned while the scan is not complete
+    let mut s = TradeState::default();
+    s.take(
+        &frame(
+            header(1, 78, 1, 2),
+            vec![],
+            Chunk::Good {
+                index: 1,
+                bytes: chunk_bytes(10, 1),
+            },
+        ),
+        1.0,
+    );
+    assert_eq!(
+        s.json(1.0)["scan"],
+        serde_json::json!({"scan id": 78, "cut": 1, "chunks": 2, "have": [1]})
+    );
+    assert!(s.scan().is_none(), "a partial scan is never served");
 }

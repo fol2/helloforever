@@ -128,6 +128,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         tell: Box::new(|_| {}),
         game: Box::new(|| Ok(true)),
         frames: Arc::new(Orders::default()),
+        trade: Box::new(|_, _| {}),
     }
 }
 
@@ -788,8 +789,9 @@ fn the_stream_rectangle_is_in_whole_points() {
     ] {
         fs::write(&place, kept).unwrap();
         let r = start_in(Some(&place), StreamOf::Ten, &["--json"]);
+        // the first stream; a second one is the trade area's band (docs/plans/414-T2.md, step 4)
         assert!(
-            r.looks == 0 && r.streams.len() == 1 && r.streams[0][4..9] == want,
+            r.looks == 0 && r.streams.len() <= 2 && r.streams[0][4..9] == want,
             "{kept} is streamed grown to even pixels ({:?})",
             r.streams.first()
         );
@@ -875,8 +877,13 @@ fn a_display_read_while_the_window_comes_first_is_left_to_look_again() {
     )
     .unwrap();
     let r = start_in(Some(&place), StreamOf::Long, &["--json"]);
+    // its one resize to the trade area's band is the window again, not a display
     assert!(
-        r.looks == 0 && r.streams.len() == 1,
+        r.looks == 0
+            && r.streams.len() <= 2
+            && r.streams
+                .iter()
+                .all(|s| s[1..4] == ["--window", "Wow", "stream"]),
         "a window stream is not left ({} looks, {} streams)",
         r.looks,
         r.streams.len()
@@ -981,8 +988,12 @@ fn the_start_and_the_remembered_place() {
     .unwrap();
     let r = start_in(Some(&place), StreamOf::Ten, &["--json"]);
     assert!(
-        r.looks == 0 && r.streams.len() == 1 && r.streams[0][1..4] == ["--window", "Wow", "stream"],
-        "a remembered place in the window streams the window ({:?})",
+        r.looks == 0
+            && !r.streams.is_empty()
+            && r.streams
+                .iter()
+                .all(|s| s[1..4] == ["--window", "Wow", "stream"]),
+        "a remembered place in the window streams the window, grown to the trade area's band at most once ({:?})",
         r.streams.first()
     );
     // ... but not with --display: a look
@@ -1854,5 +1865,187 @@ fn no_order_is_given_once_the_game_has_ended() {
         lines,
         vec![Vec::<String>::new()],
         "a fresh check that the game runs comes before an order is given (#348)"
+    );
+}
+
+// --- the trade area (docs/plans/414-T2.md, steps 1 to 4) ---
+
+/// The trade vector `name` of tests/vectors/trade/.
+fn trade_vector(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/vectors/trade")
+        .join(format!("{name}.json"));
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// A capture of the game's window 1920 wide (960 squares a line at 2 pixels): the row of seq `seq`
+/// at the top from x 0, and under it at y 8 the trade area of the vector `result` (9 bits).
+fn trade_image(seq: u32) -> Bitmap {
+    let v = trade_vector("result");
+    let bytes: Vec<u8> = {
+        let s = v["frame"].as_str().unwrap();
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let codes = hellolink_format::trade::squares(&bytes, 9).unwrap();
+    let mut cells: String = row_colours(4711, 4, LEVELS, &frame(seq))
+        .iter()
+        .enumerate()
+        .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
+        .collect();
+    for (k, &code) in codes.iter().enumerate() {
+        let [r, g, b] = if k < 9 {
+            [code >> 2 & 1, code >> 1 & 1, code & 1].map(f64::from)
+        } else {
+            [code >> 6, code >> 3 & 7, code & 7].map(|l| 0.29 + f64::from(l) * 0.71 / 7.0)
+        };
+        cells += &format!(
+            "{} {} 2 2 {r:.6} {g:.6} {b:.6}\n",
+            k % 960 * 2,
+            8 + k / 960 * 2
+        );
+    }
+    Bitmap::new(&render(&cells, 1.0, 0, 0, 1920, 120).unwrap()).unwrap()
+}
+
+struct Traded {
+    streams: Vec<Vec<String>>,
+    told: Vec<Value>,
+    events: Vec<Value>,
+}
+
+/// `watch --json --remember PLACE` from `kept` (the place file's text) with `trade_image` frames,
+/// `frames` a stream, the last stream ending the watch after `streams` streams; `game` is set false
+/// at the first frame when `ends`.
+fn traded(name: &str, kept: &str, words: &[&str], streams: usize, ends: bool) -> (Traded, PathBuf) {
+    let dir = folder(name);
+    let place = dir.join("place.json");
+    fs::write(&place, kept).unwrap();
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.sleep = sleep_until(&clock, 60.0);
+    let running = Rc::new(Cell::new(true));
+    let g = running.clone();
+    w.game = Box::new(move || Ok(g.get()));
+    let told = Rc::new(RefCell::new(vec![]));
+    let t = told.clone();
+    w.trade = Box::new(move |block, _| t.borrow_mut().push(block));
+    let started = Rc::new(RefCell::new(vec![]));
+    let (st, c, seq) = (started.clone(), clock.clone(), Rc::new(Cell::new(0)));
+    w.stream = Box::new(move |command, _| {
+        st.borrow_mut().push(command.to_vec());
+        let (which, c, g, seq) = (st.borrow().len(), c.clone(), running.clone(), seq.clone());
+        lazily(move |n| {
+            if ends {
+                g.set(false); // the game closes as the first stream runs
+            }
+            c.set(c.get() + 0.1);
+            Some(match n {
+                n if n < 5 => {
+                    seq.set(seq.get() + 1); // the row's seq goes on across the streams
+                    Ok(Some(trade_image(seq.get())))
+                }
+                _ if which >= streams => Err(Halt::Stop),
+                _ => Err(Halt::Failed("gone".into())),
+            })
+        })
+    });
+    let mut a = args(words);
+    a.remember = Some(place.clone());
+    let _ = follow(&a, &mut w);
+    let r = Traded {
+        streams: started.take(),
+        told: told.take(),
+        events: out.events(),
+    };
+    (r, place)
+}
+
+#[test]
+fn a_window_stream_reads_the_trade_area_and_grows_once_to_its_band() {
+    let (r, place) = traded(
+        "trade-band",
+        r#"{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": 6}"#,
+        &["--json"],
+        2,
+        false,
+    );
+    let v = trade_vector("result");
+    assert!(
+        !r.told.is_empty()
+            && r.told
+                .iter()
+                .all(|t| t["header"]["seq"] == v["header"]["seq"]),
+        "the trade block is handed on with the frame's header ({:?})",
+        r.told.first()
+    );
+    assert!(
+        r.told[0]["messages"][0]["kind"] == "result",
+        "with its message ({})",
+        r.told[0]
+    );
+    // 960 squares a line: ceil(4000 / 960) = 5 lines of 2 pixels under the row's top + 8
+    assert!(
+        r.streams.len() == 2 && r.streams[1][4..9] == ["0", "0", "0", "1920", "18"],
+        "one resize: the window again on the band ({:?})",
+        r.streams
+    );
+    let kept: Value = serde_json::from_str(&fs::read_to_string(&place).unwrap()).unwrap();
+    assert_eq!(
+        kept,
+        json!({"display": -1, "left": 0, "top": 0, "width": 1920, "lines": 18}),
+        "the band is kept for the next run"
+    );
+    assert!(
+        r.events.iter().filter(|e| e["kind"] == "state").count() >= 5,
+        "HelloLink's states go on through the resize"
+    );
+    // a run that starts from a place with the band needs no resize
+    let (r, _) = traded(
+        "trade-band-kept",
+        r#"{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": 18}"#,
+        &["--json"],
+        1,
+        false,
+    );
+    assert!(
+        r.streams.len() == 1 && !r.told.is_empty(),
+        "a band big enough: no resize ({:?})",
+        r.streams
+    );
+}
+
+#[test]
+fn a_game_that_closes_before_the_resize_gets_no_second_stream() {
+    let (r, _) = traded(
+        "trade-band-game",
+        r#"{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": 6}"#,
+        &["--json"],
+        2,
+        true,
+    );
+    assert_eq!(
+        r.streams.len(),
+        1,
+        "the resize goes through the game-checked start: no second stream"
+    );
+}
+
+#[test]
+fn a_display_stream_reads_no_trade_area() {
+    let (r, _) = traded(
+        "trade-display",
+        r#"{"display": 1, "left": 0, "top": 0, "width": 1920, "lines": 6}"#,
+        &["--json", "--display"],
+        1,
+        false,
+    );
+    assert!(
+        r.streams.len() == 1 && r.told.is_empty(),
+        "the trade strip is read from the window only ({:?}, {} told)",
+        r.streams,
+        r.told.len()
     );
 }
