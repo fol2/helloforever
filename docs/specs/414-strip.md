@@ -33,8 +33,8 @@ trader mode, read by **the same reader from the same capture**.
 1. **Header** (every frame, first in the area): a format number; the frame's sequence; the area's layout (rows,
    squares a row); trader mode; house, mailbox, merchant open; money; free bag slots; the last command's `seq` and
    result (414 section 7); the request in flight and its age; the auction channel's health (414 section 9); the
-   current scan id and its chunk count. Small, fixed, read on every frame so the app sees a command's result within
-   about 0.1–0.2 s.
+   secure mail-money dialog flag with its `mail` `seq` (414 section 5.2); the current scan id and its chunk count.
+   Small, fixed, read on every frame so the app sees a command's result within about 0.1–0.2 s.
 2. **Messages** (after the header, while there are any): quotes and results as they happen (414 section 5.3), each
    with a message number so the reader can drop repeats; repeated in a few frames so one lost frame loses nothing.
 3. **Scan carousel** (the rest of the area): the current scan as numbered chunks (scan id, chunk index, chunk count,

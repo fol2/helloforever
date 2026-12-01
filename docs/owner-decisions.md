@@ -43,7 +43,8 @@ Entry format (newest first):
 - Decision: The repository-local git user.email is the owner's GitHub noreply address (set on 30 Nov 2026), so new commits carry no private address. Commits already pushed are not rewritten.
 - Why: Owner, 30 Nov 2026, in this lane's chat, to the question whether to set it: "Yes, noreply".
 - Scope: New commits from a checkout of this repository. A new checkout or machine sets it again to the same address.
- ## 2026-11-30: Validate guesses and review findings before they gate; specs before code for HelloTrade
+
+## 2026-11-30: Validate guesses and review findings before they gate; specs before code for HelloTrade
 - Decision: before a design leans on a guess, validate it (the owner, the client's documentation, a live probe). A review finding is a claim: check it against facts and the owner's intent before it gates; the round rules are flexible. HelloTrade: the spec first, a Codex review, then code.
 - Why: Owner, 30 Nov 2026: "when facing random guess, the first thing first is to validate"; "codex is wrong. how can we buy unauthorised goods. that's non-sense. you need to validate before gate"; "the rules is flexible"; "go for spec, and ask codex review, before write code. that's easier."
 - Scope: HelloTrade work (#414) and its reviews.
