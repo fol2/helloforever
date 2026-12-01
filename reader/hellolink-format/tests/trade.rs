@@ -120,7 +120,7 @@ fn every_vector_decodes_as_it_says() {
                 let want = c["items"].as_array().unwrap();
                 assert_eq!(items.len(), want.len(), "{name}: items");
                 for (it, w) in items.iter().zip(want) {
-                    assert_eq!(it.id as u64, n(&w["id"]), "{name}: item id");
+                    assert_eq!(it.id, n(&w["id"]), "{name}: item id");
                     assert_eq!(it.units, n(&w["units"]), "{name}: units");
                     assert_eq!(it.lowest, n(&w["lowest price"]), "{name}: lowest");
                     assert_eq!(
