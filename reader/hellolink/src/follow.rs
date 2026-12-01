@@ -932,6 +932,9 @@ impl Reader<'_> {
             {
                 self.keep(path, rectangle)?;
             }
+            if window {
+                self.band = Some(rectangle);
+            }
             self.watcher.hint = None; // the place is given in the new rectangle's own pixels
             let [display, left, upper, width, lines] = rectangle;
             // the window's width now: the search's answer, else the tool's (the window may have
@@ -941,7 +944,7 @@ impl Reader<'_> {
                 (true, None) => {
                     let listed = (self.world.window_width)(tool);
                     // the list may take seconds: no stream for a game that ended meanwhile (#348)
-                    if self.no_game().is_some() {
+                    if self.no_game().is_some() && searched.is_some() {
                         *place = Some(rectangle);
                         continue;
                     }
