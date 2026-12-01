@@ -30,6 +30,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloForever 0.21.2 (#433, diagnostics of the depth request) on the MacBook Pro, on 1 Dec 2026 at 20:01:08, in the
+    trading session's game-closed window (checked closed by the executable path at 20:01:07). Both accounts'
+    `HelloForever.lua` and the old 0.21.1 folder were backed up first in `~/Library/Application Support/HelloLink/backups/`.
+    The folder is the release zip of main e4d11e6 (`hellolink package --no-tests`, as Deploy says), unpacked: `diff -r`
+    equal; SHA-256 `HelloForever.toc` 2e4c0b3cbe0abf9a..., `Snapshot.lua` 7c7ef9a199018586..., `Core.lua`
+    685dc501229ded2d... The mini keeps 0.21.0.
   - HelloStripProbe (a temporary measuring addon, #428, task S of #414; `docs/plans/414-S.md`), main 9237b0d. The MacBook
     Pro: installed on 1 Dec 2026 at 17:52:04 in the trading session's window (the game closed at 17:51:43, checked by the
     executable path first), `diff -r` equal to main; removed at 19:24:45 in the trading session's next game-closed
