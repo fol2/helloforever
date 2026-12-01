@@ -100,7 +100,7 @@ fn a_pull_gives_one_line_by_the_format() {
             "dead": 15, "thr": [[5, 3], [15, 2]], "thrPet": [], "tgt": [[5, "player"], [15, "pet"]]}],
         "near": [[5, 1], [15, 0]],
         "gaps": [[9, 35]],
-        "gclash": false,
+        "gclash": false, "acts": [], "errs": [], "lost": [],
     });
     assert_eq!(line, want, "\n got {line}\nwant {want}");
 }
@@ -445,4 +445,103 @@ fn a_replay_with_a_stale_first_frame_after_a_wait_takes_the_other_frames() {
         json!(1794516315.3),
         "the median of the frames, not the first"
     );
+}
+
+fn action(slot: i64, id: i64) -> Value {
+    json!({"kind": "ring", "what": "action", "slot": slot, "type": "spell", "id": id})
+}
+
+fn error(n: i64) -> Value {
+    json!({"kind": "ring", "what": "error", "error": n})
+}
+
+#[test]
+fn a_pull_says_its_actions_errors_and_losses() {
+    // docs/specs/406.md, section 5: dt is when the reader saw the event; a frame is taken whole
+    let mut p = Pulls::new("abc");
+    let t0 = 1000.0;
+    // out of combat: 4 s before t0 (too early), then 2 s before t0 (kept, dt -20)
+    assert!(
+        p.frame(&[state(false, 1), action(3, 100)], t0 - 4.0)
+            .is_empty()
+    );
+    assert!(
+        p.frame(
+            &[
+                state(false, 2),
+                action(4, 101),
+                json!({"kind": "ring", "what": "loot", "item": 2589, "quantity": 1})
+            ],
+            t0 - 2.0
+        )
+        .is_empty()
+    );
+    // the frame that starts the pull: its events at t0
+    assert!(p.frame(&[state(true, 3), action(5, 102)], t0).is_empty());
+    assert!(
+        p.frame(
+            &[
+                state(true, 4),
+                error(50),
+                json!({"kind": "ring-lost", "count": 2})
+            ],
+            t0 + 1.0
+        )
+        .is_empty()
+    );
+    // the frame that ends the pull: its events belong to it, at t1
+    let lines = p.frame(&[state(false, 5), action(6, 103), error(51)], t0 + 2.5);
+    assert_eq!(lines.len(), 1);
+    let line = &lines[0];
+    assert_eq!(
+        line["acts"],
+        json!([
+            [-20, 4, "spell", 101],
+            [0, 5, "spell", 102],
+            [25, 6, "spell", 103]
+        ])
+    );
+    assert_eq!(line["errs"], json!([[10, 50], [25, 51]]));
+    assert_eq!(line["lost"], json!([[10, 2]]));
+    // a pull that starts within 3 s does not take the ended pull's events again
+    let lines = p.frame(&[state(true, 6)], t0 + 3.0);
+    assert!(lines.is_empty());
+    let line = p.end().unwrap();
+    assert_eq!(
+        (line["acts"].clone(), line["errs"].clone()),
+        (json!([]), json!([]))
+    );
+}
+
+#[test]
+fn a_new_session_empties_the_events_kept_before_a_pull() {
+    let mut p = Pulls::new("abc");
+    p.frame(&[state(false, 1), action(3, 100)], 99.0);
+    let mut other = state(true, 2);
+    other["session"] = json!(2);
+    p.frame(&[other], 100.0);
+    assert_eq!(p.end().unwrap()["acts"], json!([]));
+}
+
+#[test]
+fn replay_takes_a_frame_whole() {
+    // the state that ends the pull and its frame's action share one `t`
+    let mut s1 = state(true, 1);
+    s1["t"] = json!(0.0);
+    let mut s2 = state(false, 2);
+    s2["t"] = json!(1.0);
+    let mut a = action(9, 133);
+    a["t"] = json!(1.0);
+    let text = [
+        json!({"kind": "record", "started": 1794516378.0}),
+        s1,
+        s2,
+        a,
+    ]
+    .iter()
+    .map(|e| e.to_string() + "\n")
+    .collect::<String>();
+    let lines = from_replay(text.as_bytes(), "abc").unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["acts"], json!([[10, 9, "spell", 133]]));
 }
