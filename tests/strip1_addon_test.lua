@@ -27,6 +27,9 @@ SlashCmdList = {}
 C_Timer = { After = function() end }
 local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
 issecretvalue = function(v) return v == SECRET end
+-- the client's UseAction and hooksecurefunc (#406): the hook runs after the original
+UseAction = function() end
+hooksecurefunc = function(name, hook) local f = _G[name]; _G[name] = function(...) f(...); hook(...) end end
 GetPhysicalScreenSize = function() return 2560, 1440 end
 
 local textures, frames = {}, {}
@@ -1168,18 +1171,19 @@ BAGS[0][4], BAGS[0][2].stackCount = nil, 3
 events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
--- 425 pixels: 316 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 237 bytes; less the 220 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects, the time): 17
-GetPhysicalScreenSize = function() return 425, 1440 end
+-- 436 pixels: 327 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
+-- 245 bytes; less the 228 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects, the time,
+-- a ring of 8 actions, #406): 17
+GetPhysicalScreenSize = function() return 436, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (237 - 220 = 17 bytes)", size == 17, size)
+check("the chunk is as long as the row has room for (245 - 228 = 17 bytes)", size == 17, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
-GetPhysicalScreenSize = function() return 409, 1440 end   -- 300 squares: 225 bytes, chunks of 5 (220 of head)
+GetPhysicalScreenSize = function() return 420, 1440 end   -- 311 squares: 233 bytes, chunks of 5 (228 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 check("an object of more than 12 chunks is sent as format 254 in one chunk", has(watch(60), '[4, 254, null]'))
@@ -2528,6 +2532,50 @@ do
     events.OnEvent(events, "PLAYER_LEVEL_UP", 8)
     S2.noteRing({}, 0.2)
     check("format 3: two levels before a frame both go in", said() == "6:7 6:8", said())
+    -- #406 (docs/specs/406.md, section 3): an action used from an action bar is kind 8: the slot, the
+    -- type (1 spell, 2 item, 3 macro, 0 not known) and the id (a macro's spell; 0 not known)
+    local function acts()
+      local t = {}
+      for i, e in ipairs(S2.ring) do t[i] = table.concat({ e[2], e[3], e[4], e[5] }, ":") end
+      return table.concat(t, " ")
+    end
+    local keptInfo, keptMacro = GetActionInfo, GetMacroSpell
+    GetActionInfo = function(slot)
+      if slot == 1 then return "spell", 133 end
+      if slot == 2 then return "item", 6948 end
+      if slot == 3 then return "macro", 2061, "spell" end   -- Forever gives a macro's spell so
+      if slot == 4 then return "macro", 7 end                -- else the macro's index: its spell asked
+      if slot == 5 then return "macro", 8 end                -- a macro whose spell is not readable
+      if slot == 6 then return SECRET end
+      if slot == 7 then error("refused") end
+      if slot == 8 then return "spell", 2 ^ 24 end            -- no such id on this client
+    end
+    GetMacroSpell = function(i) if i == 7 then return 585 end end
+    S2.ring = {}
+    for s = 1, 5 do UseAction(s) end
+    check("#406: a spell, an item and a macro's spell go in as kind 8; a macro not readable gives 0, never its index",
+      acts() == "8:1:1:133 8:2:2:6948 8:3:3:2061 8:4:3:585 8:5:3:0", acts())
+    S2.ring = {}
+    for _, s in ipairs({ 6, 7, 8, 300, 2.5, SECRET }) do UseAction(s) end
+    check("#406: a secret or failing GetActionInfo gives type 0; a secret, fractional or out-of-range slot gives 0",
+      acts() == "8:6:0:0 8:7:0:0 8:8:1:0 8:0:0:0 8:0:0:0 8:0:0:0", acts())
+    local happen = S2.happen
+    S2.happen = function() error("broken") end
+    check("#406: an error in the hook does not reach its caller", pcall(UseAction, 1))
+    S2.happen = happen
+    GetActionInfo, GetMacroSpell = keptInfo, keptMacro
+    -- an action leaves the ring's head after 3 s; behind an older event it stays until that one leaves
+    S2.ring = {}
+    S2.happen(0, 8, 1, 1, 133)
+    check("#406: an action at the head leaves after 3 s", #S2.ringNow(3.5) == 0)
+    S2.ring = {}
+    S2.happen(0, 1, 2589, 1)
+    S2.happen(0.5, 8, 1, 1, 133)
+    S2.happen(1, 2, 51)
+    check("#406: an action behind a loot event stays while the loot does", #S2.ringNow(4) == 3, acts())
+    local kept = S2.ringNow(10.2)
+    check("#406: then both leave from the head; the error after them stays", #kept == 1 and kept[1][2] == 2, acts())
+    check("#406: the head reserved before a chunk holds a ring of 8 actions (228 bytes)", S2.HEAD3 == 228, S2.HEAD3)
     S2.ring, S2.ringCount, S2.ringWas = ring, count, was
   end
 
@@ -4257,7 +4305,7 @@ do
   -- the game's window made narrower: the steps choose again against the new room, with no guide
   -- event (chunks of 20 bytes, 240 for 12: the full steps deflate to 325 bytes and do not fit, the
   -- lighter ones to 177 and do; review of #325, round 2), and take their lines again when the room comes back
-  GetPhysicalScreenSize = function() return 425, 1440 end
+  GetPhysicalScreenSize = function() return 436, 1440 end   -- 8 more bytes for the ring of #406
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   local slim = watch(60)
   local lastL = slim:match('.*(\\"guide\\": \\"L\\".*)') or ""   -- the newest version read
@@ -4347,12 +4395,12 @@ do
   check("...and the next build reads the book anew, not the old one", has(watch(40), q('["Beast Mastery", [[13165, 1, false]]]')))
   -- review of #340: a book too large for the row's 12 chunks gives object 10 without it, not format 254
   -- 200 spells whose ids do not compress away, and a row where object 10 fits without them but not with them:
-  -- 460 pixels, 263 bytes, chunks of 43 (220 of head), 516 bytes in 12; the stub's deflate on
+  -- 471 pixels, 271 bytes, chunks of 43 (228 of head), 516 bytes in 12; the stub's deflate on
   local items, seed = {}, 12345
   for i = 1, 200 do seed = (seed * 1103515245 + 12345) % 2147483648; items[i] = { 100000 + seed % 900000, 1, i % 3 == 0 } end
   BOOK[2].items = items
   C_EncodingUtil = { CompressString = rawDeflate }
-  GetPhysicalScreenSize = function() return 460, 1440 end
+  GetPhysicalScreenSize = function() return 471, 1440 end
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   events.OnEvent(events, "SPELLS_CHANGED")
   local narrow = watch(80)
