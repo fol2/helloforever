@@ -91,4 +91,4 @@ message layouts, with the numbers from section 7.
 - Today's strip is unchanged and its readers see no difference.
 - In trader mode, the header and messages reach `/state` within 0.2 s of the event; a full scan reaches the app in
   under 30 s; the game keeps at least 30 fps with the house open.
-- Off trader mode, nothing is drawn and the reader spends nothing on the area.
+- Off trader mode, nothing is drawn (after the header-only tail of 414 section 4) and the reader spends nothing on the area beyond the presence marker.

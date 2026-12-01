@@ -31,7 +31,7 @@ the next slot (an auction visit starts Auctionator's autoscan, which would block
 | L2 | A price change between start and confirm (a level bought by another player first): the confirm fails, purse unchanged | Owner fact O1, not yet seen live |
 | L3 | `/ht <seq> buy id qty max` end to end, typed by the app: confirm in the price event; `over` when the quote is above max | 414 section 6 |
 | L4 | The channel monitor in normal use: no false `wedged` across a full slot with Auctionator's and HelloForever's own requests | 414 section 9 |
-| L5 | Gold from another player in the mail: the client's Accept dialog, clicked by the app | 414 `mail` |
+| L5 | Gold from another player in the mail: the client's Accept dialog, clicked by the app through its own `mail` command and the header flag's `seq`; a prompt left from an ended `mail` command is not clicked | 414 `mail` |
 | L6 | `sell` of an item the vendor refuses (Blinding Powder): reported, nothing sold | 414 `sell` |
 | L7 | The real encoder's paint cost and the game's frame rate with the house open | `414-strip.md` section 7 |
 
