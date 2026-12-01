@@ -34,6 +34,8 @@ CreateFrame = function()
   function f:SetFrameStrata() end
   function f:SetFrameLevel() end
   function f:SetScript(k, fn) self.scripts = self.scripts or {}; self.scripts[k] = fn end
+  function f:GetScript(k) return self.scripts and self.scripts[k] end
+  function f:RegisterEvent(e) self.events = self.events or {}; self.events[e] = true end
   function f:CreateTexture() return texture() end
   frames[#frames + 1] = f
   return f
@@ -112,8 +114,10 @@ check("a stream byte is the Park-Miller state modulo 256",
 
 -- 2. on, the paint, off.
 local cmd = SlashCmdList.HELLOSTRIPPROBE
+local events = frames[1]
+check("the probe listens for the logout", events.events and events.events.PLAYER_LOGOUT)
 cmd("on 0 8 2 2000 6")
-local area = frames[1]
+local area = frames[2]
 check("on says what it draws", said[#said]:find("2000 squares of 2 px at %(0, 8%), 6 bits, 960 a line") ~= nil)
 check("on shows the area with 2000 textures", area.shown and #area.tex == 2000)
 local tick = area.scripts.OnUpdate
@@ -204,6 +208,29 @@ local p = HelloStripProbeDB.payload
 check("payload: prepared over 3 frames, the whole scan compressed once, sizes kept",
   updates == 3 and p.items == 1000 and p.raw == #all and #deflated == #all and p.compressed == 10
   and p.compressMs > 0)
+
+-- 7. A run still on at a reload or logout is kept.
+local before = #HelloStripProbeDB.runs
+cmd("on 0 8 2 200 3")
+area.scripts.OnUpdate(area, 0.1)
+events.scripts.OnEvent(events, "PLAYER_LOGOUT")
+local kept = HelloStripProbeDB.runs[#HelloStripProbeDB.runs]
+check("logout keeps the running run, its sent record whole", #HelloStripProbeDB.runs == before + 1
+  and kept.squares == 200 and kept.sent == "1 " .. now .. "\n" and not area.shown)
+
+-- 8. off stops the payload's preparation too.
+cmd("payload")
+check("off stops the payload before its compression",
+  (cmd("off") or true) and said[#said]:find("stopped before its compression") ~= nil
+  and prep.scripts.OnUpdate == nil)
+
+-- 9. A sent record cut at its cap ends with "dropped N".
+cmd("on 0 8 2 200 3")
+for _ = 1, 6003 do area.scripts.OnUpdate(area, 0.1) end
+cmd("off")
+local full = HelloStripProbeDB.runs[#HelloStripProbeDB.runs]
+check("a record over 6000 frames is cut and says how many were dropped",
+  full.sentDropped == 3 and full.sent:sub(-10) == "dropped 3\n")
 
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

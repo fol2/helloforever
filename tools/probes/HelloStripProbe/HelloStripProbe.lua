@@ -160,7 +160,9 @@ local function summary(r)
         writes = frames > 0 and r.writes / frames or 0,
         fpsMean = r.fpsN > 0 and r.fpsSum / r.fpsN or 0, fpsMin = r.fpsMin or 0,
         samples = r.samples, samplesDropped = r.samplesDropped,
-        sent = table.concat(r.sent), sentDropped = r.sentDropped,
+        -- a record cut at SENT_MAX ends with "dropped N", so a reader of it refuses it whole
+        sent = table.concat(r.sent) .. (r.sentDropped > 0 and ("dropped " .. r.sentDropped .. "\n") or ""),
+        sentDropped = r.sentDropped,
     }
 end
 
@@ -441,7 +443,15 @@ ns.command = function(text)
     elseif verb == "base" then
         start("base (no area)", 0, 0, 1, 0, 3, 1)
     elseif verb == "off" then
-        if not run then return say("nothing is running.") end
+        local busy = preparing and preparing:GetScript("OnUpdate")
+        if busy then
+            preparing:SetScript("OnUpdate", nil)
+            say("payload: stopped before its compression.")
+        end
+        if not run then
+            if not busy then say("nothing is running.") end
+            return
+        end
         stop()
     elseif verb == "payload" then
         measurePayload()
@@ -449,6 +459,11 @@ ns.command = function(text)
         say("/hsp on <x> <y> <size> <squares> <bits> | base | off | payload")
     end
 end
+
+-- A run still on at a reload or logout is kept: the client writes the saved data after PLAYER_LOGOUT.
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGOUT")
+events:SetScript("OnEvent", function() stop() end)
 
 _G.SLASH_HELLOSTRIPPROBE1 = "/hsp"
 SlashCmdList.HELLOSTRIPPROBE = ns.command

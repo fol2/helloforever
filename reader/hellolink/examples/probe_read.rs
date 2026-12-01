@@ -140,6 +140,22 @@ fn read_capture(bmp: &Bitmap, s: &Setting, pool: &[Vec<u8>]) -> Read {
         return Read::Rejected("finder");
     }
     let refs = &colours[8..8 + references(s.bits)];
+    // A 9-bit ramp must rise in each channel (docs/STRIP.md, the levels square): a flat one would
+    // name every square 0, and a payload of zeros passes its check.
+    if s.bits == 9
+        && (0..3).any(|k| {
+            let at = |l: usize| {
+                if l == 0 {
+                    refs[0][k]
+                } else {
+                    refs[k * 7 + l][k]
+                }
+            };
+            (1..8).any(|l| at(l) <= at(l - 1))
+        })
+    {
+        return Read::Rejected("ramp");
+    }
     let mut i = 8 + refs.len();
     let mut id = None;
     for _ in 0..2 {
@@ -257,6 +273,9 @@ fn sent_of(saved: &str, run: usize) -> Result<Vec<(u32, usize)>, String> {
         .map(|l| {
             let w: Vec<&str> = l.split(' ').collect();
             match w[..] {
+                ["dropped", n] => Err(format!(
+                    "the run's sent record is incomplete: {n} frames past its cap were not kept"
+                )),
                 [id, t] => match (id.parse::<u32>(), t.parse::<usize>()) {
                     (Ok(id), Ok(t)) if id < 65536 => Ok((id, t)),
                     _ => Err(format!("a bad sent line: {l:?}")),
@@ -354,6 +373,32 @@ mod tests {
     }
 
     #[test]
+    fn a_flat_ramp_is_rejected_not_read_as_zeros() {
+        let s = Setting {
+            x: 0,
+            y: 8,
+            size: 2,
+            squares: 2000,
+            bits: 9,
+        };
+        let pool: Vec<Vec<u8>> = (0..POOL)
+            .map(|k| payload(k, payload_length(2000, 9).unwrap()))
+            .collect();
+        let mut f = frame(3, &s, &pool);
+        for (j, c) in f.iter_mut().enumerate().skip(8) {
+            if j < 8 + 22 {
+                *c = [74, 74, 74]; // the ramp all one colour
+            } else if j >= 8 + 22 + 2 * HEADER {
+                *c = [74, 74, 74]; // and every payload square, so zeros would pass the check
+            }
+        }
+        assert_eq!(
+            read_capture(&draw(&f, &s), &s, &pool),
+            Read::Rejected("ramp")
+        );
+    }
+
+    #[test]
     fn the_sent_record_is_read_from_the_saved_data_by_run() {
         let saved = "HelloStripProbeDB = {\n[\"runs\"] = {\n{\n[\"sent\"] = \"1 100\\n2 101\\n\",\n},\n\
                      {\n[\"sent\"] = \"\",\n},\n{\n[\"sent\"] = \"7 200\\n\",\n},\n},\n}\n";
@@ -363,6 +408,10 @@ mod tests {
         assert!(sent_of(saved, 4).is_err(), "no fourth run");
         assert!(sent_of(saved, 0).is_err(), "runs count from 1");
         assert!(sent_of("[\"sent\"] = \"1 x\\n\"", 1).is_err(), "a bad line");
+        assert!(
+            sent_of("[\"sent\"] = \"1 100\\ndropped 3\\n\"", 1).is_err(),
+            "a record cut at its cap"
+        );
         assert!(
             sent_of("{ 1, 100 }", 1).is_err(),
             "not the probe's saved data"
