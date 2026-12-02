@@ -350,14 +350,16 @@ local function call(kind, r, fn)
     c.window = window   -- the window this call opened: its `posted` or `unposted` reports it
     c.purse, c.called = GetMoney(), true
     c.req = send(kind, r)
-    -- The answers during the call go to this call's own buffer, made here and dropped when the call returns. No
-    -- pcall around the restricted call: it runs exactly as the client's frame runs it. Should it raise an error,
-    -- the buffer stays with this command until its 10 s end it (noanswer); no later call sees it.
+    -- The answers during the call go to this call's own buffer, made here and dropped as soon as the call unwinds,
+    -- by a return or by an error: an event after it takes the normal path. The pcall changes nothing for the call:
+    -- it still runs inside the slash command's hardware event. Its error is raised again once the answers held
+    -- during it are settled; the command then waits for a later answer or its 10 s (noanswer).
     c.held = {}
-    local needs = fn()
+    local ok, needs = pcall(fn)
     local q = c.held
     c.held = nil
     for _, e in ipairs(q) do ON[e[1]](unpack(e, 2, e.n)) end
+    if not ok then error(needs, 0) end
     if cmd ~= c then return end   -- an answer during the call ended it
     if needs then   -- the client asks for a confirmation (U3): HelloTrade never gives it
         req = nil

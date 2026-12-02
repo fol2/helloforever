@@ -1616,13 +1616,24 @@ do
   local raised = ht("post 2589 2 1500 3")   -- an answer during the call, then the call raises
   ah.during, ah.raise = {}, nil
   local err = table.remove(errors)
-  advance(10.1)
   ah.during = { { "AUCTION_HOUSE_AUCTION_CREATED", 795 } }
   s = ht("post 2589 2 1500 3")
   ah.during = {}
-  check("a call that raised keeps its answers to itself: it ends noanswer; the next post's result comes only from " ..
-    "its own events (ok, auction 795)", err and err:find("raised") and res(raised) == "noanswer" and res(s) == "ok"
-    and msg("posted", s).auction == 795)
+  check("a call that raised: its error still raised, the answer held during it settled (failed); the next post's " ..
+    "result comes only from its own events (ok, auction 795)", err and err:find("raised") and res(raised) == "failed"
+    and res(s) == "ok" and msg("posted", s).auction == 795)
+  ah.raise = true
+  local alone = ht("post 2589 2 1500 3")   -- the call raises with no answer during it
+  ah.raise = nil
+  err = table.remove(errors)
+  local before = msg("event")
+  fire("AUCTION_HOUSE_POST_WARNING")
+  local warned = msg("event")
+  warned = warned ~= before and warned
+  fire("AUCTION_HOUSE_AUCTION_CREATED", 796)
+  check("after a raised call unwinds, events take the normal path: POST_WARNING raw, AUCTION_CREATED ends it ok",
+    err and err:find("raised") and warned and warned.event == "AUCTION_HOUSE_POST_WARNING" and res(alone) == "ok"
+    and msg("posted", alone).auction == 796)
 end
 
 -- Section 8's lifecycle: a post or unpost sent.
@@ -1986,6 +1997,12 @@ do
   check("the second still waits: ok before 20 s from its queue", S().channel == "ok")
   advance(0.3)
   check("the second still waits 20 s after the queue began: wedged", S().channel == "wedged")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- two wait again
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  check("two queued, one sent and answered: the other still waits, so post, owned and unpost answer busy",
+    S().channel == "ok" and res(ht("unpost 900")) == "busy" and res(ht("post 2589 2 1500 3")) == "busy"
+    and res(ht("owned")) == "busy")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
   local o = ht("owned")

@@ -35,7 +35,8 @@ sent or dropped. A response ends only the sent-without-response wait; while queu
 An empty queue (the last one dropped, or the channel ready) never shows `wedged`.
 
 **Fixed: state belongs to the call or snapshot that owns it.** Each post or unpost call holds the answers that come
-during it in its own buffer, so a call that raises leaves nothing for the next one; its `posted` or `unposted` reports
+during it in its own buffer, dropped as soon as the call unwinds (by a return or an error): a call that raises
+leaves nothing for the next one, and an event after it takes the normal path; its `posted` or `unposted` reports
 the window it opened. The owned list's id goes up when a snapshot becomes active, not when it is made (414 section
 14.3, amended).
 
