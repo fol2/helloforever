@@ -758,6 +758,9 @@ also the owned list (`docs/specs/414-strip.md`, section 8, "The owned list"): `t
 progress and the newest complete list's head; `GET /trade/owned` gives the newest complete list, and
 `GET /trade/owned?seq=N` the newest one an `owned` command of that `seq` made (the reader keeps the last 8); 404
 without one.
+`trade.why` is `null` while the area can be read, and a reason while it cannot: on a display's stream (the row
+found on a display, not in the game's window) it says so, at the stream's start (#475). The reader then looks at
+the game's window after 10 s, then 20 and 40 s, then every 60 s; a frame from the window starts that sequence again.
 Neither is in `--record`. The reasons: `docs/plans/414-T2.md`.
 
 ## 11. Saved data, not on the strip: the character's looks

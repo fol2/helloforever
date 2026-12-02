@@ -379,7 +379,15 @@ const GAME_PAUSE: f64 = 2.0;
 /// leaves a gap in the display: the stream's close, the look at the window (at most
 /// capture::LOOK_AGAIN_WAIT s, the list and the frame together) and the display stream's start;
 /// `waiting` with LOOKING_AGAIN says so, before the close. No look while the game does not run.
+/// The first look comes after 10 s, then 20 and 40 s, then this (#475: after a restart the
+/// window was not ready at the search, and the trade strip, read from the window only, waited the
+/// full 60 s); a frame from the window starts the sequence again (`window_fails`).
 const WINDOW_AGAIN: f64 = 60.0;
+
+/// The trade block's `why` while a display is streamed: the trade area is read from the game's
+/// window only (#475; docs/specs/414-strip.md).
+pub const TRADE_ON_DISPLAY: &str =
+    "the row is read from a display, not from the game's window: no trade area is read there";
 
 /// The `waiting` reason during that look at the window.
 const LOOKING_AGAIN: &str = "looking at the game's window again";
@@ -561,6 +569,9 @@ struct Reader<'a> {
     /// The band the trade area needs, larger than the stream's: the stream is left for it.
     resize: Option<[i64; 5]>,
     trade: TradeState,
+    /// Looks at the window in a row that found none (#475): the next look waits 10 s x 2^n, at
+    /// most WINDOW_AGAIN; a frame from the window sets it to 0.
+    window_fails: i32,
 }
 
 impl Reader<'_> {
@@ -955,6 +966,11 @@ impl Reader<'_> {
             let command = self.args.colour.stream(tool, &numbers);
             let mut stream = (self.world.stream)(&command, 0.5);
             self.view = source.map(|w| (rectangle, w));
+            // a display reads no trade area: the block says why at once, as no frame will (#475)
+            if self.trade.set_why(source.is_none().then_some(TRADE_ON_DISPLAY)) {
+                let at = unix_now();
+                (self.world.trade)(self.trade.json(at), self.trade.scan(), self.trade.owned());
+            }
             self.resize = None;
             let read = self.read_stream(&mut stream, window);
             self.view = None;
@@ -993,7 +1009,10 @@ impl Reader<'_> {
                     }
                     match self.noting(|world, note| (world.window_look)(tool, note))?? {
                         Some(found) => seen_window = Some(found),
-                        None => *place = Some(rectangle),
+                        None => {
+                            self.window_fails += 1;
+                            *place = Some(rectangle);
+                        }
                     }
                     continue;
                 }
@@ -1078,6 +1097,9 @@ impl Reader<'_> {
             }
             if frame.is_some() {
                 (answered, self.tries) = (true, 0); // the next failure starts short
+                if window {
+                    self.window_fails = 0; // the window answers: the next look is soon again
+                }
             }
             let events = self.feed(frame.as_ref(), now)?;
             if self.handle(events)? {
@@ -1088,7 +1110,7 @@ impl Reader<'_> {
                 return Ok(Left::Resize(band));
             }
             // a display read while the game's window comes first: the window is looked at again
-            if !window && self.args.window() && now - began >= WINDOW_AGAIN {
+            if !window && self.args.window() && now - began >= (10.0 * 2f64.powi(self.window_fails)).min(WINDOW_AGAIN) {
                 return Ok(Left::Look);
             }
         }
@@ -1233,6 +1255,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         band: None,
         resize: None,
         trade: TradeState::default(),
+        window_fails: 0,
     };
     let done = reader.run();
     // the pull open when the reader stops: its end was not seen
