@@ -71,16 +71,16 @@ jobs:
           # alone is an exact hit there
           key: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('reader/Cargo.lock') }}-${{ matrix.group == 'rust' && hashFiles('reader/**/*.rs', 'reader/**/Cargo.toml', 'reader/hellolink/tests/**') || hashFiles('reader/**/*.rs', 'reader/**/Cargo.toml', '!reader/hellolink/tests/**') }}
           restore-keys: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('reader/Cargo.lock') }}-
-      - name: Date the reader's sources before its cached build (an exact cache hit only)
-        # The cache holds a build of these very sources (its key is their hash), but a checkout
-        # dates every file now, and cargo rebuilds what is newer than its build. Only on an exact
-        # hit: after a partial one the sources differ from the build, and cargo must see them new.
-        if: steps.rust-cache.outputs.cache-hit == 'true'
-        # Files only: the src folder keeps its checkout date, so build.rs (it watches src/) runs
-        # again and computes the build digest afresh. Dating the folders too saved 24 s on an
-        # exact hit, but on CI the program then said a digest of other files (#210, not known
-        # why), so a hit still rebuilds the crate.
-        run: find reader -path reader/target -prune -o -type f -exec touch -t 200001010000 {} +
+      - name: Date the reader's sources now, after the cache's restore
+        # A restored build may be newer than this checkout (a run that started later saved it), and
+        # cargo would then take it as fresh for other sources. Dated now, the sources are newer than
+        # any restored build: cargo rebuilds this workspace's crates on every run and takes the
+        # dependencies from the cache. Until #468 the sources were dated to 2000 on an exact hit, and
+        # cargo trusted whatever the cache held: on 2 Dec 2026 one key gave one pass and two fails
+        # (`trade::owned` not found) with the same .rs files. Those runs showed no clear speed gain
+        # from it: the tests step took 61 and 68 s after an exact hit, 64 and 66 s after a partial one.
+        if: matrix.group == 'addon' || matrix.group == 'rust'
+        run: find reader -path reader/target -prune -o -type f -exec touch {} +
       - name: The group's tests, at once (tests/run_all.sh ${{ matrix.group }})
         # an incremental release build here only: after a change of the source, cargo reuses
         # the cached build's work for what did not change (the build for an install stays as
