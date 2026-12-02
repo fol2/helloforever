@@ -30,6 +30,21 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloForever 0.22.0 (#467, the realm's calendar) on the MacBook Pro on 2 Dec 2026, by this lane, with the game
+    running: its `Core.lua` and `Snapshot.lua` only, at 16:20:27, as Deploy's version-line rule allows (0.21.2 to 0.22.0
+    changes those two `.lua` files and the `.toc` version line; `HISTORY.md` is not loaded). The installed 0.21.2 files
+    were checked first by SHA-256 (`Core.lua` 685dc501..., `Snapshot.lua` 7c7ef9a1..., `.toc` 2e4c0b3c...) and kept in
+    `~/Library/Application Support/HelloLink/backups/before-hf-0.22.0-lua-20261202T162027/`. The copies, from main
+    df48c28, read back equal: `Core.lua` b4671257583a9391..., `Snapshot.lua` b1925ff43e1778e1.... They load at the
+    next `/reload` or login. The 0.22.0 `.toc` (a702349bdcaf7e22...) waits for the next close of the game.
+  - The reader of main 1a4bcec (#463: format 2 frames and the owned list) on both Macs on 2 Dec 2026, by the handshake
+    with the companion's app session. Built once on the MacBook Pro (15:54 to 16:01, a clone of the commit, Rust
+    1.98.1, background priority, under the companion's `mbp-run.sh`), never on the mini (the owner, 2 Dec 2026, relayed
+    by the companion). The mini: app closed at 16:02:19, no reader running (`pgrep` exit 1), the main checkout clean at
+    1a4bcec; `install-reader --checkout` with it exited 0 at 16:04:11; `VERSION` read back 1a4bcec24666...; the earlier
+    6c3a109 kept as `reader-previous-12`; the app reopened at 16:04. The MacBook Pro: app closed at 16:04:36;
+    `install-reader` from the clone exited 0 at 16:04:42; `VERSION` the same; `reader-previous-7`; the clone deleted. An
+    earlier mini close (15:48:32) was lost: the build ran after it, and the app was reopened at 15:59.
   - HelloTrade 0.2.3 (#457: the `gear on|off` test switch and its auction-channel trace, for check L1 of
     `plan/06-hellotrade.md`) on the MacBook Pro on 2 Dec 2026, by the trading session: `HelloTrade.lua` of main 0a8b5c9
     at 09:54:16 (the file's time, read by this lane), SHA-256 9a3ed99e131472ce..., equal to main's; it loaded at the
