@@ -761,8 +761,8 @@ progress and the newest complete list's head; `GET /trade/owned` gives the newes
 without one.
 `trade.why` is a reason while no trade area can be read, set at a stream's start: on a display's stream (the row
 found on a display, not in the game's window) it says so (#475). On the window's stream it is `null`, which says only
-that the area can be read there: `at` and `age` stay those of the last frame read, which may be old until a new one
-comes. With the game's window first (not `--display`) the reader looks at the window again from a display, as said
+that the reader reads the area there when one decodes: a window stream that gives no frame, or whose area does not
+decode, leaves it `null` with the last frame's `at` and a growing `age` (on the reader's monotonic clock). With the game's window first (not `--display`) the reader looks at the window again from a display, as said
 above.
 Neither is in `--record`. The reasons: `docs/plans/414-T2.md`.
 

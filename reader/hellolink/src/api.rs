@@ -156,15 +156,12 @@ impl Present {
         {
             out.insert("names".into(), Value::Object(self.names.clone()));
         }
-        // the trade block once handed on, its frame's age now (docs/plans/414-T2.md, step 6): the
-        // block's own age plus the time since it was handed on, as a block with only a new `why`
-        // comes with no frame (#475); null before a frame
+        // the trade block once handed on, its frame's age now on the monotonic clock
+        // (docs/plans/414-T2.md, step 6); null before a frame (#475)
         if let (Value::Object(trade), Some(when)) = (&self.trade, self.trade_when) {
             let mut trade = trade.clone();
-            let age = trade
-                .get("age")
-                .and_then(Value::as_f64)
-                .map(|a| ((a + when.elapsed().as_secs_f64()) * 100.0).round() / 100.0);
+            let age = (!trade.get("at").is_none_or(Value::is_null))
+                .then(|| (when.elapsed().as_secs_f64() * 100.0).round() / 100.0);
             trade.insert("age".into(), json!(age));
             out.insert("trade".into(), Value::Object(trade));
         }
@@ -267,8 +264,11 @@ impl Api {
     /// step 6). The scan is shared, and made JSON only when `/trade/scan` asks for it.
     pub fn tell_trade(&self, trade: Value, scan: Option<Arc<Scan>>, owned: Vec<Arc<OwnedList>>) {
         let mut p = lock(&self.present);
+        // a block with only a new `why` has the last frame's `at`: its age goes on (#475)
+        if p.trade.get("at") != trade.get("at") || p.trade_when.is_none() {
+            p.trade_when = Some(Instant::now());
+        }
         p.trade = trade;
-        p.trade_when = Some(Instant::now());
         p.scan = scan;
         p.owned = owned;
     }

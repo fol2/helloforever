@@ -626,6 +626,8 @@ enum StreamOf {
     /// as Long, but the window stream ends after 10 frames (a new search, on the display), and
     /// only the first look at the window shows the row
     WindowOnce,
+    /// as WindowOnce, but the window stream ends before its first frame
+    WindowEmpty,
 }
 
 struct Start {
@@ -695,12 +697,14 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
                     StreamOf::Long
                     | StreamOf::LongNoWindow
                     | StreamOf::LongGameEnds
-                    | StreamOf::WindowOnce,
+                    | StreamOf::WindowOnce
+                    | StreamOf::WindowEmpty,
                     1,
                 ) => (1000, true),
                 (StreamOf::LongNoWindowAll, n) if n <= 5 => (1000, true),
                 (StreamOf::WindowOnce, 2) if n >= 10 => return None, // a new search
-                (StreamOf::WindowOnce, 3) => (1000, true),
+                (StreamOf::WindowEmpty, 2) => return None,           // no frame: a new search
+                (StreamOf::WindowOnce | StreamOf::WindowEmpty, 3) => (1000, true),
                 _ => (10, true),
             };
             Some(if n < count {
@@ -733,7 +737,9 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
         wl.borrow_mut().push(c.get());
         Ok(match stream_of {
             StreamOf::Long => Some(found(-1, &f(true))),
-            StreamOf::WindowOnce if wl.borrow().len() == 1 => Some(found(-1, &f(true))),
+            StreamOf::WindowOnce | StreamOf::WindowEmpty if wl.borrow().len() == 1 => {
+                Some(found(-1, &f(true)))
+            }
             _ => None,
         })
     });
@@ -960,6 +966,19 @@ fn a_frame_from_the_window_starts_the_looks_again_at_10_s() {
     assert!(
         r.window_looks.len() == 2 && gap.is_some_and(|g| (11.0..12.5).contains(&g)),
         "the second look 10 s into the next display stream ({:?})",
+        r.window_looks
+    );
+}
+
+#[test]
+fn a_window_found_with_no_frame_keeps_the_longer_wait() {
+    // review of #477, round 2: a look that finds the window, whose stream then gives no frame,
+    // counts as a failed look: the next look comes 20 s into the next display stream
+    let r = start_in(None, StreamOf::WindowEmpty, &["--json"]);
+    let gap = r.window_looks.get(1).map(|l| l - r.window_looks[0]);
+    assert!(
+        r.window_looks.len() == 2 && gap.is_some_and(|g| (20.0..21.5).contains(&g)),
+        "the second look 20 s into the next display stream ({:?})",
         r.window_looks
     );
 }
