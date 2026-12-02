@@ -224,18 +224,30 @@ local build                                               -- a scan being prepar
 -- with a chunk, across list ids. At most 64 chunks a list: 1,000 auctions of at most 25 bytes at the smallest chunk
 -- (520 bytes: 1,000 squares at 6 bits) are 49.
 local list, listN, slot = { id = 0, chunks = {}, next = 0, sent = 0 }, 0, 0
-local waiting, taken   -- the newest snapshot not yet active; the newest snapshot seen
+local waiting, taken, takenCommand   -- the newest snapshot not yet active; the newest snapshots seen
 
 local function listStep(size, geometry)
-    local o = H.state.owned
-    if o and o ~= taken then waiting, taken = o, o end
-    local snap = list.snap
-    local held = snap and snap.seq ~= 0 and list.sent < 3 * #list.chunks
-    if waiting and not held then snap, waiting = waiting, nil end
-    if snap and (snap ~= list.snap or geometry ~= list.geometry) then
+    local function held() return list.snap and list.snap.seq ~= 0 and list.sent < 3 * #list.chunks end
+    local function activate(o)
         listN = listN + 1
-        list = { id = listN, snap = snap, geometry = geometry, chunks = E.ownedChunks(snap, size), next = 0, sent = 0 }
+        list = { id = listN, snap = o, geometry = geometry, chunks = E.ownedChunks(o, size), next = 0, sent = 0 }
     end
+    -- the snapshots made since the last frame, oldest first: a command's one is never lost behind a newer passive one
+    local new, c, o = {}, H.state.ownedCommand, H.state.owned
+    if c and c ~= takenCommand then takenCommand, new[1] = c, c end
+    if o and o ~= taken then
+        taken = o
+        if o ~= c then new[#new + 1] = o end
+    end
+    table.sort(new, function(a, b) return a.n < b.n end)
+    for _, x in ipairs(new) do
+        if held() then waiting = x else activate(x) end
+    end
+    if waiting and not held() then
+        activate(waiting)
+        waiting = nil
+    end
+    if list.snap and geometry ~= list.geometry then activate(list.snap) end
 end
 
 -- The frame's one chunk ("Sharing the chunk slot"). While both streams have something to send, a frame whose count

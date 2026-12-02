@@ -237,9 +237,9 @@ local CASES = {
         ["purse fall"] = 60, sends = 1, ["own calls"] = 1 } },
       { number = 32, kind = 1, body = { seq = 21, result = 1, units = 0, total = 0 } } },
     expect = "accepted: the header and every message; no chunk" },
-  { file = "unpost_messages", name = "format 2: an unpost in flight, then failed; an expiry",
-    about = "Request 7 (an unpost) 0.3 s old (flags 1 + 2 + 64). The server's error to unpost seq 23 of auction 1234570: not done (verb 2, why 8, error 1: AuctionHouseError 0 NotEnoughMoney, + 1), unposted (result 8 failed, cancel cost 0, purse fall 0, sends 2, own calls 1), the result failed; and an expiry of auction 1234567 (seq 0).",
-    header = header({ flags = 67, request = 7, ["request age"] = 3, ["last seq"] = 23, ["last result"] = 8 }),
+  { file = "unpost_messages", name = "format 2: an unpost failed; an expiry",
+    about = "No request in flight (the unpost ended on its error). The server's error to unpost seq 23 of auction 1234570: not done (verb 2, why 8, error 1: AuctionHouseError 0 NotEnoughMoney, + 1), unposted (result 8 failed, cancel cost 0, purse fall 0, sends 2, own calls 1), the result failed; and an expiry of auction 1234567 (seq 0).",
+    header = header({ ["last seq"] = 23, ["last result"] = 8 }),
     messages = {
       { number = 50, kind = 11, body = { seq = 23, verb = 2, id = 1234570, why = 8, error = 1 } },
       { number = 51, kind = 10, body = { seq = 23, ["auction id"] = 1234570, result = 8, ["cancel cost"] = 0,

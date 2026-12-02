@@ -217,6 +217,7 @@ C_AuctionHouse = api("C_AuctionHouse", {
   PostCommodity = function(loc, duration, qty, unit)
     rec(("post %d:%d %d %d %.0f"):format(loc.bagID, loc.slotIndex, duration, qty, unit))
     for _, e in ipairs(ah.during) do fire(unpack(e)) end
+    money = money - (ah.spend or 0)   -- the client takes the deposit after its events, still inside the call
     return ah.needs
   end,
   ConfirmPostCommodity = function() violations[#violations + 1] = "ConfirmPostCommodity" end,
@@ -233,7 +234,7 @@ C_AuctionHouse = api("C_AuctionHouse", {
   IsThrottledMessageSystemReady = function() return ah.ready end,
   QueryOwnedAuctions = function(sorts)
     for i, s in ipairs(sorts) do conform("QueryOwnedAuctions sorts[" .. i .. "]", { "sort", "AuctionHouseSortType", false }, s) end
-    rec("query")
+    rec(("query %d %s %d"):format(sorts[1] and sorts[1].sortOrder or -1, tostring(sorts[1] and sorts[1].reverseSort), #sorts))
   end,
   GetNumOwnedAuctions = function() return ah.num or #ah.owned end,
   GetOwnedAuctionInfo = function(i) return ah.owned[i] end,
@@ -242,7 +243,7 @@ C_AuctionHouse = api("C_AuctionHouse", {
     rec(("unpost %.0f"):format(id))
     for _, e in ipairs(ah.during) do fire(unpack(e)) end
   end,
-  CanCancelAuction = function() return ah.canCancel end,
+  CanCancelAuction = function() rec("cancancel"); return ah.canCancel end,
   GetCancelCost = function() return ah.cost end,
 })
 local function item(id, count, noValue)   -- a bag slot as the client describes it
@@ -1573,11 +1574,14 @@ do
   check("true returned, but an answer came during the call: the answer settles it (ok)", res(s) == "ok"
     and why(s) == nil and msg("posted", s).auction == 790)
   ah.needs = false
-  ah.during = { { "AUCTION_HOUSE_AUCTION_CREATED", 791 } }
+  ah.during, ah.spend = { { "AUCTION_HOUSE_AUCTION_CREATED", 791 } }, 60   -- the purse falls after the event, in the call
   s = ht("post 2589 2 1500 3")
+  ah.spend = nil
   check("an answer during the restricted call is held and settled after it: ok, the header and the window too",
     res(s) == "ok" and S().result == "ok" and S().seq == s and HelloTradeDB.seen.result[s] == "ok"
     and msg("posted", s).auction == 791 and S().inflight == nil)
+  check("the held answer is settled only when the call returns: posted sees the purse fall made later in the call",
+    msg("posted", s).fall == 60)
   ah.during = { { "AUCTION_HOUSE_SHOW_ERROR", 0 } }
   s = ht("post 2589 2 1500 3")
   check("an error during the call: failed after it, error 1", res(s) == "failed" and msg("not done", s).error == 1)
@@ -1627,7 +1631,8 @@ do
     o.rows[1].auction == 900 and o.rows[1].item == 2589 and o.rows[1].qty == 2 and o.rows[1].price == 3000
     and o.rows[1].left == 3 and o.rows[2].price == 0 and o.rows[2].left == 255 and o.rows[2].status == 1)
   local s = ht("owned 2589")
-  check("owned: QueryOwnedAuctions once, pending, request 6", res(s) == "pending" and calls[#calls] == "query"
+  check("owned: QueryOwnedAuctions once with the price sort, pending, request 6", res(s) == "pending"
+    and calls[#calls] == "query 0 false 1" and count("^query") == 1
     and S().inflight == "owned" and restrictedCalls == 0)
   advance(2)
   fire("OWNED_AUCTIONS_UPDATED")
@@ -1703,7 +1708,10 @@ end
 -- unpost.
 posting()
 do
+  ah.canCancel = false
   local s = ht("unpost 900")
+  ah.canCancel = true
+  check("why 6 before why 7: no snapshot yet (CanCancelAuction not asked)", count("^cancancel") == 0 and why(s) == 6)
   check("why 6: no snapshot yet", res(s) == "refused" and why(s) == 6 and msg("not done", s).verb == 2
     and msg("not done", s).id == 900)
   ah.owned = { row(900, 2589, 2, 3000, 3), row(901, 2592, 1, 500, 2, 1) }
@@ -1720,7 +1728,10 @@ do
   check("money: the cancel cost above the purse; no unposted message", res(s) == "money" and msg("unposted") == nil
     and count("^unpost") == 0)
   ah.cost = 40
+  ah.during = { { "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" } }
   s = ht("unpost 900")
+  ah.during = {}
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
   check("unpost: CancelAuction(900) once in the slash command; pending; request 7", res(s) == "pending"
     and calls[#calls] == "unpost 900" and S().inflight == "unpost" and restrictedCalls == 1)
   fire("AUCTION_CANCELED", 901)
@@ -1730,7 +1741,7 @@ do
   fire("AUCTION_CANCELED", 900)
   local u = msg("unposted", s)
   check("AUCTION_CANCELED with its id: ok; unposted: auction id, result, cancel cost, purse fall, sends, own calls",
-    res(s) == "ok" and u and u.auction == 900 and u.result == "ok" and u.cost == 40 and u.fall == 40 and u.sends == 0
+    res(s) == "ok" and u and u.auction == 900 and u.result == "ok" and u.cost == 40 and u.fall == 40 and u.sends == 1
     and u.own == 1)
   ah.during = { { "AUCTION_CANCELED", 900 } }
   s = ht("unpost 900")
@@ -1903,6 +1914,58 @@ do
   r = frameNow()
   check("a new session: the list id is 1 again", r.session == session % 65535 + 1 and r.listId == 1)
   HelloForeverDB = real
+end
+HelloLinkDB = nil
+
+-- Review round 1 of #462: a verb ends at a space; a queued message keeps the channel busy after an earlier response;
+-- a command's snapshot made by a late update is still drawn first.
+posting()
+do
+  local a, b = ht("post2589 2 1500 3"), ht("buy1 1 10")
+  slash("mode1")
+  check("a verb ends at a space: `post2589 ...` and `buy1 ...` are bad and call nothing; so is `mode1`",
+    res(a) == "bad" and res(b) == "bad" and S().seq == 0 and S().result == "bad" and #calls == 0)
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  check("sent, queued, the first one's response: the queued message still waits (busy), the channel not wedged",
+    res(ht("unpost 900")) == "busy" and res(ht("post 2589 2 1500 3")) == "busy" and res(ht("owned")) == "busy"
+    and S().channel == "ok")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  local o = ht("owned")
+  check("once it is sent and answered: owned runs", res(o) == "pending")
+  advance(10.1)
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+  check("a queued message dropped no longer waits", res(ht("owned")) == "pending")
+  advance(10.1)
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  check("the channel ready again: nothing waits", res(ht("owned")) == "pending")
+  advance(10.1)
+end
+HelloLinkDB = { size2 = 2, y = 0 }
+do
+  posting()
+  ah.owned = { row(900, 2589, 2, 3000, 3) }
+  local s = ht("owned")
+  fire("OWNED_AUCTIONS_UPDATED")
+  advance(9.99)
+  now = now + 0.02   -- the 10 s have passed; the timer has not run yet
+  fire("OWNED_AUCTIONS_UPDATED")   -- a late update: it ends owned (ok, the command's snapshot), then makes a passive one
+  check("a late update: owned ends ok; the newest snapshot is the passive one", res(s) == "ok" and snap().seq == 0)
+  local r = frameNow()
+  local seqs = {}
+  for _ = 1, 8 do
+    if r.stream == 1 and r.index == 0 then seqs[#seqs + 1] = r.data[1] * 256 + r.data[2] end
+    r = frameNow()
+  end
+  check("the strip draws the command's snapshot first (its seq in the list's head), the passive one after its three rounds",
+    table.concat(seqs, ","):gsub("^" .. s .. ",", ""):gsub("^" .. s .. ",", "") == "0,0" and seqs[1] == s)
 end
 HelloLinkDB = nil
 

@@ -10,6 +10,7 @@
 --                        unposted, not done, expired) with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 -- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
+-- state.ownedCommand: the newest snapshot an `owned` command made (also state.owned until a newer one comes).
 --
 -- Restricted calls (StartCommoditiesPurchase, PlaceBid, PostCommodity, CancelAuction) run only inside the slash
 -- command's own hardware event; ConfirmCommoditiesPurchase runs only inside COMMODITY_PRICE_UPDATED (P2).
@@ -45,6 +46,7 @@ local req           -- HelloTrade's auction request in flight:
 local window        -- 14.6: the last post's or unpost's window { seq, sends, own }, open until the next such call
 local calling, held = false, {}   -- the post or unpost whose call runs; the answers that came during it
 local ON            -- the event handlers (below)
+local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
 local listed = {}   -- auction id -> buyout, from the last search's results
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
@@ -154,9 +156,11 @@ local function snapshot(seq, item)
         end
     end
     local w = window or { seq = 0, sends = 0, own = 0 }
-    S.owned = { seq = seq or 0, full = AH.HasFullOwnedAuctionResults() and missing == 0, count = #rows,
+    made = made + 1
+    S.owned = { n = made, seq = seq or 0, full = AH.HasFullOwnedAuctionResults() and missing == 0, count = #rows,
         missing = missing, item = item or 0, bags = item and bagCount(item) or 0, checkOf = w.seq, sends = w.sends,
         own = w.own, rows = rows }
+    if (seq or 0) ~= 0 then S.ownedCommand = S.owned end   -- the strip keeps a command's snapshot first (414-strip section 8)
     log("owned list: seq %d, %d rows, %d missing", seq or 0, #rows, missing)
     if H.wake then H.wake() end
 end
@@ -319,8 +323,10 @@ end
 
 -- 14.3: no throttled message of anyone's waiting for its response (section 9's monitor: sent and not answered, or
 -- queued); for a post also the client's own ready flag (U4).
+-- chan.waiting counts the messages queued and not yet sent or dropped: a response to an earlier message does not
+-- send them (the wedge timers of section 9 are cleared by it all the same).
 local function quiet(posting)
-    if chan.wait or chan.queued then return "busy" end
+    if chan.wait or chan.queued or (chan.waiting or 0) > 0 then return "busy" end
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
@@ -591,6 +597,9 @@ local function run(line)
     local seq, verb, rest = line:match("^%s*(%d+)%s+(%a+)(.*)$")
     if not seq then   -- typed by a person: `/ht mode on|off` and `/ht cancel` need no seq (answered as 0)
         verb, rest = line:match("^%s*(%a+)(.*)$")
+    end
+    if rest and rest ~= "" and not rest:find("^%s") then verb = "" end   -- a verb ends at a space: `post2589` is no verb
+    if not seq then
         if verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return report(0, "bad") end
         seq = 0
     else
@@ -743,6 +752,7 @@ ON = {
     AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
         chan.queued, chan.wait = nil, chan.wait or GetTime()
+        chan.waiting = math.max(0, (chan.waiting or 0) - 1)   -- a queued message goes out first (the queue's order)
         if window then window.sends = window.sends + 1 end   -- 14.6: every send, from any source
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function()
@@ -752,9 +762,17 @@ ON = {
     AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
         chan.queued = chan.queued or GetTime()
+        chan.waiting = (chan.waiting or 0) + 1
     end,
-    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function() trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED"); log("auction message dropped") end,
-    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() log("auction channel ready") end,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
+        trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+        chan.waiting = math.max(0, (chan.waiting or 0) - 1)
+        log("auction message dropped")
+    end,
+    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
+        chan.waiting = 0   -- the client's channel starts again: nothing of it waits
+        log("auction channel ready")
+    end,
 
     -- The client's mail-money Accept dialog (section 5.2): the seq of the `mail` that showed it.
     SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY = function()
