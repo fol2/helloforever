@@ -242,9 +242,10 @@ end
 -- they are read first after mode on; the header shows mode on's own answer (section 6).
 local function setMode(seq, on)
     if not on then stop() end
+    local was = S.mode
     S.mode = on
     db().settings.mode = on
-    sampleFps(on)
+    if on ~= was then sampleFps(on) end   -- a repeated mode on keeps the minute that runs (#447 review)
     if not on then resultAt = GetTime() end
     report(seq, "ok")
 end
