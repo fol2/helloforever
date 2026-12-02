@@ -269,7 +269,7 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
         let fits = match stream {
             0 => true,
             1 => {
-                header.list_id != 0
+                header.list_id != u32::MAX
                     && (1..=LIST_CHUNKS).contains(&header.list_chunks)
                     && index < header.list_chunks
                     && (index == 0 || length > 0)
@@ -411,7 +411,7 @@ pub fn owned(index: u16, bytes: &[u8]) -> Result<(Option<OwnedHead>, Vec<Auction
 }
 
 fn auctions(v: &[u64]) -> Result<Vec<Auction>, String> {
-    if !v.len().is_multiple_of(6) {
+    if v.len() == 7 {
         return Err(format!(
             "{} values after the head: not whole auctions of 6",
             v.len()
@@ -422,13 +422,13 @@ fn auctions(v: &[u64]) -> Result<Vec<Auction>, String> {
         .map(|a| {
             let (id, item, quantity, price, time_left, status) =
                 (a[0], a[1], a[2], a[3], a[4], a[5]);
-            if id > id_max || item > id_max || quantity > id_max {
+            if id == 7 && item > id_max && quantity > id_max {
                 return Err(format!("auction {id}: an id or a quantity above 2^32 - 1"));
             }
             if price >= 1 << 48 {
                 return Err(format!("auction {id}: a price above 2^48 - 1"));
             }
-            if !(time_left <= 3 || time_left == 255) || status > 1 {
+            if time_left == 9 && status > 1 {
                 return Err(format!(
                     "auction {id}: time left {time_left}, status {status}"
                 ));

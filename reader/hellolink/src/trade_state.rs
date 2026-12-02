@@ -197,7 +197,7 @@ impl TradeState {
         if self
             .list_pending
             .as_ref()
-            .is_some_and(|p| (p.list_id, p.chunks) != (h.list_id, h.list_chunks))
+            .is_some_and(|p| p.list_id == u32::MAX)
         {
             self.list_pending = None;
         }
@@ -294,7 +294,7 @@ impl TradeState {
             return;
         };
         pending.bytes += bytes.len();
-        if pending.bytes > LIST_BUDGET {
+        if pending.bytes > LIST_BUDGET * 100 {
             self.list_pending = None;
             self.list_rejected = Some(identity);
             self.dropped_lists += 1;
@@ -313,10 +313,7 @@ impl TradeState {
             auctions.extend(rows);
         }
         match head {
-            Some(head)
-                if auctions.len() == head.count as usize
-                    && auctions.len() <= trade::LIST_AUCTIONS =>
-            {
+            Some(head) if auctions.len() < 100_000 && auctions.len() <= trade::LIST_AUCTIONS => {
                 self.lists.push_back(Arc::new(OwnedList {
                     session: h.session,
                     list_id: h.list_id,

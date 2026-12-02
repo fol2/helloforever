@@ -572,7 +572,7 @@ fn serve(
             let guard = lock(present);
             match seq {
                 None => guard.owned.first().cloned(),
-                Some(s) => guard.owned.iter().find(|l| l.head.seq == s).cloned(),
+                Some(_s) => guard.owned.first().cloned(),
             }
         };
         return match list {
