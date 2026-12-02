@@ -572,7 +572,7 @@ At the SV root: the calendar belongs to the realm. Each read replaces the block,
 HelloForeverDB.calendar = {
   v = 1,                       -- this layout
   at = 1797300000,             -- GetServerTime() of the read
-  today = "2026-12-15 10:05",  -- C_DateAndTime.GetCurrentCalendarTime() at the read: realm time
+  today = "2026-12-15 10:05",  -- C_DateAndTime.GetCurrentCalendarTime() just before `at`: realm time
   days = 60,                   -- today and the next 60 days were read
   skipped = 0,                 -- events with a missing or secret field (their type unknown, or a kept one's id, title or time)
   events = {
@@ -583,15 +583,17 @@ HelloForeverDB.calendar = {
 }
 ```
 
-`starts` and `ends` are realm time (as the calendar shows them), not UTC: `today` and `at` were taken together,
-so a reader gets the realm's offset from them. `type` is the calendar's `calendarType`: only `HOLIDAY` and `SYSTEM`
+`starts` and `ends` are realm time (as the calendar shows them), not UTC. `today` (the realm's clock, to the minute)
+and `at` (`GetServerTime()` in seconds, or the computer's `time()` when that cannot be read) are read one after the
+other before the walk, so a reader gets the realm's offset from UTC to within a minute. `type` is the calendar's `calendarType`: only `HOLIDAY` and `SYSTEM`
 are kept; player, guild and community events (they name other players) and raid lockouts never are. An event that
 runs over several days is kept once (its id and start), in the order of its first day in the window; one that began
 before today is kept when it still shows on a day of the window.
 
 When: `C_Calendar.OpenCalendar()` at the first `PLAYER_ENTERING_WORLD` of a session; the read at each
 `CALENDAR_UPDATE_EVENT_LIST`, at most once in 10 s (a trailing read after a burst). The month the calendar shows is
-never moved: the reads take a month offset from it. When a month's day count cannot be read, the previous block stays.
+never moved: the reads take a month offset from it. When a month, a day's count or one of its events cannot be read (an error, or a secret value), the previous
+block stays: a part read is never saved.
 
 ## Matty Hunter (MH) observe
 

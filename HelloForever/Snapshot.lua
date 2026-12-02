@@ -2168,40 +2168,49 @@ end)
 ----------------------------------------------------------------------
 local CAL_DAYS = 60
 local CAL_KEEP = { HOLIDAY = true, SYSTEM = true }
-local plain = ns.Plain  -- a secret field keeps its type: each field is tested
+local plain = ns.Plain
 
--- "YYYY-MM-DD HH:MM" of a CalendarTime (realm time), or nil when a field is missing or secret.
-local function calTime(t)
+-- A table field the addon may read: not secret, and open to it (a secret table keeps its type).
+local function open(t)
+    t = plain(t)
     if type(t) ~= "table" then return nil end
+    local can = _G.canaccesstable
+    if type(can) == "function" and not can(t) then return nil end
+    return t
+end
+
+-- "YYYY-MM-DD HH:MM" of a CalendarTime (realm time), or nil when it or a field is missing or secret.
+local function calTime(t)
+    t = open(t)
+    if not t then return nil end
     local y, m, d, h, mi = plain(t.year), plain(t.month), plain(t.monthDay), plain(t.hour), plain(t.minute)
     if type(y) ~= "number" or type(m) ~= "number" or type(d) ~= "number"
         or type(h) ~= "number" or type(mi) ~= "number" then return nil end
     return string.format("%04d-%02d-%02d %02d:%02d", y, m, d, h, mi)
 end
 
-function ns.ReadCalendar()
-    local cal, dt = _G.C_Calendar, _G.C_DateAndTime
-    if type(cal) ~= "table" or type(dt) ~= "table" then return end
-    local now = call(dt.GetCurrentCalendarTime)
-    local shown = call(cal.GetMonthInfo, 0)
-    local today = calTime(now)
-    local sy = type(shown) == "table" and plain(shown.year)
-    local sm = type(shown) == "table" and plain(shown.month)
-    if not today or type(sy) ~= "number" or type(sm) ~= "number" then return end
+-- The block, or nil when a month, a day's count or one of its events cannot be read: then the
+-- previous block stays (a part read is never saved). An event that reads but has a missing or
+-- secret field is skipped and counted.
+local function readCalendar(cal, now)
+    local shown = open(call(cal.GetMonthInfo, 0))
+    local sy, sm = shown and plain(shown.year), shown and plain(shown.month)
+    if type(sy) ~= "number" or type(sm) ~= "number" then return nil end
     -- today's month as an offset from the shown one (the player may have moved the calendar)
     local offset = (plain(now.year) - sy) * 12 + (plain(now.month) - sm)
-    local day = plain(now.monthDay)
+    local day, n = plain(now.monthDay), 0
     local events, seen, skipped = {}, {}, 0
-    local n = 0
     while n <= CAL_DAYS do
-        local info = call(cal.GetMonthInfo, offset)
-        local days = type(info) == "table" and plain(info.numDays)
-        if type(days) ~= "number" then return end  -- keep the previous block
+        local info = open(call(cal.GetMonthInfo, offset))
+        local days = info and plain(info.numDays)
+        if type(days) ~= "number" then return nil end
         while day <= days and n <= CAL_DAYS do
             local count = call(cal.GetNumDayEvents, offset, day)
-            for i = 1, type(count) == "number" and count or 0 do
-                local e = call(cal.GetDayEvent, offset, day, i)
-                local kind = type(e) == "table" and plain(e.calendarType)
+            if type(count) ~= "number" then return nil end
+            for i = 1, count do
+                local e = open(call(cal.GetDayEvent, offset, day, i))
+                if not e then return nil end
+                local kind = plain(e.calendarType)
                 if type(kind) ~= "string" then
                     skipped = skipped + 1
                 elseif CAL_KEEP[kind] then
@@ -2219,9 +2228,20 @@ function ns.ReadCalendar()
         end
         offset, day = offset + 1, 1
     end
-    _G.HelloForeverDB.calendar = {
-        v = 1, at = serverNow(), today = today, days = CAL_DAYS, skipped = skipped, events = events,
-    }
+    return { v = 1, days = CAL_DAYS, skipped = skipped, events = events }
+end
+
+function ns.ReadCalendar()
+    local cal, dt = _G.C_Calendar, _G.C_DateAndTime
+    if type(cal) ~= "table" or type(dt) ~= "table" then return end
+    -- today and at, one after the other before the walk: the realm's offset from UTC
+    local now = open(call(dt.GetCurrentCalendarTime))
+    local today, at = calTime(now), serverNow()
+    if not today then return end
+    local ok, block = pcall(readCalendar, cal, now)
+    if not ok or not block then return end  -- keep the previous block
+    block.at, block.today = at, today
+    _G.HelloForeverDB.calendar = block
 end
 
 -- The client sends the calendar's events after OpenCalendar; it may send them again later (the
