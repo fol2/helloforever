@@ -8,8 +8,8 @@
 -- (Ketho/wow-ui-source-forever at d9c22e3, "1.60.1 (71139)", the same build as the dump):
 -- ContainerDocumentation, MailInfoDocumentation, UITimerDocumentation, SystemTimeDocumentation,
 -- PlayerScriptDocumentation, ScreenDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
--- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation. Replace it with a jq run on a
--- new in-game dump of those systems.
+-- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
+-- Replace it with a jq run on a new in-game dump of those systems.
 -- Section `undocumented`: four mail globals the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
 -- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
@@ -60,6 +60,11 @@ functions = {
   ["GetMoney"] = {
     args = {  },
     returns = { { "result", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["GetFramerate"] = {
+    args = {  },
+    returns = { { "framerate", "number", false } },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
   ["GetPhysicalScreenSize"] = {
