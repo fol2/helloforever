@@ -71,16 +71,11 @@ jobs:
           # alone is an exact hit there
           key: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('reader/Cargo.lock') }}-${{ matrix.group == 'rust' && hashFiles('reader/**/*.rs', 'reader/**/Cargo.toml', 'reader/hellolink/tests/**') || hashFiles('reader/**/*.rs', 'reader/**/Cargo.toml', '!reader/hellolink/tests/**') }}
           restore-keys: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('reader/Cargo.lock') }}-
-      - name: Date the reader's sources before its cached build (an exact cache hit only)
-        # The cache holds a build of these very sources (its key is their hash), but a checkout
-        # dates every file now, and cargo rebuilds what is newer than its build. Only on an exact
-        # hit: after a partial one the sources differ from the build, and cargo must see them new.
-        if: steps.rust-cache.outputs.cache-hit == 'true'
-        # Files only: the src folder keeps its checkout date, so build.rs (it watches src/) runs
-        # again and computes the build digest afresh. Dating the folders too saved 24 s on an
-        # exact hit, but on CI the program then said a digest of other files (#210, not known
-        # why), so a hit still rebuilds the crate.
-        run: find reader -path reader/target -prune -o -type f -exec touch -t 200001010000 {} +
+          # No step dates the sources back after a hit: the checkout dates them now, so cargo rebuilds
+          # this workspace's crates on every run and takes the dependencies from the cache. Dating them
+          # to 2000 on an exact hit made cargo trust whatever the cache held: on 2 Dec 2026 one key gave
+          # one pass and two fails (`trade::owned` not found) with the same .rs files, and it saved no
+          # time (the tests step 61 to 68 s, against 64 to 66 s after a partial hit).
       - name: The group's tests, at once (tests/run_all.sh ${{ matrix.group }})
         # an incremental release build here only: after a change of the source, cargo reuses
         # the cached build's work for what did not change (the build for an install stays as
