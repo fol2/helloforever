@@ -38,8 +38,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     0.2.1, 144f1cd); after 02:23:40, `HelloTrade.lua` 254ee148c543c2e6... (0.2.2, ecf100c) with the .toc still 0.2.1's;
     `Strip.lua` b3fa36d0... and `Bindings.xml` e21570cf..., unchanged. The .toc of 0.2.2 (5019e8fac886fd38...) goes in at
     the next close of the game, as Deploy's version-line rule says. A departure from that rule: the 0.2.1 .toc was copied
-    while the game ran; its effect is not checked. Whether the client loaded 0.2.2's .lua is not checked yet (the game
-    is at its glue screen; it loads at the next login or reload).
+    while the game ran; its effect is not checked. The trading session saw 0.2.2's .lua loaded at the
+    login of 02:28:20 (its frame-rate log ran at 03:23); not checked by this lane. Then `HelloTrade.lua` of main 77c3f4c
+    (#454, a comment only) at 03:40:17, checked by this lane: SHA-256 e36a911ef722f75d...; it loads at the next reload.
   - Task 2 of #414 (the trade strip, both sides) on 1 Dec 2026, by the handshake with the companion's app session: the
     mini at once (its game closed), the MacBook Pro in the trading session's game-closed window (21:22 to 21:44, after
     its 21:18 slot's proof). No one else played.
