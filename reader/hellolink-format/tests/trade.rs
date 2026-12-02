@@ -106,14 +106,14 @@ fn every_vector_decodes_as_it_says() {
         let dropped = expect.contains("dropped");
         match (&frame.chunk, n(&c["index"])) {
             (Chunk::None, 65535) => assert!(!dropped, "{name}: no chunk, yet dropped"),
-            (Chunk::Bad { index }, i) => {
+            (Chunk::Bad { index, .. }, i) => {
                 assert!(
                     dropped,
                     "{name}: chunk {index} dropped, but the vector keeps it"
                 );
                 assert_eq!(*index as u64, i, "{name}: chunk index");
             }
-            (Chunk::Good { index, bytes }, i) => {
+            (Chunk::Good { index, bytes, .. }, i) => {
                 assert!(!dropped, "{name}: chunk kept, but the vector drops it");
                 assert_eq!(*index as u64, i, "{name}: chunk index");
                 assert_eq!(bytes.len() as u64, n(&c["length"]), "{name}: chunk length");

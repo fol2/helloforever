@@ -128,7 +128,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         tell: Box::new(|_| {}),
         game: Box::new(|| Ok(true)),
         frames: Arc::new(Orders::default()),
-        trade: Box::new(|_, _| {}),
+        trade: Box::new(|_, _, _| {}),
         window_width: Box::new(|_| None),
     }
 }
@@ -1967,7 +1967,7 @@ fn traded(name: &str, run: Run) -> (Traded, PathBuf) {
     let started = Rc::new(RefCell::new(vec![]));
     let told = Rc::new(RefCell::new(vec![]));
     let (t, st) = (told.clone(), started.clone());
-    w.trade = Box::new(move |block, _| t.borrow_mut().push((st.borrow().len(), block)));
+    w.trade = Box::new(move |block, _, _| t.borrow_mut().push((st.borrow().len(), block)));
     let (st, c, seq) = (started.clone(), clock.clone(), Rc::new(Cell::new(0)));
     let (streams, ends) = (run.streams, run.ends);
     w.stream = Box::new(move |command, _| {

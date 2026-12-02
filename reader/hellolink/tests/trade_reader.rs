@@ -350,6 +350,8 @@ fn header(session: u16, scan_id: u32, cut: u8, chunks: u16) -> Header {
         scan_id,
         cut,
         chunks,
+        list_id: 0,
+        list_chunks: 0,
     }
 }
 
@@ -423,7 +425,11 @@ fn a_new_session_drops_the_messages_and_the_partial_scan() {
         &frame(
             header(1, 77, 1, 2),
             vec![result(1, 1)],
-            Chunk::Good { index: 0, bytes },
+            Chunk::Good {
+                stream: 0,
+                index: 0,
+                bytes,
+            },
         ),
         1.0,
     );
@@ -443,6 +449,7 @@ fn two_chunks_make_a_scan_in_index_order_and_the_carousel_keeps_its_time() {
             h.clone(),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 1,
                 bytes: chunk_bytes(500, 2),
             },
@@ -455,6 +462,7 @@ fn two_chunks_make_a_scan_in_index_order_and_the_carousel_keeps_its_time() {
             h.clone(),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 0,
                 bytes: chunk_bytes(10, 3),
             },
@@ -474,6 +482,7 @@ fn two_chunks_make_a_scan_in_index_order_and_the_carousel_keeps_its_time() {
             h,
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 0,
                 bytes: chunk_bytes(10, 3),
             },
@@ -495,6 +504,7 @@ fn a_new_cut_drops_the_old_partial_scan_and_keeps_its_first_chunk() {
             header(1, 77, 1, 2),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 0,
                 bytes: chunk_bytes(10, 3),
             },
@@ -506,6 +516,7 @@ fn a_new_cut_drops_the_old_partial_scan_and_keeps_its_first_chunk() {
             header(1, 77, 2, 2),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 1,
                 bytes: chunk_bytes(500, 2),
             },
@@ -520,6 +531,7 @@ fn a_new_cut_drops_the_old_partial_scan_and_keeps_its_first_chunk() {
             header(1, 77, 2, 2),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 0,
                 bytes: chunk_bytes(10, 3),
             },
@@ -537,7 +549,15 @@ fn the_measured_scan_fits_the_budget_and_a_larger_one_is_dropped() {
     for i in 0..27u16 {
         let bytes = chunk_bytes(1 + i as u64 * per as u64 * 2, per as u64);
         s.take(
-            &frame(header(1, 5, 1, 27), vec![], Chunk::Good { index: i, bytes }),
+            &frame(
+                header(1, 5, 1, 27),
+                vec![],
+                Chunk::Good {
+                    stream: 0,
+                    index: i,
+                    bytes,
+                },
+            ),
             i as f64,
         );
     }
@@ -551,6 +571,7 @@ fn the_measured_scan_fits_the_budget_and_a_larger_one_is_dropped() {
                 header(1, 6, 1, 40),
                 vec![],
                 Chunk::Good {
+                    stream: 0,
                     index: i,
                     bytes: big.clone(),
                 },
@@ -573,6 +594,7 @@ fn a_chunk_that_does_not_parse_is_dropped() {
             header(1, 8, 1, 1),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 0,
                 bytes: vec![0x80],
             },
@@ -619,6 +641,7 @@ fn the_json_shapes_are_fixed() {
             h,
             vec![result(1, 7)],
             Chunk::Good {
+                stream: 0,
                 index: 0,
                 bytes: chunk_bytes(10, 1),
             },
@@ -628,7 +651,9 @@ fn the_json_shapes_are_fixed() {
     let j = s.json(1.5);
     assert_eq!(
         keys(&j),
-        ["age", "at", "complete", "header", "messages", "scan"]
+        [
+            "age", "at", "complete", "header", "messages", "owned", "scan"
+        ]
     );
     assert_eq!(
         keys(&j["header"]),
@@ -641,6 +666,8 @@ fn the_json_shapes_are_fixed() {
             "last result",
             "last seq",
             "lines",
+            "list chunks",
+            "list id",
             "mail seq",
             "money",
             "per line",
@@ -682,6 +709,7 @@ fn a_new_scan_in_the_header_alone_drops_the_partial_scan() {
             header(1, 77, 1, 2),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 0,
                 bytes: chunk_bytes(10, 3),
             },
@@ -699,6 +727,7 @@ fn a_new_scan_in_the_header_alone_drops_the_partial_scan() {
 fn a_new_session_builds_a_scan_of_the_same_id_and_cut_again() {
     let mut s = TradeState::default();
     let chunk = || Chunk::Good {
+        stream: 0,
         index: 0,
         bytes: chunk_bytes(10, 3),
     };
@@ -720,6 +749,7 @@ fn a_scan_dropped_past_the_budget_is_not_built_again() {
                     header(1, 6, 1, 20),
                     vec![],
                     Chunk::Good {
+                        stream: 0,
                         index: i,
                         bytes: big.clone(),
                     },
@@ -741,6 +771,7 @@ fn the_scan_s_progress_while_a_chunk_is_pending() {
             header(1, 78, 1, 2),
             vec![],
             Chunk::Good {
+                stream: 0,
                 index: 1,
                 bytes: chunk_bytes(10, 1),
             },
@@ -752,4 +783,254 @@ fn the_scan_s_progress_while_a_chunk_is_pending() {
         serde_json::json!({"scan id": 78, "cut": 1, "chunks": 2, "have": [1]})
     );
     assert!(s.scan().is_none(), "a partial scan is never served");
+}
+
+// --- format 2: the owned list (docs/specs/414-strip.md, section 8, "The owned list") ---
+
+fn format2() -> Vec<(String, Value)> {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/trade/format2");
+    let mut out: Vec<(String, Value)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .flat_map(|p| {
+            let name = p.file_stem().unwrap().to_string_lossy().into_owned();
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+            match v["frames"].as_array() {
+                Some(list) => list
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| (format!("{name} {i}"), f.clone()))
+                    .collect::<Vec<_>>(),
+                None => vec![(name, v)],
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+#[test]
+fn each_format_2_vector_drawn_reads_back_as_the_decoder_reads_its_bytes() {
+    for (name, v) in format2() {
+        let bits = v["bits"].as_u64().unwrap() as u32;
+        let bytes = hex(v["frame"].as_str().unwrap());
+        let codes = trade::squares(&bytes, bits).unwrap();
+        let bmp = draw(&codes, bits, area_height(&v), 0);
+        let got = trade_area::read(&bmp, 0.0, TOP as f64, SIDE as f64, WIDTH);
+        match trade::decode(&bytes) {
+            Ok(frame) => assert_eq!(got, Ok(Some(frame)), "{name}"),
+            Err(_) => assert!(
+                got.is_err(),
+                "{name}: refused by the decoder, read by the area"
+            ),
+        }
+    }
+}
+
+fn decoded(name: &str) -> Vec<Frame> {
+    let all = format2();
+    let mut frames: Vec<Frame> = all
+        .iter()
+        .filter(|(n, _)| n == name || n.starts_with(&format!("{name} ")))
+        .map(|(_, v)| trade::decode(&hex(v["frame"].as_str().unwrap())).unwrap())
+        .collect();
+    assert!(!frames.is_empty(), "no vector {name}");
+    frames.shrink_to_fit();
+    frames
+}
+
+#[test]
+fn a_new_list_id_drops_the_partial_list_before_its_chunk() {
+    let mut s = TradeState::default();
+    for (i, f) in decoded("sequence_new_list").iter().enumerate() {
+        s.take(f, i as f64);
+    }
+    let lists = s.owned();
+    assert_eq!(lists.len(), 1, "list 5 is never published");
+    assert_eq!(
+        (lists[0].list_id, lists[0].head.count),
+        (6, 0),
+        "list 6, empty"
+    );
+    assert!(lists[0].auctions.is_empty());
+}
+
+#[test]
+fn a_full_list_is_published_with_its_head_and_auctions() {
+    let mut s = TradeState::default();
+    s.take(&decoded("owned_full")[0], 7.0);
+    let lists = s.owned();
+    assert_eq!(lists.len(), 1);
+    let l = &lists[0];
+    assert_eq!(
+        (l.list_id, l.head.seq, l.head.full, l.head.count),
+        (3, 21, true, 2)
+    );
+    assert_eq!(l.auctions.len(), 2);
+    assert_eq!(l.at, 7.0);
+    let j = s.json(8.0);
+    assert_eq!(keys(&j["owned"]), ["complete", "pending"]);
+    assert_eq!(
+        keys(&j["owned"]["complete"]),
+        [
+            "at", "count", "full", "list id", "missing", "seq", "session"
+        ]
+    );
+    assert_eq!(j["owned"]["pending"], Value::Null);
+    let w = hellolink::trade_state::owned_json(l);
+    assert_eq!(
+        keys(&w),
+        [
+            "at",
+            "auctions",
+            "bag count",
+            "check of",
+            "count",
+            "full",
+            "item",
+            "list id",
+            "missing",
+            "own calls",
+            "seq",
+            "sends",
+            "session"
+        ]
+    );
+    assert_eq!(
+        keys(&w["auctions"][0]),
+        [
+            "auction id",
+            "item id",
+            "price",
+            "quantity",
+            "status",
+            "time left"
+        ]
+    );
+    assert_eq!(w["auctions"][1]["time left"], Value::Null, "255 is null");
+    // the carousel again: the list and its time stay
+    s.take(&decoded("owned_full")[0], 9.0);
+    assert_eq!(s.owned().len(), 1);
+    assert_eq!(s.owned()[0].at, 7.0);
+}
+
+#[test]
+fn a_later_chunk_first_shows_the_pending_list() {
+    let mut s = TradeState::default();
+    s.take(&decoded("owned_later_chunk")[0], 1.0);
+    assert!(s.owned().is_empty(), "a partial list is never published");
+    let p = &s.json(1.0)["owned"]["pending"];
+    assert_eq!(
+        (p["chunks"].as_u64(), p["have"].clone()),
+        (Some(2), serde_json::json!([1]))
+    );
+}
+
+/// A format 2 frame of session 1 whose header names `list` with `chunks` chunks and carries
+/// list chunk `index` of `bytes`.
+fn list_frame(list: u32, chunks: u16, index: u16, bytes: Vec<u8>) -> Frame {
+    let mut h = header(1, 0, 0, 0);
+    (h.format, h.list_id, h.list_chunks) = (2, list, chunks);
+    frame(
+        h,
+        vec![],
+        Chunk::Good {
+            stream: 1,
+            index,
+            bytes,
+        },
+    )
+}
+
+/// Chunk 0 of a list: its head (seq, flags full, count), then `rows` auctions of one item.
+fn list_bytes(seq: u16, count: u16, rows: u64) -> Vec<u8> {
+    let mut b = vec![
+        (seq >> 8) as u8,
+        seq as u8,
+        1,
+        (count >> 8) as u8,
+        count as u8,
+    ];
+    b.extend([0, 0, 0, 0, 0, 0, 0, 0]); // missing, check of, sends, own calls, item 0, bag 0
+    for i in 0..rows {
+        varint(&mut b, 1000 + i); // auction id
+        b.extend([5, 1, 100, 2, 0]); // item 5, quantity 1, price 100, time left 2, active
+    }
+    b
+}
+
+#[test]
+fn a_command_s_list_is_found_by_its_seq_after_passive_ones() {
+    let mut s = TradeState::default();
+    s.take(&list_frame(1, 1, 0, list_bytes(21, 2, 2)), 1.0);
+    for list in 2..=4 {
+        s.take(&list_frame(list, 1, 0, list_bytes(0, 1, 1)), list as f64);
+    }
+    let lists = s.owned();
+    assert_eq!(lists.len(), 4);
+    assert_eq!(lists[0].list_id, 4, "newest first");
+    let by_seq = lists
+        .iter()
+        .find(|l| l.head.seq == 21)
+        .expect("the command's list");
+    assert_eq!(by_seq.auctions.len(), 2);
+    for list in 5..=12 {
+        s.take(&list_frame(list, 1, 0, list_bytes(0, 0, 0)), list as f64);
+    }
+    assert_eq!(
+        s.owned().len(),
+        hellolink::trade_state::LISTS_KEPT,
+        "the last 8 kept"
+    );
+}
+
+#[test]
+fn a_bad_list_is_never_published_and_counted_once() {
+    let mut s = TradeState::default();
+    // count 3, but 2 auctions
+    let bad = list_frame(1, 1, 0, list_bytes(0, 3, 2));
+    s.take(&bad, 1.0);
+    s.take(&bad, 2.0);
+    assert!(s.owned().is_empty());
+    assert_eq!(s.bad_lists, 1, "counted once while it comes round");
+    // a value out of bounds: time left 4
+    let mut b = list_bytes(0, 1, 0);
+    b.extend([1, 5, 1, 100, 4, 0]);
+    s.take(&list_frame(2, 1, 0, b), 3.0);
+    assert!(s.owned().is_empty());
+    assert_eq!(s.bad_lists, 2);
+    // a new session drops the kept lists
+    s.take(&list_frame(3, 1, 0, list_bytes(0, 0, 0)), 4.0);
+    assert_eq!(s.owned().len(), 1);
+    let mut h = header(2, 0, 0, 0);
+    h.format = 2;
+    s.take(&frame(h, vec![], Chunk::None), 5.0);
+    assert!(s.owned().is_empty(), "a new session drops them");
+}
+
+#[test]
+fn a_list_past_its_budget_is_dropped_once() {
+    let mut s = TradeState::default();
+    // 64 chunks of about 1.2 KB each pass 64 KB before the list is whole
+    let big = |i: u16| {
+        let mut b = Vec::new();
+        for r in 0..200u64 {
+            varint(&mut b, 1_000_000 + r);
+            b.extend([5, 1, 100, 2, 0]);
+        }
+        if i == 0 {
+            let mut head = list_bytes(0, 12800, 0);
+            head.extend(b);
+            head
+        } else {
+            b
+        }
+    };
+    for i in 0..64 {
+        s.take(&list_frame(9, 64, i, big(i)), i as f64);
+    }
+    assert!(s.owned().is_empty());
+    assert_eq!(s.dropped_lists, 1);
 }

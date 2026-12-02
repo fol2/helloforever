@@ -602,6 +602,7 @@ fn the_trade_block_and_the_scan() {
     rs.tell_trade(
         json!({"at": 1.0, "age": 0.0, "header": {"seq": 7}, "messages": [], "scan": {}, "complete": null}),
         None,
+        vec![],
     );
     let trade = present(rs.port)["trade"].clone();
     assert_eq!(
@@ -614,7 +615,7 @@ fn the_trade_block_and_the_scan() {
     );
     // a new trade result reaches /state while HelloLink's own state stays the same
     rs.tell(&json!({"kind": "state", "seq": 5, "session": 1}));
-    rs.tell_trade(json!({"at": 2.0, "header": {"seq": 8}}), None);
+    rs.tell_trade(json!({"at": 2.0, "header": {"seq": 8}}), None, vec![]);
     let p = present(rs.port);
     assert!(
         p["state"]["seq"] == 5 && p["trade"]["header"]["seq"] == 8,
@@ -627,7 +628,7 @@ fn the_trade_block_and_the_scan() {
         at: 2.0,
         items: vec![],
     };
-    rs.tell_trade(json!({"at": 3.0}), Some(Arc::new(scan)));
+    rs.tell_trade(json!({"at": 3.0}), Some(Arc::new(scan)), vec![]);
     let (status, head, body) = get(rs.port, "/trade/scan", None, "GET");
     let body: Value = serde_json::from_str(&body).unwrap();
     assert!(
@@ -638,4 +639,76 @@ fn the_trade_block_and_the_scan() {
     );
     let (status, _, _) = get(rs.port, "/trade/scan", Some("evil.example"), "GET");
     assert_eq!(status, 403, "behind the same Host check as /state");
+}
+
+// --- the owned lists (docs/specs/414-strip.md, section 8, "The owned list") ---
+
+#[test]
+fn the_owned_lists_newest_and_by_seq() {
+    use hellolink::trade_state::OwnedList;
+    use hellolink_format::trade::{Auction, OwnedHead};
+    use std::sync::Arc;
+    let list = |list_id: u32, seq: u16, count: u16| {
+        Arc::new(OwnedList {
+            session: 7,
+            list_id,
+            at: list_id as f64,
+            head: OwnedHead {
+                seq,
+                full: true,
+                count,
+                missing: 0,
+                check_of: 0,
+                sends: 0,
+                own_calls: 0,
+                item: 0,
+                bag_count: 0,
+            },
+            auctions: (0..count as u64)
+                .map(|i| Auction {
+                    auction_id: 100 + i,
+                    item_id: 5,
+                    quantity: 1,
+                    price: 10,
+                    time_left: 255,
+                    status: 0,
+                })
+                .collect(),
+        })
+    };
+    let rs = Api::start(0, wait()).unwrap();
+    assert_eq!(get(rs.port, "/trade/owned", None, "GET").0, 404, "none yet");
+    // newest first: list 3 (passive), then list 2 (the command's, seq 21)
+    rs.tell_trade(
+        json!({"at": 1.0}),
+        None,
+        vec![list(3, 0, 1), list(2, 21, 2)],
+    );
+    let (status, _, body) = get(rs.port, "/trade/owned", None, "GET");
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        status == 200 && body["list id"] == 3 && body["auctions"][0]["time left"].is_null(),
+        "the newest list ({status}, {body})"
+    );
+    let (status, _, body) = get(rs.port, "/trade/owned?seq=21", None, "GET");
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        status == 200 && body["list id"] == 2 && body["count"] == 2,
+        "the command's list by its seq ({status}, {body})"
+    );
+    assert_eq!(
+        get(rs.port, "/trade/owned?seq=22", None, "GET").0,
+        404,
+        "no such seq"
+    );
+    assert_eq!(
+        get(rs.port, "/trade/owned?seq=x", None, "GET").0,
+        400,
+        "not a number"
+    );
+    assert_eq!(
+        get(rs.port, "/trade/owned", Some("evil.example"), "GET").0,
+        403,
+        "behind the same Host check as /state"
+    );
 }
