@@ -6,11 +6,15 @@
 -- The trade strip (Strip.lua, docs/specs/414-strip.md section 8) reads two things and nothing else:
 --   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
 --   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
---                        section 8 (result, quote, listing, bid, mail taken, sold, refused) with its fields
+--                        section 8 (result, quote, listing, bid, mail taken, sold, refused, deposit, posted,
+--                        unposted, not done, expired) with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
+-- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
+-- state.ownedCommand: the newest snapshot an `owned` command made (also state.owned until a newer one comes).
 --
--- Restricted calls (StartCommoditiesPurchase, PlaceBid) run only inside the slash command's own
--- hardware event; ConfirmCommoditiesPurchase runs only inside COMMODITY_PRICE_UPDATED (P2).
+-- Restricted calls (StartCommoditiesPurchase, PlaceBid, PostCommodity, CancelAuction) run only inside the slash
+-- command's own hardware event; ConfirmCommoditiesPurchase runs only inside COMMODITY_PRICE_UPDATED (P2).
+-- HelloTrade never calls ConfirmPostCommodity (section 14.2).
 -- Section 8's lifecycle table is the only rule for cancel, mode off, a time-out and a reload: see
 -- stop() (cancel and mode off), expire() (no answer in 10 s); a reload drops everything but
 -- HelloTradeDB, so a running command ends with no result.
@@ -20,6 +24,10 @@ local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
 local SELL_TICK, SALE_WAIT, BAGS = 0.2, 1, 5             -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
+local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
+-- The answers a post or unpost can get during its own call (14.3, step 5): held until the call returns.
+local HOLD = { AUCTION_HOUSE_AUCTION_CREATED = true, AUCTION_HOUSE_SHOW_ERROR = true, AUCTION_HOUSE_POST_ERROR = true,
+    AUCTION_HOUSE_POST_WARNING = true, AUCTION_CANCELED = true }
 
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
 BINDING_NAME_HELLOTRADE_MODE = "Trader mode on or off"
@@ -32,8 +40,12 @@ HelloTrade = {
 }
 local H, S = HelloTrade, HelloTrade.state
 
-local cmd           -- the running command: { seq, verb, phase = "quote"|"money"|"search"|"ticker", req, ... }
-local req           -- HelloTrade's auction request in flight: { kind = "start"|"confirm"|"bid"|"search", at }
+local cmd           -- the running command: { seq, verb, phase = "quote"|"money"|"search"|"owned"|"ticker", req, ... }
+local req           -- HelloTrade's auction request in flight:
+                    -- { kind = "start"|"confirm"|"bid"|"search"|"post"|"owned"|"unpost", at }
+local window        -- 14.6: the last post's or unpost's window { seq, sends, own }, open until the next such call
+local ON            -- the event handlers (below)
+local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
 local listed = {}   -- auction id -> buyout, from the last search's results
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
@@ -124,6 +136,33 @@ local function bagCounts()
     end
     return n
 end
+local function bagCount(id) return bagCounts()[id] or 0 end
+
+-- The owned list (14.3): a new snapshot from the client's own list. `seq` 0 and no item for a passive one.
+-- `check of`, `sends` and `own calls` are the open window's (14.6) at this snapshot.
+local function snapshot(seq, item)
+    local AH = C_AuctionHouse
+    local n = AH.GetNumOwnedAuctions()
+    local rows, missing = {}, math.max(0, n - LIST_MAX)   -- the rows past the 1,000th are left out
+    for i = 1, math.min(n, LIST_MAX) do
+        local a = AH.GetOwnedAuctionInfo(i)
+        local price = a and a.buyoutAmount or 0
+        if a and a.auctionID <= U32 and a.itemKey.itemID <= U32 and a.quantity <= U32 and price <= U48 then
+            rows[#rows + 1] = { auction = a.auctionID, item = a.itemKey.itemID, qty = a.quantity, price = price,
+                left = a.timeLeft or 255, status = a.status }
+        else
+            missing = missing + 1
+        end
+    end
+    local w = window or { seq = 0, sends = 0, own = 0 }
+    made = made + 1
+    S.owned = { n = made, seq = seq or 0, full = AH.HasFullOwnedAuctionResults() and missing == 0, count = #rows,
+        missing = missing, item = item or 0, bags = item and bagCount(item) or 0, checkOf = w.seq, sends = w.sends,
+        own = w.own, rows = rows }
+    if (seq or 0) ~= 0 then S.ownedCommand = S.owned end   -- the strip keeps a command's snapshot first (414-strip section 8)
+    log("owned list: seq %d, %d rows, %d missing", seq or 0, #rows, missing)
+    if H.wake then H.wake() end
+end
 
 -- Mail: what the client has handed over since the last look, as `mail taken` messages (414-strip
 -- section 8): each item by the bag change, the money by the rise in GetMoney(); the sender kind of
@@ -175,6 +214,17 @@ local function finish(result, m)
         -- it (rare: the app sends nothing else while mail or sell runs)
         m.taken, m.sold, m.money = c.taken, c.sold, GetMoney() - c.money0
     end
+    if c.called then   -- every post or unpost whose call was made ends with its message (14.4)
+        local w, fall = c.window, math.max(0, c.purse - GetMoney())
+        if c.verb == "post" then
+            post({ kind = "posted", seq = c.seq, item = c.item, qty = c.qty, unit = c.unit, duration = c.duration,
+                result = result, auction = m.auction or 0, bagsCall = c.bags, bagsEnd = bagCount(c.item), fall = fall,
+                sends = w.sends, own = w.own })
+        else
+            post({ kind = "unposted", seq = c.seq, auction = c.auction, result = result, cost = c.cost, fall = fall,
+                sends = w.sends, own = w.own })
+        end
+    end
     resultAt = GetTime()
     if c.verb == "mail" then S.mailSeq = 0 end
     report(c.seq, result, m)
@@ -184,6 +234,13 @@ end
 local function expire()
     local r = req
     req = nil
+    if r.kind == "owned" then   -- its normal end (14.3): the command's snapshot when an update came after the call
+        log("owned: %d s, %s", WAIT, r.updated and "updated" or "no update")
+        if not (cmd and cmd.req == r) then return end   -- cancelled: no snapshot of its own, no second result
+        if not r.updated then return finish("noanswer") end
+        snapshot(cmd.seq, cmd.item)
+        return finish("ok")
+    end
     log("%s: no answer in %d s", r.kind, WAIT)
     if cmd and cmd.req == r then
         if r.kind == "start" then cancelQuote = true end
@@ -194,6 +251,7 @@ end
 local function send(kind, r)
     r = r or {}
     r.kind, r.at, req = kind, GetTime(), r
+    if window then window.own = window.own + 1 end   -- 14.6: every own request counts
     C_Timer.After(WAIT, function() if req == r then expire() end end)
     log("%s sent", kind)
     return r
@@ -262,6 +320,55 @@ local function needAuction()
     if H.refresh().channel == "wedged" then return "wedged" end
 end
 
+-- 14.3: no throttled message of anyone's waiting for its response (section 9's monitor: sent and not answered, or
+-- queued); for a post also the client's own ready flag (U4).
+-- chan.waiting counts the messages queued and not yet sent or dropped: a response to an earlier message does not
+-- send them (section 9).
+local function quiet(posting)
+    if chan.wait or (chan.waiting or 0) > 0 then return "busy" end
+    if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
+end
+
+-- A `not done` message (14.4): verb 1 post, 2 unpost; why 1 to 8; error 0 unless the server's.
+local function notDone(seq, verb, id, why, err)
+    post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
+    log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
+    return "refused"
+end
+
+local function failedWith(verb, id, err)   -- the server's error to a post or unpost (why 8)
+    notDone(cmd.seq, verb, id, 8, err)
+    finish("failed")
+end
+
+-- 14.3 step 5: the post's or unpost's restricted call, in the slash command's handler. Its window (14.6) and its
+-- request open just before it; an answer that comes during it is held and settled once it returns. Returns the
+-- verb's answer: "pending" while it waits, nil when it has already ended (its result is reported).
+local function call(kind, r, fn)
+    local c = cmd
+    window = { seq = c.seq, sends = 0, own = 0 }
+    c.window = window   -- the window this call opened: its `posted` or `unposted` reports it
+    c.purse, c.called = GetMoney(), true
+    c.req = send(kind, r)
+    -- The answers during the call go to this call's own buffer, made here and dropped as soon as the call unwinds,
+    -- by a return or by an error: an event after it takes the normal path. The pcall changes nothing for the call:
+    -- it still runs inside the slash command's hardware event. Its error is raised again once the answers held
+    -- during it are settled; the command then waits for a later answer or its 10 s (noanswer).
+    c.held = {}
+    local ok, needs = pcall(fn)
+    local q = c.held
+    c.held = nil
+    for _, e in ipairs(q) do ON[e[1]](unpack(e, 2, e.n)) end
+    if not ok then error(needs, 0) end
+    if cmd ~= c then return end   -- an answer during the call ended it
+    if needs then   -- the client asks for a confirmation (U3): HelloTrade never gives it
+        req = nil
+        notDone(c.seq, 1, c.item, 4)
+        return finish("refused")
+    end
+    return "pending"
+end
+
 local function sameKey(a, b)
     return type(a) == "table" and a.itemID == b.itemID and a.itemLevel == b.itemLevel
         and a.itemSuffix == b.itemSuffix and a.battlePetSpeciesID == b.battlePetSpeciesID
@@ -315,12 +422,13 @@ local function sellTick()
     C_Container.UseContainerItem(s.bag, s.slot)
 end
 
-local function uint(s) return s and s:match("^%d+$") and tonumber(s) end
-local function nums(a, n)   -- exactly n unsigned integers, or nothing
+-- An unsigned integer; with `digits`, of at most that many digits (14.3: 15, below 2^53, so exact).
+local function uint(s, digits) return s and s:match("^%d+$") and #s <= (digits or math.huge) and tonumber(s) end
+local function nums(a, n, digits)   -- exactly n unsigned integers, or nothing
     if #a ~= n then return end
     local out = {}
     for i = 1, n do
-        out[i] = uint(a[i])
+        out[i] = uint(a[i], digits)
         if not out[i] then return end
     end
     return unpack(out, 1, n)
@@ -425,6 +533,64 @@ local VERBS = {
         cmd.ticker = C_Timer.NewTicker(SELL_TICK, sellTick)
         return "pending"
     end,
+    -- Section 14.3, in its order: the arguments, the needs, the slot, the deposit, the call.
+    post = function(seq, a)
+        local AH = C_AuctionHouse
+        local id, qty, unit, dur = nums(a, 4, 15)
+        if not id or id < 1 or qty < 1 or unit < 1 or dur < 1 or dur > 3 then return "bad" end
+        if not AH.SupportsCopperValues() and unit % 100 ~= 0 then return "bad" end   -- never rounded (U4)
+        local why = needAuction() or quiet(true)
+        if why then return why end
+        local loc
+        for bag = 0, BAGS do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local info = not loc and C_Container.GetContainerItemInfo(bag, slot)
+                if info and info.itemID == id and not info.isLocked then loc = ItemLocation:CreateFromBagAndSlot(bag, slot) end
+            end
+        end
+        if not loc or AH.GetAvailablePostCount(loc) < qty then return notDone(seq, 1, id, 1) end
+        if not AH.IsSellItemValid(loc, false) then return notDone(seq, 1, id, 2) end
+        if AH.GetItemCommodityStatus(loc) ~= 2 then return notDone(seq, 1, id, 3) end
+        local deposit = AH.CalculateCommodityDeposit(id, dur, qty)
+        if not deposit then return notDone(seq, 1, id, 5) end
+        if not AH.SupportsCopperValues() then deposit = math.ceil(deposit / 100) * 100 end
+        local bags = bagCount(id)
+        post({ kind = "deposit", seq = seq, item = id, qty = qty, unit = unit, duration = dur, deposit = deposit,
+            bags = bags })
+        if deposit > GetMoney() then return "money" end
+        cmd = { seq = seq, verb = "post", phase = "money", item = id, qty = qty, unit = unit, duration = dur, bags = bags }
+        log("post %d x%d at %d a unit, duration %d, deposit %d", id, qty, unit, dur, deposit)
+        return call("post", nil, function() return AH.PostCommodity(loc, dur, qty, unit) end)
+    end,
+    owned = function(seq, a)
+        local item
+        if #a > 0 then
+            item = nums(a, 1, 15)
+            if not item or item < 1 or item > U32 then return "bad" end
+        end
+        local why = needAuction() or quiet() or (H.commandWaits() and "busy")
+        if why then return why end
+        cmd = { seq = seq, verb = "owned", phase = "owned", item = item }
+        cmd.req = send("owned")
+        C_AuctionHouse.QueryOwnedAuctions({ { sortOrder = 0, reverseSort = false } })
+        return "pending"
+    end,
+    unpost = function(seq, a)
+        local AH = C_AuctionHouse
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        local why = needAuction() or quiet()
+        if why then return why end
+        local active = false
+        for _, r in ipairs(S.owned and S.owned.rows or {}) do active = active or (r.auction == id and r.status == 0) end
+        if not active then return notDone(seq, 2, id, 6) end
+        if not AH.CanCancelAuction(id) then return notDone(seq, 2, id, 7) end
+        local cost = AH.GetCancelCost(id)
+        if cost > GetMoney() then return "money" end
+        cmd = { seq = seq, verb = "unpost", phase = "money", auction = id, cost = cost }
+        log("unpost %d, cost %d", id, cost)
+        return call("unpost", { auction = id }, function() AH.CancelAuction(id) end)
+    end,
 }
 
 -- `/ht <seq> <verb> <args>` (section 6). The slash command is the hardware event. A person may leave
@@ -433,6 +599,9 @@ local function run(line)
     local seq, verb, rest = line:match("^%s*(%d+)%s+(%a+)(.*)$")
     if not seq then   -- typed by a person: `/ht mode on|off` and `/ht cancel` need no seq (answered as 0)
         verb, rest = line:match("^%s*(%a+)(.*)$")
+    end
+    if rest and rest ~= "" and not rest:find("^%s") then verb = "" end   -- a verb ends at a space: `post2589` is no verb
+    if not seq then
         if verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return report(0, "bad") end
         seq = 0
     else
@@ -463,7 +632,7 @@ SlashCmdList.HELLOTRADE = run
 -- The binding (Bindings.xml): mode on or off, with no seq (answered as seq 0). It fires on key down only.
 function HelloTrade_Mode() setMode(0, not S.mode) end
 
-local ON = {
+ON = {
     ADDON_LOADED = function(name)
         if name ~= "HelloTrade" then return end
         local d = db()
@@ -472,6 +641,9 @@ local ON = {
         if last then S.seq, S.result = last, d.seen.result[last] end
         H.refresh()
         sampleFps(S.mode)
+        -- plan/06 L8: the hours behind durations 1, 2 and 3 are the client's own strings (14.1, U1)
+        log("durations: 1 %s, 2 %s, 3 %s", tostring(AUCTION_DURATION_ONE), tostring(AUCTION_DURATION_TWO),
+            tostring(AUCTION_DURATION_THREE))
     end,
     AUCTION_HOUSE_SHOW = function() S.house = true end,
     AUCTION_HOUSE_CLOSED = function() S.house, cancelQuote = false, false end,
@@ -527,6 +699,8 @@ local ON = {
     AUCTION_HOUSE_SHOW_ERROR = function(err)
         trace("AUCTION_HOUSE_SHOW_ERROR", err)
         if answered("bid") then return finish("failed", { error = err }) end
+        if answered("post") then return failedWith(1, cmd.item, err + 1) end
+        if answered("unpost") then return failedWith(2, cmd.auction, err + 1) end
         raw("AUCTION_HOUSE_SHOW_ERROR", err)
     end,
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
@@ -551,21 +725,61 @@ local ON = {
 
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
 
+    -- post, owned and unpost (section 14). The post events name no request (section 8): each result is maybe done.
+    AUCTION_HOUSE_AUCTION_CREATED = function(auction)
+        if answered("post") then return finish("ok", { auction = auction }) end
+        raw("AUCTION_HOUSE_AUCTION_CREATED", auction)
+    end,
+    AUCTION_HOUSE_POST_ERROR = function()
+        if answered("post") then return failedWith(1, cmd.item, 255) end
+        raw("AUCTION_HOUSE_POST_ERROR")
+    end,
+    AUCTION_HOUSE_POST_WARNING = function() raw("AUCTION_HOUSE_POST_WARNING") end,   -- never confirmed (14.2)
+    AUCTION_CANCELED = function(auction)   -- matched by its auction id; another id ends nothing
+        if answered("unpost", req and req.auction == auction) then return finish("ok") end
+        raw("AUCTION_CANCELED", auction)
+    end,
+    AUCTION_HOUSE_AUCTIONS_EXPIRED = function(auction)
+        post({ kind = "expired", seq = 0, auction = auction })
+        log("auction %d expired", auction)
+    end,
+    -- Every update, asked by `owned` or not, makes a passive snapshot; none ends `owned`, which ends at its 10 s.
+    OWNED_AUCTIONS_UPDATED = function()
+        if req and GetTime() - req.at >= WAIT then expire() end   -- its 10 s ran out first (a late timer)
+        if req and req.kind == "owned" then req.updated = true end
+        snapshot(0)
+    end,
+
     -- The auction channel (section 9), whoever sent the request.
     AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
-        chan.queued, chan.wait = nil, chan.wait or GetTime()
+        chan.wait = chan.wait or GetTime()
+        chan.waiting = math.max(0, (chan.waiting or 0) - 1)   -- a queued message goes out first (the queue's order)
+        chan.queued = chan.waiting > 0 and GetTime() or nil   -- the queue moved: its 20 s start again while one waits
+        if window then window.sends = window.sends + 1 end   -- 14.6: every send, from any source
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
-        chan.wait, chan.queued = nil, nil
+        -- section 9: a response ends the sent-without-response wait. While queued messages still wait, it starts their
+        -- 20 s again and does not end the wait: those messages are not sent by it (P7).
+        chan.wait = nil
+        chan.queued = (chan.waiting or 0) > 0 and GetTime() or nil
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
         chan.queued = chan.queued or GetTime()
+        chan.waiting = (chan.waiting or 0) + 1
     end,
-    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function() trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED"); log("auction message dropped") end,
-    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() log("auction channel ready") end,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
+        trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+        chan.waiting = math.max(0, (chan.waiting or 0) - 1)
+        if chan.waiting == 0 then chan.queued = nil end   -- nothing waits in the queue: no queue wait to time
+        log("auction message dropped")
+    end,
+    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
+        chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
+        log("auction channel ready")
+    end,
 
     -- The client's mail-money Accept dialog (section 5.2): the seq of the `mail` that showed it.
     SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY = function()
@@ -588,4 +802,10 @@ local ON = {
 
 local f = CreateFrame("Frame")
 for e in pairs(ON) do f:RegisterEvent(e) end
-f:SetScript("OnEvent", function(_, e, ...) ON[e](...) end)
+f:SetScript("OnEvent", function(_, e, ...)
+    if cmd and cmd.held and HOLD[e] then   -- an answer during the running call: settled when it returns
+        cmd.held[#cmd.held + 1] = { n = select("#", ...) + 1, e, ... }
+        return
+    end
+    ON[e](...)
+end)
