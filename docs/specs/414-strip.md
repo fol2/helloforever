@@ -225,9 +225,9 @@ varints, in this order:
 | 5 | mail taken | seq, sender kind, item id (0: the mail's money), count, money |
 | 6 | sold | seq, item id, count, money |
 | 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale) |
-| 8 | deposit | seq, item id, quantity, unit price, duration, deposit (414 section 14.4) |
-| 9 | posted | seq, item id, quantity, unit price, duration, auction id, deposit paid (414 section 14.4) |
-| 10 | unposted | seq, auction id, cancel cost, paid (414 section 14.4) |
+| 8 | deposit | seq, item id, quantity, unit price, duration, deposit, bag count (414 section 14.4) |
+| 9 | posted | seq, item id, quantity, unit price, duration, result, auction id, bag count at the call, bag count at the end, purse fall (414 section 14.4) |
+| 10 | unposted | seq, auction id, result, cancel cost, purse fall (414 section 14.4) |
 | 11 | not done | seq, verb, id, why, error (414 section 14.4) |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
@@ -268,8 +268,9 @@ not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id a
   item's bytes a chunk. At 10 frames a second a round takes about 2.7 to 3 s; a lost chunk comes round again.
 
 **The owned list** (414 section 14.3; a requirement, its encoding to come). HelloTrade's list of the character's own
-auctions is a snapshot like the scan, not messages: it has one identity (its list id, 4 bytes) and is sent again and
-again as chunks until a newer list replaces it. 414 section 14.3 names its fields and sizes, and its size (a few
+auctions is a snapshot like the scan, not messages: it has one identity (its list id, 4 bytes: a counter from 1 within
+a strip session, back to 1 at a new `session`; the reader drops an old session's list) and is sent again and again as
+chunks until a newer list replaces it. 414 section 14.3 names its fields and sizes, and its size (a few
 hundred auctions at most, about 20 bytes each). How the frame carries it beside the scan (a second chunk stream: a
 stream byte, or a format-2 header) is HelloForever's to design here, with the shared vectors, before `owned` reaches the
 strip (`plan/06-hellotrade.md`, task 8).
