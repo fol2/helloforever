@@ -1326,6 +1326,11 @@ do
   advance(30)
   local r2 = HelloTradeDB.fps[2]
   check("a minute at 29.99 fps reads 29.9, never 30", #HelloTradeDB.fps == 2 and r2.min == 29.9 and r2.n == 60)
+  -- a repeated mode on (mode already on) keeps the minute that runs
+  advance(59)
+  ht("mode on")
+  advance(1)
+  check("a repeated mode on keeps the minute that runs", #HelloTradeDB.fps == 3)
   framerate = function() return 60 end
 end
 
