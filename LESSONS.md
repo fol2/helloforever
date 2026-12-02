@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Measure the quantity the spec names, not a proxy that sounds like it
+- Cause: on 1 Dec 2026 this lane reported section 9's "at least 30 frames a second with the house open" as met with 55.3 captures a second from the reader's record. Those are the reader's captures (the stream asks 60), not the game's own frame rate, which the spec asks for; the game could drop to 20 and the captures would still be 55. The review of #441 found it; #414 was corrected.
+- Fix: #441 (task 2 left open for the game's frame rate), #414's correction
+- Done right: before writing a measured number against a target, name the quantity the target means and where it comes from (here: the game's frame rate, from the game). When only a proxy was measured, write the proxy's name and leave the target open.
+- Seen: 1× (2026-12-01)
+
 ### Order the times before naming a cause; a capture reminder from macOS is information
 - Cause: on 1 Dec 2026 this lane named the macOS prompt "... is requesting to bypass the system private window picker ..." (21:49:32) as what stopped the MacBook Pro's reader and missed its 21:48 slot, and asked the owner to click Allow. The slot had failed at 21:48:10 on a game disconnect, before the prompt, and the prompt is a reminder only: capture stays granted (the owner, 2 Dec).
 - Fix: #443 (the handoff; #424's comment edited the same way)
@@ -95,12 +101,6 @@ Entry format (newest first):
 - Fix: the owner decision of 2026-11-23 ("The reader captures the game's window, not the display"); the window-capture PR
 - Done right: when a cause is found, ask what in our own design lets it happen and propose that change before advice to the owner. When a spec rules an option out, check its reason against the facts (here: what a window is) before relying on it.
 - Seen: 1× (2026-11-23)
-
-### Track the build that follows a probe, not only the probe
-- Cause: format 3's parts C and D put each feature behind a probe (rule 1). `plan/05` got a box for each probe, but the build after it was written nowhere but the spec's prose. On 22 Nov 2026 a summary read only the boxes and said format 3's code was done; lanes in the frame, 9 bits, the fall-back by bits and four records of part D were not built. The owner asked why 9 bits was dropped.
-- Fix: #284 (`docs/specs/232.md`, section 11: each unbuilt item, what it waits for, what to build)
-- Done right: when a feature waits for a probe, track two items: the probe's game check and the build that follows it, with what it waits for. Before saying a spec is done, read its parts and its plan, not only the open boxes.
-- Seen: 1× (2026-11-22)
 
 ### Give a check that compares two measures a stated margin; CI's own build is the judge
 - Cause: in #266 every step passed on the MacBook Pro (Lua 5.1: format 1 11.9 KB a second, format 2 11.3), but CI's Lua 5.1 on Ubuntu gave 15.1 and 15.2, and "format 2 asks for no more memory than format 1" failed. The check had no margin, and a change that made format 1 cheaper broke it. `run_all.sh` prints a step's numbers only when it fails, so the local run hid how close they were.
