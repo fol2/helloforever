@@ -30,6 +30,25 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloTrade 0.3.0 (#462: post, owned and unpost; format 2 frames) on the MacBook Pro on 2 Dec 2026 at 17:40:44, by
+    this lane, with the game closed (the trading session closed it at 17:37:53 at the owner's word; `pgrep '^World of
+    Warcra'` exit 1 just before the copy) and the trading session's request. Merged as 0c2fcc5 after this lane's
+    code-owner check (a PR comment: GitHub refuses an approving review from the PR's own account). The same four files
+    as 0.2.3 (none added or removed), each written beside its copy and renamed; SHA-256 equal to 0c2fcc5:
+    `Bindings.xml` e21570cfaaf00e36..., `HelloTrade.lua` ff821f1e863485ae..., `HelloTrade.toc` fc80393258b254ce...,
+    `Strip.lua` d176db62d34ef5ab.... Backup: `~/Library/Application Support/HelloLink/backups/before-ht-0.3.0-20261202T174044/`
+    (the 0.2.3 folder and the account's `HelloTrade.lua`). The game was started again at 17:51:40 (the trading
+    session's report). The reader read its first format 2 frame at 17:52:50 (`/state` at 17:52:57: format 2, seq 458,
+    last seq 83 `ok`, per line 960, lines 5, side 2), once it streamed the game's window again (17:52:39); from 17:51 it
+    read the row from display 0, where it reads no trade area (#475).
+  - HelloForever 0.22.0's `.toc` (a702349bdcaf7e22...) and HelloTrade 0.2.3's `.toc` (be5262f1b29e44cf...) on the
+    MacBook Pro at 17:38:35 on 2 Dec 2026, by this lane, with the game closed (`pgrep '^World of Warcra'` exit 1 at
+    17:38:21 and again in the copy's command), each written beside its copy and renamed. Before the copy every other
+    installed file of both folders already equalled main by SHA-256 (`HISTORY.md` is not installed), so the folders
+    then equalled main 9584739 whole, as Deploy's folder replacement asks; no package was built (no build on the
+    mini). Backup: `~/Library/Application Support/HelloLink/backups/before-hf-0.22.0-toc-20261202T173835/` (both old
+    `.toc` files and the three accounts' `HelloForever.lua`). The first calendar blocks had been written by the
+    0.22.0 `.lua` before (the newest at 17:28:46 UTC); #466's acceptance was checked on it (#466, comment of 17:39).
   - HelloForever 0.22.0 (#467, the realm's calendar) on the MacBook Pro on 2 Dec 2026, by this lane, with the game
     running (pid 7577 since 04:15:26; read by `state.sh` at 16:24:35, not before the copy): its `Core.lua` and
     `Snapshot.lua` only, at 16:20:27 to 16:20:28 (the backup folder's name and `date` after the copy, both this lane's
@@ -41,8 +60,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     next `/reload` or login. A departure from Deploy: each file was copied over its installed copy with `cp`, not
     written beside it and renamed; a `/reload` during the copy could have read a part-written file (none is known; the
     hashes read back equal). `docs/plans/466.md` planned the install at a close of the game; the two `.lua` files went
-    first by the version-line rule. The whole 0.22.0 folder (with its `.toc`, a702349bdcaf7e22...) replaces the
-    installed one at the next close, as Deploy asks; until then the addon reports 0.21.2.
+    first by the version-line rule. The `.toc` went in at the close, 17:38:35 (the entry above).
   - The reader of main 1a4bcec (#463: format 2 frames and the owned list) on both Macs on 2 Dec 2026, by the handshake
     with the companion's app session. Built once on the MacBook Pro (15:54:07 to 16:01:59 by this lane's `date`
     around the build; a clone of the commit, Rust 1.98.1, `taskpolicy -b`, 6 jobs, under the companion's `mbp-run.sh`),
@@ -60,8 +78,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - HelloTrade 0.2.3 (#457: the `gear on|off` test switch and its auction-channel trace, for check L1 of
     `plan/06-hellotrade.md`) on the MacBook Pro on 2 Dec 2026, by the trading session: `HelloTrade.lua` of main 0a8b5c9
     at 09:54:16 (the file's time, read by this lane), SHA-256 9a3ed99e131472ce..., equal to main's; it loaded at the
-    10:18 slot's reload (the trading session's report). The .toc of 0.2.3 waits for the next close of the game, as
-    Deploy's version-line rule says. Used for L1 at 10:55 and 11:24 and through L4 (10:55 to 11:25), #414.
+    10:18 slot's reload (the trading session's report). The .toc of 0.2.3 went in at the close, 17:38:35 (above); 0.3.0 replaced it at 17:40:44. Used for L1 at 10:55 and 11:24 and through L4 (10:55 to 11:25), #414.
   - HelloTrade 0.2.1 and 0.2.2 (#447, #451: the frame rate logged while mode is on, for section 9 of
     `docs/specs/414-strip.md`) on the MacBook Pro on 2 Dec 2026, by the trading session, with the game running at the
     glue screen (the realm down since 01:59). `HelloTrade.lua` of 0.2.1 at 02:10:47, then of 0.2.2 (main ecf100c) at
