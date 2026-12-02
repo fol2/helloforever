@@ -19,6 +19,7 @@ local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the cha
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
 local SELL_TICK, SALE_WAIT, BAGS = 0.2, 1, 5             -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
+local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 
 BINDING_HEADER_HELLOTRADE = "HelloTrade"
 BINDING_NAME_HELLOTRADE_MODE = "Trader mode on or off"
@@ -37,6 +38,7 @@ local cancelQuote   -- a buy was cancelled or timed out before its quote: the qu
 local listed = {}   -- auction id -> buyout, from the last search's results
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
 local resultAt, msgN = -math.huge, 0   -- resultAt: when the header tail last (re)started
+local fps = { n = 0 }   -- this minute's frame-rate samples: n, sum, min, house (samples with the house open)
 
 local function db()
     if type(HelloTradeDB) ~= "table" then HelloTradeDB = {} end
@@ -209,6 +211,23 @@ local function stop()
     end
     finish("cancelled")
     return "cancelled"
+end
+
+-- 414-strip.md section 9's frame-rate target (at least 30 fps with the house open, the trade area drawn): while mode is on,
+-- the client's own frame rate once a second; each full minute's min and mean go to HelloTradeDB.fps (house: how many
+-- of its samples had the house open). A partial minute is dropped when mode goes off.
+local function fpsTick()
+    if not S.mode then fps = { n = 0 }; return end
+    local r = GetFramerate()
+    fps.n, fps.sum, fps.min = fps.n + 1, (fps.sum or 0) + r, math.min(fps.min or r, r)
+    if S.house then fps.house = (fps.house or 0) + 1 end
+    if fps.n < 60 then return end
+    local d = db()
+    if type(d.fps) ~= "table" then d.fps = {} end
+    d.fps[#d.fps + 1] = { at = date("%Y-%m-%d %H:%M:%S"), min = math.floor(fps.min * 10 + 0.5) / 10,
+        mean = math.floor(fps.sum / fps.n * 10 + 0.5) / 10, n = fps.n, house = fps.house or 0 }
+    while #d.fps > FPS_MAX do table.remove(d.fps, 1) end
+    fps = { n = 0 }
 end
 
 -- Mode on or off, answered (section 4): mode off starts the header tail. Answers given while nothing
@@ -428,6 +447,7 @@ local ON = {
         local last = d.seen.list[#d.seen.list]   -- the header keeps the last seq and result
         if last then S.seq, S.result = last, d.seen.result[last] end
         H.refresh()
+        C_Timer.NewTicker(1, fpsTick)
     end,
     AUCTION_HOUSE_SHOW = function() S.house = true end,
     AUCTION_HOUSE_CLOSED = function() S.house, cancelQuote = false, false end,

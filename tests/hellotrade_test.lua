@@ -173,6 +173,8 @@ end
 local found = {}   -- the search results: { auctionID, buyoutAmount }
 GetTime = checked("GetTime", function() return now end)
 GetMoney = checked("GetMoney", function() return money end)
+local framerate = function() return 60 end   -- the frame rate the client reports; a case may replace it
+GetFramerate = checked("GetFramerate", function() return framerate() end)
 ERR_VENDOR_DOESNT_BUY = "The merchant doesn't want that item."   -- the client's global string
 C_Item = api("C_Item", {
   GetItemInfo = function(id)   -- sell price 7 copper an item
@@ -1288,6 +1290,23 @@ do
     calls[1] == "use 0 1" and #calls == 1 and msg("sold", s).money == 35 and res(s) == "closed")
 end
 HelloLinkDB = nil
+
+-- 15b. Section 9's frame rate: one record for each full minute of mode on (min, mean, samples with the house open).
+reset()
+do
+  local i = 0
+  framerate = function() i = i + 1; return i <= 30 and 40 or 25 end
+  fire("AUCTION_HOUSE_SHOW")
+  advance(60)
+  local r = HelloTradeDB.fps and HelloTradeDB.fps[1]
+  check("a full minute of mode on: one frame-rate record with its min, mean and house-open count",
+    #HelloTradeDB.fps == 1 and r.n == 60 and r.min == 25 and r.mean == 32.5 and r.house == 60 and type(r.at) == "string")
+  advance(30)
+  ht("mode off")
+  advance(90)
+  check("a partial minute is dropped at mode off; nothing is recorded while mode is off", #HelloTradeDB.fps == 1)
+  framerate = function() return 60 end
+end
 
 -- 16. The whole run.
 check("no restricted call outside a hardware event, no confirm outside the price event", #violations == 0)
