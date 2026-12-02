@@ -61,6 +61,12 @@ local function log(fmt, ...)
     while #l > LOG_MAX do table.remove(l, 1) end
 end
 
+-- plan/06 L1: while the gear switch is on, an auction channel event goes to the log with GetTime() (the log line's
+-- prefix carries the wall clock), so one minute of L1 shows what the client sent and answered.
+local function trace(name, extra)
+    if H.GEAR then log("L1 %s t=%.3f%s", name, GetTime(), extra and (" " .. tostring(extra)) or "") end
+end
+
 local function post(m)
     msgN = msgN + 1
     m.n, m.t = msgN, GetTime()
@@ -331,6 +337,14 @@ local VERBS = {
         return stop()
     end,
     ping = function(_, a) return #a == 0 and "ok" or "bad" end,
+    -- plan/06 L1's test switch: gear search and bid for this session only (`gear on|off`; never saved, off again after
+    -- a reload) while L1 is measured; while it is on, the auction channel's events go to HelloTradeDB.log (trace).
+    gear = function(_, a)
+        if #a ~= 1 or (a[1] ~= "on" and a[1] ~= "off") then return "bad" end
+        H.GEAR = a[1] == "on"
+        log("gear %s (plan/06 L1 test switch)", a[1])
+        return "ok"
+    end,
     -- the trade strip's settings (414-strip section 8): `strip bits 9|6`, `strip squares 1000..4000`
     strip = function(_, a)
         local n = uint(a[2])
@@ -375,6 +389,7 @@ local VERBS = {
         cmd = { seq = seq, verb = "search", phase = "search" }
         cmd.req = send("search", { key = key })
         C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
+        trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=" .. level .. " suffix=" .. suffix)
         return "pending"
     end,
     mail = function(seq, a)
@@ -510,10 +525,12 @@ local ON = {
         raw("AUCTION_HOUSE_PURCHASE_COMPLETED", auction)
     end,
     AUCTION_HOUSE_SHOW_ERROR = function(err)
+        trace("AUCTION_HOUSE_SHOW_ERROR", err)
         if answered("bid") then return finish("failed", { error = err }) end
         raw("AUCTION_HOUSE_SHOW_ERROR", err)
     end,
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
+        trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID))
         if not answered("search", req and sameKey(key, req.key)) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
         end
@@ -532,11 +549,22 @@ local ON = {
         finish("ok", { item = key.itemID, listings = out })
     end,
 
+    ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
+
     -- The auction channel (section 9), whoever sent the request.
-    AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = function() chan.queued, chan.wait = nil, chan.wait or GetTime() end,
-    AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function() chan.wait, chan.queued = nil, nil end,
-    AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = function() chan.queued = chan.queued or GetTime() end,
-    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function() log("auction message dropped") end,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = function()
+        trace("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+        chan.queued, chan.wait = nil, chan.wait or GetTime()
+    end,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function()
+        trace("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+        chan.wait, chan.queued = nil, nil
+    end,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = function()
+        trace("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+        chan.queued = chan.queued or GetTime()
+    end,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function() trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED"); log("auction message dropped") end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() log("auction channel ready") end,
 
     -- The client's mail-money Accept dialog (section 5.2): the seq of the `mail` that showed it.
