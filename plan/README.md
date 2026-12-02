@@ -34,21 +34,22 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     this lane, with the game closed (the trading session closed it at 17:37:53 at the owner's word; `pgrep '^World of
     Warcra'` exit 1 just before the copy) and the trading session's request. Merged as 0c2fcc5 after this lane's
     code-owner check (a PR comment: GitHub refuses an approving review from the PR's own account). The same four files
-    as 0.2.3 (none added or removed), each written beside its copy and renamed; SHA-256 equal to 0c2fcc5:
+    as 0.2.3 (none added or removed), each written beside its copy and renamed (a departure from Deploy, which replaces the folder for a changed `.toc`; the hashes below show the same content); SHA-256 equal to 0c2fcc5:
     `Bindings.xml` e21570cfaaf00e36..., `HelloTrade.lua` ff821f1e863485ae..., `HelloTrade.toc` fc80393258b254ce...,
     `Strip.lua` d176db62d34ef5ab.... Backup: `~/Library/Application Support/HelloLink/backups/before-ht-0.3.0-20261202T174044/`
     (the 0.2.3 folder and the account's `HelloTrade.lua`). The game was started again at 17:51:40 (the trading
-    session's report). The reader read its first format 2 frame at 17:52:50 (`/state` at 17:52:57: format 2, seq 458,
-    last seq 83 `ok`, per line 960, lines 5, side 2), once it streamed the game's window again (17:52:39); from 17:51 it
-    read the row from display 0, where it reads no trade area (#475).
+    session's report). The reader streamed the game's window again from 17:52:39 (the capture's start, `ps`); before
+    that it read the row from display 0, where it reads no trade area (#475). `/state` read at 17:52:50 had `.trade.at`
+    17:52:50, and at 17:52:57 format 2 (seq 458, last seq 83 `ok`, per line 960, lines 5, side 2).
   - HelloForever 0.22.0's `.toc` (a702349bdcaf7e22...) and HelloTrade 0.2.3's `.toc` (be5262f1b29e44cf...) on the
     MacBook Pro at 17:38:35 on 2 Dec 2026, by this lane, with the game closed (`pgrep '^World of Warcra'` exit 1 at
-    17:38:21 and again in the copy's command), each written beside its copy and renamed. Before the copy every other
+    17:38:21 and again in the copy's command), each written beside its copy and renamed: a departure from Deploy,
+    which replaces the folder for a changed `.toc`. Before the copy every other
     installed file of both folders already equalled main by SHA-256 (`HISTORY.md` is not installed), so the folders
     then equalled main 9584739 whole, as Deploy's folder replacement asks; no package was built (no build on the
     mini). Backup: `~/Library/Application Support/HelloLink/backups/before-hf-0.22.0-toc-20261202T173835/` (both old
     `.toc` files and the three accounts' `HelloForever.lua`). The first calendar blocks had been written by the
-    0.22.0 `.lua` before (the newest at 17:28:46 UTC); #466's acceptance was checked on it (#466, comment of 17:39).
+    0.22.0 `.lua` before (the newest at 17:28:46 UTC); #466's live acceptance criteria were checked on the newest saved block (#466, comment of 17:39).
   - HelloForever 0.22.0 (#467, the realm's calendar) on the MacBook Pro on 2 Dec 2026, by this lane, with the game
     running (pid 7577 since 04:15:26; read by `state.sh` at 16:24:35, not before the copy): its `Core.lua` and
     `Snapshot.lua` only, at 16:20:27 to 16:20:28 (the backup folder's name and `date` after the copy, both this lane's
@@ -85,8 +86,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     02:23:40; `HelloTrade.toc` of 0.2.1 at 02:10:47, its version line the only change. Checked by this lane, by
     SHA-256 against main: at 02:13, `HelloTrade.lua` d6d3a69385f65d59... and `HelloTrade.toc` ee38c577dccb7cb4... (both
     0.2.1, 144f1cd); after 02:23:40, `HelloTrade.lua` 254ee148c543c2e6... (0.2.2, ecf100c) with the .toc still 0.2.1's;
-    `Strip.lua` b3fa36d0... and `Bindings.xml` e21570cf..., unchanged. The .toc of 0.2.2 (5019e8fac886fd38...) goes in at
-    the next close of the game, as Deploy's version-line rule says. A departure from that rule: the 0.2.1 .toc was copied
+    `Strip.lua` b3fa36d0... and `Bindings.xml` e21570cf..., unchanged. The .toc of 0.2.2 (5019e8fac886fd38...) was to go in at
+    the next close (superseded: 0.2.3's and then 0.3.0's went in on 2 Dec 2026, above). A departure from that rule: the 0.2.1 .toc was copied
     while the game ran; its effect is not checked. 0.2.2's .lua was in use by 03:23 (its frame-rate log, #414);
     the login time, 02:28:20, is the trading session's report. Then `HelloTrade.lua` of main 77c3f4c
     (#454, a comment only) at 03:40:17 (the file's time, read by this lane), SHA-256 e36a911ef722f75d...; it loads at the next reload.
