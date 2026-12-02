@@ -218,6 +218,7 @@ C_AuctionHouse = api("C_AuctionHouse", {
     ah.unit = unit   -- the raw argument, before any formatting
     rec(("post %d:%d %d %d %.0f"):format(loc.bagID, loc.slotIndex, duration, qty, unit))
     for _, e in ipairs(ah.during) do fire(unpack(e)) end
+    if ah.raise then error("the client raised in PostCommodity") end
     money = money - (ah.spend or 0)   -- the client takes the deposit after its events, still inside the call
     return ah.needs
   end,
@@ -1611,6 +1612,17 @@ do
   ah.during = {}
   check("with copper values, 1551 copper reaches PostCommodity unchanged (the raw number)", res(s) == "ok"
     and ah.unit == 1551)
+  ah.during, ah.raise = { { "AUCTION_HOUSE_SHOW_ERROR", 0 } }, true
+  local raised = ht("post 2589 2 1500 3")   -- an answer during the call, then the call raises
+  ah.during, ah.raise = {}, nil
+  local err = table.remove(errors)
+  advance(10.1)
+  ah.during = { { "AUCTION_HOUSE_AUCTION_CREATED", 795 } }
+  s = ht("post 2589 2 1500 3")
+  ah.during = {}
+  check("a call that raised keeps its answers to itself: it ends noanswer; the next post's result comes only from " ..
+    "its own events (ok, auction 795)", err and err:find("raised") and res(raised) == "noanswer" and res(s) == "ok"
+    and msg("posted", s).auction == 795)
 end
 
 -- Section 8's lifecycle: a post or unpost sent.
@@ -1970,6 +1982,10 @@ do
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")   -- two queued, one dropped: the second still waits
   check("two queued, one dropped: the second still waits, so post, owned and unpost answer busy",
     res(ht("unpost 900")) == "busy" and res(ht("post 2589 2 1500 3")) == "busy" and res(ht("owned")) == "busy")
+  advance(19.8)
+  check("the second still waits: ok before 20 s from its queue", S().channel == "ok")
+  advance(0.3)
+  check("the second still waits 20 s after the queue began: wedged", S().channel == "wedged")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
   local o = ht("owned")
@@ -2114,6 +2130,32 @@ local function pastThree(extra)
 end
 pastThree(1)
 pastThree(0)
+HelloLinkDB = nil
+
+-- 414 section 14.3: the list id names the list the strip shows. It goes up by one each time a snapshot becomes
+-- active; a snapshot replaced while it waits never takes an id.
+HelloLinkDB = { size2 = 2, y = 0 }
+do
+  load()
+  posting()
+  ah.owned = { row(11, 2589, 1, 100, 2) }
+  fire("OWNED_AUCTIONS_UPDATED")
+  ah.owned = { row(11, 2589, 1, 100, 2), row(12, 2589, 1, 100, 2) }
+  fire("OWNED_AUCTIONS_UPDATED")   -- before the first frame: it replaces the first, which never shows
+  local r, count = frameNow(), nil
+  local first = r.listId
+  for _ = 1, 4 do   -- chunk 0 of the list (a scan chunk may come first)
+    if r.stream == 1 and r.index == 0 then count = r.data[4] * 256 + r.data[5]; break end
+    r = frameNow()
+  end
+  check("two passive updates before the first frame: the one shown has list id 1 (the newer, 2 auctions)",
+    first == 1 and r.listId == 1 and count == 2)
+  ah.owned = { row(13, 2589, 1, 100, 2) }
+  fire("OWNED_AUCTIONS_UPDATED")
+  local id
+  for _ = 1, 10 do r = frameNow(); if r.listId ~= 1 then id = r.listId; break end end
+  check("the next snapshot to become active has list id 2", id == 2)
+end
 HelloLinkDB = nil
 
 -- 16. The whole run.

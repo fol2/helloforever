@@ -44,7 +44,6 @@ local cmd           -- the running command: { seq, verb, phase = "quote"|"money"
 local req           -- HelloTrade's auction request in flight:
                     -- { kind = "start"|"confirm"|"bid"|"search"|"post"|"owned"|"unpost", at }
 local window        -- 14.6: the last post's or unpost's window { seq, sends, own }, open until the next such call
-local calling, held = false, {}   -- the post or unpost whose call runs; the answers that came during it
 local ON            -- the event handlers (below)
 local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
@@ -216,7 +215,7 @@ local function finish(result, m)
         m.taken, m.sold, m.money = c.taken, c.sold, GetMoney() - c.money0
     end
     if c.called then   -- every post or unpost whose call was made ends with its message (14.4)
-        local w, fall = window, math.max(0, c.purse - GetMoney())
+        local w, fall = c.window, math.max(0, c.purse - GetMoney())
         if c.verb == "post" then
             post({ kind = "posted", seq = c.seq, item = c.item, qty = c.qty, unit = c.unit, duration = c.duration,
                 result = result, auction = m.auction or 0, bagsCall = c.bags, bagsEnd = bagCount(c.item), fall = fall,
@@ -348,15 +347,16 @@ end
 local function call(kind, r, fn)
     local c = cmd
     window = { seq = c.seq, sends = 0, own = 0 }
+    c.window = window   -- the window this call opened: its `posted` or `unposted` reports it
     c.purse, c.called = GetMoney(), true
     c.req = send(kind, r)
-    -- no pcall around the restricted call: it runs exactly as the client's frame runs it. Should it raise an error,
-    -- `calling` names a command that its 10 s end (noanswer), and the dispatcher holds nothing after that.
-    calling = c
+    -- The answers during the call go to this call's own buffer, made here and dropped when the call returns. No
+    -- pcall around the restricted call: it runs exactly as the client's frame runs it. Should it raise an error,
+    -- the buffer stays with this command until its 10 s end it (noanswer); no later call sees it.
+    c.held = {}
     local needs = fn()
-    calling = false
-    local q = held
-    held = {}
+    local q = c.held
+    c.held = nil
     for _, e in ipairs(q) do ON[e[1]](unpack(e, 2, e.n)) end
     if cmd ~= c then return end   -- an answer during the call ended it
     if needs then   -- the client asks for a confirmation (U3): HelloTrade never gives it
@@ -801,8 +801,8 @@ ON = {
 local f = CreateFrame("Frame")
 for e in pairs(ON) do f:RegisterEvent(e) end
 f:SetScript("OnEvent", function(_, e, ...)
-    if calling and calling == cmd and HOLD[e] then   -- an answer during the call: settled when it returns
-        held[#held + 1] = { n = select("#", ...) + 1, e, ... }
+    if cmd and cmd.held and HOLD[e] then   -- an answer during the running call: settled when it returns
+        cmd.held[#cmd.held + 1] = { n = select("#", ...) + 1, e, ... }
         return
     end
     ON[e](...)
