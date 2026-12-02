@@ -1334,6 +1334,38 @@ do
   framerate = function() return 60 end
 end
 
+-- 15c. plan/06 L1's gear switch and trace: off at load; `gear on` turns search on for the session and logs the
+-- auction channel with GetTime(); `gear off` and a reload turn it off.
+reset()
+do
+  check("gear is off at load: search answers unsupported", res(ht("search 9 5 0")) == "unsupported")
+  local g = ht("gear on")
+  check("gear on answers ok", res(g) == "ok" and HelloTrade.GEAR == true)
+  fire("AUCTION_HOUSE_SHOW")
+  local n0 = #HelloTradeDB.log
+  local s = ht("search 9 5 0")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  fire("ITEM_SEARCH_RESULTS_ADDED", key(9, 5, 0))
+  fire("ITEM_SEARCH_RESULTS_UPDATED", key(9, 5, 0), nil)
+  local lines = table.concat(HelloTradeDB.log, "\n", n0 + 1)
+  check("gear on: the search and the channel are traced",
+    lines:find("L1 SendSearchQuery called %(it returns nothing%) t=[%d.]+ item=9 level=5 suffix=0") ~= nil
+    and lines:find("L1 AUCTION_HOUSE_THROTTLED_MESSAGE_SENT t=") ~= nil
+    and lines:find("L1 AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED t=") ~= nil
+    and lines:find("L1 ITEM_SEARCH_RESULTS_ADDED t=[%d.]+ item=9") ~= nil
+    and lines:find("L1 ITEM_SEARCH_RESULTS_UPDATED t=[%d.]+ item=9") ~= nil
+    and res(s) == "ok")
+  check("gear off answers ok; nothing is traced after it", res(ht("gear off")) == "ok" and HelloTrade.GEAR == false)
+  local n1 = #HelloTradeDB.log
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  check("gear off: the channel is not traced", #HelloTradeDB.log == n1)
+  check("gear takes on or off only", res(ht("gear")) == "bad" and res(ht("gear maybe")) == "bad")
+  ht("gear on")
+  load()
+  check("a reload turns gear off (never saved)", HelloTrade.GEAR == false)
+end
+
 -- 16. The whole run.
 check("no restricted call outside a hardware event, no confirm outside the price event", #violations == 0)
 check("at most one restricted call a command", maxRestricted == 1)

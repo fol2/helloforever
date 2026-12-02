@@ -104,6 +104,8 @@ events = {
   SECURE_TRANSFER_CANCEL = {  },
   PLAYER_MONEY = {  },
   UI_ERROR_MESSAGE = { { "errorType", "luaIndex", false }, { "message", "string", false } },
+  -- AuctionHouseDocumentation at the same mirror commit (d9c22e3); the in-game dump of 30 Nov lacks it.
+  ITEM_SEARCH_RESULTS_ADDED = { { "itemKey", "ItemKey", false } },
 },
 tables = {
   ContainerItemInfo = { { "iconFileID", "fileID", false }, { "stackCount", "number", false }, { "isLocked", "bool", false }, { "quality", "ItemQuality", true }, { "isReadable", "bool", false }, { "hasLoot", "bool", false }, { "hyperlink", "string", false }, { "isFiltered", "bool", false }, { "hasNoValue", "bool", false }, { "itemID", "number", false }, { "isBound", "bool", false }, { "itemName", "string", false } },

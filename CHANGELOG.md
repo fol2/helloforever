@@ -2,6 +2,24 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.2.3 — 2026-12-02 (the L1 test switch)
+
+**Added: `/ht <seq> gear on|off`** (#457, plan/06 task L1, `docs/specs/414.md` section 6): turns `search` and `bid` on
+for this session only (never saved; off after a reload). While it is on, HelloTrade logs the auction channel's events
+(throttled message sent, response, queued, dropped; search results added and updated; show errors) and each
+`SendSearchQuery` call to `HelloTradeDB.log`, each with `GetTime()`.
+
+## HelloTrade 0.2.2 — 2026-12-02 (a repeated mode on keeps the frame-rate minute)
+
+**Fixed** (#451): `/ht mode on` while mode is already on no longer restarts the frame-rate minute; a new minute starts
+only when mode turns on from off.
+
+## HelloTrade 0.2.1 — 2026-12-02 (the frame-rate log)
+
+**Added** (#447, `docs/specs/414-strip.md` section 9): while mode is on, the client's frame rate once a second
+(`GetFramerate()`); each full minute's min (rounded down), mean and the samples with the house open go to
+`HelloTradeDB.fps` (240 kept). No ticker runs while mode is off.
+
 ## HelloTrade 0.2.0 — 2026-12-01 (the trade strip)
 
 **Added: the trade strip** (#414, `docs/specs/414-strip.md` section 8, plan task 2): `HelloTrade/Strip.lua` draws the
