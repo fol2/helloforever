@@ -252,45 +252,51 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
     };
     let index = b.uint(2, "chunk index")? as u16;
     let length = b.uint(2, "chunk length")? as usize;
-    let chunk = if index == NO_CHUNK {
-        if length != 0 || stream != 0 {
-            return Err(format!(
-                "no chunk, but a length of {length} and stream {stream}"
-            ));
-        }
-        Chunk::None
-    } else {
-        if stream == 0 && index >= header.chunks {
-            return Err(format!("chunk {index} of {} chunks", header.chunks));
-        }
-        let bytes = b.take(length, "chunk")?.to_vec();
-        let own = b.take(2, "chunk check")?;
-        // stream 1 binds to the same frame's list id and chunk count; a later chunk is never empty
-        let fits = match stream {
-            0 => true,
-            1 => {
-                header.list_id != 0
-                    && (1..=LIST_CHUNKS).contains(&header.list_chunks)
-                    && index < header.list_chunks
-                    && (index == 0 || length > 0)
-            }
-            _ => false,
-        };
-        if fits && check(&data[chunk_at..b.at - 2]) == [own[0], own[1]] {
-            Chunk::Good {
-                stream,
-                index,
-                bytes,
-            }
-        } else {
-            Chunk::Bad { stream, index }
-        }
+    // index 65535 is "no chunk" for stream 0 only (section 8); another stream's chunk at that
+    // index is read and dropped below, the frame kept
+    let none = index == NO_CHUNK && stream == 0;
+    if none && length != 0 {
+        return Err(format!("no chunk, but a length of {length}"));
+    }
+    if !none && stream == 0 && index >= header.chunks {
+        return Err(format!("chunk {index} of {} chunks", header.chunks));
+    }
+    let (bytes, own) = match none {
+        true => (&data[0..0], None),
+        false => (b.take(length, "chunk")?, Some(b.take(2, "chunk check")?)),
     };
-    let body = b.at;
+    let chunk_end = b.at;
+    // the frame's check first: a frame with a wrong one is dropped whole, its chunk unread
     let sum = b.take(2, "check")?;
-    if check(&data[..body]) != [sum[0], sum[1]] {
+    if check(&data[..chunk_end]) != [sum[0], sum[1]] {
         return Err("the frame's check is wrong".into());
     }
+    let chunk = match own {
+        None => Chunk::None,
+        Some(own) => {
+            // stream 1 binds to the same frame's list id and chunk count; a later chunk is never
+            // empty
+            let fits = match stream {
+                0 => true,
+                1 => {
+                    header.list_id != 0
+                        && (1..=LIST_CHUNKS).contains(&header.list_chunks)
+                        && index < header.list_chunks
+                        && (index == 0 || length > 0)
+                }
+                _ => false,
+            };
+            if fits && check(&data[chunk_at..chunk_end - 2]) == [own[0], own[1]] {
+                Chunk::Good {
+                    stream,
+                    index,
+                    bytes: bytes.to_vec(),
+                }
+            } else {
+                Chunk::Bad { stream, index }
+            }
+        }
+    };
     Ok(Frame {
         header,
         messages,
@@ -395,6 +401,9 @@ pub fn owned(index: u16, bytes: &[u8]) -> Result<(Option<OwnedHead>, Vec<Auction
     let rest = varints(&bytes[b.at..])?;
     if rest.len() < 2 {
         return Err("the list's head ends before its item and bag count".into());
+    }
+    if rest[0] > u32::MAX as u64 || rest[1] > u32::MAX as u64 {
+        return Err("the list's item or bag count above 2^32 - 1".into());
     }
     let head = OwnedHead {
         seq,

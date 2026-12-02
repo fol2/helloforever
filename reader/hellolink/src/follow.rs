@@ -563,6 +563,9 @@ struct Reader<'a> {
     trade: TradeState,
     /// Pending scans dropped past the budget, as said on stderr.
     dropped_said: usize,
+    /// Owned lists dropped past a limit, and bad ones, as said on stderr.
+    lists_dropped_said: usize,
+    lists_bad_said: usize,
 }
 
 impl Reader<'_> {
@@ -762,6 +765,18 @@ impl Reader<'_> {
                     "a trade scan was dropped: its chunks passed {} bytes",
                     crate::trade_state::BUDGET
                 ))?;
+            }
+            if self.trade.dropped_lists > self.lists_dropped_said {
+                self.lists_dropped_said = self.trade.dropped_lists;
+                self.note(&format!(
+                    "an owned list was dropped: past {} chunks or {} bytes",
+                    hellolink_format::trade::LIST_CHUNKS,
+                    crate::trade_state::LIST_BUDGET
+                ))?;
+            }
+            if self.trade.bad_lists > self.lists_bad_said {
+                self.lists_bad_said = self.trade.bad_lists;
+                self.note("an owned list was dropped: it does not read as section 8 says")?;
             }
         }
         // this rectangle showed the row decoded: it joins the band of the run
@@ -1240,6 +1255,8 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         resize: None,
         trade: TradeState::default(),
         dropped_said: 0,
+        lists_dropped_said: 0,
+        lists_bad_said: 0,
     };
     let done = reader.run();
     // the pull open when the reader stops: its end was not seen

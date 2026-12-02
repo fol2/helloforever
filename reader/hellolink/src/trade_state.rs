@@ -126,8 +126,9 @@ pub struct TradeState {
     pub dropped: usize,
     list_pending: Option<ListPending>,
     lists: VecDeque<Arc<OwnedList>>,
-    /// The (session, list id) dropped (past the budget, or a bad list): not built again.
-    list_rejected: Option<(u16, u32)>,
+    /// The (session, list id)s dropped (past a limit, or a bad list) in this session: not built
+    /// again (the newest 64 kept).
+    list_rejected: Vec<(u16, u32)>,
     /// Owned lists dropped past the budget, and bad ones, for a note.
     pub dropped_lists: usize,
     pub bad_lists: usize,
@@ -151,6 +152,7 @@ impl TradeState {
             self.pending = None;
             self.list_pending = None;
             self.lists.clear();
+            self.list_rejected.clear();
         }
         // a header naming another scan, cut or chunk count ends the pending scan, chunk or not
         if self
@@ -201,11 +203,14 @@ impl TradeState {
         {
             self.list_pending = None;
         }
-        if self
-            .list_rejected
-            .is_some_and(|r| r != (h.session, h.list_id))
+        // a list id announced with more chunks than any list may have: dropped, said once
+        if h.format == 2
+            && h.list_id != 0
+            && h.list_chunks > trade::LIST_CHUNKS
+            && !self.list_rejected.contains(&(h.session, h.list_id))
         {
-            self.list_rejected = None;
+            self.reject_list((h.session, h.list_id));
+            self.dropped_lists += 1;
         }
         match &frame.chunk {
             Chunk::Good {
@@ -269,9 +274,16 @@ impl TradeState {
         }
     }
 
+    fn reject_list(&mut self, identity: (u16, u32)) {
+        self.list_rejected.push(identity);
+        if self.list_rejected.len() > 64 {
+            self.list_rejected.remove(0);
+        }
+    }
+
     fn list_chunk(&mut self, h: &Header, index: u16, bytes: &[u8], now: f64) {
         let identity = (h.session, h.list_id);
-        if self.list_rejected == Some(identity)
+        if self.list_rejected.contains(&identity)
             || self
                 .lists
                 .iter()
@@ -289,14 +301,14 @@ impl TradeState {
         }
         let Ok(part) = trade::owned(index, bytes) else {
             self.list_pending = None;
-            self.list_rejected = Some(identity);
+            self.reject_list(identity);
             self.bad_lists += 1;
             return;
         };
         pending.bytes += bytes.len();
         if pending.bytes > LIST_BUDGET {
             self.list_pending = None;
-            self.list_rejected = Some(identity);
+            self.reject_list(identity);
             self.dropped_lists += 1;
             return;
         }
@@ -329,7 +341,7 @@ impl TradeState {
                 }
             }
             _ => {
-                self.list_rejected = Some(identity);
+                self.reject_list(identity);
                 self.bad_lists += 1;
             }
         }
@@ -359,15 +371,20 @@ impl TradeState {
                 .filter(|(i, _)| h.flags >> i & 1 == 1)
                 .map(|(_, s)| *s)
                 .collect();
-            json!({
+            let mut out = json!({
                 "format": h.format, "session": h.session, "seq": h.seq, "side": h.side,
                 "lines": h.lines, "per line": h.per_line, "flags": flags, "money": h.money,
                 "bag slots": h.bag_slots, "last seq": h.last_seq,
                 "last result": named(&RESULTS, h.last_result),
                 "request": named(&REQUESTS, h.request), "request age": h.request_age,
                 "mail seq": h.mail_seq, "scan id": h.scan_id, "cut": h.cut, "chunks": h.chunks,
-                "list id": h.list_id, "list chunks": h.list_chunks,
-            })
+            });
+            // format 2 only: the owned list's fields (a format 1 header is as it was)
+            if h.format == 2 {
+                out["list id"] = json!(h.list_id);
+                out["list chunks"] = json!(h.list_chunks);
+            }
+            out
         });
         let messages: Vec<Value> = self.messages.iter().map(message_json).collect();
         let scan = match &self.pending {

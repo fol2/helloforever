@@ -558,7 +558,12 @@ fn serve(
     if route == "/trade/owned" {
         // the newest complete list, or with ?seq=N the newest held list of that seq (an
         // `owned` command's evidence)
-        let seq = match query.split('&').find_map(|kv| kv.strip_prefix("seq=")) {
+        // `seq` given with no value (`?seq`, `?seq=`) is malformed, as is one not 0 to 65535
+        let given = query
+            .split('&')
+            .find(|kv| *kv == "seq" || kv.starts_with("seq="))
+            .map(|kv| kv.strip_prefix("seq=").unwrap_or(""));
+        let seq = match given {
             None => None,
             Some(v) => match v.parse::<u16>() {
                 Ok(s) => Some(s),

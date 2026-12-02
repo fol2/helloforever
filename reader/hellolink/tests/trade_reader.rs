@@ -666,8 +666,6 @@ fn the_json_shapes_are_fixed() {
             "last result",
             "last seq",
             "lines",
-            "list chunks",
-            "list id",
             "mail seq",
             "money",
             "per line",
@@ -1033,4 +1031,112 @@ fn a_list_past_its_budget_is_dropped_once() {
     }
     assert!(s.owned().is_empty());
     assert_eq!(s.dropped_lists, 1);
+}
+
+/// Chunk `index` of a 2-chunk list `list`: chunk 0 holds the head (count 2) and auction 100,
+/// chunk 1 holds auction 101.
+fn two(list: u32, index: u16) -> Frame {
+    let bytes = match index {
+        0 => {
+            let mut b = list_bytes(0, 2, 0);
+            b.extend([100, 5, 1, 100, 2, 0]);
+            b
+        }
+        _ => vec![101, 5, 1, 100, 2, 0],
+    };
+    list_frame(list, 2, index, bytes)
+}
+
+#[test]
+fn each_header_change_drops_the_pending_list_alone() {
+    // only the list id changes
+    let mut s = TradeState::default();
+    s.take(&two(1, 1), 1.0);
+    s.take(&two(2, 0), 2.0);
+    s.take(&two(1, 0), 3.0);
+    assert!(s.owned().is_empty(), "list 1's chunk 1 was dropped with it");
+    // only the chunk count changes
+    let mut s = TradeState::default();
+    s.take(&two(1, 1), 1.0);
+    let mut f = list_frame(1, 3, 0, list_bytes(0, 0, 0));
+    s.take(&f, 2.0);
+    s.take(&two(1, 0), 3.0);
+    assert!(
+        s.owned().is_empty(),
+        "the 3-chunk header dropped the 2-chunk list"
+    );
+    // a header with no chunk naming another list
+    let mut s = TradeState::default();
+    s.take(&two(1, 1), 1.0);
+    f = list_frame(2, 1, 0, vec![]);
+    f.chunk = Chunk::None;
+    s.take(&f, 2.0);
+    s.take(&two(1, 0), 3.0);
+    assert!(
+        s.owned().is_empty(),
+        "a no-chunk frame naming list 2 dropped list 1"
+    );
+    // a new session with the same list id and count
+    let mut s = TradeState::default();
+    s.take(&two(1, 1), 1.0);
+    let mut g = two(1, 0);
+    g.header.session = 2;
+    s.take(&g, 2.0);
+    assert!(
+        s.owned().is_empty(),
+        "session 2 does not finish session 1's list"
+    );
+}
+
+#[test]
+fn a_later_chunk_first_assembles_in_index_order() {
+    let mut s = TradeState::default();
+    s.take(&two(4, 1), 1.0);
+    s.take(&two(4, 0), 2.0);
+    let lists = s.owned();
+    assert_eq!(lists.len(), 1);
+    let ids: Vec<u64> = lists[0].auctions.iter().map(|a| a.auction_id).collect();
+    assert_eq!(ids, [100, 101], "chunk 0's auctions first");
+    assert_eq!(lists[0].at, 2.0, "the time of the chunk that made it whole");
+}
+
+#[test]
+fn more_than_1000_auctions_is_a_bad_list() {
+    let mut s = TradeState::default();
+    s.take(&list_frame(1, 1, 0, list_bytes(0, 1001, 1001)), 1.0);
+    assert!(s.owned().is_empty());
+    assert_eq!(s.bad_lists, 1);
+}
+
+#[test]
+fn the_budget_counts_unique_chunk_bytes_only() {
+    let mut s = TradeState::default();
+    // chunk 0 of a 2-chunk list seen 100 times: its bytes counted once, then chunk 1 makes it whole
+    for i in 0..100 {
+        s.take(&two(7, 0), i as f64);
+    }
+    s.take(&two(7, 1), 100.0);
+    assert_eq!(s.owned().len(), 1);
+    assert_eq!(s.dropped_lists, 0);
+}
+
+#[test]
+fn a_list_announcing_more_than_64_chunks_is_dropped_once() {
+    let mut s = TradeState::default();
+    let mut f = list_frame(3, 65, 0, vec![]);
+    f.chunk = Chunk::None;
+    s.take(&f, 1.0);
+    s.take(&f, 2.0);
+    assert_eq!(s.dropped_lists, 1, "said once");
+}
+
+#[test]
+fn a_format_2_header_shows_its_list_fields() {
+    let mut s = TradeState::default();
+    s.take(&two(9, 0), 1.0);
+    let h = &s.json(1.0)["header"];
+    assert_eq!(
+        (h["list id"].as_u64(), h["list chunks"].as_u64()),
+        (Some(9), Some(2))
+    );
 }

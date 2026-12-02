@@ -201,3 +201,117 @@ fn owned_chunks_out_of_bounds_are_refused() {
     let (h, a) = trade::owned(0, &ok).unwrap();
     assert_eq!((h.unwrap().count, a[0].time_left), (1, 255));
 }
+
+/// A format 2 frame made here: one `result` message, then a chunk of `stream` at `index` with
+/// `bytes` and a right chunk check (`None`: stream 0 at index 65535, no chunk), the frame's check
+/// right; the header names `list` with `chunks` chunks.
+fn frame2(list: u32, chunks: u16, chunk: Option<(u8, u16, &[u8])>) -> Vec<u8> {
+    use hellolink_format::three::check;
+    let mut f = vec![2, 0x12, 0x67, 0, 9, 2, 5, 0x03, 0xC0, 3];
+    f.extend([0, 0, 0, 1, 0xE2, 0x0E, 12, 0, 7, 1, 0, 0, 0, 0]); // money, bags, last seq...
+    f.extend([0, 0, 0, 0, 0, 0, 0]); // scan id, cut, chunks
+    f.extend(list.to_be_bytes());
+    f.extend(chunks.to_be_bytes());
+    f.extend([1, 0, 1, 1, 4, 7, 1, 0, 0]); // one message: number 1, kind 1, 4 bytes
+    match chunk {
+        None => f.extend([0, 0xFF, 0xFF, 0, 0]),
+        Some((stream, index, bytes)) => {
+            let at = f.len();
+            f.push(stream);
+            f.extend(index.to_be_bytes());
+            f.extend((bytes.len() as u16).to_be_bytes());
+            f.extend(bytes);
+            let own = check(&f[at..]);
+            f.extend(own);
+        }
+    }
+    let sum = check(&f);
+    f.extend(sum);
+    f
+}
+
+const EMPTY_HEAD: [u8; 13] = [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; // seq 0, full, count 0
+
+fn dropped_kept(name: &str, f: Vec<u8>) {
+    let frame = trade::decode(&f).unwrap_or_else(|e| panic!("{name}: refused whole: {e}"));
+    assert!(
+        matches!(frame.chunk, Chunk::Bad { .. }),
+        "{name}: the chunk is dropped ({:?})",
+        frame.chunk
+    );
+    assert_eq!(frame.messages.len(), 1, "{name}: the message kept");
+    assert_eq!(frame.header.session, 4711, "{name}: the header kept");
+}
+
+#[test]
+fn each_list_chunk_bound_drops_the_chunk_and_keeps_the_frame() {
+    let ok = trade::decode(&frame2(5, 1, Some((1, 0, &EMPTY_HEAD)))).unwrap();
+    assert!(
+        matches!(ok.chunk, Chunk::Good { stream: 1, .. }),
+        "a good list chunk"
+    );
+    dropped_kept("list id 0", frame2(0, 1, Some((1, 0, &EMPTY_HEAD))));
+    dropped_kept("0 chunks", frame2(5, 0, Some((1, 0, &EMPTY_HEAD))));
+    dropped_kept("65 chunks", frame2(5, 65, Some((1, 0, &EMPTY_HEAD))));
+    dropped_kept(
+        "index = chunks",
+        frame2(5, 2, Some((1, 2, &[1, 1, 1, 1, 0, 0]))),
+    );
+    dropped_kept("an empty later chunk", frame2(5, 2, Some((1, 1, &[]))));
+    dropped_kept(
+        "stream 1 at 65535",
+        frame2(5, 1, Some((1, 65535, &EMPTY_HEAD))),
+    );
+    dropped_kept("stream 2 at 65535", frame2(5, 1, Some((2, 65535, &[1]))));
+    let none = trade::decode(&frame2(5, 1, None)).unwrap();
+    assert_eq!(none.chunk, Chunk::None, "stream 0 at 65535 is no chunk");
+}
+
+#[test]
+fn each_value_bound_of_the_list_is_refused() {
+    let row = |vals: &[u64]| {
+        let mut b = EMPTY_HEAD.to_vec();
+        b[4] = 1; // count 1
+        for &v in vals {
+            let mut v = v;
+            loop {
+                let byte = (v & 0x7F) as u8;
+                v >>= 7;
+                if v == 0 {
+                    b.push(byte);
+                    break;
+                }
+                b.push(byte | 0x80);
+            }
+        }
+        b
+    };
+    let big = 1u64 << 32;
+    assert!(
+        trade::owned(0, &row(&[1, 5, 1, 100, 2, 0])).is_ok(),
+        "a good row"
+    );
+    assert!(
+        trade::owned(0, &row(&[1, big, 1, 100, 2, 0])).is_err(),
+        "item id"
+    );
+    assert!(
+        trade::owned(0, &row(&[1, 5, big, 100, 2, 0])).is_err(),
+        "quantity"
+    );
+    assert!(
+        trade::owned(0, &row(&[1, 5, 1, 1 << 48, 2, 0])).is_err(),
+        "price"
+    );
+    assert!(
+        trade::owned(0, &row(&[1, 5, 1, 100, 2, 2])).is_err(),
+        "status 2"
+    );
+    // the head's item and bag count
+    let mut head = EMPTY_HEAD[..11].to_vec();
+    head.extend([0x80, 0x80, 0x80, 0x80, 0x10, 0]); // item 2^32, bag 0
+    assert!(trade::owned(0, &head).is_err(), "item above 2^32 - 1");
+    let mut bag = EMPTY_HEAD[..11].to_vec();
+    bag.extend([0, 0x80, 0x80, 0x80, 0x80, 0x10]); // item 0, bag 2^32
+    assert!(trade::owned(0, &bag).is_err(), "bag count above 2^32 - 1");
+}
