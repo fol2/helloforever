@@ -25,15 +25,15 @@ the next slot (an auction visit starts Auctionator's autoscan, which would block
 
 ## Task L: live checks (each one supervised, small amounts)
 
-| # | Check | Why |
-|---|---|---|
-| L1 | An addon's own `SendSearchQuery` for a gear item key: from a key binding, from a slash command, and after a Blizzard browse of the same item; watch `AUCTION_HOUSE_THROTTLED_MESSAGE_SENT` | Probe 7: sent nothing from a slash command; gear search needs it (414 section 6, `search`) |
-| L2 | A price change between start and confirm (a level bought by another player first): the confirm fails, purse unchanged | Owner fact O1, not yet seen live |
-| L3 | `/ht <seq> buy id qty max` end to end, typed by the app: confirm in the price event; `over` when the quote is above max | 414 section 6 |
-| L4 | The channel monitor in normal use: no false `wedged` across a full slot with Auctionator's and HelloForever's own requests | 414 section 9 |
-| L5 | Gold from another player in the mail: the client's Accept dialog, clicked by the app through its own `mail` command and the header flag's `seq`; a prompt left from an ended `mail` command is not clicked | 414 `mail` |
-| L6 | `sell` of an item the vendor refuses (Blinding Powder): reported, nothing sold | 414 `sell` |
-| L7 | The real encoder's paint cost and the game's frame rate with the house open | `414-strip.md` section 7 |
+| # | Check | Why | Status (2 Dec 2026, #414) |
+|---|---|---|---|
+| L1 | An addon's own `SendSearchQuery` for a gear item key: from a key binding, from a slash command, and after a Blizzard browse of the same item; watch `AUCTION_HOUSE_THROTTLED_MESSAGE_SENT` | Probe 7: sent nothing from a slash command; gear search needs it (414 section 6, `search`) | From a slash command: sent after a client browse of the same item (11:24, `ok` with listings), not sent without one (10:56); a key binding untested |
+| L2 | A price change between start and confirm (a level bought by another player first): the confirm fails, purse unchanged | Owner fact O1, not yet seen live | Closed on the owner's word: "No need to proof, i'll confirm you, won't deduct, just fail to buy." (2 Dec 14:14) |
+| L3 | `/ht <seq> buy id qty max` end to end, typed by the app: confirm in the price event; `over` when the quote is above max | 414 section 6 | Passed (13:55, typed by hand: quote 4 c, `ok`, purse −4 c); a first try answered `bad` on an item key not yet cached; `over` not yet seen |
+| L4 | The channel monitor in normal use: no false `wedged` across a full slot with Auctionator's and HelloForever's own requests | 414 section 9 | Passed across the 11:18 slot: no `wedged` |
+| L5 | Gold from another player in the mail: the client's Accept dialog, clicked by the app through its own `mail` command and the header flag's `seq`; a prompt left from an ended `mail` command is not clicked | 414 `mail` | The owner mails 10 s or 1 g from another character (2 Dec); a time to agree |
+| L6 | `sell` of an item the vendor refuses (Blinding Powder): reported, nothing sold | 414 `sell` | The owner, 2 Dec: buy one Blinding Powder, check the refusal, then list it on the house below the going price ("the worst case 100% loss is acceptable") |
+| L7 | The real encoder's paint cost and the game's frame rate with the house open | `414-strip.md` section 7 | Passed: min 55.8, mean 57.3 fps at 4,000 squares, house open (03:23-03:25) |
 
 Do not hand-make auction requests with `/run` (it wedged the channel on 30 Nov 23:44). If the channel wedges, recover
 with `/logout` and Enter World.
