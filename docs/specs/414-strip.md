@@ -311,12 +311,20 @@ the release that sends the owned list on.
   and every frame of the tail carry no chunk, and such a frame moves neither stream on. The frames with a chunk are
   counted by one counter that runs on across list ids and cadences: while both streams have something to send, a frame
   whose count is even carries the scan, and one whose count is odd may carry the list. The list takes its odd frames
-  for its active snapshot's first three rounds, then one odd frame in five, as long as the snapshot is active. When only
+  for its active snapshot's first three rounds, then one odd frame in five (the odd frames whose ((count − 1) / 2) mod 5 is 0, over the running counter), as long as
+  the snapshot is active. When only
   one stream has anything to send, it takes every frame with a chunk. So the scan has at least one frame in two
   whatever the list ids do (its round at most doubles), and a new snapshot's chunks come every second frame.
 - **A command's snapshot first, and kept.** The snapshot an `owned` command makes (with its `seq`) stays active until it
-  has gone round three times; a passive update that comes meanwhile waits, and only the newest waiting one becomes
-  active next. A reader keeps the last 8 complete lists of the session; `GET /trade/owned?seq=N` serves the newest held
+  has gone round three times. Snapshots wait in two places: one for a command's snapshot and one for the newest passive snapshot (a newer passive
+  one replaces it). A passive snapshot never replaces a waiting command's snapshot, and while a command's snapshot waits,
+  a new `owned` command answers `busy` (414 section 14.3), so no command's snapshot is ever lost. While a snapshot waits,
+  the active one gives way at the end of a whole round: a passive one at the end of the round it is in, a command's at
+  the end of its third round or, past it, of the round it is in. A snapshot that starts to wait between two rounds
+  (after the last chunk of one, before the first chunk of the next) takes the place at once when the active one may give
+  way at the end of the round just ended. At each handover the encoder looks at both waiting places again: a waiting
+  command's snapshot becomes active first, and any waiting passive snapshot made before it is dropped (it is older than
+  the command's); a waiting passive snapshot becomes active only when no command's snapshot waits. A reader keeps the last 8 complete lists of the session; `GET /trade/owned?seq=N` serves the newest held
   list with that `seq`, so the app gets the command's evidence (414 section 14.3) even after passive lists have come;
   404 when none is held, and then the app asks with a new `owned` (414's app rules).
 - **The reader** keeps the last complete owned lists of the session (up to 8, as above), the newest served by
