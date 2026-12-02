@@ -2298,28 +2298,36 @@ local function readMerchant()
         local price, stack, stock = plain(info.price), plain(info.stackCount), plain(info.numAvailable)
         if type(price) ~= "number" or type(stack) ~= "number" or type(stock) ~= "number" then return nil end
         local row = { id = item, price = price, stack = stack, stock = stock }
-        local n = call(_G.GetMerchantItemCostInfo, i)
-        if plain(info.hasExtendedCost) == true and type(n) ~= "number" then return nil end
-        if type(n) == "number" and n > 0 then
-            row.costs = {}
-            for j = 1, n do
-                local c = ns.CallAll(_G.GetMerchantItemCostItem, i, j)
-                local value, clink, name = c and c[2], c and c[3], c and c[4]
-                if type(value) ~= "number" then return nil end
-                local cost = { count = value }
-                local itemId = type(clink) == "string" and tonumber(clink:match("|Hitem:(%d+)"))
-                local currency = type(clink) == "string" and tonumber(clink:match("|Hcurrency:(%d+)"))
-                if itemId then
-                    cost.item = itemId
-                elseif currency then
-                    cost.currency = currency
-                elseif type(name) == "string" and name ~= "" then
-                    cost.name = name
-                else
-                    return nil
+        local ext = plain(info.hasExtendedCost)
+        if ext ~= true and ext ~= false then return nil end
+        if ext then
+            -- the cost slots as the merchant frame reads them: up to MAX_ITEM_COST, an empty one
+            -- skipped; a secret value anywhere is a part read (a secret link must not fall to `name`)
+            local n = call(_G.GetMerchantItemCostInfo, i)
+            if type(n) ~= "number" or n < 1 then return nil end
+            local costs = {}
+            for j = 1, math.max(n, tonumber(_G.MAX_ITEM_COST) or 3) do
+                local ok, tex, value, clink, name = pcall(_G.GetMerchantItemCostItem, i, j)
+                if not ok or isSecret(tex) or isSecret(value) or isSecret(clink) or isSecret(name) then return nil end
+                if tex ~= nil or value ~= nil or clink ~= nil then
+                    if type(value) ~= "number" then return nil end
+                    local cost = { count = value }
+                    local itemId = type(clink) == "string" and tonumber(clink:match("|Hitem:(%d+)"))
+                    local currency = type(clink) == "string" and tonumber(clink:match("|Hcurrency:(%d+)"))
+                    if itemId then
+                        cost.item = itemId
+                    elseif currency then
+                        cost.currency = currency
+                    elseif type(name) == "string" and name ~= "" then
+                        cost.name = name
+                    else
+                        return nil
+                    end
+                    costs[#costs + 1] = cost
                 end
-                row.costs[j] = cost
             end
+            if #costs ~= n then return nil end
+            row.costs = costs
         end
         items[i] = row
     end
@@ -2342,9 +2350,17 @@ function ns.ReadMerchant()
     db.merchants.npcs[id] = block
 end
 
--- At the open, then again as the client fills in rows and links: at most one read a second.
-local function merchantChanged() if merchantOpen then ns.Debounce("merchant", 1, ns.ReadMerchant) end end
-ns.On("MERCHANT_SHOW", function() merchantOpen = true merchantChanged() end)
+-- At the open, then again as the client fills in rows and links: at most one read a second, by
+-- visit, so a wait left by the last vendor's updates never holds this one (review of #479).
+-- ponytail: one small debounce entry per visit for the session; a shared key with a reset if it matters.
+local merchantVisit = 0
+local function merchantChanged()
+    if merchantOpen then ns.Debounce("merchant" .. merchantVisit, 1, ns.ReadMerchant) end
+end
+ns.On("MERCHANT_SHOW", function()
+    merchantOpen, merchantVisit = true, merchantVisit + 1
+    merchantChanged()
+end)
 ns.On("MERCHANT_UPDATE", merchantChanged)
 ns.On("GET_ITEM_INFO_RECEIVED", merchantChanged)
 ns.On("MERCHANT_CLOSED", function() merchantOpen = false end)

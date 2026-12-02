@@ -62,7 +62,7 @@ UnitGUID = function(u) return u == "npc" and npcGuid or nil end
 UnitName = function(u) return u == "npc" and "Captain Dirgehammer" or "Player" end
 UnitFactionGroup = function() return "Alliance", "Alliance" end
 UnitClass = function() return "Hunter", "HUNTER", 3 end
-GetRealmName = function() return "TestRealm" end
+GetRealmName = function() return "" end   -- this client's answer since 20 Nov 2026
 GetMerchantNumItems = function() reads = reads + 1; return #rows end
 GetMerchantItemLink = function(i)
   if i == brokenLink then return nil end
@@ -71,13 +71,20 @@ end
 C_MerchantFrame = { GetItemInfo = function(i)
   local r = rows[i]
   if i == brokenInfo then error("no info") end
+  local ext = r.ext
+  if ext == nil then ext = r.costs ~= nil end
   return { name = "Item " .. r.id, price = r.price, stackCount = r.stack, numAvailable = r.avail,
-    isPurchasable = true, isUsable = true, hasExtendedCost = r.costs ~= nil }
+    isPurchasable = true, isUsable = true, hasExtendedCost = ext }
 end }
-GetMerchantItemCostInfo = function(i) return rows[i].costs and #rows[i].costs or 0 end
+GetMerchantItemCostInfo = function(i)
+  if rows[i].costCount then return rows[i].costCount end
+  local n = 0
+  for _, c in pairs(rows[i].costs or {}) do if not c.empty then n = n + 1 end end
+  return n
+end
 GetMerchantItemCostItem = function(i, j)
-  local c = rows[i].costs[j]
-  if i == brokenCost then return nil, nil, nil, nil end
+  local c = rows[i].costs and rows[i].costs[j]   -- slot j; nil or `empty`: an empty slot
+  if i == brokenCost or not c or c.empty then return nil, nil, nil, nil end
   return c[1], c[2], c[3], c[4]
 end
 GetMerchantFilter = function() return filter end
@@ -98,7 +105,7 @@ local m = HelloForeverDB.merchants
 local b = block()
 check("the block is saved by creature id", type(m) == "table" and m.v == 1 and type(b) == "table")
 check("the read's time, realm, faction, class, name, filter and count",
-  b and b.at == server and b.realm == "TestRealm" and b.faction == "Alliance" and b.class == "HUNTER"
+  b and b.at == server and b.realm == "" and b.faction == "Alliance" and b.class == "HUNTER"
   and b.name == "Captain Dirgehammer" and b.filter == 2 and b.count == 4)
 local it = b and b.items or {}
 check("a gold row: id, price, stack, stock, and no costs",
@@ -171,6 +178,38 @@ rows[1].price = SECRET
 advance(2)
 fire("MERCHANT_SHOW")
 check("a secret price: the previous block stays", block() == keep)
+rows[1].price = 81
+
+-- 7. Review of #479: an extended cost that cannot be read whole is a part read; sparse slots are read.
+local function visit()
+  fire("MERCHANT_CLOSED"); advance(2); fire("MERCHANT_SHOW")
+end
+rows[2].costCount = 0
+visit()
+check("an extended cost with no cost slots: the previous block stays", block() == keep)
+rows[2].costCount = nil
+rows[2].ext = SECRET
+visit()
+check("a secret extended-cost flag: the previous block stays", block() == keep)
+rows[2].ext = nil
+local honour = rows[2].costs[1][3]
+rows[2].costs[1][3] = SECRET
+visit()
+check("a secret cost link (with a name): the previous block stays", block() == keep)
+rows[2].costs[1][3] = honour
+rows[2].costs = { rows[2].costs[1], { empty = true }, rows[2].costs[2] }
+visit()
+local sc = block().items[2].costs
+check("sparse cost slots: both costs read",
+  block() ~= keep and #sc == 2 and sc[1].currency == 1901 and sc[2].item == 20558)
+
+-- 8. Review of #479: a vendor opened and closed within the last one's wait is still read.
+fire("MERCHANT_UPDATE")          -- the update after the open: this visit waits a second
+fire("MERCHANT_CLOSED")
+npcGuid = "Creature-0-1-0-1-9999-0000000002"
+fire("MERCHANT_SHOW")
+fire("MERCHANT_CLOSED")
+check("a vendor opened within the last one's wait is read at once", HelloForeverDB.merchants.npcs[9999] ~= nil)
 
 print(("%d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
