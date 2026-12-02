@@ -19,7 +19,7 @@ Entry format (newest first):
 ## Entries
 
 ### Measure the quantity the spec names, not a proxy that sounds like it
-- Cause: on 1 Dec 2026 this lane reported section 9's "at least 30 frames a second with the house open" as met with 55.3 captures a second from the reader's record. Those are the reader's captures (the stream asks 60), not the game's own frame rate, which the spec asks for; the game could drop to 20 and the captures would still be 55. The review of #441 found it; #414 was corrected.
+- Cause: on 1 Dec 2026 this lane reported section 9's "at least 30 frames a second with the house open" as met with 55.3 captures a second from the reader's record. Those are the reader's captures (the stream asks 60), not the game's own frame rate, which the spec asks for: two different quantities. The review of #441 found it; #414 was corrected.
 - Fix: #441 (task 2 left open for the game's frame rate), #414's correction
 - Done right: before writing a measured number against a target, name the quantity the target means and where it comes from (here: the game's frame rate, from the game). When only a proxy was measured, write the proxy's name and leave the target open.
 - Seen: 1× (2026-12-01)
