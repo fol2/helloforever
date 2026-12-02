@@ -2,6 +2,17 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-02 (the trade block says why it is not read)
+
+**Added: `trade.why` in `/state`** (#475, `docs/STRIP.md` section 10): on a display's stream, where the reader reads
+no trade area, the reason, at the stream's start; `null` on the window's stream. A block handed on for a new `why`
+keeps the last frame's `at` and `age`. Before, `/state` kept the
+last trade frame with a growing `age` and no word.
+
+**Changed: the first look at the game's window comes sooner.** On a display's stream while the window comes first,
+the reader looks at the window after 10 s, then 20 and 40 s, then every 60 s as before; a frame from the window starts
+the sequence again. After a game restart on 2 Dec 2026 the trade strip waited the full 60 s.
+
 ## HelloTrade 0.3.0 — 2026-12-02 (post, owned and unpost; format 2 frames)
 
 **Added: `post`, `owned` and `unpost`** (plan/06 task 8, `docs/specs/414.md` section 14, Amendment 1):

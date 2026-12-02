@@ -134,6 +134,8 @@ pub struct TradeState {
     pub bad_lists: usize,
     /// The counts above as last said on stderr (`notices`).
     said: [usize; 3],
+    /// Why no trade area is read now (None: it is read when drawn): `why` in the block (#475).
+    why: Option<String>,
 }
 
 fn named(table: &[&str], n: u8) -> Value {
@@ -381,6 +383,14 @@ impl TradeState {
     }
 
     /// The `trade` block of `/state` at `now`.
+    /// Sets why no trade area is read (None: it is read). True when that changed: the reader then
+    /// hands the block on, as no frame comes to do it (#475).
+    pub fn set_why(&mut self, why: Option<&str>) -> bool {
+        let changed = self.why.as_deref() != why;
+        self.why = why.map(str::to_owned);
+        changed
+    }
+
     pub fn json(&self, now: f64) -> Value {
         let header = self.header.as_ref().map(|h| {
             let flags: Vec<&str> = FLAGS
@@ -432,6 +442,7 @@ impl TradeState {
             "scan": scan,
             "complete": complete,
             "owned": {"pending": pending, "complete": newest},
+            "why": self.why,
         })
     }
 }
