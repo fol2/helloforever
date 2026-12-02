@@ -581,7 +581,8 @@ minimised window), the search looks at the displays as before. A window whose fr
 looks at the window again, five searches in a row, then once at the displays, so that a
 window that never shows the row cannot hold it from a display that does (seen 23 Nov 2026: at two
 `/reload`s it turned to a display, which then showed the row, and stayed there; the window's frames
-were not recorded). After 60 s on a display while the window comes first, the reader says `waiting`
+were not recorded). On a display while the window comes first, after 10 s (then 20 and 40 s, then every 60 s; a
+frame from the window starts this again, #475), the reader says `waiting`
 ("looking at the game's window again") and looks at the window once, the list and the frame within
 3 s, and not while the game does not run: when it
 shows the row the window is streamed, else the same display again, with no search (#395: on the
@@ -758,9 +759,11 @@ also the owned list (`docs/specs/414-strip.md`, section 8, "The owned list"): `t
 progress and the newest complete list's head; `GET /trade/owned` gives the newest complete list, and
 `GET /trade/owned?seq=N` the newest one an `owned` command of that `seq` made (the reader keeps the last 8); 404
 without one.
-`trade.why` is `null` while the area can be read, and a reason while it cannot: on a display's stream (the row
-found on a display, not in the game's window) it says so, at the stream's start (#475). The reader then looks at
-the game's window after 10 s, then 20 and 40 s, then every 60 s; a frame from the window starts that sequence again.
+`trade.why` is a reason while no trade area can be read, set at a stream's start: on a display's stream (the row
+found on a display, not in the game's window) it says so (#475). On the window's stream it is `null`, which says only
+that the area can be read there: `at` and `age` stay those of the last frame read, which may be old until a new one
+comes. With the game's window first (not `--display`) the reader looks at the window again from a display, as said
+above.
 Neither is in `--record`. The reasons: `docs/plans/414-T2.md`.
 
 ## 11. Saved data, not on the strip: the character's looks

@@ -569,8 +569,8 @@ struct Reader<'a> {
     /// The band the trade area needs, larger than the stream's: the stream is left for it.
     resize: Option<[i64; 5]>,
     trade: TradeState,
-    /// Looks at the window in a row that found none (#475): the next look waits 10 s x 2^n, at
-    /// most WINDOW_AGAIN; a frame from the window sets it to 0.
+    /// Looks at the window since its last frame (#475): the next look waits 10 s x 2^n, at most
+    /// WINDOW_AGAIN; a frame from the window sets it to 0.
     window_fails: i32,
 }
 
@@ -967,7 +967,10 @@ impl Reader<'_> {
             let mut stream = (self.world.stream)(&command, 0.5);
             self.view = source.map(|w| (rectangle, w));
             // a display reads no trade area: the block says why at once, as no frame will (#475)
-            if self.trade.set_why(source.is_none().then_some(TRADE_ON_DISPLAY)) {
+            if self
+                .trade
+                .set_why(source.is_none().then_some(TRADE_ON_DISPLAY))
+            {
                 let at = unix_now();
                 (self.world.trade)(self.trade.json(at), self.trade.scan(), self.trade.owned());
             }
@@ -1007,12 +1010,12 @@ impl Reader<'_> {
                         *place = Some(rectangle);
                         continue;
                     }
+                    // counted until the window gives a frame: a window found whose stream then
+                    // fails waits longer too (review of #477)
+                    self.window_fails = self.window_fails.saturating_add(1);
                     match self.noting(|world, note| (world.window_look)(tool, note))?? {
                         Some(found) => seen_window = Some(found),
-                        None => {
-                            self.window_fails += 1;
-                            *place = Some(rectangle);
-                        }
+                        None => *place = Some(rectangle),
                     }
                     continue;
                 }
@@ -1110,7 +1113,10 @@ impl Reader<'_> {
                 return Ok(Left::Resize(band));
             }
             // a display read while the game's window comes first: the window is looked at again
-            if !window && self.args.window() && now - began >= (10.0 * 2f64.powi(self.window_fails)).min(WINDOW_AGAIN) {
+            if !window
+                && self.args.window()
+                && now - began >= (10.0 * 2f64.powi(self.window_fails)).min(WINDOW_AGAIN)
+            {
                 return Ok(Left::Look);
             }
         }

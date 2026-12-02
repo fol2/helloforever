@@ -623,6 +623,9 @@ enum StreamOf {
     LongGameEnds,
     /// the first five streams give 100 s of frames each; no look at the window shows the row
     LongNoWindowAll,
+    /// as Long, but the window stream ends after 10 frames (a new search, on the display), and
+    /// only the first look at the window shows the row
+    WindowOnce,
 }
 
 struct Start {
@@ -632,6 +635,8 @@ struct Start {
     window_looks: Vec<f64>,
     streams: Vec<Vec<String>>,
     order: Vec<&'static str>,
+    /// Each trade block handed on.
+    told: Vec<Value>,
 }
 
 /// `start_in` as `watch --json --display` would: the displays only, as these checks were written.
@@ -686,10 +691,16 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
             let (count, row) = match (stream_of, which) {
                 (StreamOf::NoRow, 1) => (60, false),
                 (StreamOf::Fails, 1) => return Some(Err(Halt::Failed("no frame in 3 s".into()))),
-                (StreamOf::Long | StreamOf::LongNoWindow | StreamOf::LongGameEnds, 1) => {
-                    (1000, true)
-                }
+                (
+                    StreamOf::Long
+                    | StreamOf::LongNoWindow
+                    | StreamOf::LongGameEnds
+                    | StreamOf::WindowOnce,
+                    1,
+                ) => (1000, true),
                 (StreamOf::LongNoWindowAll, n) if n <= 5 => (1000, true),
+                (StreamOf::WindowOnce, 2) if n >= 10 => return None, // a new search
+                (StreamOf::WindowOnce, 3) => (1000, true),
                 _ => (10, true),
             };
             Some(if n < count {
@@ -722,6 +733,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
         wl.borrow_mut().push(c.get());
         Ok(match stream_of {
             StreamOf::Long => Some(found(-1, &f(true))),
+            StreamOf::WindowOnce if wl.borrow().len() == 1 => Some(found(-1, &f(true))),
             _ => None,
         })
     });
@@ -730,6 +742,9 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
         o.borrow_mut().push("fall-back");
         Err(Halt::Stop)
     });
+    let told = Rc::new(RefCell::new(vec![]));
+    let t = told.clone();
+    w.trade = Box::new(move |block, _, _| t.borrow_mut().push(block));
     let mut a = args(words);
     a.remember = remember.map(Path::to_path_buf);
     follow(&a, &mut w).unwrap();
@@ -744,6 +759,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
         window_looks: window_looks.borrow().clone(),
         streams,
         order,
+        told: told.take(),
     }
 }
 
@@ -926,9 +942,40 @@ fn the_looks_at_the_window_back_off_to_60_s() {
     assert!(
         r.window_looks.len() == 5
             && (10.0..11.0).contains(&r.window_looks[0])
-            && gaps.iter().zip(wanted).all(|(g, w)| (w..w + 1.5).contains(g)),
+            && gaps
+                .iter()
+                .zip(wanted)
+                .all(|(g, w)| (w..w + 1.5).contains(g)),
         "looks at 10 s, then 20, 40, 60 and 60 s apart ({:?})",
         r.window_looks
+    );
+}
+
+#[test]
+fn a_frame_from_the_window_starts_the_looks_again_at_10_s() {
+    // #475: the window found and read, then lost (a new search takes the display): the next look
+    // comes 10 s after that display's stream starts, not 20 s
+    let r = start_in(None, StreamOf::WindowOnce, &["--json"]);
+    let gap = r.window_looks.get(1).map(|l| l - r.window_looks[0]);
+    assert!(
+        r.window_looks.len() == 2 && gap.is_some_and(|g| (11.0..12.5).contains(&g)),
+        "the second look 10 s into the next display stream ({:?})",
+        r.window_looks
+    );
+}
+
+#[test]
+fn a_window_stream_clears_the_display_s_reason() {
+    // #475, 2 Dec 2026: after a restart the reader read display 0 for a minute and /state kept
+    // an old trade frame with nothing to say why. The display's stream gives the reason; the
+    // window's stream that follows clears it to null, at its start
+    let r = start_in(None, StreamOf::Long, &["--json"]);
+    assert!(
+        r.told.len() == 2
+            && r.told[0]["why"] == TRADE_ON_DISPLAY
+            && r.told[1].get("why") == Some(&Value::Null),
+        "the reason on the display, null on the window ({:?})",
+        r.told
     );
 }
 
@@ -2173,25 +2220,6 @@ fn a_display_stream_reads_no_trade_area() {
         "the trade strip is read from the window only, and the block says so ({:?}, {:?})",
         r.streams,
         r.told
-    );
-}
-
-#[test]
-fn a_window_stream_clears_the_display_s_reason() {
-    // #475, 2 Dec 2026: after a restart the reader read display 0 for a minute and /state kept
-    // an old trade frame with nothing to say why. A window stream's blocks give no reason.
-    let (r, _) = traded(
-        "trade-why-window",
-        Run {
-            kept: r#"{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": 18}"#,
-            streams: 1,
-            ..Run::default()
-        },
-    );
-    assert!(
-        !r.told.is_empty() && r.told.iter().all(|(_, t)| t["why"].is_null()),
-        "no reason while the window is streamed ({:?})",
-        r.told.first()
     );
 }
 

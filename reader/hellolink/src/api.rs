@@ -156,10 +156,15 @@ impl Present {
         {
             out.insert("names".into(), Value::Object(self.names.clone()));
         }
-        // the trade block once a trade frame came, its age now (docs/plans/414-T2.md, step 6)
+        // the trade block once handed on, its frame's age now (docs/plans/414-T2.md, step 6): the
+        // block's own age plus the time since it was handed on, as a block with only a new `why`
+        // comes with no frame (#475); null before a frame
         if let (Value::Object(trade), Some(when)) = (&self.trade, self.trade_when) {
             let mut trade = trade.clone();
-            let age = (when.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+            let age = trade
+                .get("age")
+                .and_then(Value::as_f64)
+                .map(|a| ((a + when.elapsed().as_secs_f64()) * 100.0).round() / 100.0);
             trade.insert("age".into(), json!(age));
             out.insert("trade".into(), Value::Object(trade));
         }

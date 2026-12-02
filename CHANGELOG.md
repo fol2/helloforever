@@ -4,8 +4,9 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 ## The reader — 2026-12-02 (the trade block says why it is not read)
 
-**Added: `trade.why` in `/state`** (#475, `docs/STRIP.md` section 10): `null` while the trade area can be read; on a
-display's stream, where the reader reads no trade area, the reason, at the stream's start. Before, `/state` kept the
+**Added: `trade.why` in `/state`** (#475, `docs/STRIP.md` section 10): on a display's stream, where the reader reads
+no trade area, the reason, at the stream's start; `null` on the window's stream. A block handed on for a new `why`
+keeps the last frame's `at` and `age`. Before, `/state` kept the
 last trade frame with a growing `age` and no word.
 
 **Changed: the first look at the game's window comes sooner.** On a display's stream while the window comes first,

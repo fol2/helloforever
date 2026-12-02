@@ -621,6 +621,23 @@ fn the_trade_block_and_the_scan() {
         p["state"]["seq"] == 5 && p["trade"]["header"]["seq"] == 8,
         "the trade block moves on its own ({p})"
     );
+    // #475: a block handed on with only a new `why` keeps its frame's age; none before a frame
+    rs.tell_trade(
+        json!({"at": 2.0, "age": 30.0, "header": {"seq": 8}, "why": "w"}),
+        None,
+        vec![],
+    );
+    let trade = present(rs.port)["trade"].clone();
+    assert!(
+        trade["age"]
+            .as_f64()
+            .is_some_and(|a| (30.0..31.0).contains(&a))
+            && trade["why"] == "w",
+        "the frame's age, not the hand-on's ({trade})"
+    );
+    rs.tell_trade(json!({"at": null, "age": null, "why": "w"}), None, vec![]);
+    let trade = present(rs.port)["trade"].clone();
+    assert!(trade["age"].is_null(), "no age before a frame ({trade})");
     let scan = Scan {
         session: 1,
         scan_id: 9,
