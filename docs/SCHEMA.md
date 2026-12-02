@@ -611,6 +611,63 @@ The month the calendar shows is never moved: the reads take a month offset from 
 of its events cannot be read (an error, or a secret or locked value), the previous block stays: a part read is never
 saved.
 
+## Each merchant's whole list (0.23.0, #478)
+
+At the SV root, by the vendor's creature id: a vendor's list belongs to the realm and the vendor. Each whole read
+replaces that vendor's block; other vendors stay.
+
+```lua
+HelloForeverDB.merchants = {
+  v = 1,                         -- this layout
+  npcs = {
+    [12777] = {                  -- the creature id from UnitGUID("npc")
+      at = 1797300000,           -- GetServerTime() of the read
+      realm = "",                -- GetRealmName(): "" on this client since 20 Nov 2026 ("Character key")
+      faction = "Alliance",      -- UnitFactionGroup("player")
+      class = "HUNTER",          -- the player's class file name, select(2, UnitClass("player"))
+      name = "Captain Dirgehammer", -- UnitName("npc"), for people only
+      filter = 2,                -- GetMerchantFilter() at the read; nil when the client has none
+      count = 4,                 -- GetMerchantNumItems(): the rows below, every page
+      items = {                  -- in the client's order
+        { id = 2901, price = 81, stack = 1, stock = -1 },
+        { id = 220822, price = 0, stack = 1, stock = -1,
+          costs = { { currency = 1901, count = 2000 }, { item = 20558, count = 30 } } },
+        { id = 220900, price = 0, stack = 1, stock = -1, costs = { { name = "Old Coin", count = 5 } } },
+        { id = 4470, price = 38, stack = 5, stock = 3 },
+      },
+    },
+  },
+}
+```
+
+This block is what `tests/merchant_test.lua` saves at its first read (`at` aside); a reader may use it as a fixture.
+
+Each row: `id`, the item id from `GetMerchantItemLink(i)`; `price`, copper, from `C_MerchantFrame.GetItemInfo(i)`
+(0 when the item costs no gold); `stack`, the number of items one purchase gives (`stackCount`); `stock`, how many
+the vendor has (`numAvailable`, -1 for no limit). `costs` (absent when there are none) holds the other costs, from
+`GetMerchantItemCostInfo(i)` and `GetMerchantItemCostItem(i, j)`, each with `count` and one of: `item` (an item id,
+from an item link), `currency` (a currency id, from a currency link), or `name` (the cost's text, when the client
+gives no link).
+
+`realm` is the client's answer, as in a snapshot: `""` while this client gives no realm name; the trading app
+knows its own realm.
+
+A row with an extended cost (`hasExtendedCost`) is whole only with every cost: the client's cost count, and that many
+occupied cost slots (up to `MAX_ITEM_COST`, 3; a slot is occupied when it has a texture, as the merchant frame
+shows it: an empty slot, which the client may give a quantity of 0, is skipped). A cost whose
+value, link or name is secret makes the read a part read: a secret link never falls back to `name`.
+
+`filter` is the player's merchant filter, the client's `LE_LOOT_FILTER_*` value: 1 all (`LE_LOOT_FILTER_ALL`), 2 the
+player's class (`LE_LOOT_FILTER_CLASS`), 3 to 6 a specialisation, 7 bind on equip. With any filter but all, the
+client lists only what it shows: `items` is whole for that filter and that `class`, not for the vendor. HelloForever
+never changes the filter.
+
+When: at `MERCHANT_SHOW`, and again at each `MERCHANT_UPDATE` and `GET_ITEM_INFO_RECEIVED` while the window is open,
+at most once a second within a visit (the first at once, the rest in one read a second after it; a new visit is read
+at once, whatever the last one left waiting). A read is saved only when every
+row is whole: when a row's info, link, number or cost is missing, fails or is secret, the previous block stays. A
+window with no creature id (a player's or an object's) is not saved. Read only: nothing is bought.
+
 ## Matty Hunter (MH) observe
 
 HelloForever **never writes** to Matty7500Hunter / MHP-Hunter-Helper.

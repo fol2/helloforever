@@ -2275,3 +2275,92 @@ ns.On("PLAYER_ENTERING_WORLD", function()
     calendarAsked = true
     call(_G.C_Calendar.OpenCalendar)
 end)
+
+----------------------------------------------------------------------
+-- Each merchant's whole list (#478): the vendor's rows as the client gives them (all of them, not
+-- only the shown page), for the trading app's vendor prices. Read only: nothing is bought, and the
+-- player's merchant filter is never changed (`filter` and `class` say what it hides).
+----------------------------------------------------------------------
+local merchantOpen, merchantVisit = false, 0  -- the window, and its visit (a count)
+
+-- The block of the open merchant, or nil when any row, link or cost cannot be read (missing, an
+-- error, or a secret value): a part read is never saved.
+local function readMerchant()
+    local count = call(_G.GetMerchantNumItems)
+    if type(count) ~= "number" then return nil end
+    local get = type(_G.C_MerchantFrame) == "table" and _G.C_MerchantFrame.GetItemInfo
+    local items = {}
+    for i = 1, count do
+        local info = open(call(get, i))
+        local link = call(_G.GetMerchantItemLink, i)
+        local item = type(link) == "string" and tonumber(link:match("|Hitem:(%d+)"))
+        if not info or not item then return nil end
+        local price, stack, stock = plain(info.price), plain(info.stackCount), plain(info.numAvailable)
+        if type(price) ~= "number" or type(stack) ~= "number" or type(stock) ~= "number" then return nil end
+        local row = { id = item, price = price, stack = stack, stock = stock }
+        local ext = plain(info.hasExtendedCost)
+        if ext ~= true and ext ~= false then return nil end
+        if ext then
+            -- the cost slots as the merchant frame reads them: up to MAX_ITEM_COST, an empty one
+            -- skipped; a secret value anywhere is a part read (a secret link must not fall to `name`)
+            local n = call(_G.GetMerchantItemCostInfo, i)
+            if type(n) ~= "number" or n < 1 then return nil end
+            local costs = {}
+            for j = 1, math.max(n, tonumber(_G.MAX_ITEM_COST) or 3) do
+                local ok, tex, value, clink, name = pcall(_G.GetMerchantItemCostItem, i, j)
+                if not ok or isSecret(tex) or isSecret(value) or isSecret(clink) or isSecret(name) then return nil end
+                if tex ~= nil then  -- occupied: the merchant frame shows a slot by its texture
+                    if type(value) ~= "number" then return nil end
+                    local cost = { count = value }
+                    local itemId = type(clink) == "string" and tonumber(clink:match("|Hitem:(%d+)"))
+                    local currency = type(clink) == "string" and tonumber(clink:match("|Hcurrency:(%d+)"))
+                    if itemId then
+                        cost.item = itemId
+                    elseif currency then
+                        cost.currency = currency
+                    elseif type(name) == "string" and name ~= "" then
+                        cost.name = name
+                    else
+                        return nil
+                    end
+                    costs[#costs + 1] = cost
+                end
+            end
+            if #costs ~= n then return nil end
+            row.costs = costs
+        end
+        items[i] = row
+    end
+    local _, class = call(_G.UnitClass, "player")
+    return {
+        at = serverNow(), realm = call(_G.GetRealmName), faction = call(_G.UnitFactionGroup, "player"),
+        class = class, name = call(_G.UnitName, "npc"), filter = call(_G.GetMerchantFilter),
+        count = count, items = items,
+    }
+end
+
+function ns.ReadMerchant(visit)
+    if not merchantOpen or (visit and visit ~= merchantVisit) then return end  -- a wait from an earlier visit
+    local id = npcId()
+    if not id then return end  -- not a creature (a player's or an object's window): not kept
+    local ok, block = pcall(readMerchant)
+    if not ok or not block then return end  -- keep the previous block
+    local db = _G.HelloForeverDB
+    if type(db.merchants) ~= "table" or db.merchants.v ~= 1 then db.merchants = { v = 1, npcs = {} } end
+    db.merchants.npcs[id] = block
+end
+
+-- At the open, then again as the client fills in rows and links: at most one read a second, by
+-- visit, so a wait left by the last vendor's updates never holds this one (review of #479).
+-- ponytail: one small debounce entry per visit for the session; a shared key with a reset if it matters.
+local function merchantChanged()
+    local v = merchantVisit
+    if merchantOpen then ns.Debounce("merchant" .. v, 1, function() ns.ReadMerchant(v) end) end
+end
+ns.On("MERCHANT_SHOW", function()
+    merchantOpen, merchantVisit = true, merchantVisit + 1
+    merchantChanged()
+end)
+ns.On("MERCHANT_UPDATE", merchantChanged)
+ns.On("GET_ITEM_INFO_RECEIVED", merchantChanged)
+ns.On("MERCHANT_CLOSED", function() merchantOpen = false end)

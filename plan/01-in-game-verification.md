@@ -207,3 +207,16 @@ With 0.21.2 loaded on the MacBook Pro's companion character. Read `HelloForeverD
       against `asked`) and its `nEnd`, and write them on #424.
 - [ ] A visit ended by the slot's `/reload` with the house open has `ended` and no `closed`; one closed first has
       `closed`.
+
+## 14. Each merchant's whole list (0.23.0, #478)
+
+With 0.23.0 loaded. Read `HelloForeverDB.merchants.npcs` after a `/reload`.
+
+- [ ] A vendor with gold prices only (any general goods vendor): its block's `count` equals the rows the window shows
+      over all its pages, and three rows' prices match the window (gold, silver, copper as copper).
+- [ ] A vendor with honour or mark costs (Captain Dirgehammer, creature 12777, Stormwind): its block exists, and
+      for three rows each cost's `count` and kind (honour, a mark) match the window's; note whether the honour cost is
+      `currency` (and its id) or `name` only, and write it on #478. If the block is absent,
+      the cost getters failed: write that on #478.
+- [ ] `filter` and `class` are saved; with the class filter on, the rows are the ones the window shows.
+- [ ] Nothing was bought, and the merchant filter is as the player left it.
