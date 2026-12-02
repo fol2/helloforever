@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never tell a build tool its inputs are older than they are; measure a cache shortcut before keeping it
+- Cause: CI dated the reader's sources to 2000 after an exact cache hit, so cargo would reuse the cached build. On 2 Dec 2026 the same cache key gave one pass and two fails (`trade::owned` not found) with identical `.rs` files, on #467 and #462: cargo trusted a build that did not match the sources. Those runs showed no clear speed gain from the shortcut: the tests step took 61 and 68 s after it, 64 and 66 s after a partial hit that rebuilds the workspace's crates.
+- Fix: #468 (the sources dated now after the restore, `.github/workflows/ci.yml`)
+- Done right: let the build tool see the real dates and decide; cache the dependencies, not trust in a workspace build. Before keeping a speed-up, measure it against the plain way on CI, and drop it when it saves under a few seconds.
+- Seen: 1× (2026-12-02)
+
 ### Measure the quantity the spec names, not a proxy that sounds like it
 - Cause: on 1 Dec 2026 this lane reported section 9's "at least 30 frames a second with the house open" as met with 55.3 captures a second from the reader's record. Those are the reader's captures (the stream asks 60), not the game's own frame rate, which the spec asks for: two different quantities. The review of #441 found it; #414 was corrected.
 - Fix: #441 (task 2 left open for the game's frame rate), #414's correction
@@ -95,12 +101,6 @@ Entry format (newest first):
 - Cause: on 23 Nov 2026 the command that merged #334 printed the checks that were not "pass" and then ran `gh pr merge` whatever they were. One check showed "fail": its job, in the run started when the PR opened, had the conclusion "cancelled" (most likely cancelled by the runs the review comments started), and `gh pr checks` shows a cancelled job as "fail". The comment-started run had already passed the review gate (`REVIEW-ON-HEAD OK` for the head) before the merge at 16:46:49 UTC; the cancelled job, re-run after the merge, passed at 16:47:41 UTC.
 - Fix: #334 (the job re-run after the merge: all pass), this entry
 - Done right: merge only when every check's bucket is `pass`: `[ "$(gh pr checks <n> --json bucket -q 'length > 0 and all(.[]; .bucket == "pass")')" = true ] && gh pr merge ...`. A skipped check is not a pass. The one exception is a lead decision after round 2 (REVIEW.md, Rounds), which leaves `ai-sdlc/review-on-head` pending: then that check alone may be `pending` (`--json name,bucket`, `.bucket == "pass" or (.name == "ai-sdlc/review-on-head" and .bucket == "pending")`), and the PR body names the decision. `gh pr checks <n> && ...` is not enough: a cancelled job (bucket `cancel`) shows as "fail" but leaves the exit status 0 when the rest pass. Re-run a cancelled job (`gh run rerun <id> --failed`) and read the buckets again before the merge.
-- Seen: 1× (2026-11-23)
-
-### When a measured cause points at our own design, propose the fix; test the spec's stated reason
-- Cause: on 23 Nov 2026 the stops with no new frame came as another app came in front of the game; a window over the row is the likely cause (the capture reads the display). The lead wrote "the stops are not format 3's: the row must be on the screen" and a side note advised the owner to move windows away. The fix was ours: capture the game's window. Spec 232 had ruled window capture out because "the owner plays full screen", but a full-screen game is a window too. The owner: "are we not agreed to get window not screen?", "think smartly next time".
-- Fix: the owner decision of 2026-11-23 ("The reader captures the game's window, not the display"); the window-capture PR
-- Done right: when a cause is found, ask what in our own design lets it happen and propose that change before advice to the owner. When a spec rules an option out, check its reason against the facts (here: what a window is) before relying on it.
 - Seen: 1× (2026-11-23)
 
 ### Give a check that compares two measures a stated margin; CI's own build is the judge
