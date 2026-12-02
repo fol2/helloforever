@@ -281,9 +281,15 @@ fn the_geometry_comes_from_the_header_alone() {
         None,
         "side 0"
     );
+    // format 2 (the owned list, #461) keeps these bytes where format 1 has them
     assert_eq!(
         trade::geometry(&changed("result", &[(0, 2)])[..9]),
-        None,
+        Some((2, 5, 960)),
         "format 2"
+    );
+    assert_eq!(
+        trade::geometry(&changed("result", &[(0, 3)])[..9]),
+        None,
+        "format 3"
     );
 }

@@ -411,7 +411,7 @@ pub fn owned(index: u16, bytes: &[u8]) -> Result<(Option<OwnedHead>, Vec<Auction
 }
 
 fn auctions(v: &[u64]) -> Result<Vec<Auction>, String> {
-    if v.len() % 6 != 0 {
+    if !v.len().is_multiple_of(6) {
         return Err(format!(
             "{} values after the head: not whole auctions of 6",
             v.len()
