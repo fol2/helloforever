@@ -2055,9 +2055,11 @@ twoCommands(true)
 twoCommands(false)
 HelloLinkDB = nil
 
--- A command's snapshot past its three rounds gives way at the end of the round it is in (helloforever#465).
+-- A command's snapshot past its three rounds gives way at the end of the round it is in (helloforever#465). `extra`:
+-- the chunks of the fourth round sent before a passive snapshot starts to wait; 0: between two rounds, so it takes
+-- the place at once.
 HelloLinkDB = { size2 = 2, y = 0 }
-do
+local function pastThree(extra)
   posting()
   local rows = {}
   for i = 1, 1000 do rows[i] = row(3000000000 + i, 2589, 1000 + i, 100000 + i, 2) end
@@ -2071,7 +2073,7 @@ do
     r = frameNow()
     if r.stream == 1 and r.index == 0 and r.data[1] * 256 + r.data[2] == s then cmdId, n = r.listId, r.listChunks end
     if cmdId and r.stream == 1 and r.listId == cmdId then sent = (sent or 0) + 1 end
-    if sent and sent == 3 * n + 1 then break end
+    if sent and sent == 3 * n + extra then break end
   end
   ah.owned = { row(1, 2589, 1, 100, 2) }
   fire("OWNED_AUCTIONS_UPDATED")   -- a passive snapshot now waits
@@ -2082,12 +2084,15 @@ do
     if after[#after] == -1 then break end
   end
   local want = {}
-  for i = 1, n - 1 do want[i] = i end
-  want[n] = -1
+  if extra > 0 then for i = extra, n - 1 do want[#want + 1] = i end end   -- the rest of the round it is in
+  want[#want + 1] = -1
   check("past its three rounds, a command's list ends the round it is in, then the waiting one (" .. n ..
-    " chunks): " .. table.concat(after, ","), res(s) == "ok" and n > 1 and table.concat(after, ",") == table.concat(want, ","))
+    " chunks, " .. extra .. " sent of the fourth round): " ..
+    table.concat(after, ","), res(s) == "ok" and n > 1 and table.concat(after, ",") == table.concat(want, ","))
   advance(1)
 end
+pastThree(1)
+pastThree(0)
 HelloLinkDB = nil
 
 -- 16. The whole run.
