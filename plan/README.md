@@ -40,17 +40,20 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     df48c28, read back equal: `Core.lua` b4671257583a9391..., `Snapshot.lua` b1925ff43e1778e1.... They load at the
     next `/reload` or login. A departure from Deploy: each file was copied over its installed copy with `cp`, not
     written beside it and renamed; a `/reload` during the copy could have read a part-written file (none is known; the
-    hashes read back equal). The 0.22.0 `.toc` (a702349bdcaf7e22...) waits for the next close of the game.
+    hashes read back equal). `docs/plans/466.md` planned the install at a close of the game; the two `.lua` files went
+    first by the version-line rule. The whole 0.22.0 folder (with its `.toc`, a702349bdcaf7e22...) replaces the
+    installed one at the next close, as Deploy asks; until then the addon reports 0.21.2.
   - The reader of main 1a4bcec (#463: format 2 frames and the owned list) on both Macs on 2 Dec 2026, by the handshake
     with the companion's app session. Built once on the MacBook Pro (15:54:07 to 16:01:59 by this lane's `date`
     around the build; a clone of the commit, Rust 1.98.1, `taskpolicy -b`, 6 jobs, under the companion's `mbp-run.sh`),
     never on the mini (the owner, 2 Dec 2026, relayed by the companion). That build ran while the MacBook Pro's reader
     ran: a departure from the owner decision of 19 Nov 2026 and `tools/diagnostics/README.md`, at the companion's
-    request. Its effect, by `hellolink health` over the record `2026-12-02-1554.jsonl` from 15:55:00 to 16:01:59: 9.6
+    request. Seen during the build (the build's share in it is not known), by `hellolink health` over the record `2026-12-02-1554.jsonl` from 15:55:00 to 16:01:59: 9.6
     new frames a second, the largest gap 0.52 s, 12 frames missed, no failed read. The mini: app closed at 16:02:19 (the companion's report), no reader running (`pgrep` exit 1), the main checkout clean at
     1a4bcec; `install-reader --checkout` with it exited 0 at 16:04:11; `VERSION` read back 1a4bcec24666...; the earlier
     6c3a109 kept as `reader-previous-12`; the app reopened at 16:04 (the companion's report; its reader process started at 16:04:25, `ps`). The MacBook Pro: app
-    closed at 16:04:36 (the companion's report);
+    closed at 16:04:36 (the companion's report); the trading session's "go" for this install is not in this lane's
+    record (unverified); no reader running, by `install-reader`'s own check (`pgrep` exit 1, else it stops);
     `install-reader` from the clone exited 0 at 16:04:42; `VERSION` the same; `reader-previous-7`; the clone deleted; its reader process started at 16:04:50 (`ps`). Both
     `/state` `live` at 16:24:35. An earlier mini close (15:48:32, the companion's report) was lost: the build ran after
     it, and the app was reopened at 15:59 (the companion's report; the reader's start by `ps`).
