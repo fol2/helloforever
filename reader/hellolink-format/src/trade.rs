@@ -1,5 +1,6 @@
-//! The trade strip's frame (docs/specs/414-strip.md, section 8): HelloTrade's header, messages
-//! and scan chunks, after the strip's squares. The shared vectors are tests/vectors/trade/.
+//! The trade strip's frame (docs/specs/414-strip.md, section 8): HelloTrade's header, messages,
+//! scan chunks and (format 2) the owned list's chunks, after the strip's squares. The shared vectors
+//! are tests/vectors/trade/ (format 2: tests/vectors/trade/format2/).
 
 use crate::three::check;
 
@@ -30,6 +31,9 @@ pub struct Header {
     pub scan_id: u32,
     pub cut: u8,
     pub chunks: u16,
+    /// Format 2: the active owned-list snapshot and its chunk count; 0 and 0 in format 1.
+    pub list_id: u32,
+    pub list_chunks: u16,
 }
 
 /// A message: its number, its kind and its body's varints.
@@ -45,10 +49,16 @@ pub struct Message {
 pub enum Chunk {
     /// Index 65535: no chunk in this frame.
     None,
-    /// A chunk whose own check holds.
-    Good { index: u16, bytes: Vec<u8> },
-    /// A chunk whose own check is wrong: dropped; it comes round again.
-    Bad { index: u16 },
+    /// A chunk whose own check holds: stream 0 the scan, 1 the owned list (format 1: always 0).
+    Good {
+        stream: u8,
+        index: u16,
+        bytes: Vec<u8>,
+    },
+    /// A chunk dropped, the frame kept: its own check is wrong, its stream is not known (2 to 255),
+    /// or (stream 1) it does not fit its header's list (section 8, "What a reader does with a
+    /// chunk"). It comes round again.
+    Bad { stream: u8, index: u16 },
 }
 
 /// One frame whose check holds.
@@ -83,6 +93,40 @@ pub fn body_names(kind: u8) -> Option<&'static [&'static str]> {
         5 => &["seq", "sender kind", "item id", "count", "money"],
         6 => &["seq", "item id", "count", "money"],
         7 => &["seq", "item id", "count", "why"],
+        8 => &[
+            "seq",
+            "item id",
+            "quantity",
+            "unit price",
+            "duration",
+            "deposit",
+            "bag count",
+        ],
+        9 => &[
+            "seq",
+            "item id",
+            "quantity",
+            "unit price",
+            "duration",
+            "result",
+            "auction id",
+            "bag count at the call",
+            "bag count at the end",
+            "purse fall",
+            "sends",
+            "own calls",
+        ],
+        10 => &[
+            "seq",
+            "auction id",
+            "result",
+            "cancel cost",
+            "purse fall",
+            "sends",
+            "own calls",
+        ],
+        11 => &["seq", "verb", "id", "why", "error"],
+        12 => &["seq", "auction id"],
         _ => return None,
     })
 }
@@ -134,15 +178,18 @@ pub fn varints(bytes: &[u8]) -> Result<Vec<u64>, String> {
     Ok(out)
 }
 
+/// The most chunks an owned list may have (section 8, "The owned list").
+pub const LIST_CHUNKS: u16 = 64;
+
 /// A frame's bytes (zeros after it, from black squares, are left alone). An error when the format
-/// is not 1, the frame ends early, or the frame's check is wrong: a reader drops it whole.
+/// is not 1 or 2, the frame ends early, or the frame's check is wrong: a reader drops it whole.
 pub fn decode(data: &[u8]) -> Result<Frame, String> {
     let mut b = Bytes { data, at: 0 };
     let format = b.uint(1, "format")? as u8;
-    if format != 1 {
-        return Err(format!("format {format}, not 1"));
+    if format != 1 && format != 2 {
+        return Err(format!("format {format}, not 1 or 2"));
     }
-    let header = Header {
+    let mut header = Header {
         format,
         session: b.uint(2, "session")? as u16,
         seq: b.uint(2, "seq")? as u16,
@@ -160,7 +207,13 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
         scan_id: b.uint(4, "scan id")? as u32,
         cut: b.uint(1, "cut")? as u8,
         chunks: b.uint(2, "chunks")? as u16,
+        list_id: 0,
+        list_chunks: 0,
     };
+    if format == 2 {
+        header.list_id = b.uint(4, "list id")? as u32;
+        header.list_chunks = b.uint(2, "list chunks")? as u16;
+    }
     if !(1..=4).contains(&header.side) || header.lines == 0 || header.per_line == 0 {
         return Err(format!(
             "side {}, lines {}, per line {}: out of section 8",
@@ -191,24 +244,46 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
             values,
         });
     }
+    // the chunk's own check covers its stream byte (format 2), index, length and bytes
     let chunk_at = b.at;
+    let stream = match format {
+        2 => b.uint(1, "chunk stream")? as u8,
+        _ => 0,
+    };
     let index = b.uint(2, "chunk index")? as u16;
     let length = b.uint(2, "chunk length")? as usize;
     let chunk = if index == NO_CHUNK {
-        if length != 0 {
-            return Err(format!("no chunk, but a length of {length}"));
+        if length != 0 || stream != 0 {
+            return Err(format!(
+                "no chunk, but a length of {length} and stream {stream}"
+            ));
         }
         Chunk::None
     } else {
-        if index >= header.chunks {
+        if stream == 0 && index >= header.chunks {
             return Err(format!("chunk {index} of {} chunks", header.chunks));
         }
         let bytes = b.take(length, "chunk")?.to_vec();
         let own = b.take(2, "chunk check")?;
-        if check(&data[chunk_at..b.at - 2]) == [own[0], own[1]] {
-            Chunk::Good { index, bytes }
+        // stream 1 binds to the same frame's list id and chunk count; a later chunk is never empty
+        let fits = match stream {
+            0 => true,
+            1 => {
+                header.list_id != 0
+                    && (1..=LIST_CHUNKS).contains(&header.list_chunks)
+                    && index < header.list_chunks
+                    && (index == 0 || length > 0)
+            }
+            _ => false,
+        };
+        if fits && check(&data[chunk_at..b.at - 2]) == [own[0], own[1]] {
+            Chunk::Good {
+                stream,
+                index,
+                bytes,
+            }
         } else {
-            Chunk::Bad { index }
+            Chunk::Bad { stream, index }
         }
     };
     let body = b.at;
@@ -271,11 +346,110 @@ pub fn items(bytes: &[u8]) -> Result<Vec<Item>, String> {
     Ok(out)
 }
 
+/// The owned list's head (section 8, "The owned list"; 414 section 14.3), in chunk 0 only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedHead {
+    pub seq: u16,
+    pub full: bool,
+    pub count: u16,
+    pub missing: u16,
+    pub check_of: u16,
+    pub sends: u8,
+    pub own_calls: u8,
+    pub item: u64,
+    pub bag_count: u64,
+}
+
+/// One own auction of the owned list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Auction {
+    pub auction_id: u64,
+    pub item_id: u64,
+    pub quantity: u64,
+    pub price: u64,
+    /// 0 to 3; 255: the client gave none.
+    pub time_left: u8,
+    /// 0 active, 1 sold.
+    pub status: u8,
+}
+
+/// The most auctions an owned list holds.
+pub const LIST_AUCTIONS: usize = 1000;
+
+/// One chunk of the owned list: its head when it is chunk 0, and its whole auctions. An error
+/// when the head is cut short, the auctions do not end at a whole auction, or a value is out of
+/// 414 section 14.3's bounds (ids and quantity to 2^32 - 1, the price to 2^48 - 1, time left 0
+/// to 3 or 255, status 0 or 1): the reader then drops the list as a bad one.
+pub fn owned(index: u16, bytes: &[u8]) -> Result<(Option<OwnedHead>, Vec<Auction>), String> {
+    if index != 0 {
+        return Ok((None, auctions(&varints(bytes)?)?));
+    }
+    let mut b = Bytes { data: bytes, at: 0 };
+    let seq = b.uint(2, "list seq")? as u16;
+    let flags = b.uint(1, "list flags")?;
+    let count = b.uint(2, "list count")? as u16;
+    let missing = b.uint(2, "list missing")? as u16;
+    let check_of = b.uint(2, "list check of")? as u16;
+    let sends = b.uint(1, "list sends")? as u8;
+    let own_calls = b.uint(1, "list own calls")? as u8;
+    let rest = varints(&bytes[b.at..])?;
+    if rest.len() < 2 {
+        return Err("the list's head ends before its item and bag count".into());
+    }
+    let head = OwnedHead {
+        seq,
+        full: flags & 1 == 1,
+        count,
+        missing,
+        check_of,
+        sends,
+        own_calls,
+        item: rest[0],
+        bag_count: rest[1],
+    };
+    Ok((Some(head), auctions(&rest[2..])?))
+}
+
+fn auctions(v: &[u64]) -> Result<Vec<Auction>, String> {
+    if v.len() % 6 != 0 {
+        return Err(format!(
+            "{} values after the head: not whole auctions of 6",
+            v.len()
+        ));
+    }
+    let id_max = u32::MAX as u64;
+    v.chunks(6)
+        .map(|a| {
+            let (id, item, quantity, price, time_left, status) =
+                (a[0], a[1], a[2], a[3], a[4], a[5]);
+            if id > id_max || item > id_max || quantity > id_max {
+                return Err(format!("auction {id}: an id or a quantity above 2^32 - 1"));
+            }
+            if price >= 1 << 48 {
+                return Err(format!("auction {id}: a price above 2^48 - 1"));
+            }
+            if !(time_left <= 3 || time_left == 255) || status > 1 {
+                return Err(format!(
+                    "auction {id}: time left {time_left}, status {status}"
+                ));
+            }
+            Ok(Auction {
+                auction_id: id,
+                item_id: item,
+                quantity,
+                price,
+                time_left: time_left as u8,
+                status: status as u8,
+            })
+        })
+        .collect()
+}
+
 /// The area's geometry from the first 9 bytes of a frame alone (format, session, seq, side,
 /// lines, per line), before the rest is read: (side, lines, per line), or None when they are not
-/// a format 1 frame's. A reader grows its band by it; the frame's check still judges the frame.
+/// a format 1 or 2 frame's (format 2 keeps these bytes where format 1 has them). A reader grows its band by it; the frame's check still judges the frame.
 pub fn geometry(prefix: &[u8]) -> Option<(u8, u8, u16)> {
-    if prefix.len() < 9 || prefix[0] != 1 {
+    if prefix.len() < 9 || !(prefix[0] == 1 || prefix[0] == 2) {
         return None;
     }
     let (side, lines, per_line) = (

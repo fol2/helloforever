@@ -2,9 +2,9 @@
 //! docs/plans/414-T2.md, steps 6 and 7): the last header, the last 64 messages, and the scan
 //! put together from its chunks. Pure: the reader feeds it frames and the API reads it.
 
-use hellolink_format::trade::{self, Chunk, Frame, Header, Item, Message};
+use hellolink_format::trade::{self, Auction, Chunk, Frame, Header, Item, Message, OwnedHead};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 /// Messages kept (section 5).
@@ -22,7 +22,7 @@ const FLAGS: [&str; 8] = [
     "request in flight",
     "tail",
 ];
-const RESULTS: [&str; 16] = [
+const RESULTS: [&str; 17] = [
     "none yet",
     "ok",
     "over",
@@ -39,9 +39,19 @@ const RESULTS: [&str; 16] = [
     "late",
     "none",
     "pending",
+    "refused",
 ];
-const REQUESTS: [&str; 5] = ["none", "search", "buy start", "buy confirm", "bid"];
-const KINDS: [&str; 8] = [
+const REQUESTS: [&str; 8] = [
+    "none",
+    "search",
+    "buy start",
+    "buy confirm",
+    "bid",
+    "post",
+    "owned",
+    "unpost",
+];
+const KINDS: [&str; 13] = [
     "",
     "result",
     "quote",
@@ -50,6 +60,11 @@ const KINDS: [&str; 8] = [
     "mail taken",
     "sold",
     "refused",
+    "deposit",
+    "posted",
+    "unposted",
+    "not done",
+    "expired",
 ];
 
 /// A complete scan: its items in chunk-index order.
@@ -73,6 +88,30 @@ struct Pending {
     bytes: usize,
 }
 
+/// A complete owned list (docs/specs/414-strip.md, section 8, "The owned list").
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedList {
+    pub session: u16,
+    pub list_id: u32,
+    /// When the chunk that made it whole came.
+    pub at: f64,
+    pub head: OwnedHead,
+    pub auctions: Vec<Auction>,
+}
+
+/// Complete owned lists kept, newest last (section 8: `GET /trade/owned?seq=N`).
+pub const LISTS_KEPT: usize = 8;
+/// The unique chunk bytes of a pending owned list kept at most.
+pub const LIST_BUDGET: usize = 64 * 1024;
+
+#[derive(Debug, Default)]
+struct ListPending {
+    list_id: u32,
+    chunks: u16,
+    have: BTreeMap<u16, (Option<OwnedHead>, Vec<Auction>)>,
+    bytes: usize,
+}
+
 /// The trade block's state.
 #[derive(Debug, Default)]
 pub struct TradeState {
@@ -85,6 +124,13 @@ pub struct TradeState {
     rejected: Option<(u16, u32, u8)>,
     /// Pending scans dropped past the budget, for a note.
     pub dropped: usize,
+    list_pending: Option<ListPending>,
+    lists: VecDeque<Arc<OwnedList>>,
+    /// The (session, list id) dropped (past the budget, or a bad list): not built again.
+    list_rejected: Option<(u16, u32)>,
+    /// Owned lists dropped past the budget, and bad ones, for a note.
+    pub dropped_lists: usize,
+    pub bad_lists: usize,
 }
 
 fn named(table: &[&str], n: u8) -> Value {
@@ -103,6 +149,8 @@ impl TradeState {
         {
             self.messages.clear();
             self.pending = None;
+            self.list_pending = None;
+            self.lists.clear();
         }
         // a header naming another scan, cut or chunk count ends the pending scan, chunk or not
         if self
@@ -144,8 +192,33 @@ impl TradeState {
                 }
             }
         }
-        if let Chunk::Good { index, bytes } = &frame.chunk {
-            self.chunk(h, *index, bytes, now);
+        // the owned list: a header naming another list id or chunk count ends the pending list,
+        // before this frame's chunk is taken (section 8, "What a reader does with a chunk")
+        if self
+            .list_pending
+            .as_ref()
+            .is_some_and(|p| (p.list_id, p.chunks) != (h.list_id, h.list_chunks))
+        {
+            self.list_pending = None;
+        }
+        if self
+            .list_rejected
+            .is_some_and(|r| r != (h.session, h.list_id))
+        {
+            self.list_rejected = None;
+        }
+        match &frame.chunk {
+            Chunk::Good {
+                stream: 0,
+                index,
+                bytes,
+            } => self.chunk(h, *index, bytes, now),
+            Chunk::Good {
+                stream: 1,
+                index,
+                bytes,
+            } => self.list_chunk(h, *index, bytes, now),
+            _ => {}
         }
     }
 
@@ -196,6 +269,77 @@ impl TradeState {
         }
     }
 
+    fn list_chunk(&mut self, h: &Header, index: u16, bytes: &[u8], now: f64) {
+        let identity = (h.session, h.list_id);
+        if self.list_rejected == Some(identity)
+            || self
+                .lists
+                .iter()
+                .any(|l| (l.session, l.list_id) == identity)
+        {
+            return; // dropped before, or the carousel again: the list and its time stay
+        }
+        let pending = self.list_pending.get_or_insert_with(|| ListPending {
+            list_id: h.list_id,
+            chunks: h.list_chunks,
+            ..ListPending::default()
+        });
+        if pending.have.contains_key(&index) {
+            return;
+        }
+        let Ok(part) = trade::owned(index, bytes) else {
+            self.list_pending = None;
+            self.list_rejected = Some(identity);
+            self.bad_lists += 1;
+            return;
+        };
+        pending.bytes += bytes.len();
+        if pending.bytes > LIST_BUDGET {
+            self.list_pending = None;
+            self.list_rejected = Some(identity);
+            self.dropped_lists += 1;
+            return;
+        }
+        pending.have.insert(index, part);
+        if pending.have.len() < pending.chunks as usize {
+            return;
+        }
+        // whole: read in index order and checked before it is published
+        let done = self.list_pending.take().expect("pending");
+        let mut head = None;
+        let mut auctions = Vec::new();
+        for (_, (h0, rows)) in done.have {
+            head = head.or(h0);
+            auctions.extend(rows);
+        }
+        match head {
+            Some(head)
+                if auctions.len() == head.count as usize
+                    && auctions.len() <= trade::LIST_AUCTIONS =>
+            {
+                self.lists.push_back(Arc::new(OwnedList {
+                    session: h.session,
+                    list_id: h.list_id,
+                    at: now,
+                    head,
+                    auctions,
+                }));
+                while self.lists.len() > LISTS_KEPT {
+                    self.lists.pop_front();
+                }
+            }
+            _ => {
+                self.list_rejected = Some(identity);
+                self.bad_lists += 1;
+            }
+        }
+    }
+
+    /// The complete owned lists kept, newest first.
+    pub fn owned(&self) -> Vec<Arc<OwnedList>> {
+        self.lists.iter().rev().cloned().collect()
+    }
+
     /// The messages kept, oldest first.
     pub fn messages(&self) -> &[Message] {
         &self.messages
@@ -222,6 +366,7 @@ impl TradeState {
                 "last result": named(&RESULTS, h.last_result),
                 "request": named(&REQUESTS, h.request), "request age": h.request_age,
                 "mail seq": h.mail_seq, "scan id": h.scan_id, "cut": h.cut, "chunks": h.chunks,
+                "list id": h.list_id, "list chunks": h.list_chunks,
             })
         });
         let messages: Vec<Value> = self.messages.iter().map(message_json).collect();
@@ -235,6 +380,15 @@ impl TradeState {
         let complete = self.complete.as_ref().map(
             |c| json!({"scan id": c.scan_id, "cut": c.cut, "at": c.at, "items": c.items.len()}),
         );
+        let session = self.header.as_ref().map(|h| h.session);
+        let pending = self.list_pending.as_ref().map(|p| {
+            json!({"session": session, "list id": p.list_id, "chunks": p.chunks,
+                "have": p.have.keys().collect::<Vec<_>>()})
+        });
+        let newest = self.lists.back().map(|l| {
+            json!({"session": l.session, "list id": l.list_id, "at": l.at, "seq": l.head.seq,
+                "full": l.head.full, "count": l.head.count, "missing": l.head.missing})
+        });
         json!({
             "at": self.at,
             "age": self.at.map(|at| now - at),
@@ -242,6 +396,7 @@ impl TradeState {
             "messages": messages,
             "scan": scan,
             "complete": complete,
+            "owned": {"pending": pending, "complete": newest},
         })
     }
 }
@@ -282,4 +437,26 @@ pub fn scan_json(scan: &Scan) -> Value {
         })
         .collect();
     json!({"scan id": scan.scan_id, "cut": scan.cut, "at": scan.at, "items": items})
+}
+
+/// `/trade/owned`: one complete owned list whole (section 8, "The reader").
+pub fn owned_json(list: &OwnedList) -> Value {
+    let h = &list.head;
+    let auctions: Vec<Value> = list
+        .auctions
+        .iter()
+        .map(|a| {
+            json!({
+                "auction id": a.auction_id, "item id": a.item_id, "quantity": a.quantity,
+                "price": a.price, "status": a.status,
+                "time left": (a.time_left != 255).then_some(a.time_left),
+            })
+        })
+        .collect();
+    json!({
+        "session": list.session, "list id": list.list_id, "at": list.at,
+        "seq": h.seq, "full": h.full, "count": h.count, "missing": h.missing,
+        "check of": h.check_of, "sends": h.sends, "own calls": h.own_calls,
+        "item": h.item, "bag count": h.bag_count, "auctions": auctions,
+    })
 }

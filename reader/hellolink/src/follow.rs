@@ -16,7 +16,7 @@ use crate::rows::dumps;
 use crate::slots;
 use crate::strip1::{GROUPS, LEVEL_NAMES, Row, read_row};
 use crate::trade_area::{self, MAX_SQUARES};
-use crate::trade_state::{Scan, TradeState};
+use crate::trade_state::{OwnedList, Scan, TradeState};
 use crate::watch::{Event, Watcher};
 use serde_json::{Value, json};
 use std::convert::Infallible;
@@ -257,6 +257,8 @@ pub type TurnFn = Box<dyn FnMut(Note) -> Result<Option<Bitmap>, Halt>>;
 pub type WindowLookFn = Box<dyn FnMut(&Path, Note) -> Result<Option<Found>, Halt>>;
 /// The game window's width now, from the capture tool (None: not known).
 pub type WidthFn = Box<dyn FnMut(&Path) -> Option<i64>>;
+/// Gets the trade block, the last complete scan and the complete owned lists (newest first).
+pub type TradeFn = Box<dyn FnMut(Value, Option<Arc<Scan>>, Vec<Arc<OwnedList>>)>;
 
 /// Everything `follow` does outside itself.
 pub struct World {
@@ -285,7 +287,7 @@ pub struct World {
     pub frames: Arc<Orders>,
     /// Gets the trade block of `/state` and the last complete scan after each good trade frame
     /// (docs/plans/414-T2.md, step 6).
-    pub trade: Box<dyn FnMut(Value, Option<Arc<Scan>>)>,
+    pub trade: TradeFn,
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
     /// asked before a stream of a remembered place in the window. None: not known.
     pub window_width: WidthFn,
@@ -357,7 +359,7 @@ impl World {
             tell: Box::new(|_| {}),
             game: Box::new(move || capture::game_runs_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
-            trade: Box::new(|_, _| {}),
+            trade: Box::new(|_, _, _| {}),
             window_width: Box::new(|tool| {
                 let listed = capture::game_window(tool, capture::LOOK_AGAIN_WAIT).ok()?;
                 listed.first().map(|&(_, width, _)| width)
@@ -753,7 +755,7 @@ impl Reader<'_> {
         {
             let at = unix_now();
             self.trade.take(&frame, at);
-            (self.world.trade)(self.trade.json(at), self.trade.scan());
+            (self.world.trade)(self.trade.json(at), self.trade.scan(), self.trade.owned());
             if self.trade.dropped > self.dropped_said {
                 self.dropped_said = self.trade.dropped;
                 self.note(&format!(
