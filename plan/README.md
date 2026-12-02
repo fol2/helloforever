@@ -31,10 +31,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
   - HelloTrade 0.3.0 (#462: post, owned and unpost; format 2 frames) on the MacBook Pro on 2 Dec 2026 at 17:40:44, by
-    this lane, with the game closed (the trading session closed it at 17:37:53 at the owner's word; `pgrep '^World of
-    Warcra'` exit 1 just before the copy) and the trading session's request. Merged as 0c2fcc5 after this lane's
+    this lane, with the game closed (the trading session's report: closed at 17:37:53 at the owner's word; the copy's command
+    ran `pgrep '^World of Warcra'` first and would have stopped on a game found; its status was not printed) and the trading session's request. Merged as 0c2fcc5 after this lane's
     code-owner check (a PR comment: GitHub refuses an approving review from the PR's own account). The same four files
-    as 0.2.3 (none added or removed), each written beside its copy and renamed (a departure from Deploy, which replaces the folder for a changed `.toc`; the hashes below show the same content); SHA-256 equal to 0c2fcc5:
+    as 0.2.3 (none added or removed), each written beside its copy and renamed (a departure from Deploy, which replaces the folder for a changed `.toc`; the hashes below show the same content); the first 16 hex digits of each SHA-256 equal 0c2fcc5's:
     `Bindings.xml` e21570cfaaf00e36..., `HelloTrade.lua` ff821f1e863485ae..., `HelloTrade.toc` fc80393258b254ce...,
     `Strip.lua` d176db62d34ef5ab.... Backup: `~/Library/Application Support/HelloLink/backups/before-ht-0.3.0-20261202T174044/`
     (the 0.2.3 folder and the account's `HelloTrade.lua`). The game was started again at 17:51:40 (the trading
@@ -42,10 +42,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     that it read the row from display 0, where it reads no trade area (#475). `/state` read at 17:52:50 had `.trade.at`
     17:52:50, and at 17:52:57 format 2 (seq 458, last seq 83 `ok`, per line 960, lines 5, side 2).
   - HelloForever 0.22.0's `.toc` (a702349bdcaf7e22...) and HelloTrade 0.2.3's `.toc` (be5262f1b29e44cf...) on the
-    MacBook Pro at 17:38:35 on 2 Dec 2026, by this lane, with the game closed (`pgrep '^World of Warcra'` exit 1 at
-    17:38:21 and again in the copy's command), each written beside its copy and renamed: a departure from Deploy,
+    MacBook Pro at 17:38:35 on 2 Dec 2026, by this lane, with the game closed (the trading session's report; `pgrep '^World of Warcra'` exit 1 at
+    17:38:21, and the copy's command ran it again, its status not printed), each written beside its copy and renamed: a departure from Deploy,
     which replaces the folder for a changed `.toc`. Before the copy every other
-    installed file of both folders already equalled main by SHA-256 (`HISTORY.md` is not installed), so the folders
+    installed file of both folders already equalled main by the first 16 hex digits of SHA-256 (`HISTORY.md` is not installed), so the folders
     then equalled main 9584739 whole, as Deploy's folder replacement asks; no package was built (no build on the
     mini). Backup: `~/Library/Application Support/HelloLink/backups/before-hf-0.22.0-toc-20261202T173835/` (both old
     `.toc` files and the three accounts' `HelloForever.lua`). The first calendar blocks had been written by the
