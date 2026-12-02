@@ -564,6 +564,53 @@ HelloForeverDB.auctionVisits = {
 
 ---
 
+## The realm's calendar (0.22.0, #466)
+
+At the SV root: the calendar belongs to the realm. Each read replaces the block, so the key does not grow.
+
+```lua
+HelloForeverDB.calendar = {
+  v = 1,                       -- this layout
+  at = 1797300000,             -- GetServerTime() of the read
+  today = "2026-12-15 10:05",  -- C_DateAndTime.GetCurrentCalendarTime() just before `at`: realm time
+  days = 60,                   -- today and the next 60 days were read
+  skipped = 0,                 -- events with a missing, secret or locked field (their type unknown, or a kept one's id, title or time)
+  hidden = {},                 -- the player's calendar filters that hide kept events, when off: e.g. { "calendarShowDarkmoon" }
+  events = {
+    { id = 141, title = "Feast of Winter Veil", type = "HOLIDAY",
+      starts = "2026-12-16 10:00", ends = "2027-01-02 06:00" },
+    { id = 479, title = "Darkmoon Faire", key = "CALENDAR_EVENTNAME_DARKMOON", type = "HOLIDAY",
+      starts = "2027-02-07 00:01", ends = "2027-02-13 23:59" },
+    ...
+  },
+}
+```
+
+`title` is the name the calendar shows: a custom title as the client gives it; else the client gives a global string's
+key, which is kept in `key` (the same in every language), and `title` is that string (the key itself when the client
+has no such string).
+
+`starts` and `ends` are realm time (as the calendar shows them), not UTC. `today` (the realm's clock, to the minute)
+and `at` are read one after the other before the walk. `at` is `GetServerTime()`, or the computer's `time()` when that
+cannot be read: so the realm's offset from UTC, `today` minus `at`, holds to within a minute plus the error of that
+clock (the computer's own error when `time()` was used).
+
+`type` is the calendar's `calendarType`: only `HOLIDAY` and `SYSTEM` are kept; player, guild and community events
+(they name other players) and raid lockouts never are. An event that runs over several days is kept once (its id and
+start), in the order of its first day in the window; one that began before today is kept when it still shows on a day
+of the window.
+
+The day reads leave out what the player's calendar filters hide (`calendarShowHolidays`, `calendarShowDarkmoon`,
+`calendarShowWeeklyHolidays`, `calendarShowBattlegrounds`; `Blizzard_Calendar`'s filter list). Each one that is not on
+when the block is read is named in `hidden`: a block with `hidden` not empty may lack those events. HelloForever never
+changes a filter.
+
+When: `C_Calendar.OpenCalendar()` at the first `PLAYER_ENTERING_WORLD` of a session; the read at each
+`CALENDAR_UPDATE_EVENT_LIST`, at most once in 10 s (the first of a burst at once, the rest in one read 10 s after it).
+The month the calendar shows is never moved: the reads take a month offset from it. When a month, a day's count or one
+of its events cannot be read (an error, or a secret or locked value), the previous block stays: a part read is never
+saved.
+
 ## Matty Hunter (MH) observe
 
 HelloForever **never writes** to Matty7500Hunter / MHP-Hunter-Helper.

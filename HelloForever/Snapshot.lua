@@ -2159,3 +2159,119 @@ ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
     ah.log.read, ah.log.n = serverNow(), n
     readDepth(ah, 0, n, { items = {}, skipped = 0, bidOnly = 0 })
 end)
+
+----------------------------------------------------------------------
+-- The realm's calendar (#466): its holidays and system events of today and the next 60 days, for
+-- the trade's event-driven buying and selling. Read only. The month the calendar shows is never
+-- moved: GetNumDayEvents and GetDayEvent take a month offset from it. Player, guild and
+-- community events are never kept (they name other players); nor are raid lockouts.
+----------------------------------------------------------------------
+local CAL_DAYS = 60
+local CAL_KEEP = { HOLIDAY = true, SYSTEM = true }
+local plain = ns.Plain
+
+-- A table field the addon may read: not secret, and open to it (a secret table keeps its type).
+local function open(t)
+    t = plain(t)
+    if type(t) ~= "table" then return nil end
+    local can = _G.canaccesstable
+    if type(can) == "function" and not can(t) then return nil end
+    return t
+end
+
+-- "YYYY-MM-DD HH:MM" of a CalendarTime (realm time), or nil when it or a field is missing or secret.
+local function calTime(t)
+    t = open(t)
+    if not t then return nil end
+    local y, m, d, h, mi = plain(t.year), plain(t.month), plain(t.monthDay), plain(t.hour), plain(t.minute)
+    if type(y) ~= "number" or type(m) ~= "number" or type(d) ~= "number"
+        or type(h) ~= "number" or type(mi) ~= "number" then return nil end
+    return string.format("%04d-%02d-%02d %02d:%02d", y, m, d, h, mi)
+end
+
+-- The block, or nil when a month, a day's count or one of its events cannot be read: then the
+-- previous block stays (a part read is never saved). An event that reads but has a missing or
+-- secret field is skipped and counted.
+local function readCalendar(cal, now)
+    local shown = open(call(cal.GetMonthInfo, 0))
+    local sy, sm = shown and plain(shown.year), shown and plain(shown.month)
+    if type(sy) ~= "number" or type(sm) ~= "number" then return nil end
+    -- today's month as an offset from the shown one (the player may have moved the calendar)
+    local offset = (plain(now.year) - sy) * 12 + (plain(now.month) - sm)
+    local day, n = plain(now.monthDay), 0
+    local events, seen, skipped = {}, {}, 0
+    while n <= CAL_DAYS do
+        local info = open(call(cal.GetMonthInfo, offset))
+        local days = info and plain(info.numDays)
+        if type(days) ~= "number" then return nil end
+        while day <= days and n <= CAL_DAYS do
+            local count = call(cal.GetNumDayEvents, offset, day)
+            if type(count) ~= "number" then return nil end
+            for i = 1, count do
+                local e = open(call(cal.GetDayEvent, offset, day, i))
+                if not e then return nil end
+                local kind = plain(e.calendarType)
+                if type(kind) ~= "string" then
+                    skipped = skipped + 1
+                elseif CAL_KEEP[kind] then
+                    local id, title = plain(e.eventID), plain(e.title)
+                    local starts, ends = calTime(e.startTime), calTime(e.endTime)
+                    if type(id) ~= "number" or type(title) ~= "string" or not starts or not ends then
+                        skipped = skipped + 1
+                    elseif not seen[id .. "@" .. starts] then  -- a holiday shows on each of its days
+                        seen[id .. "@" .. starts] = true
+                        -- as the calendar shows it: a custom title as it is, else a global string's key
+                        local key = plain(e.isCustomTitle) ~= true and title or nil
+                        local name = key and _G[key]
+                        events[#events + 1] = {
+                            id = id, title = type(name) == "string" and name or title, key = key,
+                            type = kind, starts = starts, ends = ends,
+                        }
+                    end
+                end
+            end
+            day, n = day + 1, n + 1
+        end
+        offset, day = offset + 1, 1
+    end
+    return { v = 1, days = CAL_DAYS, skipped = skipped, events = events }
+end
+
+-- The player's calendar filters that hide kept events (Blizzard_Calendar's CALENDAR_FILTER_CVARS):
+-- the day reads leave those events out, so a block read with one of them off is not the whole
+-- calendar. Never changed here: the player's settings are theirs.
+local CAL_FILTERS = { "calendarShowHolidays", "calendarShowDarkmoon", "calendarShowWeeklyHolidays",
+    "calendarShowBattlegrounds" }
+
+local function calendarHidden()
+    local get = type(_G.C_CVar) == "table" and _G.C_CVar.GetCVar or _G.GetCVar
+    local hidden = {}
+    for _, cvar in ipairs(CAL_FILTERS) do
+        local v = call(get, cvar)
+        if v ~= "1" then hidden[#hidden + 1] = cvar end  -- off, or not known: not shown as whole
+    end
+    return hidden
+end
+
+function ns.ReadCalendar()
+    local cal, dt = _G.C_Calendar, _G.C_DateAndTime
+    if type(cal) ~= "table" or type(dt) ~= "table" then return end
+    -- today and at, one after the other before the walk: the realm's offset from UTC
+    local now = open(call(dt.GetCurrentCalendarTime))
+    local today, at = calTime(now), serverNow()
+    if not today then return end
+    local ok, block = pcall(readCalendar, cal, now)
+    if not ok or not block then return end  -- keep the previous block
+    block.at, block.today, block.hidden = at, today, calendarHidden()
+    _G.HelloForeverDB.calendar = block
+end
+
+-- The client sends the calendar's events after OpenCalendar; it may send them again later (the
+-- player's own calendar, a new day): each list is read again, at most once in 10 s.
+ns.On("CALENDAR_UPDATE_EVENT_LIST", function() ns.Debounce("calendar", 10, ns.ReadCalendar) end)
+local calendarAsked = false
+ns.On("PLAYER_ENTERING_WORLD", function()
+    if calendarAsked or type(_G.C_Calendar) ~= "table" then return end
+    calendarAsked = true
+    call(_G.C_Calendar.OpenCalendar)
+end)

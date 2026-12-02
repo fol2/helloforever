@@ -181,7 +181,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 let told = Arc::clone(&api);
                 world.tell = Box::new(move |event| told.tell(event));
                 let told = Arc::clone(&api);
-                world.trade = Box::new(move |trade, scan| told.tell_trade(trade, scan));
+                world.trade =
+                    Box::new(move |trade, scan, owned| told.tell_trade(trade, scan, owned));
                 Some(api)
             }
         };
