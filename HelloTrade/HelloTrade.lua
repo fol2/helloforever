@@ -39,6 +39,7 @@ local listed = {}   -- auction id -> buyout, from the last search's results
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
 local resultAt, msgN = -math.huge, 0   -- resultAt: when the header tail last (re)started
 local fps = { n = 0 }   -- this minute's frame-rate samples: n, sum, min, house (samples with the house open)
+local fpsTicker         -- the once-a-second sampler; it runs only while mode is on (section 4: off runs no ticker)
 
 local function db()
     if type(HelloTradeDB) ~= "table" then HelloTradeDB = {} end
@@ -215,19 +216,25 @@ end
 
 -- 414-strip.md section 9's frame-rate target (at least 30 fps with the house open, the trade area drawn): while mode is on,
 -- the client's own frame rate once a second; each full minute's min and mean go to HelloTradeDB.fps (house: how many
--- of its samples had the house open). A partial minute is dropped when mode goes off.
+-- of its samples had the house open). A partial minute is dropped when mode goes off. The min is rounded down only, so a
+-- 29.99 never reads as 30.
 local function fpsTick()
-    if not S.mode then fps = { n = 0 }; return end
     local r = GetFramerate()
     fps.n, fps.sum, fps.min = fps.n + 1, (fps.sum or 0) + r, math.min(fps.min or r, r)
     if S.house then fps.house = (fps.house or 0) + 1 end
     if fps.n < 60 then return end
     local d = db()
     if type(d.fps) ~= "table" then d.fps = {} end
-    d.fps[#d.fps + 1] = { at = date("%Y-%m-%d %H:%M:%S"), min = math.floor(fps.min * 10 + 0.5) / 10,
+    d.fps[#d.fps + 1] = { at = date("%Y-%m-%d %H:%M:%S"), min = math.floor(fps.min * 10) / 10,
         mean = math.floor(fps.sum / fps.n * 10 + 0.5) / 10, n = fps.n, house = fps.house or 0 }
     while #d.fps > FPS_MAX do table.remove(d.fps, 1) end
     fps = { n = 0 }
+end
+
+-- The sampler on or off with mode: a new minute starts at each mode on.
+local function sampleFps(on)
+    if fpsTicker then fpsTicker:Cancel() end
+    fpsTicker, fps = on and C_Timer.NewTicker(1, fpsTick) or nil, { n = 0 }
 end
 
 -- Mode on or off, answered (section 4): mode off starts the header tail. Answers given while nothing
@@ -237,6 +244,7 @@ local function setMode(seq, on)
     if not on then stop() end
     S.mode = on
     db().settings.mode = on
+    sampleFps(on)
     if not on then resultAt = GetTime() end
     report(seq, "ok")
 end
@@ -447,7 +455,7 @@ local ON = {
         local last = d.seen.list[#d.seen.list]   -- the header keeps the last seq and result
         if last then S.seq, S.result = last, d.seen.result[last] end
         H.refresh()
-        C_Timer.NewTicker(1, fpsTick)
+        sampleFps(S.mode)
     end,
     AUCTION_HOUSE_SHOW = function() S.house = true end,
     AUCTION_HOUSE_CLOSED = function() S.house, cancelQuote = false, false end,
