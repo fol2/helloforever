@@ -30,6 +30,33 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloForever 0.22.0 (#467, the realm's calendar) on the MacBook Pro on 2 Dec 2026, by this lane, with the game
+    running (pid 7577 since 04:15:26; read by `state.sh` at 16:24:35, not before the copy): its `Core.lua` and
+    `Snapshot.lua` only, at 16:20:27 to 16:20:28 (the backup folder's name and `date` after the copy, both this lane's
+    command output), as Deploy's version-line rule allows (0.21.2 to 0.22.0
+    changes those two `.lua` files and the `.toc` version line; `HISTORY.md` is not loaded). The installed 0.21.2 files
+    were checked first by SHA-256 (`Core.lua` 685dc501..., `Snapshot.lua` 7c7ef9a1..., `.toc` 2e4c0b3c...) and kept in
+    `~/Library/Application Support/HelloLink/backups/before-hf-0.22.0-lua-20261202T162027/`. The copies, from main
+    df48c28, read back equal: `Core.lua` b4671257583a9391..., `Snapshot.lua` b1925ff43e1778e1.... They load at the
+    next `/reload` or login. A departure from Deploy: each file was copied over its installed copy with `cp`, not
+    written beside it and renamed; a `/reload` during the copy could have read a part-written file (none is known; the
+    hashes read back equal). `docs/plans/466.md` planned the install at a close of the game; the two `.lua` files went
+    first by the version-line rule. The whole 0.22.0 folder (with its `.toc`, a702349bdcaf7e22...) replaces the
+    installed one at the next close, as Deploy asks; until then the addon reports 0.21.2.
+  - The reader of main 1a4bcec (#463: format 2 frames and the owned list) on both Macs on 2 Dec 2026, by the handshake
+    with the companion's app session. Built once on the MacBook Pro (15:54:07 to 16:01:59 by this lane's `date`
+    around the build; a clone of the commit, Rust 1.98.1, `taskpolicy -b`, 6 jobs, under the companion's `mbp-run.sh`),
+    never on the mini (the owner, 2 Dec 2026, relayed by the companion). That build ran while the MacBook Pro's reader
+    ran: a departure from the owner decision of 19 Nov 2026 and `tools/diagnostics/README.md`, at the companion's
+    request. Seen during the build (the build's share in it is not known), by `hellolink health` over the record `2026-12-02-1554.jsonl` from 15:55:00 to 16:01:59: 9.6
+    new frames a second, the largest gap 0.52 s, 12 frames missed, no failed read. The mini: app closed at 16:02:19 (the companion's report), no reader running (`pgrep` exit 1), the main checkout clean at
+    1a4bcec; `install-reader --checkout` with it exited 0 at 16:04:11; `VERSION` read back 1a4bcec24666...; the earlier
+    6c3a109 kept as `reader-previous-12`; the app reopened at 16:04 (the companion's report; its reader process started at 16:04:25, `ps`). The MacBook Pro: app
+    closed at 16:04:36 (the companion's report); the trading session's "go" for this install is not in this lane's
+    record (unverified); no reader running, by `install-reader`'s own check (`pgrep` exit 1, else it stops);
+    `install-reader` from the clone exited 0 at 16:04:42; `VERSION` the same; `reader-previous-7`; the clone deleted; its reader process started at 16:04:50 (`ps`). Both
+    `/state` `live` at 16:24:35. An earlier mini close (15:48:32, the companion's report) was lost: the build ran after
+    it, and the app was reopened at 15:59 (the companion's report; the reader's start by `ps`).
   - HelloTrade 0.2.3 (#457: the `gear on|off` test switch and its auction-channel trace, for check L1 of
     `plan/06-hellotrade.md`) on the MacBook Pro on 2 Dec 2026, by the trading session: `HelloTrade.lua` of main 0a8b5c9
     at 09:54:16 (the file's time, read by this lane), SHA-256 9a3ed99e131472ce..., equal to main's; it loaded at the
