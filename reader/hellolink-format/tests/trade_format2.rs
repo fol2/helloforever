@@ -315,3 +315,33 @@ fn each_value_bound_of_the_list_is_refused() {
     bag.extend([0, 0x80, 0x80, 0x80, 0x80, 0x10]); // item 0, bag 2^32
     assert!(trade::owned(0, &bag).is_err(), "bag count above 2^32 - 1");
 }
+
+#[test]
+fn a_head_cut_before_its_item_or_bag_count_is_refused() {
+    let mut head = vec![0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]; // the 11 fixed bytes
+    assert!(trade::owned(0, &head).is_err(), "no item");
+    head.push(7);
+    assert!(trade::owned(0, &head).is_err(), "no bag count");
+    head.push(0);
+    assert!(trade::owned(0, &head).is_ok());
+}
+
+#[test]
+fn a_varint_longer_than_it_needs_is_refused() {
+    let head = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    let with = |tail: &[u8]| [&head[..], tail].concat();
+    assert!(trade::owned(0, &with(&[1, 0])).is_ok());
+    assert!(
+        trade::owned(0, &with(&[0x81, 0x00, 0])).is_err(),
+        "item 1 in two bytes"
+    );
+    assert!(
+        trade::owned(0, &with(&[0x80, 0x01, 0])).is_ok(),
+        "item 128 needs two"
+    );
+    assert!(trade::owned(1, &[5, 5, 1, 100, 2, 0]).is_ok());
+    assert!(
+        trade::owned(1, &[0x85, 0x80, 0x00, 5, 1, 100, 2, 0]).is_err(),
+        "auction 5 in three bytes"
+    );
+}

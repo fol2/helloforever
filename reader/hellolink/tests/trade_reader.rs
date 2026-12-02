@@ -977,10 +977,11 @@ fn a_command_s_list_is_found_by_its_seq_after_passive_ones() {
     for list in 5..=12 {
         s.take(&list_frame(list, 1, 0, list_bytes(0, 0, 0)), list as f64);
     }
+    let ids: Vec<u32> = s.owned().iter().map(|l| l.list_id).collect();
     assert_eq!(
-        s.owned().len(),
-        hellolink::trade_state::LISTS_KEPT,
-        "the last 8 kept"
+        ids,
+        [12, 11, 10, 9, 8, 7, 6, 5],
+        "the last 8 kept, newest first"
     );
 }
 
@@ -1111,11 +1112,17 @@ fn more_than_1000_auctions_is_a_bad_list() {
 #[test]
 fn the_budget_counts_unique_chunk_bytes_only() {
     let mut s = TradeState::default();
-    // chunk 0 of a 2-chunk list seen 100 times: its bytes counted once, then chunk 1 makes it whole
+    // chunk 0 (713 bytes, 100 auctions) seen 100 times: 71,300 bytes if each copy counted, past
+    // the 64 KB budget; counted once, chunk 1 then makes the list whole
+    let first = list_bytes(0, 101, 100);
+    assert!(first.len() * 100 > hellolink::trade_state::LIST_BUDGET);
     for i in 0..100 {
-        s.take(&two(7, 0), i as f64);
+        s.take(&list_frame(7, 2, 0, first.clone()), i as f64);
     }
-    s.take(&two(7, 1), 100.0);
+    let mut last = vec![];
+    varint(&mut last, 5000);
+    last.extend([5, 1, 100, 2, 0]);
+    s.take(&list_frame(7, 2, 1, last), 100.0);
     assert_eq!(s.owned().len(), 1);
     assert_eq!(s.dropped_lists, 0);
 }
@@ -1126,8 +1133,10 @@ fn a_list_announcing_more_than_64_chunks_is_dropped_once() {
     let mut f = list_frame(3, 65, 0, vec![]);
     f.chunk = Chunk::None;
     s.take(&f, 1.0);
+    assert_eq!(s.notices().len(), 1);
     s.take(&f, 2.0);
-    assert_eq!(s.dropped_lists, 1, "said once");
+    assert_eq!(s.dropped_lists, 1, "counted once");
+    assert!(s.notices().is_empty(), "said once");
 }
 
 #[test]

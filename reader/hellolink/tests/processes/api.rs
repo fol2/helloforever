@@ -706,6 +706,9 @@ fn the_owned_lists_newest_and_by_seq() {
         400,
         "not a number"
     );
+    for bare in ["/trade/owned?seq", "/trade/owned?seq="] {
+        assert_eq!(get(rs.port, bare, None, "GET").0, 400, "{bare}: no number");
+    }
     assert_eq!(
         get(rs.port, "/trade/owned", Some("evil.example"), "GET").0,
         403,

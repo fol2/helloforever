@@ -4,7 +4,7 @@
 
 use hellolink_format::trade::{self, Auction, Chunk, Frame, Header, Item, Message, OwnedHead};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 /// Messages kept (section 5).
@@ -127,11 +127,13 @@ pub struct TradeState {
     list_pending: Option<ListPending>,
     lists: VecDeque<Arc<OwnedList>>,
     /// The (session, list id)s dropped (past a limit, or a bad list) in this session: not built
-    /// again (the newest 64 kept).
-    list_rejected: Vec<(u16, u32)>,
+    /// again until the session changes (section 8). One frame at most adds one.
+    list_rejected: HashSet<(u16, u32)>,
     /// Owned lists dropped past the budget, and bad ones, for a note.
     pub dropped_lists: usize,
     pub bad_lists: usize,
+    /// The counts above as last said on stderr (`notices`).
+    said: [usize; 3],
 }
 
 fn named(table: &[&str], n: u8) -> Value {
@@ -274,11 +276,27 @@ impl TradeState {
         }
     }
 
+    /// The stderr notes for the drops since the last call: one note for any number of new drops
+    /// of a kind, so a list repeated on the carousel is said once.
+    pub fn notices(&mut self) -> Vec<String> {
+        let now = [self.dropped, self.dropped_lists, self.bad_lists];
+        let texts = [
+            format!("a trade scan was dropped: its chunks passed {BUDGET} bytes"),
+            format!(
+                "an owned list was dropped: past {} chunks or {LIST_BUDGET} bytes",
+                hellolink_format::trade::LIST_CHUNKS
+            ),
+            "an owned list was dropped: it does not read as section 8 says".to_string(),
+        ];
+        let said = std::mem::replace(&mut self.said, now);
+        (0..3)
+            .filter(|&i| now[i] > said[i])
+            .map(|i| texts[i].clone())
+            .collect()
+    }
+
     fn reject_list(&mut self, identity: (u16, u32)) {
-        self.list_rejected.push(identity);
-        if self.list_rejected.len() > 64 {
-            self.list_rejected.remove(0);
-        }
+        self.list_rejected.insert(identity);
     }
 
     fn list_chunk(&mut self, h: &Header, index: u16, bytes: &[u8], now: f64) {

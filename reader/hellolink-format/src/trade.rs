@@ -387,6 +387,15 @@ pub const LIST_AUCTIONS: usize = 1000;
 /// 414 section 14.3's bounds (ids and quantity to 2^32 - 1, the price to 2^48 - 1, time left 0
 /// to 3 or 255, status 0 or 1): the reader then drops the list as a bad one.
 pub fn owned(index: u16, bytes: &[u8]) -> Result<(Option<OwnedHead>, Vec<Auction>), String> {
+    // Section 8 sizes each varint (5 bytes for a 32-bit value, 7 for the price): with the value
+    // bounds below, a minimal encoding holds them. A zero group after a set top bit is not minimal.
+    let start = if index == 0 { 11 } else { 0 };
+    if bytes
+        .get(start..)
+        .is_some_and(|v| v.windows(2).any(|w| w[0] & 0x80 != 0 && w[1] == 0))
+    {
+        return Err("a varint longer than it needs".into());
+    }
     if index != 0 {
         return Ok((None, auctions(&varints(bytes)?)?));
     }

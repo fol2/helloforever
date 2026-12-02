@@ -561,11 +561,6 @@ struct Reader<'a> {
     /// The band the trade area needs, larger than the stream's: the stream is left for it.
     resize: Option<[i64; 5]>,
     trade: TradeState,
-    /// Pending scans dropped past the budget, as said on stderr.
-    dropped_said: usize,
-    /// Owned lists dropped past a limit, and bad ones, as said on stderr.
-    lists_dropped_said: usize,
-    lists_bad_said: usize,
 }
 
 impl Reader<'_> {
@@ -759,24 +754,8 @@ impl Reader<'_> {
             let at = unix_now();
             self.trade.take(&frame, at);
             (self.world.trade)(self.trade.json(at), self.trade.scan(), self.trade.owned());
-            if self.trade.dropped > self.dropped_said {
-                self.dropped_said = self.trade.dropped;
-                self.note(&format!(
-                    "a trade scan was dropped: its chunks passed {} bytes",
-                    crate::trade_state::BUDGET
-                ))?;
-            }
-            if self.trade.dropped_lists > self.lists_dropped_said {
-                self.lists_dropped_said = self.trade.dropped_lists;
-                self.note(&format!(
-                    "an owned list was dropped: past {} chunks or {} bytes",
-                    hellolink_format::trade::LIST_CHUNKS,
-                    crate::trade_state::LIST_BUDGET
-                ))?;
-            }
-            if self.trade.bad_lists > self.lists_bad_said {
-                self.lists_bad_said = self.trade.bad_lists;
-                self.note("an owned list was dropped: it does not read as section 8 says")?;
+            for text in self.trade.notices() {
+                self.note(&text)?;
             }
         }
         // this rectangle showed the row decoded: it joins the band of the run
@@ -1254,9 +1233,6 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         band: None,
         resize: None,
         trade: TradeState::default(),
-        dropped_said: 0,
-        lists_dropped_said: 0,
-        lists_bad_said: 0,
     };
     let done = reader.run();
     // the pull open when the reader stops: its end was not seen
