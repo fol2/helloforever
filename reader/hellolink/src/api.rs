@@ -9,6 +9,8 @@
 //!               (`{"kind": "snapshot", ...}`, what /state gives), then every event after
 //!               it, the JSON that `watch --json` prints; nothing is missed in between
 //! GET /trade/scan  the last complete trade scan (docs/plans/414-T2.md, step 7); 404 before one
+//! GET /trade/owned the newest complete owned list (docs/specs/414-strip.md, section 8); with
+//!               ?seq=N the newest held list an `owned` command of that seq made; 404 without one
 //! GET /frames   the order for frames of the game's window (#377, src/frames.rs), or null
 //! POST /frames/start?fps=&scale=&seconds=&cap=&dir=   a new order; POST /frames/stop
 //! ```
@@ -22,7 +24,7 @@
 
 use crate::frames::{Order, Orders};
 use crate::rows::dumps;
-use crate::trade_state::{Scan, scan_json};
+use crate::trade_state::{OwnedList, Scan, owned_json, scan_json};
 use crate::watch::KEY_OLD;
 use serde_json::{Map, Value, json};
 use std::io::{self, Read, Write};
@@ -79,6 +81,8 @@ struct Present {
     trade: Value,
     trade_when: Option<Instant>,
     scan: Option<Arc<Scan>>,
+    /// The complete owned lists, newest first (docs/specs/414-strip.md, section 8).
+    owned: Vec<Arc<OwnedList>>,
     listeners: Vec<Listener>,
     next_id: u64,
     closed: bool,
@@ -256,11 +260,12 @@ impl Api {
 
     /// Takes the trade block and the last complete scan after a good trade frame (docs/plans/414-T2.md,
     /// step 6). The scan is shared, and made JSON only when `/trade/scan` asks for it.
-    pub fn tell_trade(&self, trade: Value, scan: Option<Arc<Scan>>) {
+    pub fn tell_trade(&self, trade: Value, scan: Option<Arc<Scan>>, owned: Vec<Arc<OwnedList>>) {
         let mut p = lock(&self.present);
         p.trade = trade;
         p.trade_when = Some(Instant::now());
         p.scan = scan;
+        p.owned = owned;
     }
 
     /// Takes one event of the reader. Never waits: a client that is QUEUE events behind is
@@ -549,6 +554,46 @@ fn serve(
         };
         let body = state_body(&objects, &p); // written after the lock: `tell` does not wait
         return answer(&mut out, 200, "application/json", body.as_bytes());
+    }
+    if route == "/trade/owned" {
+        // the newest complete list, or with ?seq=N the newest held list of that seq (an
+        // `owned` command's evidence)
+        // `seq` given with no value (`?seq`, `?seq=`) is malformed, as is one not 0 to 65535
+        let given = query
+            .split('&')
+            .find(|kv| *kv == "seq" || kv.starts_with("seq="))
+            .map(|kv| kv.strip_prefix("seq=").unwrap_or(""));
+        let seq = match given {
+            None => None,
+            Some(v) => match v.parse::<u16>() {
+                Ok(s) => Some(s),
+                Err(_) => {
+                    return answer(&mut out, 400, "text/plain", b"seq: a number 0 to 65535\n");
+                }
+            },
+        };
+        // answered after the lock: `tell` does not wait
+        let list = {
+            let guard = lock(present);
+            match seq {
+                None => guard.owned.first().cloned(),
+                Some(s) => guard.owned.iter().find(|l| l.head.seq == s).cloned(),
+            }
+        };
+        return match list {
+            Some(list) => answer(
+                &mut out,
+                200,
+                "application/json",
+                dumps(&owned_json(&list)).as_bytes(),
+            ),
+            None => answer(
+                &mut out,
+                404,
+                "text/plain",
+                b"no such complete owned list\n",
+            ),
+        };
     }
     if route == "/trade/scan" {
         let scan = lock(present).scan.clone();

@@ -753,7 +753,11 @@ side), keeps that rectangle in the `--remember` file, and starts the stream agai
 game check. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
 the header's fields by name, the last 64 messages, the scan's progress (`scan id`, `cut`,
 `chunks`, `have`) and the last complete scan (`complete`). `GET /trade/scan` gives the last
-complete scan (`scan id`, `cut`, `at`, `items`), 404 before one; a partial scan is never served.
+complete scan (`scan id`, `cut`, `at`, `items`), 404 before one; a partial scan is never served. Format 2 frames (HelloTrade 0.3.0 on) carry
+also the owned list (`docs/specs/414-strip.md`, section 8, "The owned list"): `trade.owned` has the pending list's
+progress and the newest complete list's head; `GET /trade/owned` gives the newest complete list, and
+`GET /trade/owned?seq=N` the newest one an `owned` command of that `seq` made (the reader keeps the last 8); 404
+without one.
 Neither is in `--record`. The reasons: `docs/plans/414-T2.md`.
 
 ## 11. Saved data, not on the strip: the character's looks
