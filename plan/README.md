@@ -30,6 +30,11 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloTrade 0.2.3 (#457: the `gear on|off` test switch and its auction-channel trace, for check L1 of
+    `plan/06-hellotrade.md`) on the MacBook Pro on 2 Dec 2026, by the trading session: `HelloTrade.lua` of main 0a8b5c9
+    at 09:54:16 (the file's time, read by this lane), SHA-256 9a3ed99e131472ce..., equal to main's; it loaded at the
+    10:18 slot's reload (the trading session's report). The .toc of 0.2.3 waits for the next close of the game, as
+    Deploy's version-line rule says. Used for L1 at 10:55 and 11:24 and through L4 (10:55 to 11:25), #414.
   - HelloTrade 0.2.1 and 0.2.2 (#447, #451: the frame rate logged while mode is on, for section 9 of
     `docs/specs/414-strip.md`) on the MacBook Pro on 2 Dec 2026, by the trading session, with the game running at the
     glue screen (the realm down since 01:59). `HelloTrade.lua` of 0.2.1 at 02:10:47, then of 0.2.2 (main ecf100c) at
