@@ -1,0 +1,119 @@
+{
+  "name": "format 2: the owned list's chunk with a wrong check",
+  "about": "owned_full's frame with one message, the chunk check's first byte one more than right; the frame check is right over these bytes.",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "area squares": 4000,
+  "header": {
+    "format": 2,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 5,
+    "per line": 960,
+    "flags": 3,
+    "money": 123406,
+    "bag slots": 12,
+    "last seq": 7,
+    "last result": 1,
+    "request": 0,
+    "request age": 0,
+    "mail seq": 0,
+    "scan id": 0,
+    "cut": 0,
+    "chunks": 0,
+    "list id": 3,
+    "list chunks": 1,
+    "messages": 1
+  },
+  "messages": [
+    {
+      "number": 1,
+      "kind": 1,
+      "kind name": "result",
+      "length": 4,
+      "body": {
+        "seq": 7,
+        "result": 1,
+        "units": 0,
+        "total": 0
+      },
+      "body bytes": "07010000"
+    }
+  ],
+  "chunk": {
+    "stream": 1,
+    "index": 0,
+    "length": 35,
+    "chunk size": 4290,
+    "owned list": {
+      "seq": 21,
+      "full": 1,
+      "count": 2,
+      "missing": 0,
+      "check of": 17,
+      "sends": 2,
+      "own calls": 2,
+      "item": 2589,
+      "bag count": 20,
+      "auctions": [
+        {
+          "auction id": 1234567,
+          "item id": 2589,
+          "quantity": 20,
+          "price": 2000,
+          "time left": 3,
+          "status": 0
+        },
+        {
+          "auction id": 1234570,
+          "item id": 2592,
+          "quantity": 5,
+          "price": 550,
+          "time left": 255,
+          "status": 1
+        }
+      ]
+    },
+    "bytes": "00150100020000001102029D141487AD4B9D1414D00F03008AAD4BA01405A604FF0101",
+    "check": "2B55"
+  },
+  "fields": [
+    ["format", "02"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "05"],
+    ["per line", "03C0"],
+    ["flags", "03"],
+    ["money", "00000001E20E"],
+    ["bag slots", "0C"],
+    ["last seq", "0007"],
+    ["last result", "01"],
+    ["request", "00"],
+    ["request age", "00"],
+    ["mail seq", "0000"],
+    ["scan id", "00000000"],
+    ["cut", "00"],
+    ["chunks", "0000"],
+    ["list id", "00000003"],
+    ["list chunks", "0001"],
+    ["messages", "01"],
+    ["message 1: number", "0001"],
+    ["message 1: kind", "01"],
+    ["message 1: length", "04"],
+    ["message 1: body", "07010000"],
+    ["chunk: stream", "01"],
+    ["chunk: index", "0000"],
+    ["chunk: length", "0023"],
+    ["chunk: bytes", "00150100020000001102029D141487AD4B9D1414D00F03008AAD4BA01405A604FF0101"],
+    ["chunk: check", "2B55"],
+    ["check", "164E"]
+  ],
+  "frame": "0212670009020503C00300000001E20E0C0007010000000000000000000000000000030001010001010407010000010000002300150100020000001102029D141487AD4B9D1414D00F03008AAD4BA01405A604FF01012B55164E",
+  "frame length": 90,
+  "squares in the area": 4000,
+  "data squares": 80,
+  "expect": "accepted: the header and the message; the chunk dropped (its check is wrong) and comes round again"
+}

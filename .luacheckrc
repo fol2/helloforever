@@ -33,7 +33,8 @@ files["HelloTrade/*.lua"] = {
     read_globals = {
         "CreateFrame", "C_Timer", "C_AuctionHouse", "C_Item", "C_Container", "C_Mail", "GetMoney", "GetTime", "GetFramerate", "date",
         "GetInboxNumItems", "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "AutoLootMailItem", "ERR_VENDOR_DOESNT_BUY",
-        "HelloForeverDB", "HelloLinkDB", "GetPhysicalScreenSize", "UIParent",
+        "HelloForeverDB", "HelloLinkDB", "GetPhysicalScreenSize", "UIParent", "ItemLocation",
+        "AUCTION_DURATION_ONE", "AUCTION_DURATION_TWO", "AUCTION_DURATION_THREE",
     },
 }
 

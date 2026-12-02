@@ -1,5 +1,7 @@
 -- The trade strip (docs/specs/414-strip.md, section 8): HelloTrade's live state, its messages and
 -- HelloForever's scan as squares the reader reads from the same capture as today's strip.
+-- Format 2 frames (414-strip section 8, "The owned list"): the owned list (414 section 14.3) is a second chunk stream
+-- beside the scan.
 -- A frame every 0.1 s while it draws; only the squares whose colour changes are written.
 --
 -- What it draws (414 section 4): in trader mode the whole frame; after mode off the header and the
@@ -15,8 +17,8 @@ local DWELL, RESERVE, HIDDEN, SHOWN, BUILD = 0.1, 128, 16, 3, 500   -- s; bytes;
 local FINDER = { 4, 2, 1, 7, 0, 6, 3, 5 }
 local START = { [9] = 31, [6] = 73 }   -- the first data square: finder, depth, references
 local RESULT = { ok = 1, over = 2, money = 3, busy = 4, closed = 5, unsupported = 6, noanswer = 7, failed = 8,
-    wedged = 9, bad = 10, off = 11, cancelled = 12, late = 13, none = 14, pending = 15 }
-local REQUEST = { search = 1, start = 2, confirm = 3, bid = 4 }
+    wedged = 9, bad = 10, off = 11, cancelled = 12, late = 13, none = 14, pending = 15, refused = 16 }
+local REQUEST = { search = 1, start = 2, confirm = 3, bid = 4, post = 5, owned = 6, unpost = 7 }
 -- each message kind: its number, then the fields of HelloTrade.messages that make its body, in order
 local KINDS = {
     result = { 1, "seq", "result", "units", "total" },
@@ -26,6 +28,12 @@ local KINDS = {
     ["mail taken"] = { 5, "seq", "sender", "item", "count", "money" },
     sold = { 6, "seq", "item", "count", "money" },
     refused = { 7, "seq", "item", "count", "why" },
+    deposit = { 8, "seq", "item", "qty", "unit", "duration", "deposit", "bags" },
+    posted = { 9, "seq", "item", "qty", "unit", "duration", "result", "auction", "bagsCall", "bagsEnd", "fall", "sends",
+        "own" },
+    unposted = { 10, "seq", "auction", "result", "cost", "fall", "sends", "own" },
+    ["not done"] = { 11, "seq", "verb", "id", "why", "error" },
+    expired = { 12, "seq", "auction" },
 }
 
 ----------------------------------------------------------------------
@@ -117,21 +125,27 @@ function E.cut(items, size)
 end
 
 -- A frame's bytes. `f`: the header's fields (section 8's names, camel case), `messages` (strings from
--- E.message), `chunk` { index, data } or nil (index 65535: no chunk).
+-- E.message), `chunk` { index, data } or nil (index 65535: no chunk). `f.format` 2 (the owned list beside the
+-- scan, "The owned list"): `listId` and `listChunks` after `chunks`, and the chunk's `stream` (0 the scan, 1 the
+-- owned list) before its index, inside its check; 1 when nil.
 function E.frame(f)
-    local t = { 1 }
+    local two = f.format == 2
+    local t = { two and 2 or 1 }
     E.put(t, f.session, 2); E.put(t, f.seq, 2); t[#t + 1] = f.side; t[#t + 1] = f.lines
     E.put(t, f.perLine, 2); t[#t + 1] = f.flags; E.put(t, f.money, 6); t[#t + 1] = f.bagSlots
     E.put(t, f.lastSeq, 2); t[#t + 1] = f.lastResult; t[#t + 1] = f.request; t[#t + 1] = f.requestAge
     E.put(t, f.mailSeq, 2); E.put(t, f.scanId, 4); t[#t + 1] = f.cut; E.put(t, f.chunks, 2)
+    if two then E.put(t, f.listId, 4); E.put(t, f.listChunks, 2) end
     t[#t + 1] = #f.messages
     for _, m in ipairs(f.messages) do add(t, m) end
     if f.chunk then
         local at = #t + 1
+        if two then t[#t + 1] = f.chunk.stream end
         E.put(t, f.chunk.index, 2); E.put(t, #f.chunk.data, 2); add(t, f.chunk.data)
         local s1, s2 = E.check(t, at, #t)
         t[#t + 1], t[#t + 2] = s1, s2
     else
+        if two then t[#t + 1] = 0 end
         E.put(t, 65535, 2); E.put(t, 0, 2)
     end
     local s1, s2 = E.check(t, 1, #t)
@@ -166,14 +180,82 @@ E.FINDER, E.START = FINDER, START
 
 -- A frame's bytes room for `area` squares at `bits`, and the chunk size: the room with no message
 -- less the header (32), the chunk's index, length and check (6), the frame check (2) and the reserve.
+-- Format 2 holds 7 bytes less a chunk: its header's list id and list chunks (6) and the chunk's stream byte.
 function E.room(area, bits) return floor((area - START[bits]) * bits / 8) end
-function E.chunkSize(area, bits) return E.room(area, bits) - 32 - 6 - 2 - RESERVE end
+function E.chunkSize(area, bits, format)
+    return E.room(area, bits) - 32 - 6 - 2 - RESERVE - (format == 2 and 7 or 0)
+end
+
+-- The owned list's chunks (format 2, "The owned list"): chunk 0 begins with the head (seq 2, flags 1 with 1 `full`,
+-- count 2, missing 2, check of 2, sends 1, own calls 1, then item and bag count as varints); then whole auctions of
+-- at most `size` bytes a chunk, each: auction id, item id, quantity, price, time left, status as varints. `o` is a
+-- snapshot of HelloTrade.state.owned (HelloTrade.lua); an empty list is chunk 0 with the head alone.
+function E.ownedChunks(o, size)
+    local h = {}
+    E.put(h, o.seq, 2); h[#h + 1] = o.full and 1 or 0; E.put(h, min(o.count, 65535), 2)
+    E.put(h, min(o.missing, 65535), 2)
+    E.put(h, o.checkOf, 2); h[#h + 1] = min(o.sends, 255); h[#h + 1] = min(o.own, 255)
+    E.varint(h, o.item); E.varint(h, o.bags)
+    local chunks, cur, n = {}, { str(h) }, #h
+    for _, r in ipairs(o.rows) do
+        local b = {}
+        E.varint(b, r.auction); E.varint(b, r.item); E.varint(b, r.qty); E.varint(b, r.price); E.varint(b, r.left)
+        E.varint(b, r.status)
+        if n > 0 and n + #b > size then
+            chunks[#chunks + 1] = table.concat(cur)
+            cur, n = {}, 0
+        end
+        cur[#cur + 1], n = str(b), n + #b
+    end
+    chunks[#chunks + 1] = table.concat(cur)
+    return chunks
+end
 
 ----------------------------------------------------------------------
 -- The scan (414 section 5.1): HelloForever's, read only, with the vendor price and commodity flag.
 ----------------------------------------------------------------------
 local scan = { id = 0, cut = 0, chunks = {}, next = 0 }   -- what the carousel sends
 local build                                               -- a scan being prepared over frames
+-- The owned list (414 section 14.3) in the carousel (414-strip section 8, "The owned list"). `list` is the active
+-- snapshot, the one the header names in every frame: its list id counts from 1 within this session (a UI load); a
+-- new snapshot, or a new geometry (the bits, the squares, the place), is a new list id, cut anew. `sent`: its
+-- chunks sent. An `owned` command's snapshot (seq not 0) stays active until it has gone round three times; a
+-- snapshot that comes meanwhile waits, and only the newest waiting one becomes active next. `slot` counts the frames
+-- with a chunk, across list ids. At most 64 chunks a list: 1,000 auctions of at most 25 bytes at the smallest chunk
+-- (520 bytes: 1,000 squares at 6 bits) are 49.
+local list, listN, slot = { id = 0, chunks = {}, next = 0, sent = 0 }, 0, 0
+local waiting, taken   -- the newest snapshot not yet active; the newest snapshot seen
+
+local function listStep(size, geometry)
+    local o = H.state.owned
+    if o and o ~= taken then waiting, taken = o, o end
+    local snap = list.snap
+    local held = snap and snap.seq ~= 0 and list.sent < 3 * #list.chunks
+    if waiting and not held then snap, waiting = waiting, nil end
+    if snap and (snap ~= list.snap or geometry ~= list.geometry) then
+        listN = listN + 1
+        list = { id = listN, snap = snap, geometry = geometry, chunks = E.ownedChunks(snap, size), next = 0, sent = 0 }
+    end
+end
+
+-- The frame's one chunk ("Sharing the chunk slot"). While both streams have something to send, a frame whose count
+-- is even carries the scan and one whose count is odd may carry the list: the list takes its odd frames for the
+-- active snapshot's first three rounds, then one odd frame in five. One stream alone takes every frame with a chunk.
+local function nextChunk()
+    local l, hasScan = list, #scan.chunks > 0
+    local useList = #l.chunks > 0
+        and (not hasScan or (slot % 2 == 1 and (l.sent < 3 * #l.chunks or (slot - 1) / 2 % 5 == 0)))
+    local chunk
+    if useList then
+        chunk = { stream = 1, index = l.next, data = l.chunks[l.next + 1] }
+        l.next, l.sent = (l.next + 1) % #l.chunks, l.sent + 1
+    elseif hasScan then
+        chunk = { stream = 0, index = scan.next, data = scan.chunks[scan.next + 1] }
+        scan.next = (scan.next + 1) % #scan.chunks
+    end
+    if chunk then slot = slot + 1 end
+    return chunk
+end
 
 local function vendorPrice(id)
     local p = select(11, C_Item.GetItemInfo(id))
@@ -297,28 +379,26 @@ local function step()
     end
     if not drawn then area:Show() end
     drawn, H.drawn = true, true
-    scanStep(E.chunkSize(squares, bits), geometry)
+    local size = E.chunkSize(squares, bits, 2)
+    scanStep(size, geometry)
+    listStep(size, geometry)
     -- messages first, as many as fit; a chunk only in trader mode and with messages within the reserve
-    local room, used, list = E.room(squares, bits) - 32 - 4 - 2, 0, {}
+    local room, used, msgs = E.room(squares, bits) - 38 - 5 - 2, 0, {}
     for _, p in ipairs(pending) do
         if used + #p[2] > room then break end
-        list[#list + 1], used = p[2], used + #p[2]
+        msgs[#msgs + 1], used = p[2], used + #p[2]
         p[3] = p[3] + 1
     end
-    local chunk
-    if whole and #scan.chunks > 0 and used <= RESERVE then
-        chunk = { index = scan.next, data = scan.chunks[scan.next + 1] }
-        scan.next = (scan.next + 1) % #scan.chunks
-    end
+    local chunk = whole and used <= RESERVE and nextChunk() or nil
     for i = #pending, 1, -1 do if pending[i][3] >= SHOWN then table.remove(pending, i) end end
     seq = (seq + 1) % 65536
     local flags = (whole and 1 or 128) + (S.house and 2 or 0) + (S.mailbox and 4 or 0) + (S.merchant and 8 or 0)
         + (S.mailMoney and 16 or 0) + (S.channel == "wedged" and 32 or 0) + (S.inflight and 64 or 0)
-    local bytes = E.frame({ session = session, seq = seq, side = side, lines = ceil(squares / per), perLine = per,
+    local bytes = E.frame({ format = 2, session = session, seq = seq, side = side, lines = ceil(squares / per), perLine = per,
         flags = flags, money = S.money, bagSlots = min(255, S.free), lastSeq = S.seq, lastResult = RESULT[S.result] or 0,
         request = REQUEST[S.inflight] or 0, requestAge = S.inflight and min(255, floor(S.age * 10)) or 0,
         mailSeq = S.mailSeq, scanId = scan.id, cut = scan.id ~= 0 and scan.cut or 0, chunks = #scan.chunks,
-        messages = list, chunk = chunk })
+        listId = list.id, listChunks = #list.chunks, messages = msgs, chunk = chunk })
     -- the squares: finder, depth, references, data, black to the area's end
     for i = 1, 8 do paint(i, 1000 + FINDER[i], side, per) end
     paint(9, 1000 + (bits == 9 and 7 or 5), side, per)

@@ -1,0 +1,139 @@
+{
+  "name": "format 2: an unpost in flight, then failed; an expiry",
+  "about": "Request 7 (an unpost) 0.3 s old (flags 1 + 2 + 64). The server's error to unpost seq 23 of auction 1234570: not done (verb 2, why 8, error 1: AuctionHouseError 0 NotEnoughMoney, + 1), unposted (result 8 failed, cancel cost 0, purse fall 0, sends 2, own calls 1), the result failed; and an expiry of auction 1234567 (seq 0).",
+  "bits": 9,
+  "side": 2,
+  "per line": 960,
+  "area squares": 4000,
+  "header": {
+    "format": 2,
+    "session": 4711,
+    "seq": 9,
+    "side": 2,
+    "lines": 5,
+    "per line": 960,
+    "flags": 67,
+    "money": 123406,
+    "bag slots": 12,
+    "last seq": 23,
+    "last result": 8,
+    "request": 7,
+    "request age": 3,
+    "mail seq": 0,
+    "scan id": 0,
+    "cut": 0,
+    "chunks": 0,
+    "list id": 0,
+    "list chunks": 0,
+    "messages": 4
+  },
+  "messages": [
+    {
+      "number": 50,
+      "kind": 11,
+      "kind name": "not done",
+      "length": 7,
+      "body": {
+        "seq": 23,
+        "verb": 2,
+        "id": 1234570,
+        "why": 8,
+        "error": 1
+      },
+      "body bytes": "17028AAD4B0801"
+    },
+    {
+      "number": 51,
+      "kind": 10,
+      "kind name": "unposted",
+      "length": 9,
+      "body": {
+        "seq": 23,
+        "auction id": 1234570,
+        "result": 8,
+        "cancel cost": 0,
+        "purse fall": 0,
+        "sends": 2,
+        "own calls": 1
+      },
+      "body bytes": "178AAD4B0800000201"
+    },
+    {
+      "number": 52,
+      "kind": 1,
+      "kind name": "result",
+      "length": 4,
+      "body": {
+        "seq": 23,
+        "result": 8,
+        "units": 0,
+        "total": 0
+      },
+      "body bytes": "17080000"
+    },
+    {
+      "number": 53,
+      "kind": 12,
+      "kind name": "expired",
+      "length": 4,
+      "body": {
+        "seq": 0,
+        "auction id": 1234567
+      },
+      "body bytes": "0087AD4B"
+    }
+  ],
+  "chunk": {
+    "stream": 0,
+    "index": 65535,
+    "length": 0,
+    "check": "none"
+  },
+  "fields": [
+    ["format", "02"],
+    ["session", "1267"],
+    ["seq", "0009"],
+    ["side", "02"],
+    ["lines", "05"],
+    ["per line", "03C0"],
+    ["flags", "43"],
+    ["money", "00000001E20E"],
+    ["bag slots", "0C"],
+    ["last seq", "0017"],
+    ["last result", "08"],
+    ["request", "07"],
+    ["request age", "03"],
+    ["mail seq", "0000"],
+    ["scan id", "00000000"],
+    ["cut", "00"],
+    ["chunks", "0000"],
+    ["list id", "00000000"],
+    ["list chunks", "0000"],
+    ["messages", "04"],
+    ["message 1: number", "0032"],
+    ["message 1: kind", "0B"],
+    ["message 1: length", "07"],
+    ["message 1: body", "17028AAD4B0801"],
+    ["message 2: number", "0033"],
+    ["message 2: kind", "0A"],
+    ["message 2: length", "09"],
+    ["message 2: body", "178AAD4B0800000201"],
+    ["message 3: number", "0034"],
+    ["message 3: kind", "01"],
+    ["message 3: length", "04"],
+    ["message 3: body", "17080000"],
+    ["message 4: number", "0035"],
+    ["message 4: kind", "0C"],
+    ["message 4: length", "04"],
+    ["message 4: body", "0087AD4B"],
+    ["chunk: stream", "00"],
+    ["chunk: index", "FFFF"],
+    ["chunk: length", "0000"],
+    ["check", "B1AD"]
+  ],
+  "frame": "0212670009020503C04300000001E20E0C00170807030000000000000000000000000000000400320B0717028AAD4B080100330A09178AAD4B0800000201003401041708000000350C040087AD4B00FFFF0000B1AD",
+  "frame length": 85,
+  "squares in the area": 4000,
+  "data squares": 76,
+  "expect": "accepted: the header and every message; no chunk"
+}
