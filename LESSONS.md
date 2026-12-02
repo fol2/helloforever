@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Order the times before naming a cause; a capture reminder from macOS is information
+- Cause: on 1 Dec 2026 this lane named the macOS prompt "... is requesting to bypass the system private window picker ..." (21:49:32) as what stopped the MacBook Pro's reader and missed its 21:48 slot, and asked the owner to click Allow. The slot had failed at 21:48:10 on a game disconnect, before the prompt, and the prompt is a reminder only: capture stays granted (the owner, 2 Dec).
+- Fix: #443 (the handoff; #424's comment edited the same way)
+- Done right: before naming a cause, put the times in order (the failure, the event offered as its cause) and read what the game and the reader say at the failure's time. Treat that macOS reminder as information, never as a blocker.
+- Seen: 1× (2026-12-02)
+
 ### Check the game again after any wait that comes between the game check and a capture
 - Cause: in #438 (round 2 of its review) a new call that lists the game's window, which may wait up to 3 s, was put between the loop's game check and the start of a window stream. A game that ended during the list would still have got a stream: the gate of #348 went stale, as in the search of #349.
 - Fix: #438 (the game checked again after the list; a test with a game that ends during it, red first)
@@ -102,9 +108,3 @@ Entry format (newest first):
 - Again on 23 Nov 2026: the Rust test `a_capture_that_gives_no_frame` held 5.0 s, exactly its two waits' budget (the 3 s frame wait and `STOP_WAIT` 2 s before the kill), with nothing for the signal, the pipes and the reaping; on the loaded MacBook Pro it took 5.03 s and a CI run failed. The bound is now that budget and 1 s, from the constants, with the reason in the test.
 - Done right: a check that compares two measures states its margin and the reason in the spec. After a change that moves memory or time, read the push's CI result before the review, not only the local run.
 - Seen: 2× (2026-11-21, 2026-11-23)
-
-### Never run Python, not even a version check
-- Cause: the owner, 20 Nov 2026: "remember we wont go back to python. we are in fully rust". On 20 Nov an agent ran `python3 --version` and made an empty `.py` file; on 21 Nov, in the HelloLink 1.0.0 work, a shell call held `python3 --version >/dev/null` again, a line copied out of habit. Nothing read its output, but the rule is that nothing runs Python.
-- Fix: #233 (this entry)
-- Done right: before a shell call, read it for `python`, `python3`, `pip` and `.py`. A check uses `jq`, `luajit`, `perl`, `sed` or a Rust tool. Never test for Python's presence either. The rule holds for the reviewer too: in #262 codex ran Python in its own sandbox, so every review prompt says "Never run Python".)
-- Seen: 2× (2026-11-20, 2026-11-21)
