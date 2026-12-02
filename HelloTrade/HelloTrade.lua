@@ -771,10 +771,11 @@ ON = {
     AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
         chan.waiting = math.max(0, (chan.waiting or 0) - 1)
+        if chan.waiting == 0 then chan.queued = nil end   -- nothing waits in the queue: no queue wait to time
         log("auction message dropped")
     end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
-        chan.waiting = 0   -- the client's channel starts again: nothing of it waits
+        chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
         log("auction channel ready")
     end,
 

@@ -215,6 +215,7 @@ C_AuctionHouse = api("C_AuctionHouse", {
   end,
   PlaceBid = function(auction, amount) rec("bid " .. auction .. " " .. amount) end,
   PostCommodity = function(loc, duration, qty, unit)
+    ah.unit = unit   -- the raw argument, before any formatting
     rec(("post %d:%d %d %d %.0f"):format(loc.bagID, loc.slotIndex, duration, qty, unit))
     for _, e in ipairs(ah.during) do fire(unpack(e)) end
     money = money - (ah.spend or 0)   -- the client takes the deposit after its events, still inside the call
@@ -954,6 +955,13 @@ do
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
   advance(20.1)
+  check("a queued message dropped: nothing waits, so no wedge after 20 s", S().channel == "ok")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+  advance(20.1)
+  check("a queued message, then the channel ready: nothing waits, so no wedge after 20 s", S().channel == "ok")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  advance(20.1)
   check("queued with nothing sent for 20 s: wedged", S().channel == "wedged")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
   check("a send ends the queue wait", S().channel == "ok")
@@ -1491,6 +1499,7 @@ do
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
   check("a queued message: busy", res(ht("post 2589 2 1500 3")) == "busy")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")   -- the queue empty, no message waits for its response
   ah.ready = false
   check("IsThrottledMessageSystemReady() false: post answers busy", res(ht("post 2589 2 1500 3")) == "busy")
   ah.ready = true
@@ -1597,6 +1606,11 @@ do
   ah.during = {}
   check("ConfirmPostCommodity is never called; every price passed was the one named", #violations == 0
     and count("^post 0:2 3 2 1500$") == count("^post"))
+  ah.during = { { "AUCTION_HOUSE_AUCTION_CREATED", 793 } }
+  s = ht("post 2589 2 1551 3")   -- copper values: a price not whole silver goes to the client as it is
+  ah.during = {}
+  check("with copper values, 1551 copper reaches PostCommodity unchanged (the raw number)", res(s) == "ok"
+    and ah.unit == 1551)
 end
 
 -- Section 8's lifecycle: a post or unpost sent.
@@ -1949,6 +1963,13 @@ do
   check("sent, queued, the first one's response: the queued message still waits (busy), the channel not wedged",
     res(ht("unpost 900")) == "busy" and res(ht("post 2589 2 1500 3")) == "busy" and res(ht("owned")) == "busy"
     and S().channel == "ok")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")   -- two queued, one dropped: the second still waits
+  check("two queued, one dropped: the second still waits, so post, owned and unpost answer busy",
+    res(ht("unpost 900")) == "busy" and res(ht("post 2589 2 1500 3")) == "busy" and res(ht("owned")) == "busy")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
   local o = ht("owned")
