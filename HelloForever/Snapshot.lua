@@ -2220,7 +2220,13 @@ local function readCalendar(cal, now)
                         skipped = skipped + 1
                     elseif not seen[id .. "@" .. starts] then  -- a holiday shows on each of its days
                         seen[id .. "@" .. starts] = true
-                        events[#events + 1] = { id = id, title = title, type = kind, starts = starts, ends = ends }
+                        -- as the calendar shows it: a custom title as it is, else a global string's key
+                        local key = plain(e.isCustomTitle) ~= true and title or nil
+                        local name = key and _G[key]
+                        events[#events + 1] = {
+                            id = id, title = type(name) == "string" and name or title, key = key,
+                            type = kind, starts = starts, ends = ends,
+                        }
                     end
                 end
             end
@@ -2229,6 +2235,22 @@ local function readCalendar(cal, now)
         offset, day = offset + 1, 1
     end
     return { v = 1, days = CAL_DAYS, skipped = skipped, events = events }
+end
+
+-- The player's calendar filters that hide kept events (Blizzard_Calendar's CALENDAR_FILTER_CVARS):
+-- the day reads leave those events out, so a block read with one of them off is not the whole
+-- calendar. Never changed here: the player's settings are theirs.
+local CAL_FILTERS = { "calendarShowHolidays", "calendarShowDarkmoon", "calendarShowWeeklyHolidays",
+    "calendarShowBattlegrounds" }
+
+local function calendarHidden()
+    local get = type(_G.C_CVar) == "table" and _G.C_CVar.GetCVar or _G.GetCVar
+    local hidden = {}
+    for _, cvar in ipairs(CAL_FILTERS) do
+        local v = call(get, cvar)
+        if v ~= "1" then hidden[#hidden + 1] = cvar end  -- off, or not known: not shown as whole
+    end
+    return hidden
 end
 
 function ns.ReadCalendar()
@@ -2240,7 +2262,7 @@ function ns.ReadCalendar()
     if not today then return end
     local ok, block = pcall(readCalendar, cal, now)
     if not ok or not block then return end  -- keep the previous block
-    block.at, block.today = at, today
+    block.at, block.today, block.hidden = at, today, calendarHidden()
     _G.HelloForeverDB.calendar = block
 end
 
