@@ -2,6 +2,12 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.22.0 — 2026-12-02 (the realm's calendar)
+
+**Added: `HelloForeverDB.calendar`** (#466, `docs/SCHEMA.md`): the holidays and system events of today and the next
+60 days from the client's calendar, each with its title, type, start and end (realm time), and the block's `at`. Read
+only; player, guild and community events are never kept. For the trading app's event-driven trade.
+
 ## HelloTrade 0.2.3 — 2026-12-02 (the L1 test switch)
 
 **Added: `/ht <seq> gear on|off`** (#457, plan/06 task L1, `docs/specs/414.md` section 6): turns `search` and `bid` on

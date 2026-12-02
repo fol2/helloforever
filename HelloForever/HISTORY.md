@@ -565,7 +565,7 @@ characters[key].baselineResetAt            -- now written by /hello baseline res
 **Untested in the game (0.10.0):** the line after a real fight (`plan/05-assistant-link.md`,
 section 7).
 
-## v0.21.2 — what the client saw after a request (current)
+## v0.21.2 — what the client saw after a request
 
 - `Snapshot.lua`, section 7 (#424): each visit in `HelloForeverDB.auctionVisits` also keeps the throttle events after
   its request (`throttle`: counts of `sent`, `queued`, `dropped`, `response`, `ready`), every
@@ -791,3 +791,11 @@ Chinese text on the bar's font (`plan/05-assistant-link.md`, section 10).
 
 **Untested in the game (0.11.0):** object 12 after a real fight (`plan/05-assistant-link.md`,
 section 8).
+
+## v0.22.0 — the realm's calendar (current)
+
+- `Snapshot.lua`, the calendar (#466): at the first `PLAYER_ENTERING_WORLD` of a session `C_Calendar.OpenCalendar()`;
+  at each `CALENDAR_UPDATE_EVENT_LIST` (at most once in 10 s) the events of today and the next 60 days go to
+  `HelloForeverDB.calendar` (`docs/SCHEMA.md`, "The realm's calendar"): holidays and system events only, each once,
+  with its title, type, start and end in realm time. Read only: the month the calendar shows is never moved (the reads
+  take a month offset). Why: the trading app needs this realm's event dates, and no other source holds them.
