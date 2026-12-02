@@ -189,7 +189,7 @@ every byte but the last.
 
 | Bytes | Field | Meaning |
 |---|---|---|
-| 1 | format | 1. Refuse another. |
+| 1 | format | 1, or 2 (the owned list beside the scan: "The owned list", below). Refuse another. |
 | 2 | session | One more at every UI load. A new one: drop the partial scan and the message numbers seen. |
 | 2 | seq | One more, wrapping, at every new frame. |
 | 1 | side | The square's side in pixels (1 to 4). |
@@ -268,13 +268,86 @@ not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id a
 - The measured scan (114,975 bytes) needs at least 27 chunks of 4,297 bytes; cutting at whole items adds at most one
   item's bytes a chunk. At 10 frames a second a round takes about 2.7 to 3 s; a lost chunk comes round again.
 
-**The owned list** (414 section 14.3; a requirement, its encoding to come). HelloTrade's list of the character's own
-auctions is a snapshot like the scan, not messages: it has one identity (its list id, 4 bytes: a counter from 1 within
-a strip session, back to 1 at a new `session`; the reader drops an old session's list) and is sent again and again as
-chunks until a newer list replaces it. 414 section 14.3 names its fields and sizes, and its size (a few
-hundred auctions at most, about 20 bytes each). How the frame carries it beside the scan (a second chunk stream: a
-stream byte, or a format-2 header) is HelloForever's to design here, with the shared vectors, before `owned` reaches the
-strip (`plan/06-hellotrade.md`, task 8).
+**The owned list** (414 section 14.3; HelloForever's encoding, 2 Dec 2026). HelloTrade's list of the character's own
+auctions goes as a second chunk stream beside the scan, in **format 2** frames. Format 1 stays as above, unchanged: a
+reader reads both. **Order of release**: a reader that reads format 2 through its whole capture path (`geometry`,
+`trade_area`, `decode`) is installed on both Macs before any HelloTrade draws format 2; HelloTrade draws format 2 from
+the release that sends the owned list on.
+
+- **Format 2's header** is format 1's with two fields after `chunks` (so the fixed header is 38 bytes: 37, then the
+  message count; the first 9 bytes, which give the geometry, are where they were):
+
+  | Bytes | Field | Meaning |
+  |---|---|---|
+  | 4 | list id | The **active** snapshot: the one the list's chunks now come from (414 section 14.3: from 1 within a session, back to 1 at a new `session`), in every frame (a scan chunk, no chunk, the tail); a waiting snapshot is announced only when it becomes active. 0: no snapshot yet. |
+  | 2 | list chunks | The active snapshot's chunk count, 1 to 64 with a snapshot, 0 with none. |
+
+- **Format 2's chunk** begins with a **stream** byte: 0 the scan, 1 the owned list; then index (2), length (2), bytes,
+  and the chunk's check (2) over the stream byte, index, length and bytes. No chunk: stream 0, index 65535, length 0,
+  no check. In format 2 a chunk holds 7 bytes less than in format 1 (the header's 6 more bytes and the stream byte):
+  4,290 bytes at 9 bits and 4,000 squares; 520 at 6 bits and 1,000 squares.
+- **What a reader does with a chunk** (the frame's check first, as for every frame; a wrong one drops the frame whole):
+  - A wrong chunk check, or a stream it does not know (2 to 255): the chunk is dropped; the header and the messages are
+    kept.
+  - Stream 0: the scan's chunk, as in format 1.
+  - Stream 1: bound to the `list id` and `list chunks` of **the same frame's header** (the encoder writes the three
+    from the active snapshot). Dropped when that `list id` is 0, `list chunks` is 0 or above 64, the index is not below
+    `list chunks`, or a chunk other than chunk 0 has length 0. A header whose `list id` or `list chunks` differs from
+    the pending list's drops the pending list before this frame's chunk is taken, whichever index came first; a new
+    `session` drops it too. Any index may be the first one seen; the list is whole when every index from 0 to
+    `list chunks` − 1 is held.
+- **The owned list's bytes.** Chunk 0 begins with the list's head: seq (2 bytes), flags (1 byte: 1 `full`), count (2),
+  missing (2), check of (2), sends (1), own calls (1), then item and bag count (varints). Then the auctions, each: auction
+  id, item id, quantity, price, time left (255 when nil), status: all varints, in the client's order. 414 section
+  14.3's sizes are bounds on the values (a row outside them is left out and counted in `missing`); on the wire each is
+  a varint (up to 5 bytes for a 32-bit value, 7 for a 48-bit price, 2 for 255). A chunk holds whole auctions only, so
+  each chunk's auctions can be read alone; only chunk 0 has the head. An empty list is chunk 0 with the head and no
+  auction (`count` 0). A list is cut once for its list id; a change of the bits, the squares or the place gives the
+  list a new snapshot (a new list id), cut anew. Before a reader publishes a whole list it reads the chunks in index
+  order and checks it: the auctions read number `count`, at most 1,000; each auction id, item id and quantity at most
+  2^32 − 1, each price at most 2^48 − 1, each time left 0 to 3 or 255, each status 0 or 1, and nothing after the last
+  auction of a chunk. A list that fails is dropped and counted (a bad list), never published.
+- **Sharing the chunk slot.** A frame carries one chunk. Messages keep their priority: a frame over the message reserve
+  and every frame of the tail carry no chunk, and such a frame moves neither stream on. The frames with a chunk are
+  counted by one counter that runs on across list ids and cadences: while both streams have something to send, a frame
+  whose count is even carries the scan, and one whose count is odd may carry the list. The list takes its odd frames
+  for its active snapshot's first three rounds, then one odd frame in five, as long as the snapshot is active. When only
+  one stream has anything to send, it takes every frame with a chunk. So the scan has at least one frame in two
+  whatever the list ids do (its round at most doubles), and a new snapshot's chunks come every second frame.
+- **A command's snapshot first, and kept.** The snapshot an `owned` command makes (with its `seq`) stays active until it
+  has gone round three times; a passive update that comes meanwhile waits, and only the newest waiting one becomes
+  active next. A reader keeps the last 8 complete lists of the session; `GET /trade/owned?seq=N` serves the newest held
+  list with that `seq`, so the app gets the command's evidence (414 section 14.3) even after passive lists have come;
+  404 when none is held, and then the app asks with a new `owned` (414's app rules).
+- **The reader** keeps the last complete owned lists of the session (up to 8, as above), the newest served by
+  `GET /trade/owned` until a newer one is whole; a new `session` drops them all. Pending: one list at most 64 chunks and
+  64 KB of unique chunk bytes (a 1,000-auction list is about 20 KB); past either the pending list is dropped, said once
+  on stderr, and its chunks are not taken again for that `(session, list id)`. `/state`'s `trade` block gets `owned`:
+
+  ```json
+  "owned": {
+    "pending": {"session": 7, "list id": 42, "chunks": 2, "have": [0]},
+    "complete": {"session": 7, "list id": 41, "at": 1796220000.5, "seq": 0, "full": true, "count": 12, "missing": 0}
+  }
+  ```
+
+  `pending` is `null` with no pending list, `complete` `null` before one; `at` is the Unix time of the frame whose chunk
+  made the list whole; `full` is a JSON boolean. `GET /trade/owned` (and `?seq=N`) serves one complete list whole:
+  `session`, `list id`, `at`, the head (`seq`, `full`, `count`, `missing`, `check of`, `sends`, `own calls`, `item`,
+  `bag count`), and `auctions`, each `{"auction id", "item id", "quantity", "price", "time left", "status"}` as numbers,
+  `time left` `null` for 255; 404 before one, behind the same Host check as `/state`. A partial list is never served.
+- **Vectors** (the encoder's PR of task 8 adds them to `tests/vectors/trade/`, generated by the encoder; the encoder's
+  tests and the reader's tests both load them, as this section's shared-vectors rule says): a format 2 frame with a
+  scan chunk; with the owned list's chunk 0 (a full list), with a later chunk, with an empty list, with no chunk; a list
+  with `missing` above 0 and `full` 0; a frame with stream 2 and a valid frame check (the chunk dropped, the header and
+  messages kept); a frame with a wrong chunk check and a valid frame check (the same); a frame with a wrong frame check
+  (dropped whole); a sequence in which a later chunk of a list comes first, then its chunk 0, and then a header with a
+  new list id before the old list is whole (the old one dropped).
+- **Section 9's targets for the list**: at the default area (4,000 squares at 9 bits), a new owned list of at most 2
+  chunks (about 400 auctions) whole in the reader within 2 s of its first chunk when no capture is missed in that time,
+  and the scan's targets as before. A missed chunk comes back in the list's next round (at most 3 rounds every second
+  frame, then one in ten frames); longer lists and missed chunks are measured and reported. At smaller areas both are measured and
+  reported, not held to these (at 1,000 squares and 6 bits the measured scan alone needs about 222 chunks, about 22 s).
 
 **The shared vectors.** Task 2 creates `tests/vectors/trade/` (the encoder's PR, #431): frames of this section, field
 by field, with what a reader must do with each (accept, drop the chunk, refuse the frame). The encoder's tests and the
@@ -293,3 +366,5 @@ presence marker in the band, the 4,000-square 9-bit target and the tail, checked
   start or a band resize (a new capture stream: first frames have taken 4.5 to 10 s under load) the trade block is
   ready when its age in `/state` is under 0.5 s; the app sends no trade command before that.
 - Off trader mode, nothing is drawn (after the header-only tail of 414 section 4) and the reader spends nothing on the area beyond the presence marker.
+- The owned list (format 2, section 8): at the default area, a new owned list of at most 2 chunks whole in the reader
+  within 2 s of its first chunk with no capture missed, the scan's targets above still met; at smaller areas both measured and reported.
