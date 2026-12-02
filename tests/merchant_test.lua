@@ -62,7 +62,7 @@ UnitGUID = function(u) return u == "npc" and npcGuid or nil end
 UnitName = function(u) return u == "npc" and "Captain Dirgehammer" or "Player" end
 UnitFactionGroup = function() return "Alliance", "Alliance" end
 UnitClass = function() return "Hunter", "HUNTER", 3 end
-GetRealmName = function() return "Forever Realm" end
+GetRealmName = function() return "TestRealm" end
 GetMerchantNumItems = function() reads = reads + 1; return #rows end
 GetMerchantItemLink = function(i)
   if i == brokenLink then return nil end
@@ -98,7 +98,7 @@ local m = HelloForeverDB.merchants
 local b = block()
 check("the block is saved by creature id", type(m) == "table" and m.v == 1 and type(b) == "table")
 check("the read's time, realm, faction, class, name, filter and count",
-  b and b.at == server and b.realm == "Forever Realm" and b.faction == "Alliance" and b.class == "HUNTER"
+  b and b.at == server and b.realm == "TestRealm" and b.faction == "Alliance" and b.class == "HUNTER"
   and b.name == "Captain Dirgehammer" and b.filter == 2 and b.count == 4)
 local it = b and b.items or {}
 check("a gold row: id, price, stack, stock, and no costs",

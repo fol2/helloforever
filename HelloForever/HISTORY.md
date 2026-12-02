@@ -792,10 +792,19 @@ Chinese text on the bar's font (`plan/05-assistant-link.md`, section 10).
 **Untested in the game (0.11.0):** object 12 after a real fight (`plan/05-assistant-link.md`,
 section 8).
 
-## v0.22.0 — the realm's calendar (current)
+## v0.22.0 — the realm's calendar
 
 - `Snapshot.lua`, the calendar (#466): at the first `PLAYER_ENTERING_WORLD` of a session `C_Calendar.OpenCalendar()`;
   at each `CALENDAR_UPDATE_EVENT_LIST` (at most once in 10 s) the events of today and the next 60 days go to
   `HelloForeverDB.calendar` (`docs/SCHEMA.md`, "The realm's calendar"): holidays and system events only, each once,
   with its title, type, start and end in realm time. Read only: the month the calendar shows is never moved (the reads
   take a month offset). Why: the trading app needs this realm's event dates, and no other source holds them.
+
+## v0.23.0 — each merchant's whole list (current)
+
+- `Snapshot.lua`, the merchants (#478): at `MERCHANT_SHOW`, and at each `MERCHANT_UPDATE` and `GET_ITEM_INFO_RECEIVED`
+  while the window is open (at most once a second), the vendor's whole list goes to `HelloForeverDB.merchants.npcs`
+  by its creature id (`docs/SCHEMA.md`, "Each merchant's whole list"): item id, price, stack, stock and other costs
+  of every row, with the read's time, realm, faction, class and merchant filter. A part read is never saved. Read
+  only: the merchant filter is never changed. Why: the trading app's vendor prices came from an item dump, which can
+  be wrong for this realm (2 Dec 2026: a vendor's honour item shown with a gold price).
