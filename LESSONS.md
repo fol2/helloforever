@@ -21,8 +21,9 @@ Entry format (newest first):
 ### Measure the quantity the spec names, not a proxy that sounds like it
 - Cause: on 1 Dec 2026 this lane reported section 9's "at least 30 frames a second with the house open" as met with 55.3 captures a second from the reader's record. Those are the reader's captures (the stream asks 60), not the game's own frame rate, which the spec asks for: two different quantities. The review of #441 found it; #414 was corrected.
 - Fix: #441 (task 2 left open for the game's frame rate), #414's correction
+- Again on 2 Dec 2026: this lane wrote on #414 that "the cost of the largest area is measured too" from the frame rate and the reader's CPU, while section 8 names the paint time and the per-capture decode time; the review of #455 found it, and #414 was corrected again.
 - Done right: before writing a measured number against a target, name the quantity the target means and where it comes from (here: the game's frame rate, from the game). When only a proxy was measured, write the proxy's name and leave the target open.
-- Seen: 1× (2026-12-01)
+- Seen: 2× (2026-12-01, 2026-12-02)
 
 ### Order the times before naming a cause; a capture reminder from macOS is information
 - Cause: on 1 Dec 2026 this lane named the macOS prompt "... is requesting to bypass the system private window picker ..." (21:49:32) as what stopped the MacBook Pro's reader and missed its 21:48 slot, and asked the owner to click Allow. The slot had failed at 21:48:10 on a game disconnect, before the prompt, and the prompt is a reminder only: capture stays granted (the owner, 2 Dec).
