@@ -231,7 +231,7 @@ local function fpsTick()
     fps = { n = 0 }
 end
 
--- The sampler on or off with mode: a new minute starts at each mode on.
+-- The sampler on or off with mode: a new minute starts when mode turns on from off (setMode keeps a running minute).
 local function sampleFps(on)
     if fpsTicker then fpsTicker:Cancel() end
     fpsTicker, fps = on and C_Timer.NewTicker(1, fpsTick) or nil, { n = 0 }
