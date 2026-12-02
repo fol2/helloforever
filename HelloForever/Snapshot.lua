@@ -2159,3 +2159,77 @@ ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
     ah.log.read, ah.log.n = serverNow(), n
     readDepth(ah, 0, n, { items = {}, skipped = 0, bidOnly = 0 })
 end)
+
+----------------------------------------------------------------------
+-- The realm's calendar (#466): its holidays and system events of today and the next 60 days, for
+-- the trade's event-driven buying and selling. Read only. The month the calendar shows is never
+-- moved: GetNumDayEvents and GetDayEvent take a month offset from it. Player, guild and
+-- community events are never kept (they name other players); nor are raid lockouts.
+----------------------------------------------------------------------
+local CAL_DAYS = 60
+local CAL_KEEP = { HOLIDAY = true, SYSTEM = true }
+local plain = ns.Plain  -- a secret field keeps its type: each field is tested
+
+-- "YYYY-MM-DD HH:MM" of a CalendarTime (realm time), or nil when a field is missing or secret.
+local function calTime(t)
+    if type(t) ~= "table" then return nil end
+    local y, m, d, h, mi = plain(t.year), plain(t.month), plain(t.monthDay), plain(t.hour), plain(t.minute)
+    if type(y) ~= "number" or type(m) ~= "number" or type(d) ~= "number"
+        or type(h) ~= "number" or type(mi) ~= "number" then return nil end
+    return string.format("%04d-%02d-%02d %02d:%02d", y, m, d, h, mi)
+end
+
+function ns.ReadCalendar()
+    local cal, dt = _G.C_Calendar, _G.C_DateAndTime
+    if type(cal) ~= "table" or type(dt) ~= "table" then return end
+    local now = call(dt.GetCurrentCalendarTime)
+    local shown = call(cal.GetMonthInfo, 0)
+    local today = calTime(now)
+    local sy = type(shown) == "table" and plain(shown.year)
+    local sm = type(shown) == "table" and plain(shown.month)
+    if not today or type(sy) ~= "number" or type(sm) ~= "number" then return end
+    -- today's month as an offset from the shown one (the player may have moved the calendar)
+    local offset = (plain(now.year) - sy) * 12 + (plain(now.month) - sm)
+    local day = plain(now.monthDay)
+    local events, seen, skipped = {}, {}, 0
+    local n = 0
+    while n <= CAL_DAYS do
+        local info = call(cal.GetMonthInfo, offset)
+        local days = type(info) == "table" and plain(info.numDays)
+        if type(days) ~= "number" then return end  -- keep the previous block
+        while day <= days and n <= CAL_DAYS do
+            local count = call(cal.GetNumDayEvents, offset, day)
+            for i = 1, type(count) == "number" and count or 0 do
+                local e = call(cal.GetDayEvent, offset, day, i)
+                local kind = type(e) == "table" and plain(e.calendarType)
+                if type(kind) ~= "string" then
+                    skipped = skipped + 1
+                elseif CAL_KEEP[kind] then
+                    local id, title = plain(e.eventID), plain(e.title)
+                    local starts, ends = calTime(e.startTime), calTime(e.endTime)
+                    if type(id) ~= "number" or type(title) ~= "string" or not starts or not ends then
+                        skipped = skipped + 1
+                    elseif not seen[id .. "@" .. starts] then  -- a holiday shows on each of its days
+                        seen[id .. "@" .. starts] = true
+                        events[#events + 1] = { id = id, title = title, type = kind, starts = starts, ends = ends }
+                    end
+                end
+            end
+            day, n = day + 1, n + 1
+        end
+        offset, day = offset + 1, 1
+    end
+    _G.HelloForeverDB.calendar = {
+        v = 1, at = serverNow(), today = today, days = CAL_DAYS, skipped = skipped, events = events,
+    }
+end
+
+-- The client sends the calendar's events after OpenCalendar; it may send them again later (the
+-- player's own calendar, a new day): each list is read again, at most once in 10 s.
+ns.On("CALENDAR_UPDATE_EVENT_LIST", function() ns.Debounce("calendar", 10, ns.ReadCalendar) end)
+local calendarAsked = false
+ns.On("PLAYER_ENTERING_WORLD", function()
+    if calendarAsked or type(_G.C_Calendar) ~= "table" then return end
+    calendarAsked = true
+    call(_G.C_Calendar.OpenCalendar)
+end)

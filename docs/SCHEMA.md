@@ -564,6 +564,35 @@ HelloForeverDB.auctionVisits = {
 
 ---
 
+## The realm's calendar (0.22.0, #466)
+
+At the SV root: the calendar belongs to the realm. Each read replaces the block, so the key does not grow.
+
+```lua
+HelloForeverDB.calendar = {
+  v = 1,                       -- this layout
+  at = 1797300000,             -- GetServerTime() of the read
+  today = "2026-12-15 10:05",  -- C_DateAndTime.GetCurrentCalendarTime() at the read: realm time
+  days = 60,                   -- today and the next 60 days were read
+  skipped = 0,                 -- events with a missing or secret field (their type unknown, or a kept one's id, title or time)
+  events = {
+    { id = 141, title = "Feast of Winter Veil", type = "HOLIDAY",
+      starts = "2026-12-16 10:00", ends = "2027-01-02 06:00" },
+    ...
+  },
+}
+```
+
+`starts` and `ends` are realm time (as the calendar shows them), not UTC: `today` and `at` were taken together,
+so a reader gets the realm's offset from them. `type` is the calendar's `calendarType`: only `HOLIDAY` and `SYSTEM`
+are kept; player, guild and community events (they name other players) and raid lockouts never are. An event that
+runs over several days is kept once (its id and start), in the order of its first day in the window; one that began
+before today is kept when it still shows on a day of the window.
+
+When: `C_Calendar.OpenCalendar()` at the first `PLAYER_ENTERING_WORLD` of a session; the read at each
+`CALENDAR_UPDATE_EVENT_LIST`, at most once in 10 s (a trailing read after a burst). The month the calendar shows is
+never moved: the reads take a month offset from it. When a month's day count cannot be read, the previous block stays.
+
 ## Matty Hunter (MH) observe
 
 HelloForever **never writes** to Matty7500Hunter / MHP-Hunter-Helper.
