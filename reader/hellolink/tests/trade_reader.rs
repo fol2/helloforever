@@ -624,6 +624,13 @@ fn the_state_names_its_fields() {
     assert_eq!(j["messages"][0]["kind"], "result");
     assert_eq!(j["messages"][0]["seq"], 7);
     assert_eq!(j["messages"][0]["result"], "ok");
+    // #475: null while the area is read; a reason while it cannot be (a display stream)
+    assert_eq!(j["why"], serde_json::Value::Null);
+    assert!(s.set_why(Some("why")), "a new reason is a change");
+    assert!(!s.set_why(Some("why")), "the same reason is no change");
+    assert_eq!(s.json(5.5)["why"], "why");
+    assert!(s.set_why(None));
+    assert_eq!(s.json(5.5)["why"], serde_json::Value::Null);
 }
 
 fn keys(v: &Value) -> Vec<String> {
@@ -652,7 +659,7 @@ fn the_json_shapes_are_fixed() {
     assert_eq!(
         keys(&j),
         [
-            "age", "at", "complete", "header", "messages", "owned", "scan"
+            "age", "at", "complete", "header", "messages", "owned", "scan", "why"
         ]
     );
     assert_eq!(

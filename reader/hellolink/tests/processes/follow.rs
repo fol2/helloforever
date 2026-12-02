@@ -9,7 +9,9 @@
 use crate::common::*;
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::capture::{Colour, Found, GAME_WINDOW_INDEX, Screencapture, Unrun, look};
-use hellolink::follow::{Args, Capture, Frames, Halt, NoProcess, World, follow, parse_watch};
+use hellolink::follow::{
+    Args, Capture, Frames, Halt, NoProcess, TRADE_ON_DISPLAY, World, follow, parse_watch,
+};
 use hellolink::frames::{Order, Orders};
 use hellolink::strip1::{read_row, row_colours};
 use hellolink::watch::Watcher;
@@ -619,6 +621,8 @@ enum StreamOf {
     LongNoWindow,
     /// as Long, but the game is not running for 10 s from the look's `waiting`
     LongGameEnds,
+    /// the first five streams give 100 s of frames each; no look at the window shows the row
+    LongNoWindowAll,
 }
 
 struct Start {
@@ -685,6 +689,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
                 (StreamOf::Long | StreamOf::LongNoWindow | StreamOf::LongGameEnds, 1) => {
                     (1000, true)
                 }
+                (StreamOf::LongNoWindowAll, n) if n <= 5 => (1000, true),
                 _ => (10, true),
             };
             Some(if n < count {
@@ -817,10 +822,11 @@ fn a_display_read_while_the_window_comes_first_is_left_to_look_again() {
     // cause not known), the search took display 0, and the reader stayed there until the next restart (the owner: "i
     // need window read not screen read"). After 60 s on a display the reader looks at the game's
     // window once, says `waiting` meanwhile, and streams the window when it shows the row.
+    // #475: the first look comes 10 s after the display stream began, not 60 s
     let r = start_in(None, StreamOf::Long, &["--json"]);
     assert!(
-        r.window_looks.len() == 1 && (60.0..61.0).contains(&r.window_looks[0]),
-        "one look at the window, 60 s after the display stream began ({:?})",
+        r.window_looks.len() == 1 && (10.0..11.0).contains(&r.window_looks[0]),
+        "one look at the window, 10 s after the display stream began ({:?})",
         r.window_looks
     );
     assert!(
@@ -905,6 +911,23 @@ fn a_display_read_while_the_window_comes_first_is_left_to_look_again() {
     assert!(
         r.window_looks.is_empty(),
         "nor the window looked at ({:?})",
+        r.window_looks
+    );
+}
+
+#[test]
+fn the_looks_at_the_window_back_off_to_60_s() {
+    // #475: a look soon after a display stream begins finds a window that was not ready yet (a
+    // restart); a window that stays unreadable (#395) is looked at less often: 10, 20, 40, 60 s,
+    // and 60 s from then on, each from its display stream's start
+    let r = start_in(None, StreamOf::LongNoWindowAll, &["--json"]);
+    let gaps: Vec<f64> = r.window_looks.windows(2).map(|w| w[1] - w[0]).collect();
+    let wanted = [20.0, 40.0, 60.0, 60.0];
+    assert!(
+        r.window_looks.len() == 5
+            && (10.0..11.0).contains(&r.window_looks[0])
+            && gaps.iter().zip(wanted).all(|(g, w)| (w..w + 1.5).contains(g)),
+        "looks at 10 s, then 20, 40, 60 and 60 s apart ({:?})",
         r.window_looks
     );
 }
@@ -2141,11 +2164,34 @@ fn a_display_stream_reads_no_trade_area() {
             ..Run::default()
         },
     );
+    // #475: the trade block says why no area is read, once, with no header from the display
     assert!(
-        r.streams.len() == 1 && r.told.is_empty(),
-        "the trade strip is read from the window only ({:?}, {} told)",
+        r.streams.len() == 1
+            && r.told.len() == 1
+            && r.told[0].1["why"] == TRADE_ON_DISPLAY
+            && r.told[0].1["header"].is_null(),
+        "the trade strip is read from the window only, and the block says so ({:?}, {:?})",
         r.streams,
-        r.told.len()
+        r.told
+    );
+}
+
+#[test]
+fn a_window_stream_clears_the_display_s_reason() {
+    // #475, 2 Dec 2026: after a restart the reader read display 0 for a minute and /state kept
+    // an old trade frame with nothing to say why. A window stream's blocks give no reason.
+    let (r, _) = traded(
+        "trade-why-window",
+        Run {
+            kept: r#"{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": 18}"#,
+            streams: 1,
+            ..Run::default()
+        },
+    );
+    assert!(
+        !r.told.is_empty() && r.told.iter().all(|(_, t)| t["why"].is_null()),
+        "no reason while the window is streamed ({:?})",
+        r.told.first()
     );
 }
 
