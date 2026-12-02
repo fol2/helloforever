@@ -218,36 +218,44 @@ local scan = { id = 0, cut = 0, chunks = {}, next = 0 }   -- what the carousel s
 local build                                               -- a scan being prepared over frames
 -- The owned list (414 section 14.3) in the carousel (414-strip section 8, "The owned list"). `list` is the active
 -- snapshot, the one the header names in every frame: its list id counts from 1 within this session (a UI load); a
--- new snapshot, or a new geometry (the bits, the squares, the place), is a new list id, cut anew. `sent`: its
--- chunks sent. An `owned` command's snapshot (seq not 0) stays active until it has gone round three times; a
--- snapshot that comes meanwhile waits, and only the newest waiting one becomes active next. `slot` counts the frames
--- with a chunk, across list ids. At most 64 chunks a list: 1,000 auctions of at most 25 bytes at the smallest chunk
--- (520 bytes: 1,000 squares at 6 bits) are 49.
+-- new active snapshot, or a new geometry (the bits, the squares, the place), is a new list id, cut anew. `sent`: its
+-- chunks sent. An `owned` command's snapshot (seq not 0) stays active until it has gone round three times; a passive
+-- one until the end of a whole round. A new snapshot waits in one of two places: one for a command's snapshot (one
+-- at most: a command runs alone), one for the newest passive one (a newer passive one replaces only it). When the
+-- active one may give way, the waiting command snapshot becomes active first (a waiting passive one made before it
+-- is dropped), then the waiting passive one. The active one gives way only at the end of a whole round, and a
+-- command's not before its third. `slot` counts the frames with a chunk, across list ids. At most 64 chunks a
+-- list: 1,000 auctions of at most 25 bytes at the smallest chunk (520 bytes: 1,000 squares at 6 bits) are 49.
 local list, listN, slot = { id = 0, chunks = {}, next = 0, sent = 0 }, 0, 0
-local waiting, taken, takenCommand   -- the newest snapshot not yet active; the newest snapshots seen
+local waitCommand, waitPassive, taken, takenCommand   -- the two waiting places; the newest snapshots seen
+
+-- True while a command's snapshot waits (or is not yet taken): a new `owned` then answers busy (414 section 14.3),
+-- so at most one waits and none is lost.
+function H.commandWaits()
+    local c = H.state.ownedCommand
+    return waitCommand ~= nil or (c ~= nil and c ~= takenCommand)
+end
 
 local function listStep(size, geometry)
-    local function held() return list.snap and list.snap.seq ~= 0 and list.sent < 3 * #list.chunks end
-    local function activate(o)
-        listN = listN + 1
-        list = { id = listN, snap = o, geometry = geometry, chunks = E.ownedChunks(o, size), next = 0, sent = 0 }
-    end
-    -- the snapshots made since the last frame, oldest first: a command's one is never lost behind a newer passive one
-    local new, c, o = {}, H.state.ownedCommand, H.state.owned
-    if c and c ~= takenCommand then takenCommand, new[1] = c, c end
+    local c, o = H.state.ownedCommand, H.state.owned
+    if c and c ~= takenCommand then waitCommand, takenCommand = c, c end
     if o and o ~= taken then
         taken = o
-        if o ~= c then new[#new + 1] = o end
+        if o.seq == 0 then waitPassive = o end
     end
-    table.sort(new, function(a, b) return a.n < b.n end)
-    for _, x in ipairs(new) do
-        if held() then waiting = x else activate(x) end
+    local n, sent = #list.chunks, list.sent
+    local held = list.snap and (sent == 0 or sent % n ~= 0 or list.snap.seq ~= 0 and sent < 3 * n)
+    local snap = list.snap
+    if not held and waitCommand then
+        snap, waitCommand = waitCommand, nil
+        if waitPassive and waitPassive.n < snap.n then waitPassive = nil end   -- made before the command's: stale
+    elseif not held and waitPassive then
+        snap, waitPassive = waitPassive, nil
     end
-    if waiting and not held() then
-        activate(waiting)
-        waiting = nil
+    if snap and (snap ~= list.snap or geometry ~= list.geometry) then
+        listN = listN + 1
+        list = { id = listN, snap = snap, geometry = geometry, chunks = E.ownedChunks(snap, size), next = 0, sent = 0 }
     end
-    if list.snap and geometry ~= list.geometry then activate(list.snap) end
 end
 
 -- The frame's one chunk ("Sharing the chunk slot"). While both streams have something to send, a frame whose count

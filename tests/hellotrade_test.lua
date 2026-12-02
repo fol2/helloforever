@@ -242,6 +242,7 @@ C_AuctionHouse = api("C_AuctionHouse", {
   CancelAuction = function(id)
     rec(("unpost %.0f"):format(id))
     for _, e in ipairs(ah.during) do fire(unpack(e)) end
+    money = money - (ah.spend or 0)   -- the client takes the cancel cost after its events, still inside the call
   end,
   CanCancelAuction = function() rec("cancancel"); return ah.canCancel end,
   GetCancelCost = function() return ah.cost end,
@@ -1074,13 +1075,21 @@ do
   check("sell reaches the reagent bag (5)", calls[1] == "use 5 1" and res(s) == "ok" and msg("result", s).money == 21)
 end
 
--- 13. A response clears both channel timers; a quote past its 10 s is never confirmed.
+-- 13. A response ends the sent-without-response wait and starts a waiting queue's 20 s again (section 9, as amended
+-- in #462); a quote past its 10 s is never confirmed.
 reset()
 do
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+  advance(15)
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
-  advance(20.1)
-  check("a response ends the queue wait too", S().channel == "ok")
+  advance(19.9)
+  check("a response while a message is queued: its 20 s start again (ok 19.9 s after the response)",
+    S().channel == "ok")
+  advance(0.2)
+  check("a queued message still not sent 20 s after the response: wedged", S().channel == "wedged")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+  check("once it is sent and answered: ok", S().channel == "ok")
 end
 do
   local s = buying()
@@ -1743,11 +1752,13 @@ do
   check("AUCTION_CANCELED with its id: ok; unposted: auction id, result, cancel cost, purse fall, sends, own calls",
     res(s) == "ok" and u and u.auction == 900 and u.result == "ok" and u.cost == 40 and u.fall == 40 and u.sends == 1
     and u.own == 1)
-  ah.during = { { "AUCTION_CANCELED", 900 } }
+  ah.during, ah.spend = { { "AUCTION_CANCELED", 900 } }, 40   -- the purse falls after the event, in the call
   s = ht("unpost 900")
   check("an AUCTION_CANCELED during the call is held: ok after it", res(s) == "ok" and S().result == "ok"
     and msg("unposted", s).result == "ok")
-  ah.during = {}
+  check("the held answer is settled only when CancelAuction returns: unposted sees the fall made later in the call",
+    msg("unposted", s).fall == 40)
+  ah.during, ah.spend = {}, nil
   s = ht("unpost 900")
   fire("AUCTION_HOUSE_SHOW_ERROR", 0)
   check("AUCTION_HOUSE_SHOW_ERROR: failed; not done verb 2, why 8, error 1; unposted failed", res(s) == "failed"
@@ -1876,16 +1887,20 @@ do
   check("owned ok: its snapshot (seq) is made", res(s) == "ok" and snap().seq == s)
   local cmdSnap = snap()
   fire("OWNED_AUCTIONS_UPDATED")   -- a passive update at once: it waits while the command's goes round three times
-  local ids, rounds = {}, 0   -- rounds: the chunks seen here (one may have gone in the frame drawn before)
-  for i = 1, 30 do
+  -- The passive list active before it gives way at the end of the round it is in; then the command's list goes round
+  -- three times (6 chunks); then the waiting passive one.
+  local order, chunks, cmdId = {}, {}, nil
+  for _ = 1, 40 do
     r = frameNow()
-    ids[i] = r.listId
-    if r.stream == 1 and r.listId == ids[1] then rounds = rounds + 1 end
+    if r.listId ~= order[#order] then order[#order + 1] = r.listId end
+    if r.stream == 1 then
+      chunks[r.listId] = (chunks[r.listId] or 0) + 1
+      if r.index == 0 and r.data[1] * 256 + r.data[2] == s then cmdId = r.listId end
+    end
   end
-  local cmdId, switched = ids[1], nil
-  for i = 1, 30 do if ids[i] ~= cmdId and not switched then switched = i end end
-  check("a command's snapshot stays active three rounds (6 chunks); the waiting passive one is not announced before",
-    cmdSnap ~= snap() and rounds >= 5 and rounds <= 6 and switched and ids[switched] == cmdId + 1 and ids[switched - 1] == cmdId)
+  check("a command's snapshot stays active three rounds (6 chunks), then the waiting passive one: list ids " ..
+    table.concat(order, ","), cmdSnap ~= snap() and cmdId and chunks[cmdId] == 6 and order[#order] == cmdId + 1
+    and order[#order - 1] == cmdId)
   advance(1)
   ht("unpost 1")
   r = frameNow()
@@ -1925,6 +1940,9 @@ do
   slash("mode1")
   check("a verb ends at a space: `post2589 ...` and `buy1 ...` are bad and call nothing; so is `mode1`",
     res(a) == "bad" and res(b) == "bad" and S().seq == 0 and S().result == "bad" and #calls == 0)
+end
+posting()   -- the queue from a clean state: no command, no request in flight
+do
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
@@ -1966,6 +1984,109 @@ do
   end
   check("the strip draws the command's snapshot first (its seq in the list's head), the passive one after its three rounds",
     table.concat(seqs, ","):gsub("^" .. s .. ",", ""):gsub("^" .. s .. ",", "") == "0,0" and seqs[1] == s)
+end
+HelloLinkDB = nil
+
+-- The rules decided after review round 2 of #462 (414-strip section 8, helloforever#465): two waiting places,
+-- one for a command's snapshot and one for the newest passive one; the command's becomes active first, and a waiting
+-- passive one made before it is dropped (helloforever#465). `newer`: passive updates come after the second command.
+HelloLinkDB = { size2 = 2, y = 0 }
+local function twoCommands(newer)
+  posting()
+  slash("strip squares 1000")
+  slash("strip bits 6")   -- 520-byte chunks: a 1,000-auction list of about 25 chunks takes over 10 s for 3 rounds
+  local rows = {}
+  for i = 1, 1000 do rows[i] = row(3000000000 + i, 2589, 1000 + i, 100000 + i, 2) end
+  ah.owned = rows
+  local function ownedOk()
+    local s = ht("owned")
+    advance(9.8)
+    fire("OWNED_AUCTIONS_UPDATED")
+    advance(0.25)
+    return s, res(s)
+  end
+  local heads, ids = {}, {}
+  local function watch(frames)
+    for _ = 1, frames do
+      local r = frameNow()
+      if r.listId ~= ids[#ids] then ids[#ids + 1] = r.listId end
+      if r.stream == 1 and r.index == 0 then
+        local h = r.data[1] * 256 + r.data[2]
+        if h ~= heads[#heads] then heads[#heads + 1] = h end
+      end
+    end
+  end
+  local s1, r1 = ownedOk()
+  local before = ht("owned")   -- the list active before it is still in its round: the command's snapshot waits
+  check("owned while a command's snapshot waits (the active list is in its round): busy", res(before) == "busy")
+  local listChunks
+  for _ = 1, 60 do   -- the active list ends its round; the command's snapshot becomes active (its seq in chunk 0)
+    local r = frameNow()
+    if r.stream == 1 and r.index == 0 and r.data[1] * 256 + r.data[2] == s1 then listChunks = r.listChunks; break end
+  end
+  local s2, r2 = ownedOk()   -- the first command's snapshot still goes round (held); the second one's waits
+  frameNow()
+  local third = ht("owned")
+  check("owned while the second command's snapshot waits behind the first: busy (one waits at most, none lost)",
+    res(third) == "busy")
+  if newer then
+    fire("OWNED_AUCTIONS_UPDATED")   -- a passive update: it waits in its own place
+    ah.owned = { row(1, 2589, 1, 100, 2), row(2, 2589, 1, 100, 2) }
+    fire("OWNED_AUCTIONS_UPDATED")   -- a newer passive one: it replaces the older in that place
+  end
+  watch(400)
+  if not newer then   -- the passive snapshot made during the second command (before its own) is dropped
+    check("a passive snapshot made before the waiting command's is dropped when that one becomes active: heads " ..
+      table.concat(heads, ","), table.concat(heads, ",") == s1 .. "," .. s2 and r2 == "ok"
+      and readArea().listId == ids[#ids])
+    advance(10.1)
+    return
+  end
+  check("a long list (over 20 chunks) and two commands in a row: both ok", r1 == "ok" and r2 == "ok" and listChunks > 20)
+  check("the second command's snapshot waits behind the first and is not erased by passive updates: heads " ..
+    table.concat(heads, ","), table.concat(heads, ",") == s1 .. "," .. s2 .. ",0")
+  check("then the newest passive snapshot, never the older waiting one: three list ids in turn",
+    snap().count == 2 and readArea().listChunks == 1 and #ids >= 3 and ids[#ids] == ids[#ids - 1] + 1)
+  local after = ht("owned")
+  check("once no command's snapshot waits: owned runs", res(after) == "pending")
+  advance(10.1)
+end
+twoCommands(true)
+twoCommands(false)
+HelloLinkDB = nil
+
+-- A command's snapshot past its three rounds gives way at the end of the round it is in (helloforever#465).
+HelloLinkDB = { size2 = 2, y = 0 }
+do
+  posting()
+  local rows = {}
+  for i = 1, 1000 do rows[i] = row(3000000000 + i, 2589, 1000 + i, 100000 + i, 2) end
+  ah.owned = rows
+  local s = ht("owned")
+  advance(9.8)
+  fire("OWNED_AUCTIONS_UPDATED")
+  advance(0.25)
+  local cmdId, n, sent, r
+  for _ = 1, 400 do   -- the command's list: wait until it has sent three rounds and one chunk more
+    r = frameNow()
+    if r.stream == 1 and r.index == 0 and r.data[1] * 256 + r.data[2] == s then cmdId, n = r.listId, r.listChunks end
+    if cmdId and r.stream == 1 and r.listId == cmdId then sent = (sent or 0) + 1 end
+    if sent and sent == 3 * n + 1 then break end
+  end
+  ah.owned = { row(1, 2589, 1, 100, 2) }
+  fire("OWNED_AUCTIONS_UPDATED")   -- a passive snapshot now waits
+  local after = {}
+  for _ = 1, 400 do
+    r = frameNow()
+    if r.stream == 1 then after[#after + 1] = r.listId == cmdId and r.index or -1 end
+    if after[#after] == -1 then break end
+  end
+  local want = {}
+  for i = 1, n - 1 do want[i] = i end
+  want[n] = -1
+  check("past its three rounds, a command's list ends the round it is in, then the waiting one (" .. n ..
+    " chunks): " .. table.concat(after, ","), res(s) == "ok" and n > 1 and table.concat(after, ",") == table.concat(want, ","))
+  advance(1)
 end
 HelloLinkDB = nil
 

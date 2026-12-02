@@ -324,9 +324,9 @@ end
 -- 14.3: no throttled message of anyone's waiting for its response (section 9's monitor: sent and not answered, or
 -- queued); for a post also the client's own ready flag (U4).
 -- chan.waiting counts the messages queued and not yet sent or dropped: a response to an earlier message does not
--- send them (the wedge timers of section 9 are cleared by it all the same).
+-- send them (section 9).
 local function quiet(posting)
-    if chan.wait or chan.queued or (chan.waiting or 0) > 0 then return "busy" end
+    if chan.wait or (chan.waiting or 0) > 0 then return "busy" end
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
@@ -566,7 +566,7 @@ local VERBS = {
             item = nums(a, 1, 15)
             if not item or item < 1 or item > U32 then return "bad" end
         end
-        local why = needAuction() or quiet()
+        local why = needAuction() or quiet() or (H.commandWaits() and "busy")
         if why then return why end
         cmd = { seq = seq, verb = "owned", phase = "owned", item = item }
         cmd.req = send("owned")
@@ -751,13 +751,17 @@ ON = {
     -- The auction channel (section 9), whoever sent the request.
     AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
-        chan.queued, chan.wait = nil, chan.wait or GetTime()
+        chan.wait = chan.wait or GetTime()
         chan.waiting = math.max(0, (chan.waiting or 0) - 1)   -- a queued message goes out first (the queue's order)
+        chan.queued = chan.waiting > 0 and GetTime() or nil   -- the queue moved: its 20 s start again while one waits
         if window then window.sends = window.sends + 1 end   -- 14.6: every send, from any source
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
-        chan.wait, chan.queued = nil, nil
+        -- section 9: a response ends the sent-without-response wait. While queued messages still wait, it starts their
+        -- 20 s again and does not end the wait: those messages are not sent by it (P7).
+        chan.wait = nil
+        chan.queued = (chan.waiting or 0) > 0 and GetTime() or nil
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
