@@ -20,7 +20,7 @@ Entry format (newest first):
 
 ### Order the times before naming a cause; a capture reminder from macOS is information
 - Cause: on 1 Dec 2026 this lane named the macOS prompt "... is requesting to bypass the system private window picker ..." (21:49:32) as what stopped the MacBook Pro's reader and missed its 21:48 slot, and asked the owner to click Allow. The slot had failed at 21:48:10 on a game disconnect, before the prompt, and the prompt is a reminder only: capture stays granted (the owner, 2 Dec).
-- Fix: the handoff and #424 corrected (this PR)
+- Fix: #443 (the handoff; #424's comment edited the same way)
 - Done right: before naming a cause, put the times in order (the failure, the event offered as its cause) and read what the game and the reader say at the failure's time. Treat that macOS reminder as information, never as a blocker.
 - Seen: 1× (2026-12-02)
 
