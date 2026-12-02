@@ -30,6 +30,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - HelloTrade 0.2.1 and 0.2.2 (#447, #451: the frame rate logged while mode is on, for section 9 of
+    `docs/specs/414-strip.md`) on the MacBook Pro on 2 Dec 2026, by the trading session, with the game running at the
+    glue screen (the realm down since 01:59). `HelloTrade.lua` of 0.2.1 at 02:10:47, then of 0.2.2 (main ecf100c) at
+    02:23:40; `HelloTrade.toc` of 0.2.1 at 02:10:47, its version line the only change. Checked by this lane, by
+    SHA-256 against main: at 02:13, `HelloTrade.lua` d6d3a69385f65d59... and `HelloTrade.toc` ee38c577dccb7cb4... (both
+    0.2.1, 144f1cd); after 02:23:40, `HelloTrade.lua` 254ee148c543c2e6... (0.2.2, ecf100c) with the .toc still 0.2.1's;
+    `Strip.lua` b3fa36d0... and `Bindings.xml` e21570cf..., unchanged. The .toc of 0.2.2 (5019e8fac886fd38...) goes in at
+    the next close of the game, as Deploy's version-line rule says. A departure from that rule: the 0.2.1 .toc was copied
+    while the game ran; its effect is not checked. Whether the client loaded 0.2.2's .lua is not checked yet (the game
+    is at its glue screen; it loads at the next login or reload).
   - Task 2 of #414 (the trade strip, both sides) on 1 Dec 2026, by the handshake with the companion's app session: the
     mini at once (its game closed), the MacBook Pro in the trading session's game-closed window (21:22 to 21:44, after
     its 21:18 slot's proof). No one else played.
