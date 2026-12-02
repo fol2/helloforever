@@ -36,7 +36,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     02:23:40; `HelloTrade.toc` of 0.2.1 at 02:10:47, its version line the only change. Checked by this lane, by
     SHA-256 against main: at 02:13, `HelloTrade.lua` d6d3a69385f65d59... and `HelloTrade.toc` ee38c577dccb7cb4... (both
     0.2.1, 144f1cd); after 02:23:40, `HelloTrade.lua` 254ee148c543c2e6... (0.2.2, ecf100c) with the .toc still 0.2.1's;
-    `Strip.lua` and `Bindings.xml` unchanged (e21570cf..., b3fa36d0...). The .toc of 0.2.2 (5019e8fac886fd38...) goes in at
+    `Strip.lua` b3fa36d0... and `Bindings.xml` e21570cf..., unchanged. The .toc of 0.2.2 (5019e8fac886fd38...) goes in at
     the next close of the game, as Deploy's version-line rule says. A departure from that rule: the 0.2.1 .toc was copied
     while the game ran; its effect is not checked. Whether the client loaded 0.2.2's .lua is not checked yet (the game
     is at its glue screen; it loads at the next login or reload).
