@@ -199,8 +199,8 @@ every byte but the last.
 | 6 | money | Copper. |
 | 1 | bag slots | Free bag slots, at most 255. |
 | 2 | last seq | The last command's `seq` (0: none yet). |
-| 1 | last result | 414 section 7 in its order: 1 `ok`, 2 `over`, 3 `money`, 4 `busy`, 5 `closed`, 6 `unsupported`, 7 `noanswer`, 8 `failed`, 9 `wedged`, 10 `bad`, 11 `off`, 12 `cancelled`, 13 `late`, 14 `none`; and 15 `pending` (the answer to a repeated `seq` whose command still runs); 0 none yet. |
-| 1 | request | HelloTrade's own auction request in flight: 0 none, 1 search (`SendSearchQuery`), 2 buy start (`StartCommoditiesPurchase`), 3 buy confirm (`ConfirmCommoditiesPurchase`), 4 bid (`PlaceBid`). Flag 64 is set exactly when this is not 0. |
+| 1 | last result | 414 section 7 in its order: 1 `ok`, 2 `over`, 3 `money`, 4 `busy`, 5 `closed`, 6 `unsupported`, 7 `noanswer`, 8 `failed`, 9 `wedged`, 10 `bad`, 11 `off`, 12 `cancelled`, 13 `late`, 14 `none`; and 15 `pending` (the answer to a repeated `seq` whose command still runs); 16 `refused` (414 section 14.4); 0 none yet. |
+| 1 | request | HelloTrade's own auction request in flight: 0 none, 1 search (`SendSearchQuery`), 2 buy start (`StartCommoditiesPurchase`), 3 buy confirm (`ConfirmCommoditiesPurchase`), 4 bid (`PlaceBid`), 5 post (`PostCommodity`), 6 owned (`QueryOwnedAuctions`), 7 unpost (`CancelAuction`) (5 to 7: 414 section 14). Flag 64 is set exactly when this is not 0. |
 | 1 | request age | Tenths of a second since that request, at most 255; 0 when none. |
 | 2 | mail seq | The `seq` of the `mail` command that was running when the secure mail-money dialog showed (414 section 5.2); 0 when none was, and 0 again once that command ends. |
 | 4 | scan id | The scan in the carousel: `HelloForeverDB.auction.at`; 0: no scan. |
@@ -225,6 +225,10 @@ varints, in this order:
 | 5 | mail taken | seq, sender kind, item id (0: the mail's money), count, money |
 | 6 | sold | seq, item id, count, money |
 | 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale) |
+| 8 | deposit | seq, item id, quantity, unit price, duration, deposit (414 section 14.4) |
+| 9 | posted | seq, item id, quantity, unit price, duration, auction id, deposit paid (414 section 14.4) |
+| 10 | unposted | seq, auction id, cancel cost, paid (414 section 14.4) |
+| 11 | not done | seq, verb, id, why, error (414 section 14.4) |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
@@ -262,6 +266,13 @@ not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id a
   0. Only index 65535 means "no chunk in this frame".
 - The measured scan (114,975 bytes) needs at least 27 chunks of 4,297 bytes; cutting at whole items adds at most one
   item's bytes a chunk. At 10 frames a second a round takes about 2.7 to 3 s; a lost chunk comes round again.
+
+**The owned list** (414 section 14.3; a requirement, its encoding to come). HelloTrade's list of the character's own
+auctions is a snapshot like the scan, not messages: it has one identity (its list id, 4 bytes) and is sent again and
+again as chunks until a newer list replaces it. 414 section 14.3 names its fields and sizes, and its size (a few
+hundred auctions at most, about 20 bytes each). How the frame carries it beside the scan (a second chunk stream: a
+stream byte, or a format-2 header) is HelloForever's to design here, with the shared vectors, before `owned` reaches the
+strip (`plan/06-hellotrade.md`, task 8).
 
 **The shared vectors.** Task 2 creates `tests/vectors/trade/` (the encoder's PR, #431): frames of this section, field
 by field, with what a reader must do with each (accept, drop the chunk, refuse the frame). The encoder's tests and the
