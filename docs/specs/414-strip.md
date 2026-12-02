@@ -226,9 +226,10 @@ varints, in this order:
 | 6 | sold | seq, item id, count, money |
 | 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale) |
 | 8 | deposit | seq, item id, quantity, unit price, duration, deposit, bag count (414 section 14.4) |
-| 9 | posted | seq, item id, quantity, unit price, duration, result, auction id, bag count at the call, bag count at the end, purse fall, other sends (414 section 14.4) |
-| 10 | unposted | seq, auction id, result, cancel cost, purse fall, other sends (414 section 14.4) |
+| 9 | posted | seq, item id, quantity, unit price, duration, result, auction id, bag count at the call, bag count at the end, purse fall, sends, own calls (414 section 14.4) |
+| 10 | unposted | seq, auction id, result, cancel cost, purse fall, sends, own calls (414 section 14.4) |
 | 11 | not done | seq, verb, id, why, error (414 section 14.4) |
+| 12 | expired | seq (always 0), auction id (414 section 14.4) |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
