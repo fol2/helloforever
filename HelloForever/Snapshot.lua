@@ -2281,7 +2281,7 @@ end)
 -- only the shown page), for the trading app's vendor prices. Read only: nothing is bought, and the
 -- player's merchant filter is never changed (`filter` and `class` say what it hides).
 ----------------------------------------------------------------------
-local merchantOpen = false
+local merchantOpen, merchantVisit = false, 0  -- the window, and its visit (a count)
 
 -- The block of the open merchant, or nil when any row, link or cost cannot be read (missing, an
 -- error, or a secret value): a part read is never saved.
@@ -2309,7 +2309,7 @@ local function readMerchant()
             for j = 1, math.max(n, tonumber(_G.MAX_ITEM_COST) or 3) do
                 local ok, tex, value, clink, name = pcall(_G.GetMerchantItemCostItem, i, j)
                 if not ok or isSecret(tex) or isSecret(value) or isSecret(clink) or isSecret(name) then return nil end
-                if tex ~= nil or value ~= nil or clink ~= nil then
+                if tex ~= nil then  -- occupied: the merchant frame shows a slot by its texture
                     if type(value) ~= "number" then return nil end
                     local cost = { count = value }
                     local itemId = type(clink) == "string" and tonumber(clink:match("|Hitem:(%d+)"))
@@ -2339,8 +2339,8 @@ local function readMerchant()
     }
 end
 
-function ns.ReadMerchant()
-    if not merchantOpen then return end
+function ns.ReadMerchant(visit)
+    if not merchantOpen or (visit and visit ~= merchantVisit) then return end  -- a wait from an earlier visit
     local id = npcId()
     if not id then return end  -- not a creature (a player's or an object's window): not kept
     local ok, block = pcall(readMerchant)
@@ -2353,9 +2353,9 @@ end
 -- At the open, then again as the client fills in rows and links: at most one read a second, by
 -- visit, so a wait left by the last vendor's updates never holds this one (review of #479).
 -- ponytail: one small debounce entry per visit for the session; a shared key with a reset if it matters.
-local merchantVisit = 0
 local function merchantChanged()
-    if merchantOpen then ns.Debounce("merchant" .. merchantVisit, 1, ns.ReadMerchant) end
+    local v = merchantVisit
+    if merchantOpen then ns.Debounce("merchant" .. v, 1, function() ns.ReadMerchant(v) end) end
 end
 ns.On("MERCHANT_SHOW", function()
     merchantOpen, merchantVisit = true, merchantVisit + 1

@@ -653,7 +653,8 @@ gives no link).
 knows its own realm.
 
 A row with an extended cost (`hasExtendedCost`) is whole only with every cost: the client's cost count, and that many
-occupied cost slots (up to `MAX_ITEM_COST`, 3; an empty slot is skipped, as the merchant frame does). A cost whose
+occupied cost slots (up to `MAX_ITEM_COST`, 3; a slot is occupied when it has a texture, as the merchant frame
+shows it: an empty slot, which the client may give a quantity of 0, is skipped). A cost whose
 value, link or name is secret makes the read a part read: a secret link never falls back to `name`.
 
 `filter` is the player's merchant filter, the client's `LE_LOOT_FILTER_*` value: 1 all (`LE_LOOT_FILTER_ALL`), 2 the

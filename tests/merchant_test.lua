@@ -51,9 +51,9 @@ local function itemLink(id) return ("|cff1eff00|Hitem:%d::::::::60:::::|h[Item %
 local rows = {
   { id = 2901, price = 81, stack = 1, avail = -1 },
   { id = 220822, price = 0, stack = 1, avail = -1, costs = {
-    { nil, 2000, "|cffffffff|Hcurrency:1901:0|h[Honor]|h|r", "Honor" },
-    { nil, 30, itemLink(20558), nil } } },
-  { id = 220900, price = 0, stack = 1, avail = -1, costs = { { nil, 5, nil, "Old Coin" } } },
+    { 136000, 2000, "|cffffffff|Hcurrency:1901:0|h[Honor]|h|r", "Honor" },
+    { 136001, 30, itemLink(20558), nil } } },
+  { id = 220900, price = 0, stack = 1, avail = -1, costs = { { 136002, 5, nil, "Old Coin" } } },
   { id = 4470, price = 38, stack = 5, avail = 3 },
 }
 local npcGuid, filter, setFilter, reads = "Creature-0-1-0-1-12777-0000ABCDEF", 2, 0, 0
@@ -84,7 +84,8 @@ GetMerchantItemCostInfo = function(i)
 end
 GetMerchantItemCostItem = function(i, j)
   local c = rows[i].costs and rows[i].costs[j]   -- slot j; nil or `empty`: an empty slot
-  if i == brokenCost or not c or c.empty then return nil, nil, nil, nil end
+  if i == brokenCost then return nil, nil, nil, nil end
+  if not c or c.empty then return nil, 0, nil, nil end   -- an empty slot: no texture, a quantity of 0
   return c[1], c[2], c[3], c[4]
 end
 GetMerchantFilter = function() return filter end
@@ -210,6 +211,20 @@ npcGuid = "Creature-0-1-0-1-9999-0000000002"
 fire("MERCHANT_SHOW")
 fire("MERCHANT_CLOSED")
 check("a vendor opened within the last one's wait is read at once", HelloForeverDB.merchants.npcs[9999] ~= nil)
+
+-- 9. Review of #479, round 2: the last visit's wait, ending while the next vendor is open, reads nothing.
+advance(2)
+npcGuid = "Creature-0-1-0-1-12777-0000ABCDEF"
+fire("MERCHANT_SHOW")
+fire("MERCHANT_UPDATE")          -- this visit waits a second
+advance(0.2)
+fire("MERCHANT_CLOSED")
+npcGuid = "Creature-0-1-0-1-9999-0000000002"
+reads = 0
+fire("MERCHANT_SHOW")            -- read at once
+advance(1)                       -- the last visit's wait ends here
+check("an earlier visit's wait does not read the next vendor", reads == 1)
+fire("MERCHANT_CLOSED")
 
 print(("%d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
