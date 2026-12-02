@@ -893,8 +893,8 @@ fn a_full_list_is_published_with_its_head_and_auctions() {
             "list id",
             "missing",
             "own calls",
-            "seq",
             "sends",
+            "seq",
             "session"
         ]
     );
