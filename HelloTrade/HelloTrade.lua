@@ -226,7 +226,8 @@ end
 -- The client's own mail calls, seen by post-hooks (hooksecurefunc changes nothing for the client), set at a `mail`:
 -- `foreign` counts the mail calls this addon did not make (a person's take, delete or send-back); the mail-money
 -- dialog's Accept is its button's C_SecureTransfer.TakeMailMoney call. Each hook is set once; one the client refuses is
--- tried again at the next `mail`, which runs only once all are set.
+-- tried again at the next `mail`, which runs only once the five plain mail calls' hooks are set (0.4.5: the Accept's may be
+-- refused; hookMail).
 local hooks = { set = {}, ours = false, foreign = 0, dialog = false }   -- dialog: the shown one is HelloTrade's take's
 local function onAccept()
     S.mailMoney, S.mailSeq = false, 0
@@ -637,6 +638,10 @@ local function mailTick()
         local ok, err = pcall(AutoLootMailItem, c.i)
         hooks.ours = false
         if not ok then error(err, 0) end
+        if c.ownDialog then   -- 0.4.5: a dialog whose end cannot be seen: no next take while it may be open
+            log("mail %d: its own take opened an Accept dialog that cannot be followed: it stops", c.seq)
+            return finish("failed")
+        end
         -- a mail command still pending as the call returns: MAIL_SETTLE counts from the first tick that sees it end
         if c.took and C_Mail.IsCommandPending() then c.took.busy = true end
         c.taken = c.taken + 1
@@ -1175,6 +1180,10 @@ ON = {
         local err = hookMail()   -- its Accept is seen only by the post-hook: set before the dialog is followed
         if err then return log("mail: an Accept dialog not followed (the client's mail calls cannot be followed: %s)", err) end
         if not hooks.set.TakeMailMoney then   -- 0.4.5: its end cannot be seen, so no flag (a person's dialog: mail opens none)
+            if hooks.ours and cmd and cmd.verb == "mail" then   -- its own take opened one anyway: it ends after the call
+                cmd.ownDialog = true
+                if cmd.took then cmd.took.dialog = true end   -- no money message: its Accept cannot be seen
+            end
             return log("mail: an Accept dialog not followed (its Accept cannot be followed: %s)", tostring(hooks.acceptErr))
         end
         -- the client fires it inside the call that opens it (SynchronousEvent): inside HelloTrade's own take it is that
