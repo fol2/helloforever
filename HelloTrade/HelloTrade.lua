@@ -138,6 +138,13 @@ local function bagCounts()
 end
 local function bagCount(id) return bagCounts()[id] or 0 end
 
+-- An owned row's band (D5: 0 Short, 1 Medium, 2 Long, 3 Very Long) from its seconds, by the bands' own bounds:
+-- under 30 min, to 2 h, to 12 h, over 12 h. This client gives the seconds and no band (L10, #485); 255 for neither.
+local function band(secs)
+    if not secs then return 255 end
+    return secs < 1800 and 0 or secs < 7200 and 1 or secs <= 43200 and 2 or 3
+end
+
 -- The owned list (14.3): a new snapshot from the client's own list. `seq` 0 and no item for a passive one.
 -- `check of`, `sends` and `own calls` are the open window's (14.6) at this snapshot.
 local function snapshot(seq, item)
@@ -150,7 +157,7 @@ local function snapshot(seq, item)
         local price = a and a.buyoutAmount or 0
         if a and a.auctionID <= U32 and a.itemKey.itemID <= U32 and a.quantity <= U32 and price <= U48 then
             rows[#rows + 1] = { auction = a.auctionID, item = a.itemKey.itemID, qty = a.quantity, price = price,
-                left = a.timeLeft or 255, status = a.status }
+                left = a.timeLeft or band(a.timeLeftSeconds), status = a.status }
             first = first or a
         else
             missing = missing + 1

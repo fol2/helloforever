@@ -298,7 +298,8 @@ the release that sends the owned list on.
     `list chunks` − 1 is held.
 - **The owned list's bytes.** Chunk 0 begins with the list's head: seq (2 bytes), flags (1 byte: 1 `full`), count (2),
   missing (2), check of (2), sends (1), own calls (1), then item and bag count (varints). Then the auctions, each: auction
-  id, item id, quantity, price, time left (255 when nil), status: all varints, in the client's order. 414 section
+  id, item id, quantity, price, time left (the band, from the seconds when the client gives none; 255 when neither;
+  414 section 14.3), status: all varints, in the client's order. 414 section
   14.3's sizes are bounds on the values (a row outside them is left out and counted in `missing`); on the wire each is
   a varint (up to 5 bytes for a 32-bit value, 7 for a 48-bit price, 2 for 255). A chunk holds whole auctions only, so
   each chunk's auctions can be read alone; only chunk 0 has the head. An empty list is chunk 0 with the head and no
