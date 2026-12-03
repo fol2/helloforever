@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.1 — 2026-12-03 (`mail` reports each mail's money by the mail's header)
+
+**Fixed: `mail` missed the money of an auction-house sale** (414 section 6, `mail`; 414-strip section 8). Live on 3
+Dec 2026 a `mail` took its mails, and the purse rose by 13,114 copper, but no `mail taken` with money came. The
+purse rise came outside the command's looks at `GetMoney()`, so the purse-based report missed it. A mail's money is now reported by the mail's own
+header, not by the purse. After a mail with money, the ticker takes the next mail only once that mail is gone from
+the inbox or shows no money. Then a `mail taken` (item 0) gives the header's money with that mail's sender kind. A mail
+that still shows its money 5 s after the take kept it: no money message. A closed mailbox shows no inbox, so a mail
+taken just before the close has no money message. The result's `money` stays the purse's change. `hover` (15.3) moves
+to 0.4.2. Only `HelloTrade.lua` and the `.toc`'s version line change. Replaces #499 and #500 (each redesigned after two
+review rounds: a rise of one purse cannot say which mail paid).
+
 ## HelloLink 0.23.1.1 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
 
 **Added to `/hlink probe api`** (#489, `docs/STRIP.md` section 11): a `sheet` line (the player's and the pet's

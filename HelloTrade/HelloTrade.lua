@@ -20,7 +20,7 @@
 -- HelloTradeDB, so a running command ends with no result.
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
-local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
+local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE = 0.4, 10, 60, 5 -- s
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
@@ -185,21 +185,40 @@ local function snapshot(seq, item)
     if H.wake then H.wake() end
 end
 
--- Mail: what the client has handed over since the last look, as `mail taken` messages (414-strip
--- section 8): each item by the bag change, the money by the rise in GetMoney(); the sender kind of
--- the mail taken last (1 the auction house, 2 a player, 3 another). A player's gold comes after its
--- dialog, while the ticker waits on it, so it is still the mail taken last.
+-- Mail: what the client has handed over since the last look, as `mail taken` messages (414-strip section 8), with
+-- the sender kind of the mail taken last (1 the auction house, 2 a player, 3 another): each item by the bag change;
+-- the money by the mail's own header (c.took): its header money once the mail is gone or holds no money. The purse is
+-- not used: a sale's money can reach GetMoney() after the client's mail command has ended (live, 3 Dec 2026), and a
+-- rise names no mail.
 local function mailTaken(c)
     local now = bagCounts()
     for id, n in pairs(now) do
         local more = n - (c.bags[id] or 0)
         if more > 0 then post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = id, count = more, money = 0 }) end
     end
-    local purse = GetMoney()
-    if purse > c.purse then
-        post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = 0, count = 0, money = purse - c.purse })
+    c.bags = now
+end
+-- The money of the mail taken last: true once it is settled (posted, or the mail kept it: a cancelled Accept dialog,
+-- or a take the client did not do by MAIL_SETTLE s, or `final` at the command's end).
+local function mailMoney(c, now, final)
+    local t = c.took
+    if not t then return true end
+    if not S.mailbox then   -- a closed mailbox shows no inbox: whether it took the money is not known
+        log("mail %d: the mailbox closed before mail %d's money was seen taken", c.seq, t.i)
+        c.took = nil
+        return true
     end
-    c.bags, c.purse = now, purse
+    local n = GetInboxNumItems()
+    local left = n >= t.n and select(5, GetInboxHeaderInfo(t.i)) or 0   -- fewer mails: it is gone
+    if left == 0 then
+        post({ kind = "mail taken", seq = c.seq, sender = t.sender, item = 0, count = 0, money = t.money })
+    elseif not final and now - t.at < MAIL_SETTLE then
+        return false
+    else
+        log("mail %d: mail %d kept its money", c.seq, t.i)
+    end
+    c.took = nil
+    return true
 end
 
 -- Sell: the last sale is `sold` only once the merchant took it (the slot changed and the money rose);
@@ -226,7 +245,10 @@ local function finish(result, m)
     local c = cmd
     cmd = nil
     m = m or {}
-    if c.verb == "mail" then mailTaken(c) end
+    if c.verb == "mail" then
+        mailTaken(c)
+        mailMoney(c, GetTime(), true)
+    end
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
@@ -429,12 +451,14 @@ local function mailTick()
     end
     c.pending = nil
     mailTaken(c)
+    if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
     c.i = math.min(c.i, (GetInboxNumItems()))
     if c.i < 1 then return finish("ok") end
     local _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 or (items or 0) > 0 then
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
+        if money > 0 then c.took = { i = c.i, n = (GetInboxNumItems()), money = money, sender = c.sender, at = now } end
         AutoLootMailItem(c.i)
         c.taken = c.taken + 1
     end
