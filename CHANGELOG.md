@@ -44,7 +44,7 @@ the sequence again. After a game restart on 2 Dec 2026 the trade strip waited th
 client know the item, as the browse a person does before a buy, so a `buy` of it no longer meets why 9. When the
 client already has the item's key info, it ends at once and sends nothing; else it sends `SendSearchQuery` of the bare
 item key, sorted by price, in the command's own hardware event, and looks at `GetItemKeyInfo` every 0.2 s. It ends by
-that state, never by an event: `ok` a commodity; `refused` with `not done` (verb 5, why 3) not one; `noanswer` after
+that state, never by an event (its 10 s deadline first): `ok` a commodity; `refused` with `not done` (verb 5, why 3) not one; `noanswer` after
 10 s with nothing. Search results and the auction channel's events name an item, never a request, so nothing is
 credited to the command (the review of #498); it sends no price of its own (the buy's quote is the live price). The
 three-number gear form stays behind `gear on`. The trading session asked for it on 3 Dec 2026 (live check L13).
@@ -53,10 +53,10 @@ three-number gear form stays behind `gear on`. The trading session asked for it 
 slot, as the client's own bag slot button does it (`C_Container.PickupContainerItem`, then `PutItemInBag`); the house
 need not be open. A `bagged` message (kind 13: item id, inventory id, bag slots before and after), then `ok` when the
 slot holds it (at the first `BAG_UPDATE_DELAYED` that shows it, else at 1 s), else `failed`. The cursor item is
-proved by its place (`C_Cursor.GetCursorItem()`: the bag and slot it was picked up from), never by its id: only its
+proved by its place and id (`C_Cursor.GetCursorItem()`: the bag and slot it was picked up from, and `C_Item.GetItemID`): only its
 own bag is put back, never what the player holds. Before any equip: `refused` with `not done` verb 4, why 1 not in the
 bags, 10 no empty bag slot, 11 in combat, 12 not a bag, 13 the cursor already holds an item, 14 the pickup did not
-give the cursor the bag.
+give the cursor the bag (the cursor then left as it is).
 
 The trade strip's header and the reader do not change: a reader keeps a message kind it does not know with its raw
 values. Section 15.3 (`hover`, kind 14, for the app's mouse) comes in 0.4.1. Only `HelloTrade.lua`, `Strip.lua` and

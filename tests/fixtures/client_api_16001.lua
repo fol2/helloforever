@@ -143,6 +143,11 @@ functions = {
     returns = { { "item", "ItemLocation", false } },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
+  ["C_Item.GetItemID"] = {
+    args = { { "itemLocation", "ItemLocation", false } },
+    returns = { { "itemID", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
 },
 events = {
   ADDON_LOADED = { { "addOnName", "cstring", false }, { "containsBindings", "bool", false } },

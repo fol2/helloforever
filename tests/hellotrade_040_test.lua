@@ -30,16 +30,20 @@ addTo("C_Container", C_Container, "ContainerIDToInventoryID", function(b) return
 addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
   inSlash("PickupContainerItem")
   rec("pickup " .. b .. " " .. s)
-  if picks then cursor = { bags[b][s].itemID, b, s } end
+  if picks == "other" then cursor = { 2589, 0, 2 }   -- the client gives the cursor another item
+  elseif picks then cursor = { bags[b][s].itemID, b, s } end
 end)
 addTo("C_Item", C_Item, "GetItemInfoInstant", function(id)
   return id, "Container", "Bag", (id >= 4500 and id < 4600) and "INVTYPE_BAG" or "", 1, 1, 0
 end)
-local function place(b, s)   -- Blizzard_ObjectAPI's ItemLocation for a bag slot (its two calls HelloTrade uses)
-  return { bagID = b, slotIndex = s, IsBagAndSlot = function() return true end,
+addTo("C_Item", C_Item, "GetItemID", function(loc) return loc.id end)
+local function place(id, b, s)   -- Blizzard_ObjectAPI's ItemLocation for a bag slot (its two calls HelloTrade uses)
+  return { id = id, bagID = b, slotIndex = s, IsBagAndSlot = function() return true end,
     GetBagAndSlot = function(l) return l.bagID, l.slotIndex end }
 end
-C_Cursor = api("C_Cursor", { GetCursorItem = function() if cursor then return place(cursor[2], cursor[3]) end end })
+C_Cursor = api("C_Cursor", { GetCursorItem = function()
+  if cursor then return place(cursor[1], cursor[2], cursor[3]) end
+end })
 InCombatLockdown = checked("InCombatLockdown", function() return combat end)
 CursorHasItem = checked("CursorHasItem", function() return cursor ~= nil end)
 ClearCursor = checked("ClearCursor", function() rec("clear"); cursor = nil end)
@@ -111,9 +115,9 @@ unknown[7003] = true
 s = ht("search 7003")
 advance(9.8)
 check("search ITEM: still running at 9.8 s", res(s) == "pending")
+unknown[7003] = nil   -- the info comes just at the deadline: the deadline wins
 advance(0.2)
 check("search ITEM: no info in 10 s: noanswer", res(s) == "noanswer")
-unknown[7003] = nil
 advance(1)
 check("search ITEM: no second result after it ended", seqMsgs(s) == "result")
 
@@ -128,6 +132,39 @@ for _, how in ipairs({ "cancel", "mode off" }) do
   check("search ITEM, " .. how .. " while it runs: cancelled, and no second result", res(s) == "cancelled"
     and seqMsgs(s) == "result")
 end
+
+-- A cancelled one-number search may still answer with the same key: a gear search of that item is busy for its 10 s.
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[9] = true
+s = ht("search 9")
+ht("cancel")
+check("gear search of an item a one-number search sent 0 s ago: busy", res(ht("search 9 0 0")) == "busy")
+advance(9.9)
+check("... still busy at 9.9 s", res(ht("search 9 0 0")) == "busy")
+advance(0.1)
+check("... free at 10 s (the one-number search's own 10 s)", res(ht("search 9 0 0")) == "pending")
+
+-- 14.6: a one-number search that sends counts as an own call in the open window, at its call.
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+bags[0] = { [2] = item(2589, 20) }
+ah.during = { { "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" } }
+local p = ht("post 2589 2 1500 3")
+ah.during = {}
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+fire("AUCTION_HOUSE_AUCTION_CREATED", 950)
+check("the post's window: own calls 1", res(p) == "ok" and msg("posted", p).own == 1)
+unknown[7010] = true
+ht("search 7010")
+fire("OWNED_AUCTIONS_UPDATED")
+check("a one-number search that sends: own calls 2 in the window", HelloTrade.state.owned.own == 2)
+ht("cancel")
+advance(10)
+ht("search 2589")   -- known: ends at once, sends nothing
+fire("OWNED_AUCTIONS_UPDATED")
+check("a one-number search that sends nothing: still 2", HelloTrade.state.owned.own == 2)
 
 -- A gear search (`gear on`) still matches its own key only.
 fresh()
@@ -197,6 +234,20 @@ check("bag: a second copy of the same bag on the cursor at the 1 s end stays the
 check("bag: ... and at a cancel", secondCopy("cancel"))
 check("bag: ... and at mode off", secondCopy("mode off"))
 
+-- The bag's slot reused: the player puts another item there and picks it up; it is never cleared.
+local function reused(how)
+  fresh()
+  bags[0] = { [1] = item(4501) }
+  equips = false
+  s = ht("bag 4501")
+  cursor = { 2589, 0, 1 }   -- cloth from the same slot
+  if how then ht(how) else advance(1) end
+  return res(s) ~= "pending" and count("^clear") == 0 and cursor ~= nil and cursor[1] == 2589
+end
+check("bag: another item from the same slot on the cursor at the 1 s end stays there", reused())
+check("bag: ... and at a cancel", reused("cancel"))
+check("bag: ... and at mode off", reused("mode off"))
+
 -- Cancel and mode off while it runs: bagged, then cancelled; an equip that already happened stays.
 for _, how in ipairs({ "cancel", "mode off" }) do
   fresh()
@@ -238,6 +289,12 @@ calls = {}
 s = ht("bag 4501")
 check("bag: the pickup does not give the cursor the bag: refused, why 14, no equip",
   res(s) == "refused" and nd(s) == "4 4501 14 0" and calls[1] == "pickup 0 1" and count("^put") == 0 and #calls == 1)
+picks = "other"
+calls = {}
+s = ht("bag 4501")
+check("bag: the pickup gives the cursor another item: why 14, no equip, the cursor left as it is",
+  res(s) == "refused" and nd(s) == "4 4501 14 0" and count("^put") == 0 and count("^clear") == 0 and cursor[1] == 2589)
+cursor, picks = nil, true
 all = true
 for _, line in ipairs({ "bag", "bag x", "bag 0", "bag 1 2", "bag 1234567890123456" }) do
   local q = ht(line)

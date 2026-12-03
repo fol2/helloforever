@@ -44,6 +44,7 @@ local cmd           -- the running command: { seq, verb, phase = "quote"|"money"
 local req           -- HelloTrade's auction request in flight:
                     -- { kind = "start"|"confirm"|"bid"|"search"|"post"|"owned"|"unpost", at }
 local window        -- 14.6: the last post's or unpost's window { seq, sends, own }, open until the next such call
+local lastLook      -- 15.1: the last one-number search sent { id, at }: a gear search of that id is busy for its 10 s
 local ON            -- the event handlers (below)
 local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
@@ -137,13 +138,13 @@ local function bagCounts()
     return n
 end
 local function bagCount(id) return bagCounts()[id] or 0 end
--- The cursor holds the item picked up from this bag slot (15.2): by its place, not its id (a second copy of the same
--- bag is in another slot).
-local function onCursor(bag, slot)
+-- The cursor holds the item picked up from this bag slot (15.2): its place and its id both (a second copy of the same
+-- bag is in another slot; another item put in that slot has another id).
+local function onCursor(bag, slot, id)
     local loc = C_Cursor.GetCursorItem()
     if not (loc and loc:IsBagAndSlot()) then return false end
     local b, s = loc:GetBagAndSlot()
-    return b == bag and s == slot
+    return b == bag and s == slot and C_Item.GetItemID(loc) == id
 end
 local function slotCount()   -- the bag slots over bags 0 to BAGS (15.2)
     local n = 0
@@ -234,7 +235,7 @@ local function finish(result, m)
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
-        if GetInventoryItemID("player", c.inv) ~= c.item and onCursor(c.from[1], c.from[2]) then ClearCursor() end
+        if GetInventoryItemID("player", c.inv) ~= c.item and onCursor(c.from[1], c.from[2], c.item) then ClearCursor() end
     end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
@@ -357,7 +358,7 @@ local function quiet(posting)
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search; why 1 to 12 (15); error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search; why 1 to 14 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -538,11 +539,14 @@ local VERBS = {
             if known then return known end
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
             cmd = c
+            if window then window.own = window.own + 1 end   -- 14.6: every own request counts, at its call
+            lastLook = { id = id, at = c.at }
             C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
+                if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
                 local r = itemKnown(c.seq, id, key)
-                if r or GetTime() - c.at >= WAIT then finish(r or "noanswer") end
+                if r then finish(r) end
             end)
             return "pending"
         end
@@ -551,6 +555,8 @@ local VERBS = {
         if not H.GEAR then return "unsupported" end
         local why = needAuction()
         if why then return why end
+        -- a one-number search of this item sent within 10 s may still answer with this same key: busy until then (15.1)
+        if lastLook and lastLook.id == id and GetTime() - lastLook.at < WAIT then return "busy" end
         local key = C_AuctionHouse.MakeItemKey(id, level, suffix)
         cmd = { seq = seq, verb = "search", phase = "search" }
         cmd.req = send("search", { key = key })
@@ -582,8 +588,7 @@ local VERBS = {
         if CursorHasItem() then return notDone(seq, 4, id, 13) end   -- never move what the player holds
         local before = slotCount()
         C_Container.PickupContainerItem(from[1], from[2])
-        if not onCursor(from[1], from[2]) then   -- the pickup did not give the cursor this bag: put back what it gave, no equip
-            if CursorHasItem() then ClearCursor() end
+        if not onCursor(from[1], from[2], id) then   -- the pickup did not give the cursor this bag: no equip, the cursor left
             return notDone(seq, 4, id, 14)
         end
         local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, from = from, before = before }
