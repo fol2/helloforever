@@ -44,8 +44,8 @@ check("#485: the client's band wins over the seconds", owned({ r(1, 3, 60) }) ==
 check("#485: no band and no seconds: 255", owned({ r(1, nil, nil) }) == "255")
 
 -- A buy's `bad` says why (the trading session, 3 Dec 2026: a `bad` for an item whose cheap rows were gone could not be
--- told from one never browsed): a `not done` message, verb 3 (buy), before the result. Why 9: the client has no item key
--- info for it (not browsed in this session, or the browse found no listing); why 3: not a commodity. A line that does
+-- told from one never browsed): a `not done` message, verb 3 (buy), before the result. Why 9: the client gave no item key
+-- info for it (it does not say why); why 3: not a commodity. A line that does
 -- not parse stays a plain `bad` with no message. Nothing is sent to the house in any of them.
 reset()
 fire("AUCTION_HOUSE_SHOW")

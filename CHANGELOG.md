@@ -41,8 +41,10 @@ the sequence again. After a game restart on 2 Dec 2026 the trade strip waited th
 ## HelloTrade 0.3.3 — 2026-12-03 (a buy's bad says why)
 
 **Changed: a `buy` that answers `bad` after it parsed now sends a `not done` message first** (`docs/specs/414.md`,
-the `buy` row and message 11): verb 3 (`buy`), the item id, and why: 9 the client has no item key info for the item
-(not browsed in this session, or the browse found no listing), 3 not a commodity. A line that does not parse stays a
+the `buy` row and message 11): verb 3 (`buy`), the item id, and why: 9 the client gave no item key info for the item
+(`GetItemKeyInfo` returned nothing; the client does not say why), 3 not a commodity. A commodity whose info the client
+keeps but with no listing still goes on to the quote and ends `failed`. An item id over 15 digits is now a plain `bad`
+(as `post`), so the message's id always fits the strip's varint. A line that does not parse stays a
 plain `bad` with no message. The trading session asked for it on 3 Dec 2026: two `bad` answers at 13:23:59 and
 13:24:19, for items whose cheap rows were gone, could not be told apart without a screenshot. The strip format and the
 reader do not change (message 11's fields are as before). Only `HelloTrade.lua` and the `.toc`'s version line change.
