@@ -31,25 +31,32 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
-    after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session. Built once
-    on the MacBook Pro under `mbp-run.sh` (`build-reader-mbp.sh`: a clone of the commit, Rust 1.98.1, `taskpolicy -b`,
-    6 jobs; it waited in `mbp-run.sh`'s queue first), never on the mini. Installed with `install-reader --prebuilt`:
+    after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
+    after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
+    under `mbp-run.sh` (`build-reader-mbp.sh`: a clone of the commit, Rust 1.98.1, `taskpolicy -b`, 6 jobs; it waited in
+    `mbp-run.sh`'s queue first), never on the mini; the MacBook Pro's reader ran during the build, and the build's
+    effect on it was not measured. Installed with `install-reader --prebuilt`:
     the mini on 2 Dec 2026 at 23:56:01 (the companion's "app closed (mini)" at 23:56; the earlier install kept as
     `reader-previous-13`), the MacBook Pro on 3 Dec 2026 at 00:01:19 ("app closed (mbp)" at 00:01:13; kept as
-    `reader-previous-8`); both times by the mini's clock, after which `VERSION` read back 624f76dc15aa... on each. The
-    companion's session reported the mini's app and reader running again at 23:57 (`/state` age 0.07). On the mini
-    `/state`'s `trade` was `null` at about 23:58 (this lane's read): it has no HelloTrade, and a window stream hands
-    no block on. The MacBook Pro's `trade.why` after the restart is not yet read.
+    `reader-previous-8`); both times by the mini's clock, after which `VERSION` read back 624f76dc15aa... on each. Running:
+    each reader process started from the installed folder after its install, the mini at 23:56:20 and the MacBook Pro
+    at 00:01:28 (`ps`, each Mac's clock), and the MacBook Pro's `VERSION` read 624f76dc15aa... again then. The mini's
+    `/state` had `trade` `null` at about 23:58 (this lane's read); its `AddOns` folder has no HelloTrade (this lane's
+    listing), so no trade frame comes. The MacBook Pro's `/state` at 00:02:15 (its clock) was `live` with `trade`
+    `null`, on the stream `--window Wow stream 0 0 0 4112 18 60` (`ps`); a display stream's `trade.why` has not been
+    seen live yet.
   - HelloForever 0.23.0's `Core.lua` and `Snapshot.lua` (#479, main 68e297a: each merchant's whole list) on both
-    Macs, with the game running, by the version-line rule of `docs/code-standards.md` ("This machine"; 0.23.0 changes
-    those two files and the `.toc`'s version line only), with `install-hf-lua.sh` (helloforever-ops): each file
+    Macs by the version-line rule of `docs/code-standards.md` ("This machine"; 0.23.0 changes
+    those two files and the `.toc`'s version line only), with `install-hf-lua.sh` (helloforever-ops), with both games running (this lane's game check by the executable's path just before:
+    the mini's pid 57251 since 21:17:44, the MacBook Pro's pid 44024 since 19:42:35): each file
     written beside its installed copy and renamed, the old files backed up first, SHA-256 read back equal to the
     commit's (`Core.lua` ccc83180af1589a5..., `Snapshot.lua` 705f5f4eff37f26a...). The MacBook Pro at 23:49:08 by its
     own clock (from 0.22.0; backup `before-hf-0.23.0-lua-20261202T234908/`); the mini at 23:49:29 by its clock (from
     0.21.0, so 0.21.1, 0.21.2 and 0.22.0 came there too; backup `before-hf-0.23.0-lua-20261202T234929/`), at the
     companion's word that the mini's game is the owner's own play and "The mini keeps 0.21.0" was no hold. Both
-    backups under `~/Library/Application Support/HelloLink/backups/`. They load at each game's next `/reload`; the
-    `.toc` version lines (0.22.0 on the MacBook Pro, 0.21.0 on the mini) go in at the next close.
+    backups under `~/Library/Application Support/HelloLink/backups/`. They load at each game's next `/reload`. At
+    each Mac's next close the folder is replaced as Deploy says, which brings the `.toc`'s version line (0.22.0 on the
+    MacBook Pro, 0.21.0 on the mini, until then).
   - HelloTrade 0.3.0 (#462: post, owned and unpost; format 2 frames) on the MacBook Pro on 2 Dec 2026 at 17:40:44, by
     this lane, with the game closed (the trading session's report: closed at 17:37:53 at the owner's word; the copy's command
     ran `pgrep '^World of Warcra'` first and would have stopped on a game found; its status was not printed) and the trading session's request. Merged as 0c2fcc5 after this lane's
