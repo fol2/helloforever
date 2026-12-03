@@ -1724,7 +1724,11 @@ do
   save(e)
   check("#481: a price over 2^31 copper is sent whole (review of #482)", has(watch(40), esc('{"id": 159, "price": 2147483648, "stack": 5')))
   save({ items = { { id = "x" } } })
-  check("#481: a block not in the saved data's shape makes the object unreadable", has(watch(40), '[29, 255, null]'))
+  check("#481: a block not in the saved data's shape makes the object unreadable", has(watch(0), '[29, 255, null]'))
+  e = entry(3); e.items[2] = nil
+  save(e)
+  check("#481: a block whose rows are not its count (2, one row) is unreadable, never a part (review of #482)",
+    has(watch(0), '[29, 255, null]'))
   save(entry(3), 9999)
   check("#481: a read of another npc: null", has(watch(40), '[29, 0, "null"]'))
   save(entry(3))
@@ -1736,7 +1740,7 @@ do
   -- review of #482: HelloForever's debounce reads at once, so its first read of a visit may come before
   -- this addon's MERCHANT_SHOW handler runs; it is still this visit's
   show(); save(entry(3)); events.OnEvent(events, "MERCHANT_SHOW")
-  check("#481: a read made before HelloLink's handler runs is sent", has(watch(40), whole(9)))
+  check("#481: a read made before HelloLink's handler runs is sent", has(watch(40), whole(10)))
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
   HelloForeverLive = nil
   events.OnEvent(events, "MERCHANT_SHOW")
@@ -2779,6 +2783,37 @@ do
           #round >= 2 and ("%d/%d v%s v%s now %s"):format(round[1].index, round[2].index, round[1].version, round[2].version,
             tostring(round[2].now)) or tostring(#round), table.concat(looks, " ")))
       objs[1], objs[24], lists[24] = saved1, nil, nil
+    end
+    -- rule 2's other side (review of #482): a round on version 1, already sent whole, is part-way when
+    -- version 2 goes whole; `sent` then names 2, yet the round on 1 must not hold the look for read 3
+    do
+      HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
+      local saved1 = objs[1]
+      objs[1] = nil
+      read(1)   -- before the first look, so that version 1 is read 1 (no "null" version first)
+      lists[29] = { { 29, 1 }, { 29, 2 }, { 29, 3 }, { 29, 4 } }
+      objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
+      S2.resetSending()
+      local sending, roundOn1, two, three, built3, roundEnd = nil, nil, nil, nil, nil, nil
+      for k = 1, 160 do
+        local t = 10 + k * 0.125
+        if roundOn1 and not two then read(2); two = k end
+        if objs[29].version == 2 and objs[29].sent == 2 and not three then read(3); three = k end
+        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
+        if three and not built3 and objs[29].obj == 3 then built3 = k end
+        if sending then
+          sending.till = t
+          if sending.id == 29 and not sending.new and sending.version == 1 then
+            if sending.index == 1 and objs[29].sent == 1 then roundOn1 = roundOn1 or k end
+            if sending.index == #lists[29] and roundOn1 then roundEnd = roundEnd or k end
+          end
+        end
+      end
+      check("#481: a round on an older version does not hold the look once a newer one went whole (rule 2)",
+        roundOn1 and three and built3 and roundEnd and three < roundEnd and built3 < roundEnd,
+        ("round on 1 from %s to %s; read 3 at %s, built at %s; looks at %s"):format(tostring(roundOn1), tostring(roundEnd),
+          tostring(three), tostring(built3), table.concat(looks, " ")))
+      objs[1], lists[29] = saved1, { { 29, 1 }, { 29, 2 } }
     end
     HelloForeverLive, S2.windows.merchant = realLive, realOpen
     S2.resetSending()

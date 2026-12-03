@@ -118,12 +118,13 @@ do
         -- chunks go (review of #482), but not while a 29 version not yet sent whole is part-way through
         -- any send: its own new send or send once again, or a refresh round on it (redesign note 2,
         -- rule 2). A newer version in the directory would make a reader drop the rest of it (section 11).
-        -- A round on a version already sent whole does not hold the look. A look that finds the same
-        -- read builds nothing.
+        -- A round on a version already sent whole, or on one a newer version has replaced, does not hold
+        -- the look (review of #482: `sent` names only the newest version sent). A look that finds the
+        -- same read builds nothing.
         local o29 = ids >= 29 and objects[29]
         if o29 and now >= S.look
             and not (sending and sending.id == 29 and sending.index < #sending.chunks)
-            and not (S.rid == 29 and S.rlist and S.rk < #S.rlist and o29.sent ~= S.rver) then
+            and not (S.rid == 29 and S.rlist and S.rk < #S.rlist and S.rver == o29.version and o29.sent ~= o29.version) then
             S.look = now + 0.5
             o29.dirty = true
             refresh(29, now)
@@ -2190,7 +2191,8 @@ do
         if not npc or m.npc ~= npc then return "null", "null" end
         if m == o.key then return nil, m end   -- built already: refresh sees the same key
         local e = m.block
-        if type(e) ~= "table" or type(e.items) ~= "table" then return nil end
+        -- a block whose rows are not its count is not whole (HelloForever saves `count` rows): format 255
+        if type(e) ~= "table" or type(e.items) ~= "table" or not fits(e.count) or e.count ~= #e.items then return nil end
         local rows = {}
         for i, r in ipairs(e.items) do
             if type(r) ~= "table" or not (fits(r.id) and fits(r.price) and fits(r.stack) and fits(r.stock)) then return nil end
@@ -2214,7 +2216,7 @@ do
         end
         return ('{"read": %d, "npc": %d, "at": %s, "realm": %s, "faction": %s, "class": %s, "name": %s, "filter": %s, "count": %s, "items": [%s]}')
             :format(m.seq, npc, fits(e.at) and jsonNumber(e.at) or "null", str(e.realm), str(e.faction), str(e.class), str(e.name),
-                fits(e.filter) and jsonNumber(e.filter) or "null", fits(e.count) and jsonNumber(e.count) or "null", concat(rows, ", ")), m
+                fits(e.filter) and jsonNumber(e.filter) or "null", jsonNumber(e.count), concat(rows, ", ")), m
     end
 end
 
