@@ -365,6 +365,9 @@ local function pull()   -- new messages of the kinds the strip carries
         if m.n > lastN then
             lastN = m.n
             local b = E.message(m)
+            if b and m.kind == "hover" then   -- state: a newer hover replaces one not yet shown 3 times
+                for i = #pending, 1, -1 do if pending[i][2]:byte(3) == 14 then table.remove(pending, i) end end
+            end
             if b then pending[#pending + 1] = { m.n, b, 0 } end
         end
     end

@@ -77,6 +77,18 @@ fn check_frame(name: &str, v: &Value) {
     assert_eq!(frame.messages.len(), messages.len(), "{name}: messages");
     for (m, w) in frame.messages.iter().zip(&messages) {
         assert_eq!(m.kind as u64, n(&w["kind"]), "{name}: kind");
+        if m.kind == 14 {
+            // hover (414 section 15.3): seq, what, the text's byte count, then each byte; passed on as values
+            let text = w["body"]["text"].as_str().unwrap().as_bytes();
+            let mut want = vec![
+                n(&w["body"]["seq"]),
+                n(&w["body"]["what"]),
+                text.len() as u64,
+            ];
+            want.extend(text.iter().map(|&b| b as u64));
+            assert_eq!(m.values, want, "{name}: hover values");
+            continue;
+        }
         let names = trade::body_names(m.kind).unwrap_or_else(|| panic!("{name}: kind {}", m.kind));
         for (value, key) in m.values.iter().zip(names) {
             assert_eq!(*value, n(&w["body"][*key]), "{name}: message {key}");

@@ -84,6 +84,9 @@ local function post(m)
     msgN = msgN + 1
     m.n, m.t = msgN, GetTime()
     local q = H.messages
+    if m.kind == "hover" then   -- state, not an event (414 section 15.3): only the newest is kept
+        for i = #q, 1, -1 do if q[i].kind == "hover" then table.remove(q, i) end end
+    end
     q[#q + 1] = m
     while #q > MSG_MAX do table.remove(q, 1) end
     if H.wake then H.wake() end   -- the strip draws it (Strip.lua)
@@ -438,9 +441,9 @@ local function sampleFps(on)
 end
 
 -- 414 section 15.3, `hover`: what the mouse is over, looked at every 0.1 s in trader mode. A change of `what` or `text`
--- posts a message, at most one each 0.2 s (less one frame for the ticker's jitter); the newest state goes then.
-local HOVER_TICK, HOVER_GAP, HOVER_TEXT = 0.1, 0.2 - 0.02, 48
-local hoverTicker, hoverLast, hoverAt = nil, nil, -math.huge
+-- posts a message, at most one each 0.2 s (1 ms less, for the clock's rounding); the newest state goes then.
+local HOVER_TICK, HOVER_GAP, HOVER_TEXT = 0.1, 0.2 - 0.001, 48
+local hoverTicker, hoverLast, hoverAt, hoverErr = nil, nil, -math.huge, nil
 
 local function cutText(s, n)   -- at most n bytes, whole UTF-8 characters only
     if #s <= n then return s end
@@ -449,13 +452,28 @@ local function cutText(s, n)   -- at most n bytes, whole UTF-8 characters only
     return s:sub(1, i - 1)
 end
 
-local function hoverTick()
+-- A world object is a tooltip whose primary info comes from the world cursor now: when the mouse leaves the object, the
+-- client clears that info and fades the tooltip out (GameTooltipDataMixin:SetWorldCursor), so a fading tooltip is 0.
+local function look()
     local shown, what, text = GameTooltip:IsShown(), 0, ""
     if UnitExists("mouseover") then what = 1
-    elseif shown then what = GameTooltip:GetOwner() == UIParent and 2 or 3 end
+    elseif shown then
+        local info = GameTooltip:GetPrimaryTooltipInfo()
+        if info and info.getterName == "GetWorldCursor" then what = 2
+        elseif GameTooltip:GetOwner() ~= UIParent then what = 3 end
+    end
     if what > 0 and shown and not InCombatLockdown() then
         local t = GameTooltipTextLeft1:GetText()
         if t and not issecretvalue(t) then text = cutText(t, HOVER_TEXT) end   -- a secret value takes no string call
+    end
+    return what, text
+end
+
+local function hoverTick()
+    local ok, what, text = pcall(look)   -- a getter that raises, or a secret in a test: nothing, logged once a load
+    if not ok then
+        if not hoverErr then hoverErr = tostring(what); log("hover: the look failed, nothing posted: %s", hoverErr) end
+        what, text = 0, ""
     end
     local state = what .. ":" .. text
     if state == hoverLast or GetTime() - hoverAt < HOVER_GAP then return end
@@ -463,7 +481,7 @@ local function hoverTick()
     post({ kind = "hover", seq = 0, what = what, text = text })
 end
 
--- The look on or off with mode; mode on posts the state at the first look.
+-- The look on or off with mode; mode on posts the state at its first look 0.2 s or more after the last message.
 local function watchHover(on)
     if hoverTicker then hoverTicker:Cancel() end
     hoverTicker, hoverLast = on and C_Timer.NewTicker(HOVER_TICK, hoverTick) or nil, nil
