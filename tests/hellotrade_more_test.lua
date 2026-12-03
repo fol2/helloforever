@@ -173,6 +173,65 @@ check("0.4.2: a search whose house closed under it leaves its key free",
   res(s4) ~= "pending" and res(ht("search 9")) == "pending")
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
+
+-- Round 1 after the redesign (#504): an update is a search's answer only when its query is its key's one unproven
+-- query (the client's own house-frame searches counted by post-hooks), in its 10 s and its house visit; the counts
+-- survive a /reload in HelloTradeDB.
+local function logged(text) return table.concat(HelloTradeDB.log or {}, "\n"):find(text, 1, true) ~= nil end
+local function visit() fire("AUCTION_HOUSE_CLOSED"); fire("AUCTION_HOUSE_SHOW") end
+visit()
+found = { { 51, 500 } }
+local a = ht("search 9")
+C_AuctionHouse.RefreshItemSearchResults(key(9))   -- the house frame refreshes the same key (a person's click)
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the refresh's answer or the search's: results cannot say
+check("0.4.2 r3: a same-key refresh while a search waits: its update is not taken as the search's answer",
+  res(a) == "pending")
+advance(10.2)
+found = { { 52, 200 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the other answer, late
+check("0.4.2 r3: ... the search ends noanswer, and the key stays busy", res(a) == "noanswer" and res(ht("search 9")) == "busy")
+
+visit()
+local b = ht("search 9")
+now = now + 10.5   -- its 10 s ran out; its timer has not run yet
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+advance(0)
+check("0.4.2 r3: an update after a search's 10 s, before its timer: noanswer, the key stays busy",
+  res(b) == "noanswer" and res(ht("search 9")) == "busy")
+
+visit()
+local c3 = ht("search 9")
+visit()   -- its house closes and opens again while it waits
+C_AuctionHouse.RefreshItemSearchResults(key(9))
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2 r3: a search whose visit ended is never ended by a later visit's update", res(c3) == "pending")
+advance(10.2)
+check("0.4.2 r3: ... it ends noanswer", res(c3) == "noanswer")
+
+visit()
+ht("search 9")
+load()   -- a /reload with the query unanswered: the command ends with no result; HelloTradeDB stays
+fire("AUCTION_HOUSE_SHOW")
+ht("mode on")
+ht("gear on")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the old query's answer, after the reload
+check("0.4.2 r3: after a /reload, a key whose query was not proven answered is busy", res(ht("search 9")) == "busy")
+visit()
+local d = ht("search 9")
+check("0.4.2 r3: ... until the house closes", res(d) == "pending")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2 r3: ... then its own answer ends it", res(d) == "ok")
+
+C_AuctionHouse.SendSellSearchQuery(key(9), {}, false)   -- the house frame's sell search of that key
+check("0.4.2 r3: the house frame's sell search counts too: busy", res(ht("search 9")) == "busy")
+
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+hookFails = 1
+check("0.4.2 r3: a hook the client refuses: unsupported, nothing sent",
+  res(ht("search 9")) == "unsupported" and #calls == 0 and logged("search: the client's search calls cannot be followed"))
+check("0.4.2 r3: ... the next search sets it and runs", res(ht("search 9")) == "pending")
 check("no addon error (0.4.2)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

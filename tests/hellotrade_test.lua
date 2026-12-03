@@ -208,6 +208,9 @@ C_AuctionHouse = api("C_AuctionHouse", {
     rec("search " .. k.itemID .. " " .. k.itemLevel .. " " .. k.itemSuffix .. " " .. tostring(separate))
   end,
   GetNumItemSearchResults = function() return #found end,
+  -- the client's house frame's own item searches (Blizzard_AuctionHouseFrame.lua: QueryItem, RefreshSearchResults)
+  SendSellSearchQuery = function(k) rec("sell search " .. k.itemID) end,
+  RefreshItemSearchResults = function(k) rec("refresh " .. k.itemID) end,
   GetItemSearchResultInfo = function(k, i)
     local r = found[i]
     return r and { itemKey = k, owners = {}, totalNumberOfOwners = 1, timeLeft = 2, auctionID = r[1], quantity = 1,
@@ -289,6 +292,24 @@ AutoLootMailItem = checked("AutoLootMailItem", function(i)
     bags[4][#bags[4] + 1] = item(m.id, m.count)
   end
 end)
+-- hooksecurefunc([table,] name, hook), the client's post-hook: the hook runs after the function, with its arguments,
+-- and changes nothing it returns. A /reload (load()) starts from the double's own functions again.
+local hooked, hookFails = {}, 0
+hooksecurefunc = function(t, name, fn)
+  if type(t) == "string" then t, name, fn = _G, t, name end
+  if hookFails > 0 then   -- a test makes the next registrations fail
+    hookFails = hookFails - 1
+    error("hooksecurefunc(): the test refused " .. tostring(name), 2)
+  end
+  local orig = t[name]
+  if type(orig) ~= "function" then error("hooksecurefunc(): " .. tostring(name) .. " is not a function", 2) end
+  hooked[#hooked + 1] = { t, name, rawget(t, name) }
+  rawset(t, name, function(...)
+    local r = pack(orig(...))
+    fn(...)
+    return unpack(r, 1, r.n)
+  end)
+end
 GetInboxInvoiceInfo = checked("GetInboxInvoiceInfo", function(i)   -- an invoice: the auction house's mail
   if inbox[i].invoice then return "seller", "Item", "Someone", 0, 0, 0, 0, 0, 0, 0, 1, false end
 end)
@@ -337,6 +358,8 @@ local function copy(v)   -- the client writes HelloTradeDB out and reads it back
 end
 local function load()   -- the client loads the addon: on a /reload, all but HelloTradeDB is new
   frames, timers, SlashCmdList, HelloTrade, HelloTradeDB = {}, {}, {}, nil, copy(HelloTradeDB)
+  for i = #hooked, 1, -1 do rawset(hooked[i][1], hooked[i][2], hooked[i][3]) end
+  hooked, hookFails = {}, 0
   local chunk, err = loadfile("./HelloTrade/HelloTrade.lua")
   if not chunk then error(err) end
   run(chunk, "HelloTrade", {})
