@@ -128,7 +128,21 @@ inbox[2].money = 0   -- the money leaves 4.8 s after that first free tick
 advance(0.4)
 check("a call pending as it returns: 5 s count from the first tick that sees it end", mailMsgs(s) == "200/1")
 advance(12)
+reset()   -- a load puts back what the hooks wrapped (the change above): put the client's own call back after it
 AutoLootMailItem = alm
+-- Review of #507 (round 2 after the redesign): a take's own dialog that opens and is accepted between two ticks.
+s = (function() reset(); fire("MAIL_SHOW"); inbox = { { money = 100, invoice = true }, { money = 200, player = true } }
+  return ht("mail") end)()
+advance(0.4)   -- the take: its dialog opens inside the call
+advance(0.1)
+m = inbox[2]
+acceptGold()   -- accepted before the next tick sees the dialog
+table.insert(inbox, 2, m)   -- its header still shows the money: the server's answer is late
+advance(4.8)
+table.remove(inbox, 2)
+advance(0.4)
+check("a take's own dialog accepted between ticks: 5 s count from the first free tick", mailMsgs(s) == "200/2")
+advance(12)
 check("no addon error (mail, review of #507)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
