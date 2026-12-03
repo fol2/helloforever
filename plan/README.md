@@ -78,13 +78,17 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     before the copy). Which revision the client runs is open: only its behaviour shows it (`plan/06` L13, L14). The
     `.toc` waits for a close.
   - HelloTrade 0.4.2 (#504: with `gear on`, `search ITEM` lists a non-commodity's auctions) on the MacBook Pro on 3 Dec
-    2026 (4667ee4). First its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 19:47:29 and found the
-    machine free at 19:54:03; `HelloTrade.lua` copied at 19:54:06, SHA-256 equal (f9036c21...); the old one in
+    2026 (4667ee4). First its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` found the machine free at 19:54:03;
+    `HelloTrade.lua` copied at 19:54:06, SHA-256 equal (f9036c21...); the old one in
     `before-HelloTrade-0.4.2-lua-20261203T195406`. At 19:54:21 the game check read `closed` (`state.sh mbp`), so the
     whole folder followed by `install-hellotrade-mbp.sh` (free at 19:54:30, installed 19:54:31): `Bindings.xml`,
-    `HelloTrade.lua`, `HelloTrade.toc` (0.4.2) and `Strip.lua` each equal to the commit's by SHA-256. It loads at the
-    next game start; this closes the `.toc` waits of the 0.3.3 and 0.4.0 entries. The trading session has the line
-    words. Live check L17 is open.
+    `HelloTrade.lua`, `HelloTrade.toc` (0.4.2) and `Strip.lua` each equal to the commit's by SHA-256.
+  - HelloTrade 0.4.3 (#508: each mail's money by its own header) on the MacBook Pro at 19:58:22 on 3 Dec 2026
+    (f961f43), the whole folder by `install-hellotrade-mbp.sh` after `mbp-free.sh` found the machine free at 19:58:21,
+    the game check reading `closed` (`state.sh mbp`, 19:58:15): `Bindings.xml`, `HelloTrade.lua` (0ac0092f...),
+    `HelloTrade.toc` (0.4.3) and `Strip.lua` each equal to the commit's by SHA-256. This folder replaces the 0.3.3 and
+    0.4.0 entries' `.toc` waits. Which revision the client runs is open: only its behaviour shows it (`plan/06` L16,
+    L17).
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
