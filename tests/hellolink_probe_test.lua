@@ -123,6 +123,22 @@ _G.UnitAura = function(unit, _, filter)
     return "Rend", 1, 3
 end
 _G.C_Spell = { GetSpellCooldown = function(id) if id == 75 then return { startTime = 0, duration = 0 } end end }
+-- 2.10.0 (#489): the character sheet's getters, player and pet; a secret stat, an error, an absent getter
+_G.UnitStat = function(u, i)
+    if u == "pet" and i == 2 then return SECRET end
+    if u == "pet" then return 10 * i, 12 * i, 2 * i, 0 end
+    return 20 + i, 25 + i, 5, 0
+end
+_G.UnitAttackPower = function(u) if u == "pet" then return 150, 20, 0 end return 300, 40, -5 end
+_G.UnitRangedAttackPower = function() return 400, 30, 0 end
+_G.UnitArmor = function(u) if u == "pet" then error("no armour") end return 900, 1000, 1000, 100, 0 end
+_G.UnitDamage = function() return 50, 70, 0, 0, 0, 0, 1 end
+_G.UnitAttackSpeed = function() return 2 end
+_G.GetCritChance = function() return 12.5 end
+_G.GetRangedCritChance = function() return SECRET end
+_G.GetHitModifier = function() return 3 end
+_G.GetDodgeChance = function() return 5 end
+_G.GetBlockChance = function() return 0 end
 -- the native action bar, four used slots (only the first three are sampled)
 _G.C_ActionBar = { HasAction = function(slot) return slot == 2 or slot == 5 or slot == 7 or slot == 9 end,
     GetActionCooldown = function() return SECRET end, GetActionUseCount = function() return 7 end }
@@ -212,7 +228,7 @@ local db = _G.HelloLinkDB
 check(type(db) == "table" and #db.probe == 1 and db.probe[1].why == "login" and db.probe[1].at == 1794516378,
     "a login run is kept, with its time")
 local r = db.probe[1].results
-check(#r == 53, "fifty-three probes answer (2.9.0: range, camera), got " .. #r)
+check(#r == 56, "fifty-six probes answer (2.10.0: sheet, pet auras), got " .. #r)
 local function line(name, rs)
     for _, l in ipairs(rs or r) do if l:sub(1, #name) == name then return l end end
     return ""
@@ -291,6 +307,17 @@ check(cam:find("UIParent GetWidth=(1920) GetHeight=(<secret>) GetEffectiveScale=
 check(line("cooldowns"):find('| 75: C_Spell.GetSpellCooldown=({', 1, true) ~= nil and line("cooldowns"):find('| 1130: ', 1, true) ~= nil
     and line("hunter") ~= "" and line("addon cost") ~= "",
     "the cooldown, hunter and cost lines answer")
+-- 2.10.0 (#489): the sheet, every value of each getter in order, a secret named, an error and an absent getter in their places
+local sh = line("sheet")
+check(sh:find("sheet [", 1, true) and sh:find("] player UnitStat=(21, 26, 5, 0) UnitStat=(22, 27, 5, 0) UnitStat=(23, 28, 5, 0) "
+    .. "UnitStat=(24, 29, 5, 0) UnitStat=(25, 30, 5, 0) UnitAttackPower=(300, 40, -5) UnitRangedAttackPower=(400, 30, 0) "
+    .. "UnitArmor=(900, 1000, 1000, 100, 0) UnitDamage=(50, 70, 0, 0, 0, 0, 1) UnitAttackSpeed=(2) GetCritChance=(12.5) "
+    .. "GetRangedCritChance=(<secret>) GetHitModifier=(3) GetDodgeChance=(5) GetParryChance=(\"absent\") GetBlockChance=(0) | pet ", 1, true) ~= nil
+    and sh:find("UnitLevel=(1) UnitStat=(10, 12, 2, 0) UnitStat=(<secret>) UnitStat=(30, 36, 6, 0) UnitStat=(40, 48, 8, 0) "
+    .. "UnitStat=(50, 60, 10, 0) UnitAttackPower=(150, 20, 0) UnitArmor=ERROR ", 1, true) ~= nil
+    and sh:find("no armour UnitDamage=(50, 70, 0, 0, 0, 0, 1) UnitAttackSpeed=(2)", 1, true) ~= nil,
+    "2.10.0: the sheet line: the player's and the pet's getters, each alone, every value: " .. sh)
+check(line("auras pet HELPFUL") ~= "" and line("auras pet HARMFUL") ~= "", "2.10.0: the pet's auras are asked")
 guidSecret, passed = true, {}
 ns.ProbeApi("command")
 check(#passed == 0 and line("fullName", db.probe[1].results):find("GetPlayerInfoByGUID=(\"<secret guid>\")", 1, true) ~= nil,
@@ -434,7 +461,7 @@ end
 local updates = memoryUpdates
 check(updates > 0, "a login or command run updates the addons' memory")
 -- 0.8.3: no `addon cost` in these runs: UpdateAddOnMemoryUsage took 55 to 78 ms in the game (20 Nov 2026)
-local function f2run(why) return db.probe[1].why == why and #db.probe[1].results == 24 and line("unit target", db.probe[1].results) ~= ""
+local function f2run(why) return db.probe[1].why == why and #db.probe[1].results == 27 and line("unit target", db.probe[1].results) ~= ""
     and line("addon cost", db.probe[1].results) == "" and memoryUpdates == updates
     and line("taxi", db.probe[1].results) == "" end
 -- the events counted for format 3 (#232, part D): counted only, no run; an event this client lacks
@@ -449,6 +476,9 @@ do
     fire("UNIT_SPELLCAST_START", SECRET, "x", 1)
     fire("UNIT_SPELLCAST_START", "target", "Cast-3-0-0-0-133-1", 133)
     fire("UNIT_SPELLCAST_CHANNEL_START", SECRET_UNIT, "y", 2)
+    fire("UNIT_AURA", "pet", { isFullUpdate = false })   -- 2.10.0 (#489): the sheet's and the auras' events, by unit
+    fire("UNIT_AURA", "player", SECRET)
+    fire("UNIT_STATS", "player")
     check(#db.probe == before, "a counted event runs no probe")
     ns.ProbeApi("command")
     local l = line("events seen", db.probe[1].results)
@@ -459,6 +489,11 @@ do
         and l:find("UNIT_SPELLCAST_CHANNEL_START=1 last", 1, true) ~= nil and not l:find("secret:", 1, true)
         and l:find("ACTIONBAR_UPDATE_STATE=0 last none", 1, true) ~= nil, "the events are counted: " .. l)
     check(l:find("<secret>", 1, true) ~= nil, "a secret argument is named, not read: " .. l)
+    check(l:find("UNIT_AURA=2 units pet:1,player:1 last (\"player\", <secret>)", 1, true) ~= nil
+        and l:find("UNIT_STATS=1 units player:1", 1, true) ~= nil and l:find("UNIT_ATTACK_POWER=0", 1, true) ~= nil
+        and l:find("UNIT_RANGED_ATTACK_POWER=0", 1, true) ~= nil and l:find("UNIT_RESISTANCES=0", 1, true) ~= nil
+        and l:find("UNIT_PET=0", 1, true) ~= nil and l:find("UNIT_DAMAGE=0", 1, true) ~= nil and l:find("UNIT_ATTACK_SPEED=0", 1, true) ~= nil,
+        "2.10.0: the stat and aura events are counted by unit: " .. l)
     -- 2.7.0 (#359): the hooked calls are counted, the original still runs; an absent or refused one is named
     check(l:find("hook UseAction=0 last none", 1, true) ~= nil and l:find("hook PetFollow=absent", 1, true) ~= nil
         and l:find("hook PetAttack=refused", 1, true) ~= nil and l:find("hook CastPetAction=0", 1, true) ~= nil
@@ -576,9 +611,9 @@ local realPairs = pairs
 pairs = function(t) if getmetatable(t) and getmetatable(t).__pairs then error("cannot format") end return realPairs(t) end
 ns.ProbeApi("command")
 pairs = realPairs
-check(db.probe[1].why == "command" and db.probe[1].level == "ERROR" and #db.probe[1].results == 53,
+check(db.probe[1].why == "command" and db.probe[1].level == "ERROR" and #db.probe[1].results == 56,
     "a metadata value that cannot be formatted is ERROR, and the run is kept")
 for _ = 1, 10 do ns.ProbeApi("command") end
-check(#db.probe == 8 and db.probe[1].why == "command" and #db.probe[1].results == 53, "the last 8 runs are kept, newest first")
+check(#db.probe == 8 and db.probe[1].why == "command" and #db.probe[1].results == 56, "the last 8 runs are kept, newest first")
 print(("== %d checks, %d failed"):format(checks, fails))
 os.exit(fails == 0 and 0 or 1)
