@@ -7,10 +7,10 @@
 -- Blizzard_APIDocumentationGenerated as published in the public forever-branch UI source mirror
 -- (Ketho/wow-ui-source-forever at d9c22e3, "1.60.1 (71139)", the same build as the dump):
 -- ContainerDocumentation, MailInfoDocumentation, UITimerDocumentation, SystemTimeDocumentation,
--- PlayerScriptDocumentation, ScreenDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
+-- PlayerScriptDocumentation, ScreenDocumentation, ItemDocumentation, RestrictedActionsDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
 -- Replace it with a jq run on a new in-game dump of those systems.
--- Section `undocumented`: four mail globals the generated documentation does not hold. Their
+-- Section `undocumented`: four mail globals and four bag and cursor globals (HelloTrade 0.4.0) the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
 -- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
 return {
@@ -72,6 +72,27 @@ functions = {
     returns = { { "sizeX", "number", false }, { "sizeY", "number", false } },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
+  -- HelloTrade 0.4.0 (`bag`, 414 section 15.2): ContainerDocumentation, ItemDocumentation, RestrictedActionsDocumentation
+  ["C_Container.ContainerIDToInventoryID"] = {
+    args = { { "containerID", "BagIndex", false } },
+    returns = { { "inventoryID", "luaIndex", false } },
+    mayReturnNothing = true, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_Container.PickupContainerItem"] = {
+    args = { { "containerIndex", "BagIndex", false }, { "slotIndex", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_Item.GetItemInfoInstant"] = {
+    args = { { "itemInfo", "ItemInfo", false } },
+    returns = { { "itemID", "number", false }, { "itemType", "cstring", false }, { "itemSubType", "cstring", false }, { "itemEquipLoc", "cstring", false }, { "icon", "fileID", false }, { "classID", "number", false }, { "subClassID", "number", false } },
+    mayReturnNothing = true, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["InCombatLockdown"] = {
+    args = {  },
+    returns = { { "inCombatLockdown", "bool", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
   -- undocumented
   ["GetInboxNumItems"] = {
     args = {  },
@@ -93,6 +114,30 @@ functions = {
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
+  -- HelloTrade 0.4.0: four globals the generated documentation does not hold, as the client's own UI calls them
+  -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; ContainerFrame and
+  -- PaperDollFrame: CursorHasItem(), ClearCursor(), GetInventoryItemID("player", slot)). PutItemInBag's return
+  -- (BankFrame: hadItem) is not used.
+  ["PutItemInBag"] = {
+    args = { { "inventoryID", "luaIndex", false } },
+    returns = { { "hadItem", "bool", true } },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
+  ["GetInventoryItemID"] = {
+    args = { { "unit", "UnitToken", false }, { "invSlot", "luaIndex", false } },
+    returns = { { "itemID", "number", true } },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
+  ["CursorHasItem"] = {
+    args = {  },
+    returns = { { "hasItem", "bool", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["ClearCursor"] = {
+    args = {  },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
 },
 events = {
   ADDON_LOADED = { { "addOnName", "cstring", false }, { "containsBindings", "bool", false } },
@@ -106,6 +151,8 @@ events = {
   UI_ERROR_MESSAGE = { { "errorType", "luaIndex", false }, { "message", "string", false } },
   -- AuctionHouseDocumentation at the same mirror commit (d9c22e3); the in-game dump of 30 Nov lacks it.
   ITEM_SEARCH_RESULTS_ADDED = { { "itemKey", "ItemKey", false } },
+  -- ContainerDocumentation at the same mirror commit (HelloTrade 0.4.0, `bag`)
+  BAG_UPDATE_DELAYED = {  },
 },
 tables = {
   ContainerItemInfo = { { "iconFileID", "fileID", false }, { "stackCount", "number", false }, { "isLocked", "bool", false }, { "quality", "ItemQuality", true }, { "isReadable", "bool", false }, { "hasLoot", "bool", false }, { "hyperlink", "string", false }, { "isFiltered", "bool", false }, { "hasNoValue", "bool", false }, { "itemID", "number", false }, { "isBound", "bool", false }, { "itemName", "string", false } },
