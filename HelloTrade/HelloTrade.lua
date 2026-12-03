@@ -425,6 +425,7 @@ end
 -- queued (a QUEUED after it, before it is sent), `ahead` counts the queued messages that go out first, its own last: no
 -- update before it is sent is its answer (review of #504, round 1 of the second redesign). It outlives a cancel, so an
 -- ended command's request goes only with its own answer; the house closing drops it (the client drops its queries).
+-- A DROPPED or THROTTLED_SYSTEM_READY before it is seen sent drops it too: it can be the message the client lost.
 local asked
 local function query(key)   -- the running command's SendSearchQuery for one key, by price; counted first
     local q, at = searches()
@@ -1005,10 +1006,12 @@ ON = {
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
         chan.waiting = math.max(0, (chan.waiting or 0) - 1)
         if chan.waiting == 0 then chan.queued = nil end   -- nothing waits in the queue: no queue wait to time
+        if asked and not asked.sent then asked = nil end   -- it can be HelloTrade's own query: no update is its answer
         log("auction message dropped")
     end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
         chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
+        if asked and not asked.sent then asked = nil end   -- a query it held may never be sent
         log("auction channel ready")
     end,
 
