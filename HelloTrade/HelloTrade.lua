@@ -984,8 +984,10 @@ ON = {
         chan.waiting = math.max(0, (chan.waiting or 0) - 1)   -- a queued message goes out first (the queue's order)
         if asked and asked.ahead then   -- the queue moved: HelloTrade's own query goes out when its turn comes
             asked.ahead = asked.ahead > 1 and asked.ahead - 1 or nil
+            asked.sent = asked.ahead == nil   -- an earlier message's send is not its own
+        elseif asked then
+            asked.sent = true
         end
-        if asked then asked.sent = true end
         chan.queued = chan.waiting > 0 and GetTime() or nil   -- the queue moved: its 20 s start again while one waits
         if window then window.sends = window.sends + 1 end   -- 14.6: every send, from any source
     end,
