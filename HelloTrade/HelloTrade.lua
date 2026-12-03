@@ -437,6 +437,38 @@ local function sampleFps(on)
     fpsTicker, fps = on and C_Timer.NewTicker(1, fpsTick) or nil, { n = 0 }
 end
 
+-- 414 section 15.3, `hover`: what the mouse is over, looked at every 0.1 s in trader mode. A change of `what` or `text`
+-- posts a message, at most one each 0.2 s (less one frame for the ticker's jitter); the newest state goes then.
+local HOVER_TICK, HOVER_GAP, HOVER_TEXT = 0.1, 0.2 - 0.02, 48
+local hoverTicker, hoverLast, hoverAt = nil, nil, -math.huge
+
+local function cutText(s, n)   -- at most n bytes, whole UTF-8 characters only
+    if #s <= n then return s end
+    local i = n + 1
+    while i > 1 and s:byte(i) >= 128 and s:byte(i) < 192 do i = i - 1 end   -- back to the character's first byte
+    return s:sub(1, i - 1)
+end
+
+local function hoverTick()
+    local shown, what, text = GameTooltip:IsShown(), 0, ""
+    if UnitExists("mouseover") then what = 1
+    elseif shown then what = GameTooltip:GetOwner() == UIParent and 2 or 3 end
+    if what > 0 and shown and not InCombatLockdown() then
+        local t = GameTooltipTextLeft1:GetText()
+        if t and not issecretvalue(t) then text = cutText(t, HOVER_TEXT) end   -- a secret value takes no string call
+    end
+    local state = what .. ":" .. text
+    if state == hoverLast or GetTime() - hoverAt < HOVER_GAP then return end
+    hoverLast, hoverAt = state, GetTime()
+    post({ kind = "hover", seq = 0, what = what, text = text })
+end
+
+-- The look on or off with mode; mode on posts the state at the first look.
+local function watchHover(on)
+    if hoverTicker then hoverTicker:Cancel() end
+    hoverTicker, hoverLast = on and C_Timer.NewTicker(HOVER_TICK, hoverTick) or nil, nil
+end
+
 -- Mode on or off, answered (section 4): mode off starts the header tail. Answers given while nothing
 -- was drawn (`off`, `none`) stay in HelloTrade.messages, which the strip sends before the scan, so
 -- they are read first after mode on; the header shows mode on's own answer (section 6).
@@ -445,7 +477,7 @@ local function setMode(seq, on)
     local was = S.mode
     S.mode = on
     db().settings.mode = on
-    if on ~= was then sampleFps(on) end   -- a repeated mode on keeps the minute that runs (#447 review)
+    if on ~= was then sampleFps(on); watchHover(on) end   -- a repeated mode on keeps the minute that runs (#447 review)
     if not on then resultAt = GetTime() end
     report(seq, "ok")
 end
@@ -983,6 +1015,7 @@ ON = {
         if last then S.seq, S.result = last, d.seen.result[last] end
         H.refresh()
         sampleFps(S.mode)
+        watchHover(S.mode)
         -- plan/06 L8: the hours behind durations 1, 2 and 3 are the client's own strings (14.1, U1)
         log("durations: 1 %s, 2 %s, 3 %s", tostring(AUCTION_DURATION_ONE), tostring(AUCTION_DURATION_TWO),
             tostring(AUCTION_DURATION_THREE))

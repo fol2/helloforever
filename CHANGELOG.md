@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.6 — 2026-12-03 (`hover`: what the mouse is over)
+
+**Added: `hover` (414 section 15.3, kind 14).** While trader mode is on, HelloTrade looks at what the mouse is over
+every 0.1 s: `what` 0 nothing, 1 a unit (`UnitExists("mouseover")`), 2 a world object (`GameTooltip` owned by
+`UIParent`: a mailbox, a chair, a herb), 3 the interface (a frame owns the tooltip); `text` the tooltip's first line, at
+most 48 bytes and whole UTF-8 characters only, empty when `what` is 0, in combat or when the client marks the text
+secret (`issecretvalue`, checked before any string call). A change posts a `hover` message, at most one each 0.2 s;
+a change within 0.2 s waits, and the newest state goes then. Mode on posts the state at the first look; mode off stops
+the look. The app moves the mouse and waits for `hover` 2 `Mailbox` before its click (15.4). On the strip the body is
+seq 0, what, the text's byte count, then each byte as a varint (414-strip section 8). Live check L15 (plan/06).
+`HelloTrade.lua`, `Strip.lua` and the `.toc`'s version line change.
+
 ## HelloTrade 0.4.5 — 2026-12-03 (`mail` runs when the client refuses the Accept button's hook)
 
 **Fixed: 0.4.3's `mail` answered `unsupported` at once** (414 section 6, `mail`; the trading session, 3 Dec 2026
