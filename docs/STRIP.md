@@ -859,6 +859,15 @@ HelloLinkDB.looks = {
   counts of calls to `UseAction`, `CastPetAction`, `PetAttack`, `PetFollow` and `PetPassiveMode`
   (`hooksecurefunc`: counted with the last arguments, nothing called; `absent` for a function the
   client lacks, `refused` when the hook could not be set).
+  HelloLink 0.23.1.1 (#489) adds three format-2 lines for the sheet object's design: `auras pet HELPFUL` and
+  `auras pet HARMFUL` (as the player's), and `sheet`: `player` then `pet`, each getter alone with every
+  value it returns, in this order: player `UnitStat` 1 to 5 (strength, agility, stamina, intellect,
+  spirit), `UnitAttackPower`, `UnitRangedAttackPower`, `UnitArmor`, `UnitDamage`, `UnitAttackSpeed`,
+  `GetCritChance`, `GetRangedCritChance`, `GetHitModifier`, `GetDodgeChance`, `GetParryChance`,
+  `GetBlockChance`; pet `UnitExists`, `UnitLevel`, `UnitStat` 1 to 5, `UnitAttackPower`, `UnitArmor`,
+  `UnitDamage`, `UnitAttackSpeed`. The `combat` run says which of them are secret in a fight. The event
+  counts add `UNIT_STATS`, `UNIT_ATTACK_POWER`, `UNIT_RANGED_ATTACK_POWER`, `UNIT_RESISTANCES`,
+  `UNIT_DAMAGE`, `UNIT_ATTACK_SPEED`, `UNIT_PET` and `UNIT_AURA`, each by the kind of its unit.
 
 - `HelloLinkDB.eventsAtLogout` (HelloLink 2.2.1): `{ at = <time()>, seen = "<name>=<count> ... | ..." }`, the
   API probe's event counts of the whole UI session (the quest log's and the talents' events among

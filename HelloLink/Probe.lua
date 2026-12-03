@@ -493,7 +493,13 @@ local COUNTED = { "ACTIONBAR_UPDATE_USABLE", "ACTION_USABLE_CHANGED", "ACTION_RA
     "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "UNIT_QUEST_LOG_CHANGED",
     "QUEST_WATCH_UPDATE", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED",
     -- (2.7.0, #359) the player's own casts asked, failed and done, for the per-pull record
-    "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_SUCCEEDED" }
+    "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_SUCCEEDED",
+    -- (0.23.1.1, #489) how often the sheet's and the auras' events come, by unit, for the sheet object's design
+    "UNIT_STATS", "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "UNIT_RESISTANCES", "UNIT_DAMAGE",
+    "UNIT_ATTACK_SPEED", "UNIT_PET", "UNIT_AURA" }
+-- the events whose first argument is a unit, counted by its kind
+local BY_UNIT = { UNIT_STATS = true, UNIT_ATTACK_POWER = true, UNIT_RANGED_ATTACK_POWER = true, UNIT_RESISTANCES = true,
+    UNIT_DAMAGE = true, UNIT_ATTACK_SPEED = true, UNIT_PET = true, UNIT_AURA = true }
 local seen = {}
 -- (2.7.0, #359) calls counted for the per-pull record: an action used, a pet command. The hook only
 -- counts and keeps the last arguments; it calls nothing. "absent": this client has no such function;
@@ -574,6 +580,22 @@ for _, p in ipairs({
     { "auras player HARMFUL", function() return aura("player", "HARMFUL") end },
     { "auras target HELPFUL", function() return aura("target", "HELPFUL") end },
     { "auras target HARMFUL", function() return aura("target", "HARMFUL") end },
+    -- (0.23.1.1, #489) the pet's auras, and the character sheet of the player and the pet: each getter alone,
+    -- every value it returns (UnitStat 1 to 5: strength, agility, stamina, intellect, spirit). Run at the
+    -- login and a second into the first fight, so the lines say what is secret in combat.
+    { "auras pet HELPFUL", function() return aura("pet", "HELPFUL") end },
+    { "auras pet HARMFUL", function() return aura("pet", "HARMFUL") end },
+    { "sheet", function()
+        local player = { { "UnitStat", "player", 1 }, { "UnitStat", "player", 2 }, { "UnitStat", "player", 3 },
+            { "UnitStat", "player", 4 }, { "UnitStat", "player", 5 }, { "UnitAttackPower", "player" },
+            { "UnitRangedAttackPower", "player" }, { "UnitArmor", "player" }, { "UnitDamage", "player" },
+            { "UnitAttackSpeed", "player" }, { "GetCritChance" }, { "GetRangedCritChance" }, { "GetHitModifier" },
+            { "GetDodgeChance" }, { "GetParryChance" }, { "GetBlockChance" } }
+        local pet = { { "UnitExists", "pet" }, { "UnitLevel", "pet" }, { "UnitStat", "pet", 1 }, { "UnitStat", "pet", 2 },
+            { "UnitStat", "pet", 3 }, { "UnitStat", "pet", 4 }, { "UnitStat", "pet", 5 }, { "UnitAttackPower", "pet" },
+            { "UnitArmor", "pet" }, { "UnitDamage", "pet" }, { "UnitAttackSpeed", "pet" } }
+        return "player " .. each(player), "pet " .. each(pet)
+    end },
     { "cooldowns", function()
         -- the global cooldown, Auto Shot, Hunter's Mark: the native getter and the global, for each
         local out = {}
@@ -770,9 +792,12 @@ f:SetScript("OnEvent", function(_, event, ...)
     end
     local s = seen[event]
     if type(s) == "table" then   -- only counted: the unit of a spell-cast event, and the last arguments
-        s.n, s.last, s.lastN = s.n + 1, { ... }, select("#", ...)
+        -- one table a name, filled again each time: UNIT_AURA comes in bursts (review of #490)
+        local last, k = s.last or {}, select("#", ...)
+        for i = 1, k do last[i] = (select(i, ...)) end
+        s.n, s.last, s.lastN = s.n + 1, last, k
         local u = ...
-        if event:find("^UNIT_SPELLCAST") and type(u) == "string" and not secret(u) then
+        if (BY_UNIT[event] or event:find("^UNIT_SPELLCAST")) and type(u) == "string" and not secret(u) then
             u = u:match("^(%a+)") or u   -- "nameplate7" counts as "nameplate"
             s.units[u] = (s.units[u] or 0) + 1
         end
