@@ -2696,72 +2696,73 @@ do
     S2.resetSending()
   end
 
-  -- #481, review of #482: object 29 built while another object's 12 chunks go. A read whose visit has
-  -- ended (the window closed, another opened) never begins to go; of two reads of one visit built
-  -- during that send, the newest goes (the read ids show the gap). The look and the stale check are
-  -- the real ones; `refresh` here builds 29 from the live read as Strip.lua's refresh does.
+  -- #481, review of #482 (redesign note 2): object 29 built while another object's chunks go. The look
+  -- and the stale check are the real ones; `refresh` here builds 29 as merchantText would (the open
+  -- visit's newest read, else "null"). Times are steps of 0.125 s, exact in binary, so the looks fall
+  -- at decisions 1, 5, 9, 13, 17, ...: object 1's 13 chunks go at decisions 1 to 13, after the look
+  -- at 13, and object 29 may begin at 14, before the next look (17).
   do
     local realLive, realOpen = HelloForeverLive, S2.windows.merchant
     local objs = { [1] = { obj = "big", version = 1 }, [29] = { stale = S2.merchantStale } }
     local lists = { [1] = {}, [29] = { { 29, 1 }, { 29, 2 } } }
-    for i = 1, 12 do lists[1][i] = { 1, i } end
+    for i = 1, 13 do lists[1][i] = { 1, i } end
     local function chunks(o) for id, x in pairs(objs) do if x == o then return lists[id] end end end
+    local looks
     local function refresh(id, now)
-      local o, m = objs[id], HelloForeverLive.merchant
+      local o, L = objs[id], HelloForeverLive
       if id ~= 29 or not o.dirty then return end
+      looks[#looks + 1] = now
       o.dirty = false
-      if m ~= o.key then o.key, o.obj, o.version, o.changedAt = m, m and m.seq, (o.version or 0) + 1, now end
+      local m = L.merchant
+      if not (S2.windows.merchant and m and m.visit == L.merchantVisit) then m = "null" end
+      if m ~= o.key then
+        o.key, o.obj, o.version, o.changedAt = m, type(m) == "table" and m.seq or "null", (o.version or 0) + 1, now
+      end
     end
-    local function run(before, during, at)
-      HelloForeverLive, S2.windows.merchant = { merchantVisit = 1 }, true
-      objs[1].sent, objs[29].key, objs[29].obj, objs[29].sent = nil, nil, nil, nil
+    local function read(seq) HelloForeverLive.merchant = { seq = seq, visit = HelloForeverLive.merchantVisit, npc = 3518 } end
+    local function run(during, at)
+      HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
+      objs[1].sent, objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil, nil
       S2.resetSending()
-      local sending, t, went = nil, 10, {}
+      local sending, went = nil, {}
       for k = 1, 40 do
-        t = t + 0.1
-        if k == 2 then before() end
-        if k == (at or 9) then during() end
-        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.1)
+        local t = 10 + k * 0.125
+        if k == 2 then read(1) end
+        if k == at then during() end
+        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
         if sending then
           sending.till = t
           if sending.id == 29 and sending.index == 1 then went[#went + 1] = objs[29].obj end
-          if sending.id == 1 and sending.index == 12 and not went.oneDone then went.oneDone = k end
         end
       end
+      went.text = table.concat(went, " ") .. " (looks at " .. table.concat(looks, " ") .. ")"
       return went
     end
-    local function read(seq) HelloForeverLive.merchant = { seq = seq, visit = HelloForeverLive.merchantVisit, npc = 3518 } end
-    local went = run(function() read(1) end, function() end)
-    check("#481: a read built during another object's send goes after it", went[1] == 1, tostring(went[1]))
-    went = run(function() read(1) end, function()
-      S2.windows.merchant = false
-      HelloForeverLive.merchantVisit = 2; S2.windows.merchant = true   -- closed, another vendor opened
-    end)
-    check("#481: a read built during another send, whose visit then ended, never begins to go", went[1] == nil,
-      tostring(went[1]))
-    went = run(function() read(1) end, function() read(2) end)
-    check("#481: two reads of one visit during another send: the newest goes (read 2), the other not",
-      went[1] == 2 and went[2] ~= 1, tostring(went[1]) .. " " .. tostring(went[2]))
-    -- redesign note 2, rule 1: read 2 comes after the last look before the other send ends (decision 12)
-    went = run(function() read(1) end, function() read(2) end, 12)
-    check("#481: a read superseded after the last look never begins to go; the newest goes at the next look",
-      went[1] == 2 and went[2] ~= 1, tostring(went[1]) .. " " .. tostring(went[2]))
+    local function has1(went) for _, v in ipairs(went) do if v == 1 then return true end end return false end
+    local went = run(function() end, 0)
+    check("#481: a read built during another object's send goes after it", went[1] == 1, went.text)
+    went = run(function() read(2) end, 9)
+    check("#481: two reads of one visit during another send, both looked at: the newest goes", went[1] == 2 and not has1(went),
+      went.text)
+    went = run(function() read(2) end, 14)
+    check("#481: a read superseded after the last look never begins to go (rule 1); the newest goes at the next look",
+      went[1] == 2 and not has1(went), went.text)
+    went = run(function() HelloForeverLive.merchantVisit = 2 end, 14)   -- closed, another vendor opened
+    check("#481: a read whose visit ended after the last look never begins to go (rule 1)", not has1(went), went.text)
     -- rule 2: a refresh round begins on a 29 version not yet sent whole (object 24 takes every new
     -- send); the window closes during the round; no newer 29 version may come before the round ends
     do
-      HelloForeverLive, S2.windows.merchant = { merchantVisit = 1 }, true
-      local o24 = { obj = "units", version = 1 }
-      local saved1 = objs[1]
-      objs[1], objs[24] = nil, o24
-      lists[24] = { { 24, 1 } }
+      HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
+      local o24, saved1 = { obj = "units", version = 1 }, objs[1]
+      objs[1], objs[24], lists[24] = nil, o24, { { 24, 1 } }
       objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
       S2.resetSending()
-      local sending, t, round, closedAt = nil, 10, {}, nil
+      local sending, round, closedAt = nil, {}, nil
       for k = 1, 60 do
-        t = t + 0.1
+        local t = 10 + k * 0.125
         o24.version = o24.version + 1             -- a new 24 at every decision: it is always sent first
         if k == 2 then read(1) end
-        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.1)
+        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
         if sending then
           sending.till = t
           if sending.id == 29 and not sending.new then
@@ -2770,12 +2771,13 @@ do
           end
         end
       end
-      local last = round[#round]
       local whole = #round >= 2 and round[1].index == 1 and round[2].index == 2 and round[2].version == round[1].version
         and round[2].now == round[1].version
-      check("#481: a refresh round on a 29 version not yet sent whole ends before a newer 29 version is built",
-        closedAt ~= nil and whole, ("%d chunks; last %s, version %s, newest %s"):format(#round, tostring(last and last.index),
-          tostring(last and last.version), tostring(last and last.now)))
+      local later = #looks > 0 and looks[#looks] > 10 + (closedAt or 99) * 0.125
+      check("#481: a refresh round on a 29 version not yet sent whole ends before a newer 29 version is built (rule 2)",
+        closedAt ~= nil and whole and later, ("closed at %s; round %s; looks at %s"):format(tostring(closedAt),
+          #round >= 2 and ("%d/%d v%s v%s now %s"):format(round[1].index, round[2].index, round[1].version, round[2].version,
+            tostring(round[2].now)) or tostring(#round), table.concat(looks, " ")))
       objs[1], objs[24], lists[24] = saved1, nil, nil
     end
     HelloForeverLive, S2.windows.merchant = realLive, realOpen
