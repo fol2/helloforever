@@ -163,6 +163,17 @@ check("mode off: no hover message", #seen == n)
 ht("mode on")
 go(0.3)
 check("mode on again: the state now", last() == "2:Mailbox2")
+-- 64 answers, then the first hover: the hover is not one of the 64 (a fresh load, before its first look).
+reset()
+for _ = 1, 64 do ht("mode on") end
+local oldest = HelloTrade.messages[#HelloTrade.messages - 63]
+advance(0.1)
+local still = false
+for _, x in ipairs(HelloTrade.messages) do still = still or x == oldest end
+check("64 answers, then the first hover: the oldest answer is kept",
+  oldest ~= nil and oldest.kind ~= "hover" and still and hoverMessages() == 1)
+for _ = 1, 3 do ht("mode on") end
+check("... more answers push out answers, never the hover", hoverMessages() == 1 and #HelloTrade.messages == 65)
 check("no addon error (hover)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

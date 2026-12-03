@@ -176,18 +176,17 @@ functions = {
   -- HelloTrade 0.4.0: two globals the generated documentation does not hold, as the client's own UI calls them
   -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; PaperDollFrame:
   -- GetInventoryItemID("player", slot)). PutItemInBag's return (BankFrame: hadItem) is not used.
-  -- HelloTrade 0.4.6 (`hover`, 414 section 15.3): UnitExists from UnitDocumentation at the mirror commit; issecretvalue,
-  -- a Lua global the generated documentation does not hold, as the client's own UI calls it (Blizzard_SharedXML/Dump.lua:
-  -- issecretvalue(val); Blizzard_SharedXMLBase/SecureTypes.lua). Only a string (or nil) is passed here.
+  -- HelloTrade 0.4.6 (`hover`, 414 section 15.3): UnitExists from UnitDocumentation and
+  -- issecretvalue from FrameScriptDocumentation, both at the mirror commit.
   ["UnitExists"] = {
     args = { { "unit", "UnitToken", true } },
     returns = { { "result", "bool", false } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
   ["issecretvalue"] = {
-    args = { { "value", "string", true } },
+    args = { { "value", "LuaValueReference", false } },
     returns = { { "isSecret", "bool", false } },
-    mayReturnNothing = false, restricted = false, secretArguments = nil,
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
   ["PutItemInBag"] = {
     args = { { "inventoryID", "luaIndex", false } },

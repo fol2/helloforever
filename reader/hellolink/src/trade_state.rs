@@ -78,17 +78,21 @@ struct Hover {
     at: f64,
 }
 
-/// A hover message's `what` and text (seq, what, the text's byte count, then each byte); None for a body that is
-/// not one (a byte count that does not match, or a value over 255).
+/// The longest hover text in bytes (414 section 15.3).
+const HOVER_TEXT: usize = 48;
+
+/// A hover message's `what` and text (seq 0, what 0 to 3, the text's byte count, then each byte: at most 48, UTF-8);
+/// None for a body that is not one.
 fn hover_of(m: &Message) -> Option<(u64, String)> {
-    let [_, what, count, bytes @ ..] = m.values.as_slice() else {
+    let [0, what @ 0..=3, count, bytes @ ..] = m.values.as_slice() else {
         return None;
     };
-    if *count as usize != bytes.len() || bytes.iter().any(|&b| b > 255) {
+    if *count as usize != bytes.len() || bytes.len() > HOVER_TEXT || bytes.iter().any(|&b| b > 255)
+    {
         return None;
     }
     let bytes: Vec<u8> = bytes.iter().map(|&b| b as u8).collect();
-    Some((*what, String::from_utf8_lossy(&bytes).into_owned()))
+    String::from_utf8(bytes).ok().map(|text| (*what, text))
 }
 
 /// A complete scan: its items in chunk-index order.

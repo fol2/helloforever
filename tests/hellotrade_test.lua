@@ -65,6 +65,7 @@ local LUA = {   -- the Lua type of each documented type HelloTrade meets
   AuctionHouseTimeLeftBand = "number", AuctionHouseError = "number", AuctionHouseSortOrder = "number",
   ItemLocation = "table", AuctionStatus = "number", ItemCommodityStatus = "number", AuctionHouseNotification = "number",
   ItemInfo = { number = true, string = true }, BagIndex = "number", UnitToken = "string", BankType = "number",
+  LuaValueReference = { string = true, number = true, boolean = true, table = true, ["function"] = true, userdata = true },
   TimerCallback = "function", TickerCallback = { ["function"] = true, table = true },
 }
 local function conform(where, spec, v)   -- spec: { name, type, nilable[, default] }

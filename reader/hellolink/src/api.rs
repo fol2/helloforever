@@ -188,6 +188,15 @@ impl Present {
             let age = (!trade.get("at").is_none_or(Value::is_null))
                 .then(|| (when.elapsed().as_secs_f64() * 100.0).round() / 100.0);
             trade.insert("age".into(), json!(age));
+            // the newest hover's age on the same clock: its time before the last frame's, plus that frame's age
+            // now, so it goes on while no frame comes (#516 review)
+            if let (Some(age), Some(at)) = (age, trade.get("at").and_then(Value::as_f64))
+                && let Some(hover) = trade.get_mut("hover").and_then(Value::as_object_mut)
+                && let Some(hover_at) = hover.get("at").and_then(Value::as_f64)
+            {
+                let now = ((at - hover_at + age) * 100.0).round() / 100.0;
+                hover.insert("age".into(), json!(now));
+            }
             out.insert("trade".into(), Value::Object(trade));
         }
         // the last whole merchant read's key (#481): a client fetches /merchant when it changes;

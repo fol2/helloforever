@@ -88,7 +88,9 @@ local function post(m)
         for i = #q, 1, -1 do if q[i].kind == "hover" then table.remove(q, i) end end
     end
     q[#q + 1] = m
-    while #q > MSG_MAX do table.remove(q, 1) end
+    local hover = 0   -- the one hover is not one of the MSG_MAX: it pushes out no answer, and none pushes it out
+    for _, x in ipairs(q) do if x.kind == "hover" then hover = 1 end end
+    while #q > MSG_MAX + hover do table.remove(q, q[1].kind == "hover" and 2 or 1) end
     if H.wake then H.wake() end   -- the strip draws it (Strip.lua)
 end
 

@@ -19,8 +19,9 @@ its first look 200 ms or more after the last message; mode off stops the looks. 
 byte as a varint (414-strip section 8); a new shared vector, `tests/vectors/trade/format2/hover_message.json`.
 
 **Reader: `trade.hover`.** The reader keeps the newest `hover` apart from its 64 messages: `/state`'s `trade.hover`
-has `number`, `what`, `text` (UTF-8), `at` and `age`, `null` before one and after a new session; a body whose byte
-count does not match is dropped. Hover changes push out no `mail taken` or result. Replaces #515, whose hover was a
+has `number`, `what`, `text` (UTF-8), `at` and `age`, `null` before one and after a new session; a body outside the
+wire contract (what over 3, seq not 0, a byte count that does not match, over 48 bytes, not UTF-8) is dropped, and
+the hover's `age` goes on while no frame comes. Hover changes push out no `mail taken` or result. Replaces #515, whose hover was a
 one-off message a reader could miss for good. Live check L15 (plan/06). `HelloTrade.lua`, `Strip.lua`, the `.toc`'s
 version line and the reader (`trade_state.rs`) change.
 

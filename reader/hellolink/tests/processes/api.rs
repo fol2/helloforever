@@ -634,6 +634,24 @@ fn the_trade_block_and_the_scan() {
         trade["age"].as_f64().is_some_and(|a| a >= 0.3) && trade["why"] == "w",
         "the frame's age, not the hand-on's ({trade})"
     );
+    // the newest hover's age goes on with the frames' clock while no frame comes (#516 review): a hover 1 s older than
+    // its block's frame is 1 s plus the block's age, never the age it had when handed on
+    rs.tell_trade(
+        json!({"at": 5.0, "age": 0.0, "header": {"seq": 9},
+            "hover": {"number": 2, "what": 2, "text": "Mailbox", "at": 4.0, "age": 1.0}}),
+        None,
+        vec![],
+    );
+    thread::sleep(Duration::from_millis(300));
+    let trade = present(rs.port)["trade"].clone();
+    let (age, hover_age) = (trade["age"].as_f64(), trade["hover"]["age"].as_f64());
+    assert!(
+        age.is_some_and(|a| a >= 0.3)
+            && hover_age
+                .zip(age)
+                .is_some_and(|(h, a)| (h - (1.0 + a)).abs() < 0.015),
+        "the hover's age goes on ({trade})"
+    );
     rs.tell_trade(json!({"at": null, "age": null, "why": "w"}), None, vec![]);
     let trade = present(rs.port)["trade"].clone();
     assert!(trade["age"].is_null(), "no age before a frame ({trade})");
