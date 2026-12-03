@@ -123,7 +123,7 @@ _G.UnitAura = function(unit, _, filter)
     return "Rend", 1, 3
 end
 _G.C_Spell = { GetSpellCooldown = function(id) if id == 75 then return { startTime = 0, duration = 0 } end end }
--- 2.10.0 (#489): the character sheet's getters, player and pet; a secret stat, an error, an absent getter
+-- 0.23.2 (#489): the character sheet's getters, player and pet; a secret stat, an error, an absent getter
 _G.UnitStat = function(u, i)
     if u == "pet" and i == 2 then return SECRET end
     if u == "pet" then return 10 * i, 12 * i, 2 * i, 0 end
@@ -228,7 +228,7 @@ local db = _G.HelloLinkDB
 check(type(db) == "table" and #db.probe == 1 and db.probe[1].why == "login" and db.probe[1].at == 1794516378,
     "a login run is kept, with its time")
 local r = db.probe[1].results
-check(#r == 56, "fifty-six probes answer (2.10.0: sheet, pet auras), got " .. #r)
+check(#r == 56, "fifty-six probes answer (0.23.2: sheet, pet auras), got " .. #r)
 local function line(name, rs)
     for _, l in ipairs(rs or r) do if l:sub(1, #name) == name then return l end end
     return ""
@@ -307,7 +307,7 @@ check(cam:find("UIParent GetWidth=(1920) GetHeight=(<secret>) GetEffectiveScale=
 check(line("cooldowns"):find('| 75: C_Spell.GetSpellCooldown=({', 1, true) ~= nil and line("cooldowns"):find('| 1130: ', 1, true) ~= nil
     and line("hunter") ~= "" and line("addon cost") ~= "",
     "the cooldown, hunter and cost lines answer")
--- 2.10.0 (#489): the sheet, every value of each getter in order, a secret named, an error and an absent getter in their places
+-- 0.23.2 (#489): the sheet, every value of each getter in order, a secret named, an error and an absent getter in their places
 local sh = line("sheet")
 check(sh:find("sheet [", 1, true) and sh:find("] player UnitStat=(21, 26, 5, 0) UnitStat=(22, 27, 5, 0) UnitStat=(23, 28, 5, 0) "
     .. "UnitStat=(24, 29, 5, 0) UnitStat=(25, 30, 5, 0) UnitAttackPower=(300, 40, -5) UnitRangedAttackPower=(400, 30, 0) "
@@ -316,8 +316,8 @@ check(sh:find("sheet [", 1, true) and sh:find("] player UnitStat=(21, 26, 5, 0) 
     and sh:find("UnitLevel=(1) UnitStat=(10, 12, 2, 0) UnitStat=(<secret>) UnitStat=(30, 36, 6, 0) UnitStat=(40, 48, 8, 0) "
     .. "UnitStat=(50, 60, 10, 0) UnitAttackPower=(150, 20, 0) UnitArmor=ERROR ", 1, true) ~= nil
     and sh:find("no armour UnitDamage=(50, 70, 0, 0, 0, 0, 1) UnitAttackSpeed=(2)", 1, true) ~= nil,
-    "2.10.0: the sheet line: the player's and the pet's getters, each alone, every value: " .. sh)
-check(line("auras pet HELPFUL") ~= "" and line("auras pet HARMFUL") ~= "", "2.10.0: the pet's auras are asked")
+    "0.23.2: the sheet line: the player's and the pet's getters, each alone, every value: " .. sh)
+check(line("auras pet HELPFUL") ~= "" and line("auras pet HARMFUL") ~= "", "0.23.2: the pet's auras are asked")
 guidSecret, passed = true, {}
 ns.ProbeApi("command")
 check(#passed == 0 and line("fullName", db.probe[1].results):find("GetPlayerInfoByGUID=(\"<secret guid>\")", 1, true) ~= nil,
@@ -476,7 +476,7 @@ do
     fire("UNIT_SPELLCAST_START", SECRET, "x", 1)
     fire("UNIT_SPELLCAST_START", "target", "Cast-3-0-0-0-133-1", 133)
     fire("UNIT_SPELLCAST_CHANNEL_START", SECRET_UNIT, "y", 2)
-    fire("UNIT_AURA", "pet", { isFullUpdate = false })   -- 2.10.0 (#489): the sheet's and the auras' events, by unit
+    fire("UNIT_AURA", "pet", { isFullUpdate = false })   -- 0.23.2 (#489): the sheet's and the auras' events, by unit
     fire("UNIT_AURA", "player", SECRET)
     fire("UNIT_STATS", "player")
     check(#db.probe == before, "a counted event runs no probe")
@@ -493,7 +493,7 @@ do
         and l:find("UNIT_STATS=1 units player:1", 1, true) ~= nil and l:find("UNIT_ATTACK_POWER=0", 1, true) ~= nil
         and l:find("UNIT_RANGED_ATTACK_POWER=0", 1, true) ~= nil and l:find("UNIT_RESISTANCES=0", 1, true) ~= nil
         and l:find("UNIT_PET=0", 1, true) ~= nil and l:find("UNIT_DAMAGE=0", 1, true) ~= nil and l:find("UNIT_ATTACK_SPEED=0", 1, true) ~= nil,
-        "2.10.0: the stat and aura events are counted by unit: " .. l)
+        "0.23.2: the stat and aura events are counted by unit: " .. l)
     -- 2.7.0 (#359): the hooked calls are counted, the original still runs; an absent or refused one is named
     check(l:find("hook UseAction=0 last none", 1, true) ~= nil and l:find("hook PetFollow=absent", 1, true) ~= nil
         and l:find("hook PetAttack=refused", 1, true) ~= nil and l:find("hook CastPetAction=0", 1, true) ~= nil
