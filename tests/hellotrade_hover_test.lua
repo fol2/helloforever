@@ -172,8 +172,15 @@ local still = false
 for _, x in ipairs(HelloTrade.messages) do still = still or x == oldest end
 check("64 answers, then the first hover: the oldest answer is kept",
   oldest ~= nil and oldest.kind ~= "hover" and still and hoverMessages() == 1)
-for _ = 1, 3 do ht("mode on") end
-check("... more answers push out answers, never the hover", hoverMessages() == 1 and #HelloTrade.messages == 65)
+for _ = 1, 64 do ht("mode on") end   -- every answer before the hover gone: the hover at the queue's head
+local q = HelloTrade.messages
+check("... 64 answers later the hover is the oldest", q[1].kind == "hover" and #q == 65)
+local second = q[2]
+ht("mode on")
+local gone = true
+for _, x in ipairs(HelloTrade.messages) do gone = gone and x ~= second end
+check("... the next answer pushes out the oldest answer, never the hover",
+  HelloTrade.messages[1].kind == "hover" and gone and #HelloTrade.messages == 65 and hoverMessages() == 1)
 check("no addon error (hover)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -634,23 +634,47 @@ fn the_trade_block_and_the_scan() {
         trade["age"].as_f64().is_some_and(|a| a >= 0.3) && trade["why"] == "w",
         "the frame's age, not the hand-on's ({trade})"
     );
-    // the newest hover's age goes on with the frames' clock while no frame comes (#516 review): a hover 1 s older than
-    // its block's frame is 1 s plus the block's age, never the age it had when handed on
+    // the newest hover's age on the monotonic clock alone (#516 redesign): stamped when a hand-on first carries its
+    // session and number, so it goes on while no frame comes, and a wall clock that moves changes nothing
+    let hover = |at: f64, number: u64| {
+        json!({"at": at, "age": 0.0, "header": {"seq": 9, "session": 1},
+            "hover": {"number": number, "what": 2, "text": "Mailbox", "at": at, "age": 0.0}})
+    };
+    let hover_age = || present(rs.port)["trade"]["hover"]["age"].as_f64();
+    rs.tell_trade(hover(5.0, 2), None, vec![]);
+    thread::sleep(Duration::from_millis(300));
+    let a = hover_age();
+    assert!(
+        a.is_some_and(|a| a >= 0.3),
+        "it goes on while no frame comes ({a:?})"
+    );
+    // a new frame with the same hover, its wall clock 2 s back: the age goes on, never back
+    rs.tell_trade(hover(3.0, 2), None, vec![]);
+    thread::sleep(Duration::from_millis(100));
+    let b = hover_age();
+    assert!(
+        b.is_some_and(|b| b >= 0.4),
+        "the same hover keeps its stamp ({b:?})"
+    );
+    // another session with the same number is another hover
     rs.tell_trade(
-        json!({"at": 5.0, "age": 0.0, "header": {"seq": 9},
-            "hover": {"number": 2, "what": 2, "text": "Mailbox", "at": 4.0, "age": 1.0}}),
+        json!({"at": 3.1, "header": {"seq": 9, "session": 2},
+            "hover": {"number": 2, "what": 2, "text": "Mailbox", "at": 3.1, "age": 0.0}}),
         None,
         vec![],
     );
-    thread::sleep(Duration::from_millis(300));
-    let trade = present(rs.port)["trade"].clone();
-    let (age, hover_age) = (trade["age"].as_f64(), trade["hover"]["age"].as_f64());
+    let c = hover_age();
     assert!(
-        age.is_some_and(|a| a >= 0.3)
-            && hover_age
-                .zip(age)
-                .is_some_and(|(h, a)| (h - (1.0 + a)).abs() < 0.015),
-        "the hover's age goes on ({trade})"
+        c.is_some_and(|c| c < 0.1),
+        "a new session's hover: a new stamp ({c:?})"
+    );
+    // a new number: a new stamp
+    thread::sleep(Duration::from_millis(200));
+    rs.tell_trade(hover(3.2, 3), None, vec![]);
+    let d = hover_age();
+    assert!(
+        d.is_some_and(|d| d < 0.1),
+        "a new hover: a new stamp ({d:?})"
     );
     rs.tell_trade(json!({"at": null, "age": null, "why": "w"}), None, vec![]);
     let trade = present(rs.port)["trade"].clone();

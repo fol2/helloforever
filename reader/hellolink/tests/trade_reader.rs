@@ -450,22 +450,32 @@ fn the_newest_hover_is_kept_apart_from_the_messages() {
     assert_eq!(s.messages()[0].number, 1);
     assert_eq!(s.json(80.0)["hover"]["number"], 72);
     assert_eq!(s.json(80.0)["hover"]["text"], "中b");
-    // a body whose byte count does not match, or with a value over 255, is dropped
-    let bad = |values: Vec<u64>| Message {
-        number: 200,
-        kind: 14,
-        values,
-    };
-    s.take(&f(vec![bad(vec![0, 2, 5, 65])]), 90.0);
-    s.take(&f(vec![bad(vec![0, 2, 1, 300])]), 91.0);
-    // and outside the wire contract (#516 review): what over 3, seq not 0, text over 48 bytes, not UTF-8
-    s.take(&f(vec![bad(vec![0, 9, 0])]), 91.1);
-    s.take(&f(vec![bad(vec![1, 2, 0])]), 91.2);
+    // a body outside the wire contract is dropped, each case on its own number, the good hover kept after each:
+    // a byte count that does not match, a value over 255, what over 3, seq not 0, over 48 bytes, not UTF-8
     let mut long = vec![0, 2, 49];
     long.extend([97; 49]);
-    s.take(&f(vec![bad(long)]), 91.3);
-    s.take(&f(vec![bad(vec![0, 2, 1, 255])]), 91.4);
-    assert_eq!(s.json(92.0)["hover"]["number"], 72);
+    let cases = [
+        vec![0, 2, 5, 65],
+        vec![0, 2, 1, 300],
+        vec![0, 9, 0],
+        vec![1, 2, 0],
+        long,
+        vec![0, 2, 1, 255],
+    ];
+    for (i, values) in cases.into_iter().enumerate() {
+        let number = 200 + i as u16;
+        let bad = Message {
+            number,
+            kind: 14,
+            values: values.clone(),
+        };
+        s.take(&f(vec![bad]), 90.0 + i as f64);
+        assert_eq!(
+            s.json(90.5 + i as f64)["hover"]["number"],
+            72,
+            "{values:?} dropped"
+        );
+    }
     assert_eq!(s.messages().len(), 1);
     // a new session drops it
     s.take(&frame(header(2, 0, 0, 0), vec![], Chunk::None), 93.0);
