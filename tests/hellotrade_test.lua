@@ -355,8 +355,12 @@ end)
 -- hooksecurefunc([table,] name, hook), the client's post-hook: the hook runs after the function, with its arguments,
 -- and changes nothing it returns. A /reload (load()) starts from the double's own functions again.
 local hooked, hookFails = {}, 0
+-- refuseHook[name]: the client refuses a hook on that name every time (the hypothesis for the Accept button's
+-- C_SecureTransfer.TakeMailMoney: Blizzard_SecureTransferUI's .toc says `UseSecureEnvironment: 1`; plan/06 L19)
+local refuseHook = {}
 hooksecurefunc = function(t, name, fn)
   if type(t) == "string" then t, name, fn = _G, t, name end
+  if refuseHook[name] then error("hooksecurefunc(): the test refused " .. tostring(name) .. " (secure)", 2) end
   if hookFails > 0 then   -- a test makes the next registrations fail
     hookFails = hookFails - 1
     error("hooksecurefunc(): the test refused " .. tostring(name), 2)
