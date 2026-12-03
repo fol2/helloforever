@@ -20,7 +20,7 @@
 -- HelloTradeDB, so a running command ends with no result.
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
-local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
+local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE = 0.4, 10, 60, 5 -- s
 local SELL_TICK, SALE_WAIT, BAGS = 0.2, 1, 5             -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
@@ -176,8 +176,8 @@ end
 
 -- Mail: what the client has handed over since the last look, as `mail taken` messages (414-strip
 -- section 8): each item by the bag change, the money by the rise in GetMoney(); the sender kind of
--- the mail taken last (1 the auction house, 2 a player, 3 another). A player's gold comes after its
--- dialog, while the ticker waits on it, so it is still the mail taken last.
+-- the mail taken last (1 the auction house, 2 a player, 3 another). Only that mail's money can still
+-- be coming: the ticker takes the next mail only once it has landed (c.due) or its dialog has ended.
 local function mailTaken(c)
     local now = bagCounts()
     for id, n in pairs(now) do
@@ -401,12 +401,23 @@ local function mailTick()
     end
     c.pending = nil
     mailTaken(c)
+    -- a mail's money can land after the client's mail command has ended (live, 3 Dec 2026): the next mail is taken
+    -- once it has, so each rise is that one mail's (a player's gold: its dialog, above); money that has not landed by
+    -- the first look at or after MAIL_SETTLE s ends the command, so no two mails' money is ever coming at once
+    if c.due then
+        if GetMoney() - c.due.from < c.due.money then
+            if now - c.due.at < MAIL_SETTLE then return end
+            return finish("noanswer")
+        end
+        c.due = nil
+    end
     c.i = math.min(c.i, (GetInboxNumItems()))
     if c.i < 1 then return finish("ok") end
     local _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 or (items or 0) > 0 then
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
+        if money > 0 and not canReply then c.due = { money = money, from = GetMoney(), at = now } end
         AutoLootMailItem(c.i)
         c.taken = c.taken + 1
     end
