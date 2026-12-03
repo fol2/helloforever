@@ -3,6 +3,7 @@
 -- #483 (review of #484): AUCTION_CANCELED never changes a request that is not an unpost, even when it comes after
 -- that request's 10 s and before its timer runs.
 -- #485: an owned row's time left from timeLeftSeconds when the client gives no band.
+-- HelloTrade 0.3.3: a buy's `bad` after it parsed says why (`not done`, verb 3).
 -- Run: lua5.1 tests/hellotrade_more_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")

@@ -38,6 +38,15 @@ last trade frame with a growing `age` and no word.
 the reader looks at the window after 10 s, then 20 and 40 s, then every 60 s as before; a frame from the window starts
 the sequence again. After a game restart on 2 Dec 2026 the trade strip waited the full 60 s.
 
+## HelloTrade 0.3.3 — 2026-12-03 (a buy's bad says why)
+
+**Changed: a `buy` that answers `bad` after it parsed now sends a `not done` message first** (`docs/specs/414.md`,
+the `buy` row and message 11): verb 3 (`buy`), the item id, and why: 9 the client has no item key info for the item
+(not browsed in this session, or the browse found no listing), 3 not a commodity. A line that does not parse stays a
+plain `bad` with no message. The trading session asked for it on 3 Dec 2026: two `bad` answers at 13:23:59 and
+13:24:19, for items whose cheap rows were gone, could not be told apart without a screenshot. The strip format and the
+reader do not change (message 11's fields are as before). Only `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloTrade 0.3.2 — 2026-12-03 (an owned row's time left from its seconds)
 
 **Fixed** (#485, 414 section 14.3): an owned row with no `timeLeft` band now takes the band of its
