@@ -69,8 +69,10 @@ for _, s in ipairs({ b3, b9 }) do
   local nd, r = seqOf(s, "not done"), seqOf(s, "result")
   check("buy " .. s .. ": one not done, then one result", #nd == 1 and #r == 1 and nd[1] < r[1])
   slash(s .. " buy " .. (s == b3 and 3 or 9) .. " 1 5")
+  local r1 = r
   nd, r = seqOf(s, "not done"), seqOf(s, "result")
-  check("buy " .. s .. ": the same seq again sends no second not done", #nd == 1 and res(s) == "bad" and #calls == 0)
+  check("buy " .. s .. ": the same seq again sends no second not done and one more bad, after the first pair",
+    #nd == 1 and #r == 2 and r[2] > r1[1] and HelloTrade.messages[r[2]].result == "bad" and #calls == 0)
 end
 local gik = C_AuctionHouse.GetItemKeyInfo   -- the client knows no item id this long (the review's case)
 rawset(C_AuctionHouse, "GetItemKeyInfo", function(k) if k.itemID > 1e9 then return nil end return gik(k) end)
