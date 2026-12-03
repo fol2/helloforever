@@ -739,10 +739,11 @@ ON = {
     end,
     AUCTION_HOUSE_POST_WARNING = function() raw("AUCTION_HOUSE_POST_WARNING") end,   -- never confirmed (14.2)
     -- this client's id is not the owned list's auction id (111 for 410303281, 0 during a buy; #483): the first
-    -- AUCTION_CANCELED while an unpost is in flight is its answer, whatever its id; with none in flight, raw
+    -- AUCTION_CANCELED while an unpost is in flight is its answer, whatever its id; otherwise raw, and it never
+    -- touches another request, not even one past its 10 s whose timer has not run (review of #484)
     AUCTION_CANCELED = function(auction)
         local r = req
-        if answered("unpost") then
+        if r and r.kind == "unpost" and answered("unpost") then
             log("unpost %d: AUCTION_CANCELED %s", r.auction, tostring(auction))
             return finish("ok")
         end
