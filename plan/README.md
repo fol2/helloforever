@@ -30,6 +30,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **3 Dec 2026, 12:35: HelloLink 0.23.1.1's `Probe.lua`** (main 9a00819, #490, #489 step 1) on both Macs by the
+    version-line rule (`install-hf-lua.sh` with `HF_ADDON=HelloLink`), each file's SHA-256 read back equal to the
+    commit's; the `.toc` version lines wait for each game's close. The MacBook Pro at 12:35:05, on the trading
+    session's "go 12:25"; it loads at that session's next `/reload`. The mini at 12:35:22 with its game running
+    (since 11:08:01, the owner's play); it loads at the next login or `/reload` there. Old files kept in
+    `before-HelloLink-0.23.1.1-lua-<time>` under each Mac's HelloLink backups. The in-game check (`plan/01`
+    section 16) needs a hunter with a pet: the MacBook Pro's character has none (the trading session, 3 Dec 2026),
+    so the answers come from the mini's hunter after a login, a fight and the next logout or `/reload`.
   - **3 Dec 2026 (supersedes the reader and the HelloForever lines below).** The reader of main f39ba34 (#481/#482:
     object 29, `GET /merchant`) on both Macs, by the handshake. Built once on the MacBook Pro with
     `build-reader-mbp.sh` under `mbp-run.sh` at the companion's request and after the trading session's "trade done

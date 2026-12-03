@@ -244,18 +244,21 @@ like a new read (review of #482).
 
 ## 16. The probe's sheet and pet auras (HelloLink 0.23.1.1, #489 step 1)
 
-On the MacBook Pro, by the trading session (its go and its `/reload`), with HelloLink 0.23.1.1's `Probe.lua`
-installed. The mock client checked each line's form, a secret named and an error kept in its place; only the game
+On the mini, with a hunter and its pet, by the owner's play (the MacBook Pro's character has no pet and fights
+nothing: the trading session, 3 Dec 2026), with HelloLink 0.23.1.1's `Probe.lua` installed (both Macs since 3 Dec
+2026, 12:35). A plain login, a first fight and the next logout give the two runs; the steps below make them clean. The mock client checked each line's form, a secret named and an error kept in its place; only the game
 says which values this client gives, keeps secret, or lacks.
 
-- [ ] Before the `/reload`: the hunter's pet is summoned and alive, and has at least one aura the player can name
-      (for example a buff from the hunter or the party). Note the aura and the time.
+- [ ] Before the `/reload`: the hunter's pet is summoned and alive, and has exactly one helpful aura the player can
+      name (for example a buff from the hunter or the party): the probe gives the fields of the first aura only
+      (review of #490). Note the aura and the time.
 - [ ] `/reload`; wait at least 10 s out of combat (the `login` run). Then pull one mob with the pet out and fight
       for at least 2 s (the `combat` run, a second into the first fight of the UI session).
 - [ ] `/reload` again (or log out), so the saved data is written.
 - [ ] This lane reads `HelloLinkDB.probe` (read only) and posts on #489: from the `login` and the `combat` runs, the
       `sheet` line (does `UnitStat("pet", i)` give four values; does `UnitAttackPower("pet")` give base, pos and
-      neg; which values are `<secret>` in combat) and the `auras pet` lines (the noted aura's `spellId`; `n` in
-      combat); from `eventsSessions` of the session between the two reloads, the counts of `UNIT_AURA` and the stat
+      neg; which values are `<secret>` in combat) and the `auras pet` lines whole (the noted aura's `spellId` and
+      `n` at the login; in combat `n`, and `aura <i> <secret>` when a secret aura ended the scan); from
+      `eventsSessions` of the session between the two reloads, the counts of `UNIT_AURA` and the stat
       events by unit, with the session's length.
 - [ ] No other change: the strip, HelloForever's saved data and the fight records are as before.
