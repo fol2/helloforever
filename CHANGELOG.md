@@ -2,7 +2,7 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
-## HelloLink 0.23.2 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
+## HelloLink 0.23.1.1 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
 
 **Added to `/hlink probe api`** (#489, `docs/STRIP.md` section 11): a `sheet` line (the player's and the pet's
 `UnitStat` 1 to 5, attack power, armour, damage, attack speed, and the player's crit, hit, dodge, parry and block

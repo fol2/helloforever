@@ -859,7 +859,7 @@ HelloLinkDB.looks = {
   counts of calls to `UseAction`, `CastPetAction`, `PetAttack`, `PetFollow` and `PetPassiveMode`
   (`hooksecurefunc`: counted with the last arguments, nothing called; `absent` for a function the
   client lacks, `refused` when the hook could not be set).
-  HelloLink 0.23.2 (#489) adds two format-2 lines for the sheet object's design: `auras pet HELPFUL` and
+  HelloLink 0.23.1.1 (#489) adds three format-2 lines for the sheet object's design: `auras pet HELPFUL` and
   `auras pet HARMFUL` (as the player's), and `sheet`: `player` then `pet`, each getter alone with every
   value it returns, in this order: player `UnitStat` 1 to 5 (strength, agility, stamina, intellect,
   spirit), `UnitAttackPower`, `UnitRangedAttackPower`, `UnitArmor`, `UnitDamage`, `UnitAttackSpeed`,

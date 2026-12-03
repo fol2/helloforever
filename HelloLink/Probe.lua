@@ -494,7 +494,7 @@ local COUNTED = { "ACTIONBAR_UPDATE_USABLE", "ACTION_USABLE_CHANGED", "ACTION_RA
     "QUEST_WATCH_UPDATE", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED",
     -- (2.7.0, #359) the player's own casts asked, failed and done, for the per-pull record
     "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_SUCCEEDED",
-    -- (0.23.2, #489) how often the sheet's and the auras' events come, by unit, for the sheet object's design
+    -- (0.23.1.1, #489) how often the sheet's and the auras' events come, by unit, for the sheet object's design
     "UNIT_STATS", "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "UNIT_RESISTANCES", "UNIT_DAMAGE",
     "UNIT_ATTACK_SPEED", "UNIT_PET", "UNIT_AURA" }
 -- the events whose first argument is a unit, counted by its kind
@@ -580,7 +580,7 @@ for _, p in ipairs({
     { "auras player HARMFUL", function() return aura("player", "HARMFUL") end },
     { "auras target HELPFUL", function() return aura("target", "HELPFUL") end },
     { "auras target HARMFUL", function() return aura("target", "HARMFUL") end },
-    -- (0.23.2, #489) the pet's auras, and the character sheet of the player and the pet: each getter alone,
+    -- (0.23.1.1, #489) the pet's auras, and the character sheet of the player and the pet: each getter alone,
     -- every value it returns (UnitStat 1 to 5: strength, agility, stamina, intellect, spirit). Run at the
     -- login and a second into the first fight, so the lines say what is secret in combat.
     { "auras pet HELPFUL", function() return aura("pet", "HELPFUL") end },
@@ -792,7 +792,10 @@ f:SetScript("OnEvent", function(_, event, ...)
     end
     local s = seen[event]
     if type(s) == "table" then   -- only counted: the unit of a spell-cast event, and the last arguments
-        s.n, s.last, s.lastN = s.n + 1, { ... }, select("#", ...)
+        -- one table a name, filled again each time: UNIT_AURA comes in bursts (review of #490)
+        local last, k = s.last or {}, select("#", ...)
+        for i = 1, k do last[i] = (select(i, ...)) end
+        s.n, s.last, s.lastN = s.n + 1, last, k
         local u = ...
         if (BY_UNIT[event] or event:find("^UNIT_SPELLCAST")) and type(u) == "string" and not secret(u) then
             u = u:match("^(%a+)") or u   -- "nameplate7" counts as "nameplate"
