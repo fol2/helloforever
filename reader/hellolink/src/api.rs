@@ -80,6 +80,9 @@ struct Present {
     /// The trade block (docs/plans/414-T2.md, step 6), when it was told, and the last complete scan.
     trade: Value,
     trade_when: Option<Instant>,
+    /// The newest hover's identity (the header's session, its number) and when a hand-on first carried it: its age
+    /// is on this monotonic clock alone, never the frames' wall time (#516 redesign).
+    hover_when: Option<((Value, Value), Instant)>,
     scan: Option<Arc<Scan>>,
     /// The complete owned lists, newest first (docs/specs/414-strip.md, section 8).
     owned: Vec<Arc<OwnedList>>,
@@ -188,14 +191,12 @@ impl Present {
             let age = (!trade.get("at").is_none_or(Value::is_null))
                 .then(|| (when.elapsed().as_secs_f64() * 100.0).round() / 100.0);
             trade.insert("age".into(), json!(age));
-            // the newest hover's age on the same clock: its time before the last frame's, plus that frame's age
-            // now, so it goes on while no frame comes (#516 review)
-            if let (Some(age), Some(at)) = (age, trade.get("at").and_then(Value::as_f64))
-                && let Some(hover) = trade.get_mut("hover").and_then(Value::as_object_mut)
-                && let Some(hover_at) = hover.get("at").and_then(Value::as_f64)
+            // the newest hover's age since a hand-on first carried it, on the monotonic clock (#516 redesign)
+            if let Some(hover) = trade.get_mut("hover").and_then(Value::as_object_mut)
+                && let Some((_, when)) = &self.hover_when
             {
-                let now = ((at - hover_at + age) * 100.0).round() / 100.0;
-                hover.insert("age".into(), json!(now));
+                let age = (when.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+                hover.insert("age".into(), json!(age));
             }
             out.insert("trade".into(), Value::Object(trade));
         }
@@ -309,6 +310,19 @@ impl Api {
         // a block with only a new `why` has the last frame's `at`: its age goes on (#475)
         if p.trade.get("at") != trade.get("at") || p.trade_when.is_none() {
             p.trade_when = Some(Instant::now());
+        }
+        // a hover not carried before (another session or number) is stamped now; the same one keeps its stamp
+        let hover = trade
+            .get("hover")
+            .filter(|h| h.is_object())
+            .map(|h| (trade["header"]["session"].clone(), h["number"].clone()));
+        match hover {
+            None => p.hover_when = None,
+            Some(id) => {
+                if p.hover_when.as_ref().is_none_or(|(old, _)| *old != id) {
+                    p.hover_when = Some((id, Instant::now()));
+                }
+            }
         }
         p.trade = trade;
         p.scan = scan;
