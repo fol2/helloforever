@@ -20,7 +20,7 @@
 -- HelloTradeDB, so a running command ends with no result.
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
-local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE = 0.4, 10, 60, 5 -- s
+local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_KEPT = 0.4, 10, 60, 5, 600 -- s
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
@@ -209,23 +209,39 @@ local function mailsLike(key)
     end
     return n
 end
+-- The keys of mails an earlier take left unsettled (still showing money, or not seen at a close), with the time: such a
+-- mail can still pay later, so for MAIL_KEPT s a drop of its key is not tied to a new take.
+local unsettled = {}
 -- The money of the mail taken last (c.took): posted once one fewer mail like it shows money (any of them pays the same,
--- from the same sender). True once it is settled: posted, or the mail kept it (a cancelled Accept dialog, or a take the
--- client did not do) MAIL_SETTLE s after the client was last busy with it, or `final` at the command's end. A close,
--- even one the mailbox opens again after, gives no money message: the inbox then shows nothing to tell.
+-- from the same sender), unless another cause can explain that drop. True once it is settled: posted, or no message
+-- (a log line says why): a cancelled Accept dialog for this take, a close (even one the mailbox opens again after: the
+-- inbox then shows nothing to tell), a drop a mail an earlier take left unsettled can explain, or the mail still
+-- showing its money MAIL_SETTLE s after the client was last busy with it, or at the command's end (`final`).
 local function mailMoney(c, now, final)
     local t = c.took
     if not t then return true end
+    local why
     if not S.mailbox or c.closed then
-        log("mail %d: the mailbox closed before mail %d's money was seen taken", c.seq, t.i)
+        why = "the mailbox closed before its money was seen taken"
     elseif mailsLike(t.key) < t.like then
-        post({ kind = "mail taken", seq = c.seq, sender = t.sender, item = 0, count = 0, money = t.money })
+        if not t.ambiguous and not t.cancelled then
+            post({ kind = "mail taken", seq = c.seq, sender = t.sender, item = 0, count = 0, money = t.money })
+            log("mail %d: mail %d's money %d posted", c.seq, t.i, t.money)   -- plan/06 L16's order
+            c.took = nil
+            return true
+        end
+        why = t.cancelled and "its Accept dialog was cancelled, so another mail alike went"
+            or "a mail alike that an earlier take left unsettled can have paid instead"
     elseif not final and now - t.at < MAIL_SETTLE then
         return false
+    elseif t.cancelled then
+        why = "its Accept dialog was cancelled"
     else
-        log("mail %d: mail %d still showed its money %s", c.seq, t.i,
-            final and "when the command ended" or ("%d s after the client was last busy"):format(MAIL_SETTLE))
+        why = final and "it still showed its money when the command ended"
+            or ("it still showed its money %d s after the client was last busy"):format(MAIL_SETTLE)
     end
+    log("mail %d: mail %d, no money message: %s", c.seq, t.i, why)
+    if not t.cancelled then unsettled[t.key] = now end
     c.took = nil
     return true
 end
@@ -254,6 +270,7 @@ local function finish(result, m)
     local c = cmd
     cmd = nil
     m = m or {}
+    if c.verb == "mail" and c.closed then result = "closed" end   -- a close comes before a cancel or a mode off
     if c.verb == "mail" then
         mailTaken(c)
         mailMoney(c, GetTime(), true)
@@ -447,6 +464,8 @@ end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
+    -- The client's own dialog says when it has gone: on Accept once its events came, or on Cancel.
+    if S.mailMoney and SecureTransferDialog and not SecureTransferDialog:IsShown() then S.mailMoney, S.mailSeq = false, 0 end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
         if c.took then c.took.at = now end   -- MAIL_SETTLE counts from when the client is free again
@@ -471,7 +490,8 @@ local function mailTick()
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
         if money > 0 then
             local key = mailKey(from, subject, money)
-            c.took = { i = c.i, key = key, like = mailsLike(key), money = money, sender = c.sender, at = now }
+            c.took = { i = c.i, key = key, like = mailsLike(key), money = money, sender = c.sender, at = now,
+                ambiguous = unsettled[key] ~= nil and now - unsettled[key] < MAIL_KEPT }
         end
         log("mail %d: takes mail %d (money %d, sender kind %d)", c.seq, c.i, money, c.sender)   -- plan/06 L16's times
         AutoLootMailItem(c.i)
@@ -945,7 +965,10 @@ ON = {
         S.mailMoney, S.mailSeq = true, cmd and cmd.verb == "mail" and cmd.seq or 0
         post({ kind = "mailmoney", seq = S.mailSeq })
     end,
-    SECURE_TRANSFER_CANCEL = function() S.mailMoney, S.mailSeq = false, 0 end,
+    SECURE_TRANSFER_CANCEL = function()   -- the running mail's last take did not pay
+        S.mailMoney, S.mailSeq = false, 0
+        if cmd and cmd.verb == "mail" and cmd.took then cmd.took.cancelled = true end
+    end,
     -- The money arriving clears it, unless the running mail's last take still shows its money (another credit, such as
     -- a late sale's, while that mail's Accept dialog waits).
     PLAYER_MONEY = function()

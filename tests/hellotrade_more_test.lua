@@ -5,7 +5,8 @@
 -- #485: an owned row's time left from timeLeftSeconds when the client gives no band.
 -- HelloTrade 0.3.3: a buy's `bad` after it parsed says why (`not done`, verb 3).
 -- HelloTrade 0.4.1 (review of #501): a mail's money by what its header says, not its row; a close kept; the Accept
--- dialog's wait kept through another credit; the settle clock from when the client is free.
+-- dialog's wait kept through another credit; the settle clock from when the client is free; round 2: a drop another
+-- cause can explain gives no money message; the dialog's end from its own frame; a close before a cancel.
 -- Run: lua5.1 tests/hellotrade_more_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")
@@ -162,6 +163,116 @@ check("#501: money that leaves the mail as the client's pending command ends: po
 check("#501: ... a mail that stays with no money is not taken again", #calls == 1)
 advance(0.4)
 check("#501: ... ok", res(s) == "ok")
+
+-- Review of #501, round 2 (the redesign note on the PR): a drop another cause can explain gives no money message; the
+-- dialog's end is read from the client's own dialog frame; a close comes before a cancel or a mode off.
+reset()
+advance(601)   -- no key an earlier case left unsettled is recent
+fire("MAIL_SHOW")
+inbox = { { money = 200, player = true }, { money = 200, player = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+fire("SECURE_TRANSFER_CANCEL")
+table.remove(inbox, 1)   -- the player sends back another mail alike
+advance(0.4)
+check("#501 r2: a cancelled dialog, then another mail alike goes: no money message", mailMsgs(s) == "")
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox[1] = { money = 200, invoice = true, keeps = true }
+local s1 = ht("mail")
+advance(6.4)
+check("#501 r2: a sale that still shows its money is left unsettled", res(s1) == "ok" and mailMsgs(s1) == "")
+inbox[2] = { money = 200, invoice = true, keeps = true }   -- a new sale alike; the old one still holds its money
+local s2 = ht("mail")
+advance(0.4)
+check("#501 r2: ... the next command takes the new one", calls[#calls] == "loot 2")
+table.remove(inbox, 1)   -- the old one pays late
+advance(0.4)
+check("#501 r2: ... the old one's late money is not the new take's", mailMsgs(s2) == "" and mailMsgs(s1) == "")
+
+reset()
+advance(601)
+SecureTransferDialog = { shown = true, IsShown = function(self) return self.shown end }
+fire("MAIL_SHOW")
+inbox = { { money = 100, invoice = true }, { money = 200, player = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+inbox[3] = { money = 200, player = true }   -- a new mail alike arrives while Accept is open
+accept(2)
+SecureTransferDialog.shown = false   -- the client hides its dialog once Accept's events came
+advance(0.4)
+check("#501 r2: the dialog gone clears the flag, also when a mail alike arrived", S().mailMoney == false)
+advance(10)
+check("#501 r2: ... the ticker goes on to ok, never failed", res(s) == "ok")
+SecureTransferDialog.shown = true
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+advance(0.4)
+check("#501 r2: a dialog still shown keeps the flag", S().mailMoney == true)
+SecureTransferDialog = nil
+fire("SECURE_TRANSFER_CANCEL")
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 100, invoice = true }, { money = 200, invoice = true, keeps = true } }
+s = ht("mail")
+advance(0.4)
+pending = true
+advance(5.6)
+pending = false
+advance(0.4)
+check("#501 r2: the mail still funded at the first free tick: no next take", #calls == 1)
+advance(4.4)
+check("#501 r2: ... still none before 5 s from when the client was free", #calls == 1)
+advance(0.8)
+check("#501 r2: ... then the next mail", calls[2] == "loot 1")
+advance(1)
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 100, invoice = true }, { money = 200, invoice = true, keeps = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+advance(5.6)
+fire("SECURE_TRANSFER_CANCEL")
+advance(0.4)
+check("#501 r2: the mail still funded once the dialog went: no next take", #calls == 1)
+advance(5.2)
+check("#501 r2: ... then the next mail", calls[2] == "loot 1")
+advance(1)
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 100, player = true }, { money = 200, player = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+accept(2)
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+accept(1)
+advance(0.8)
+check("#501 r2: two players' gold, each by its own Accept", mailMsgs(s) == "200/2 100/2" and res(s) == "ok")
+
+for _, verb in ipairs({ "cancel", "mode off" }) do
+  reset()
+  advance(601)
+  fire("MAIL_SHOW")
+  inbox[1] = { money = 200, invoice = true, keeps = true }
+  s = ht("mail")
+  advance(0.4)
+  fire("MAIL_CLOSED")
+  fire("MAIL_SHOW")
+  ht(verb)
+  check("#501 r2: a close, an open, then " .. verb .. ": closed, no money message",
+    res(s) == "closed" and mailMsgs(s) == "")
+end
 check("no addon error (0.4.1)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
