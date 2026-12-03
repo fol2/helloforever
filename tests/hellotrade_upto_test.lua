@@ -55,6 +55,7 @@ check("a quote with unit above max and total within n x max is cancelled: over",
 -- The recovery from why 15 (review of #510, round 1, P1): `search ITEM` of a commodity the client knows but holds no
 -- rows for sends a query and ends ok only once the client holds its rows; then `buy ... upto` runs.
 open()
+tiers[1] = false   -- the client knows the item, and holds no results for it
 s = ht("search 1")
 check("search of a known commodity with no rows sends a query", res(s) == "pending" and count("^search 1 0 0") == 1)
 tiers[1] = { { 90, 3 } }   -- the client's rows come
@@ -66,6 +67,7 @@ tiers[1] = { { 90, 3 } }
 s = ht("search 1")
 check("search of a known commodity with rows: ok at once, nothing sent", res(s) == "ok" and #calls == 0)
 open()
+tiers[1] = false
 s = ht("search 1")
 advance(10.2)
 check("no rows within 10 s: noanswer", res(s) == "noanswer")
@@ -99,6 +101,7 @@ check("a quote above the purse is cancelled: money", res(s) == "money" and calls
 
 -- No commodity results for the item: bad, not done verb 3, why 15.
 open()
+tiers[1] = false
 s = ht("buy 1 5 100 upto")
 m = mm("not done", s)
 check("no results for the item: bad with not done verb 3, why 15, nothing sent",

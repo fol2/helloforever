@@ -179,7 +179,7 @@ local function key(id, level, suffix)
 end
 local found = {}   -- the search results: { auctionID, buyoutAmount }
 -- the client's commodity results (`buy ... upto`, 414 section 6): tiers[id] = { { unitPrice, quantity[, numOwnerItems] }, ... };
--- no entry: the client holds no results for that item (HasSearchResults false)
+-- false: the client holds no results for that item (HasSearchResults false); no entry: results with no rows
 local tiers = {}
 GetTime = checked("GetTime", function() return now end)
 GetMoney = checked("GetMoney", function() return money end)
@@ -206,7 +206,7 @@ C_AuctionHouse = api("C_AuctionHouse", {
     rec("confirm " .. id .. " " .. qty)
   end,
   CancelCommoditiesPurchase = function() rec("cancel") end,
-  HasSearchResults = function(k) return tiers[k.itemID] ~= nil end,
+  HasSearchResults = function(k) return tiers[k.itemID] ~= false end,
   GetNumCommoditySearchResults = function(id) return tiers[id] and #tiers[id] or 0 end,
   GetCommoditySearchResultInfo = function(id, i)
     local t = tiers[id] and tiers[id][i]
