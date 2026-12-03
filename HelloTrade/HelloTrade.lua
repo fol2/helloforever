@@ -48,6 +48,7 @@ local ON            -- the event handlers (below)
 local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
 local listed = {}   -- auction id -> buyout, from the last search's results
+local function keyStr(k) return ("%s:%s:%s"):format(tostring(k.itemID), tostring(k.itemLevel), tostring(k.itemSuffix)) end
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
 local resultAt, msgN = -math.huge, 0   -- resultAt: when the header tail last (re)started
 local fps = { n = 0 }   -- this minute's frame-rate samples: n, sum, min, house (samples with the house open)
@@ -365,13 +366,88 @@ local function notDone(seq, verb, id, why, err)
     return "refused"
 end
 
--- 15.1: what the client knows of an item: "ok" a commodity; "refused" (with `not done`, verb 5, why 3) not one; nil while
--- it has no item key info. The state, whoever's request loaded it: nothing has to be credited to a request.
-local function itemKnown(seq, id, key)
+-- 15.1: what the client knows of an item: "ok" a commodity; for a non-commodity, "list" when `gear` (the gear switch as
+-- the command started) is on, else "refused" (with `not done`, verb 5, why 3); nil while it has no item key info. The
+-- state, whoever's request loaded it: nothing has to be credited to a request.
+local function itemKnown(seq, id, key, gear)
     local info = C_AuctionHouse.GetItemKeyInfo(key)
     if not info then return end
     if info.isCommodity then return "ok" end
+    if gear then return "list" end   -- 15.1: with gear search on, its listings (a bag's, a recipe's: item level 0)
     return notDone(seq, 5, id, 3)
+end
+
+-- 15.1: each key's item-search queries whose answer is not proven, HelloTrade's own and the client's (its house frame,
+-- seen by post-hooks on the client's search calls), kept in HelloTradeDB.searches so a /reload keeps them. Results name
+-- a key, never a query: an update is a running search's answer only when its query is that key's one unproven query, in
+-- its 10 s and its house visit. Else the count stays, and a listing search of that key is `busy` until the house closes
+-- (the client drops its queries with it).
+-- An update that no counted query explains (the client sent it unasked, or it answers a query whose count an earlier
+-- update took) can come while a later query of that key waits: a key's listing search also waits WAIT after the key's
+-- last query and after its last unexplained update (searchAt), so an earlier query's answer cannot end a later one
+-- (review of #504, round 2).
+local function searches()
+    local d = db()
+    if type(d.searches) ~= "table" then d.searches = {} end
+    if type(d.searchAt) ~= "table" then d.searchAt = {} end
+    return d.searches, d.searchAt
+end
+local hooked, ours, covered = {}, false, false
+local function onSearchCall(key)
+    if ours or type(key) ~= "table" then return end
+    local q, at = searches()
+    local k = keyStr(key)
+    q[k], at[k] = (q[k] or 0) + 1, GetTime()
+end
+local function hookSearch()   -- nil once every hook is set, else the first error (that hook is tried again next time)
+    for _, name in ipairs({ "SendSearchQuery", "SendSellSearchQuery", "RefreshItemSearchResults" }) do
+        if not hooked[name] then
+            local ok, err = pcall(hooksecurefunc, C_AuctionHouse, name, onSearchCall)
+            if not ok then return tostring(err) end
+            hooked[name] = true
+        end
+    end
+end
+local hookErr = hookSearch()   -- at load, before the house frame can search (review of #504, round 2)
+local function searchHooks()   -- `unsupported` in a visit that began before every hook was set: its queries are not all seen
+    if covered then return end
+    log("search: the client's search calls were not all followed from this visit's start: %s", tostring(hookErr))
+    return "unsupported"
+end
+local function busyKey(key)   -- a listing search's key with a query not proven answered, or within WAIT of searchAt
+    local q, at = searches()
+    local k = keyStr(key)
+    if not q[k] and not (at[k] and GetTime() - at[k] <= WAIT) then return false end
+    log("search: %s may still answer an earlier query", k)
+    return true
+end
+-- HelloTrade's own query whose answer is not proven yet: its key, its time and its command. While the client holds it
+-- queued (a QUEUED after it, before it is sent), `ahead` counts the queued messages that go out first, its own last: no
+-- update before it is sent is its answer (review of #504, round 1 of the second redesign). It outlives a cancel, so an
+-- ended command's request goes only with its own answer; the house closing drops it (the client drops its queries).
+-- A DROPPED or THROTTLED_SYSTEM_READY before it is seen sent drops it too: it can be the message the client lost.
+local asked
+local function query(key)   -- the running command's SendSearchQuery for one key, by price; counted first
+    local q, at = searches()
+    local k = keyStr(key)
+    q[k], at[k] = (q[k] or 0) + 1, GetTime()
+    asked = { key = key, at = GetTime(), cmd = cmd }
+    ours = true
+    local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
+    ours = false
+    if not ok then error(err, 0) end
+end
+
+-- The client's item search for one key, in the slash command: its own key's results end it with the listings
+-- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
+local function listSearch(seq, key)
+    if busyKey(key) then return "busy" end
+    cmd = { seq = seq, verb = "search", phase = "search" }
+    cmd.req = send("search", { key = key })
+    query(key)
+    trace("SendSearchQuery called (it returns nothing)", ("item=%s level=%s suffix=%s"):format(
+        tostring(key.itemID), tostring(key.itemLevel), tostring(key.itemSuffix)))
+    return "pending"
 end
 
 local function failedWith(verb, id, err)   -- the server's error to a post or unpost (why 8)
@@ -532,35 +608,43 @@ local VERBS = {
         if #a == 1 then   -- a commodity by item id (15.1): it ends by the client's state, never by an event
             local id = nums(a, 1, 15)
             if not id or id < 1 then return "bad" end
-            local why = needAuction()
+            local why = needAuction() or searchHooks()
             if why then return why end
             local key = C_AuctionHouse.MakeItemKey(id)
-            local known = itemKnown(seq, id, key)
+            local gear = H.GEAR == true   -- the switch as it starts: a later `gear` changes nothing for it
+            local known = itemKnown(seq, id, key, gear)
+            if known == "list" then return listSearch(seq, key) end
             if known then return known end
+            if gear and busyKey(key) then return "busy" end
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
             cmd = c
-            if window then window.own = window.own + 1 end   -- 14.6: every own request counts, at its call
+            -- With gear search on, a non-commodity's listings may answer it, even before the client's item info: its
+            -- request waits for them (send counts it, 14.6). Else it counts here, at its call.
+            if gear then c.req = send("search", { key = key })
+            elseif window then window.own = window.own + 1 end
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
                 if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
-                local r = itemKnown(c.seq, id, key)
-                if r then finish(r) end
+                if c.dropped and gear then return end   -- its house closed: its listings never come; noanswer at 10 s
+                local r = itemKnown(c.seq, id, key, gear)
+                if r == "list" then   -- a non-commodity: its listings end it, or its request's 10 s
+                    c.poll:Cancel()
+                    c.poll = nil
+                elseif r then
+                    if req and req == c.req then req = nil end   -- a commodity: its request ends with it
+                    finish(r)
+                end
             end)
-            C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)   -- its deadline armed first
+            query(key)   -- its deadline armed first
             trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0")
             return "pending"
         end
         local id, level, suffix = nums(a, 3)
         if not id or id < 1 or level < 1 then return "bad" end   -- 15.1: the bare key (level 0) is `search ITEM`'s alone
         if not H.GEAR then return "unsupported" end
-        local why = needAuction()
+        local why = needAuction() or searchHooks()
         if why then return why end
-        local key = C_AuctionHouse.MakeItemKey(id, level, suffix)
-        cmd = { seq = seq, verb = "search", phase = "search" }
-        cmd.req = send("search", { key = key })
-        C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
-        trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=" .. level .. " suffix=" .. suffix)
-        return "pending"
+        return listSearch(seq, C_AuctionHouse.MakeItemKey(id, level, suffix))
     end,
     -- 15.2: the first bag of that item id in the bags into the first empty bag slot, as the client's own bag slot
     -- button does (PutItemInBag with the cursor holding the bag). Ends ok when the slot holds it, else failed at 1 s.
@@ -749,8 +833,17 @@ ON = {
         log("durations: 1 %s, 2 %s, 3 %s", tostring(AUCTION_DURATION_ONE), tostring(AUCTION_DURATION_TWO),
             tostring(AUCTION_DURATION_THREE))
     end,
-    AUCTION_HOUSE_SHOW = function() S.house = true end,
-    AUCTION_HOUSE_CLOSED = function() S.house, cancelQuote = false, false end,
+    AUCTION_HOUSE_SHOW = function()
+        S.house = true
+        covered = hookErr == nil   -- a visit is followed only when every hook was set before it began (15.1)
+        if not covered then hookErr = hookSearch() end   -- for the next visit
+    end,
+    AUCTION_HOUSE_CLOSED = function()   -- the client drops its queries with the house (15.1)
+        S.house, cancelQuote, covered = false, false, false
+        db().searches, db().searchAt = {}, {}
+        asked = nil   -- no update of a later visit answers it
+        if cmd and cmd.verb == "search" then cmd.dropped = true end
+    end,
     MAIL_SHOW = function() S.mailbox = true end,
     MAIL_CLOSED = function() S.mailbox = false end,
     MERCHANT_SHOW = function() S.merchant = true end,
@@ -810,7 +903,24 @@ ON = {
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
         trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID) .. " level=" .. tostring(key.itemLevel)
             .. " suffix=" .. tostring(key.itemSuffix))   -- plan/06 L13: the full key
-        if not answered("search", req and sameKey(key, req.key)) then
+        -- the running search's answer only when its query is the key's one unproven query, in its 10 s (15.1); an update
+        -- with a new auction id is the client's own addition, not an answer
+        local q, at = searches()
+        local k = keyStr(key)
+        local a = asked
+        local own = newAuction == nil and a ~= nil and not a.ahead and sameKey(a.key, key) and GetTime() - a.at < WAIT
+            and q[k] == 1
+        if own then
+            q[k], asked = nil, nil
+        elseif newAuction == nil and not q[k] then   -- no counted query explains it: the key waits WAIT from now
+            at[k] = GetTime()
+            log("search: an update of %s that no counted query explains", k)
+        end
+        -- the running command's answer; a request whose command ended goes only with that command's own answer too
+        local mine = own and cmd ~= nil and cmd == a.cmd
+        local orphan = own and req ~= nil and not (cmd and cmd.req == req)
+        local got = (mine or orphan) and answered("search", req and sameKey(key, req.key))
+        if not (mine and got) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
         end
         local out = {}
@@ -872,6 +982,12 @@ ON = {
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
         chan.wait = chan.wait or GetTime()
         chan.waiting = math.max(0, (chan.waiting or 0) - 1)   -- a queued message goes out first (the queue's order)
+        if asked and asked.ahead then   -- the queue moved: HelloTrade's own query goes out when its turn comes
+            asked.ahead = asked.ahead > 1 and asked.ahead - 1 or nil
+            asked.sent = asked.ahead == nil   -- an earlier message's send is not its own
+        elseif asked then
+            asked.sent = true
+        end
         chan.queued = chan.waiting > 0 and GetTime() or nil   -- the queue moved: its 20 s start again while one waits
         if window then window.sends = window.sends + 1 end   -- 14.6: every send, from any source
     end,
@@ -886,15 +1002,18 @@ ON = {
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
         chan.queued = chan.queued or GetTime()
         chan.waiting = (chan.waiting or 0) + 1
+        if asked and not asked.sent and not asked.ahead then asked.ahead = chan.waiting end   -- it waits, last in the queue
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
         chan.waiting = math.max(0, (chan.waiting or 0) - 1)
         if chan.waiting == 0 then chan.queued = nil end   -- nothing waits in the queue: no queue wait to time
+        if asked and not asked.sent then asked = nil end   -- it can be HelloTrade's own query: no update is its answer
         log("auction message dropped")
     end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
         chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
+        if asked and not asked.sent then asked = nil end   -- a query it held may never be sent
         log("auction channel ready")
     end,
 

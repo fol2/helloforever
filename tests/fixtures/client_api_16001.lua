@@ -114,6 +114,18 @@ functions = {
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
+  -- HelloTrade 0.4.2: two item searches of the client's own house frame, which HelloTrade post-hooks (414 section 15.1).
+  -- AuctionHouseDocumentation at the mirror commit; auction_api_16001.lua (generated, not edited by hand) names them only.
+  ["C_AuctionHouse.SendSellSearchQuery"] = {
+    args = { { "itemKey", "ItemKey", false }, { "sorts", "table", false }, { "separateOwnerItems", "bool", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_AuctionHouse.RefreshItemSearchResults"] = {
+    args = { { "itemKey", "ItemKey", false }, { "minLevelFilter", "number", true }, { "maxLevelFilter", "number", true } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
   -- HelloTrade 0.4.0: two globals the generated documentation does not hold, as the client's own UI calls them
   -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; PaperDollFrame:
   -- GetInventoryItemID("player", slot)). PutItemInBag's return (BankFrame: hadItem) is not used.
