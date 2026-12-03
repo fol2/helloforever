@@ -127,9 +127,7 @@ functions = {
     returns = { { "itemID", "number", true } },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
-  -- HelloTrade 0.4.0: GameCursorDocumentation at the same mirror commit. CursorHasItem and ClearCursor as documented;
-  -- GetCursorInfo is documented with no returns (they vary by what the cursor holds): its returns here are those the
-  -- client's own UI reads for an item (`local infoType, itemID = GetCursorInfo()`), inferred, not documented.
+  -- HelloTrade 0.4.0: GameCursorDocumentation and CursorDocumentation at the same mirror commit.
   ["CursorHasItem"] = {
     args = {  },
     returns = { { "result", "bool", false } },
@@ -140,9 +138,9 @@ functions = {
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
-  ["GetCursorInfo"] = {
+  ["C_Cursor.GetCursorItem"] = {
     args = {  },
-    returns = { { "infoType", "cstring", false }, { "itemID", "number", false }, { "itemLink", "string", false } },
+    returns = { { "item", "ItemLocation", false } },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
 },

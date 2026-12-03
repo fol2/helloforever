@@ -34,8 +34,7 @@ local KINDS = {
     unposted = { 10, "seq", "auction", "result", "cost", "fall", "sends", "own" },
     ["not done"] = { 11, "seq", "verb", "id", "why", "error" },
     expired = { 12, "seq", "auction" },
-    found = { 13, "seq", "item", "qty", "unit", "rows", "full" },   -- 414 section 15.5
-    bagged = { 14, "seq", "item", "inv", "before", "after" },
+    bagged = { 13, "seq", "item", "inv", "before", "after" },   -- 414 section 15.5
 }
 
 ----------------------------------------------------------------------

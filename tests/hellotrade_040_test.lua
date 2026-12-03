@@ -8,30 +8,22 @@ local cut = assert(src:find("\n-- 0. The test double refuses what the client doe
   "tests/hellotrade_test.lua: its first case is not where this test expects it")
 
 local cases = [==[
--- The doubles 0.4.0 adds. The commodity search results: { quantity, unitPrice } a row.
-local crows, cfull = {}, true
 local function addTo(ns, t, name, fn) rawset(t, name, checked(ns .. "." .. name, fn)) end
-addTo("C_AuctionHouse", C_AuctionHouse, "GetNumCommoditySearchResults", function() return #crows end)
-addTo("C_AuctionHouse", C_AuctionHouse, "GetCommoditySearchResultsQuantity", function()
-  local n = 0
-  for _, r in ipairs(crows) do n = n + r[1] end
-  return n
-end)
-addTo("C_AuctionHouse", C_AuctionHouse, "GetCommoditySearchResultInfo", function(id, i)
-  local r = crows[i]
-  return r and { itemID = id, quantity = r[1], unitPrice = r[2], auctionID = 500 + i, owners = {},
-    totalNumberOfOwners = 1, numOwnerItems = 0, containsOwnerItem = false, containsAccountItem = false } or nil
-end)
-addTo("C_AuctionHouse", C_AuctionHouse, "HasFullCommoditySearchResults", function() return cfull end)
-
 -- The three action calls 0.4.0 makes must run inside the slash command (the hardware event), whatever the fixture marks.
 local function inSlash(name) if not hw then violations[#violations + 1] = name .. " outside the slash command" end end
 local search0 = C_AuctionHouse.SendSearchQuery
 rawset(C_AuctionHouse, "SendSearchQuery", function(...) inSlash("SendSearchQuery"); return search0(...) end)
+-- unknown[id]: the client has no item key info for it yet (the main double: only item 3; 9 is gear)
+local unknown = {}
+local keyInfo0 = C_AuctionHouse.GetItemKeyInfo
+addTo("C_AuctionHouse", C_AuctionHouse, "GetItemKeyInfo", function(k)
+  if unknown[k.itemID] then return nil end
+  return keyInfo0(k)
+end)
 
 -- The bags: item ids 4500 to 4599 are bags. Bag slot b is inventory id 30 + b (the client's CONTAINER_BAG_OFFSET).
--- equipped: inventory id -> item id; cursor: { id, bag, slot } of what the cursor holds; equips: PutItemInBag equips the
--- cursor's bag; picks: PickupContainerItem takes the slot's item.
+-- equipped: inventory id -> item id; cursor: { id, bag, slot } of what the cursor holds, picked up from that place;
+-- equips: PutItemInBag equips the cursor's bag; picks: PickupContainerItem takes the slot's item.
 NUM_BAG_SLOTS = 4
 local equipped, cursor, combat, equips, picks = {}, nil, false, true, true
 addTo("C_Container", C_Container, "ContainerIDToInventoryID", function(b) return 30 + b end)
@@ -43,24 +35,26 @@ end)
 addTo("C_Item", C_Item, "GetItemInfoInstant", function(id)
   return id, "Container", "Bag", (id >= 4500 and id < 4600) and "INVTYPE_BAG" or "", 1, 1, 0
 end)
+local function place(b, s)   -- Blizzard_ObjectAPI's ItemLocation for a bag slot (its two calls HelloTrade uses)
+  return { bagID = b, slotIndex = s, IsBagAndSlot = function() return true end,
+    GetBagAndSlot = function(l) return l.bagID, l.slotIndex end }
+end
+C_Cursor = api("C_Cursor", { GetCursorItem = function() if cursor then return place(cursor[2], cursor[3]) end end })
 InCombatLockdown = checked("InCombatLockdown", function() return combat end)
 CursorHasItem = checked("CursorHasItem", function() return cursor ~= nil end)
 ClearCursor = checked("ClearCursor", function() rec("clear"); cursor = nil end)
-GetCursorInfo = checked("GetCursorInfo", function()
-  if cursor then return "item", cursor[1], "|Hitem:" .. cursor[1] .. "|h" end
-end)
 GetInventoryItemID = checked("GetInventoryItemID", function(_, inv) return equipped[inv] end)
 PutItemInBag = checked("PutItemInBag", function(inv)
   inSlash("PutItemInBag")
   rec("put " .. inv)
-  if not (cursor and cursor[2] and equips) then return end
+  if not (cursor and equips) then return end
   local id, b, s = cursor[1], cursor[2], cursor[3]
   equipped[inv], bags[b][s], bags[inv - 30], cursor = id, nil, {}, nil
   return false
 end)
 local function fresh()
   reset()
-  crows, cfull, equipped, cursor, combat, equips, picks = {}, true, {}, nil, false, true, true
+  unknown, equipped, cursor, combat, equips, picks = {}, {}, nil, false, true, true
 end
 local function nd(s)   -- a seq's `not done` as "verb id why error"
   local m = msg("not done", s)
@@ -74,67 +68,68 @@ local function before(s, kind)   -- a seq's message of a kind comes before its r
   end
   return k ~= nil and r ~= nil and k < r
 end
-local function sent() fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT") end
-local function answeredBack() fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED") end
+local function seqMsgs(s)   -- the kinds of a seq's messages after its `pending`, in order
+  local out = {}
+  for _, m in ipairs(HelloTrade.messages) do
+    if m.seq == s and m.result ~= "pending" then out[#out + 1] = m.kind end
+  end
+  return table.concat(out, " ")
+end
 
--- 15.1 `search ITEM`: a commodity, by item id, with gear search off.
+-- 15.1 `search ITEM`: a commodity by item id, with gear search off. It ends by the client's state (GetItemKeyInfo).
 fresh()
 check("search ITEM: the house closed is closed", res(ht("search 2589")) == "closed" and #calls == 0)
 fire("AUCTION_HOUSE_SHOW")
 local s = ht("search 2589")
-check("search ITEM: SendSearchQuery for the bare item key, by price, in flight",
-  res(s) == "pending" and calls[1] == "search 2589 0 0 false" and S().inflight == "search")
-check("search ITEM: another search while it runs is busy", res(ht("search 2590")) == "busy")
-crows = { { 20, 150 }, { 5, 160 } }
-fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-check("search ITEM: results of its item before its own message was sent are raw (not its answer); it still runs",
-  res(s) == "pending" and msg("event") ~= nil and msg("event").event == "COMMODITY_SEARCH_RESULTS_UPDATED")
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(2589, 10))
-check("search ITEM: item results before its send are raw too", res(s) == "pending" and msg("not done", s) == nil)
-sent()
-fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2590)
-check("search ITEM: the results of another item are raw; it still runs",
-  res(s) == "pending" and msg("event").a1 == 2590)
-fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-local m = msg("found", s)
-check("search ITEM: after its send: ok, with a found message first",
-  res(s) == "ok" and before(s, "found") and S().inflight == nil)
-check("search ITEM: found holds item 2589, quantity 25, lowest unit 150, rows 2, full 1",
-  m ~= nil and m.item == 2589 and m.qty == 25 and m.unit == 150 and m.rows == 2 and m.full == 1)
-check("search ITEM: while its message waits for a response, a new search is busy (the channel is not quiet)",
-  res(ht("search 2589")) == "busy")
-answeredBack()
-fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
-check("search ITEM: while anyone's message is queued, busy", res(ht("search 2589")) == "busy")
-
-fresh()
-fire("AUCTION_HOUSE_SHOW")
-cfull = false
-s = ht("search 2589")
-sent()
-fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-m = msg("found", s)
-check("search ITEM: no rows: unit 0, rows 0, quantity 0; not full: 0",
-  res(s) == "ok" and m ~= nil and m.qty == 0 and m.unit == 0 and m.rows == 0 and m.full == 0)
-
--- Not a commodity: known at once (refused, nothing sent), or by the client's answer for an item it did not know.
-fresh()
-fire("AUCTION_HOUSE_SHOW")
+check("search ITEM: a commodity the client knows: ok at once, nothing sent", res(s) == "ok" and #calls == 0)
 s = ht("search 9")
-check("search ITEM: gear the client knows is refused, not done verb 5 why 3, nothing sent",
+check("search ITEM: gear the client knows: refused, not done verb 5 why 3, nothing sent",
   res(s) == "refused" and nd(s) == "5 9 3 0" and before(s, "not done") and #calls == 0)
-s = ht("search 3")
-check("search ITEM: an item the client does not know yet is searched", res(s) == "pending" and calls[1] == "search 3 0 0 false")
-sent()
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(3))
-check("search ITEM: item results for it after its send: refused, not done verb 5 why 3",
-  res(s) == "refused" and nd(s) == "5 3 3 0" and before(s, "not done") and S().inflight == nil)
-answeredBack()
-s = ht("search 3")
-advance(10)
-check("search ITEM: no answer in 10 s is noanswer", res(s) == "noanswer" and S().inflight == nil)
 
--- A gear search (`gear on`) still matches its own key only, not a commodity search's rule.
+unknown[7001] = true
+s = ht("search 7001")
+check("search ITEM: an item the client does not know: SendSearchQuery for the bare key, by price; it runs",
+  res(s) == "pending" and calls[1] == "search 7001 0 0 false" and #calls == 1)
+check("search ITEM: another search while it runs is busy", res(ht("search 7002")) == "busy")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(7001))
+advance(0.4)
+check("search ITEM: no event ends it, only the state: still running while the client has no info",
+  res(s) == "pending" and msg("not done", s) == nil)
+unknown[7001] = nil
+advance(0.2)
+check("search ITEM: once the client knows it as a commodity: ok, with no other message",
+  res(s) == "ok" and seqMsgs(s) == "result")
+
+unknown[9] = true
+s = ht("search 9")
+unknown[9] = nil
+advance(0.2)
+check("search ITEM: once the client knows it as gear: refused, not done verb 5 why 3",
+  res(s) == "refused" and nd(s) == "5 9 3 0" and before(s, "not done"))
+
+unknown[7003] = true
+s = ht("search 7003")
+advance(9.8)
+check("search ITEM: still running at 9.8 s", res(s) == "pending")
+advance(0.2)
+check("search ITEM: no info in 10 s: noanswer", res(s) == "noanswer")
+unknown[7003] = nil
+advance(1)
+check("search ITEM: no second result after it ended", seqMsgs(s) == "result")
+
+for _, how in ipairs({ "cancel", "mode off" }) do
+  fresh()
+  fire("AUCTION_HOUSE_SHOW")
+  unknown[7004] = true
+  s = ht("search 7004")
+  ht(how)
+  unknown[7004] = nil
+  advance(1)
+  check("search ITEM, " .. how .. " while it runs: cancelled, and no second result", res(s) == "cancelled"
+    and seqMsgs(s) == "result")
+end
+
+-- A gear search (`gear on`) still matches its own key only.
 fresh()
 fire("AUCTION_HOUSE_SHOW")
 ht("gear on")
@@ -167,9 +162,9 @@ check("bag: picks the item up from its bag slot and puts it in the first empty b
 check("bag: another bag while it runs is busy", res(ht("bag 4501")) == "busy")
 fire("AUCTION_HOUSE_SHOW")
 check("bag: a search while it runs is busy", res(ht("search 2589")) == "busy")
-cursor = { 2589 }   -- the player picks something up before the bag update
+cursor = { 2589, 0, 2 }   -- the player picks something up before the bag update
 fire("BAG_UPDATE_DELAYED")
-m = msg("bagged", s)
+local m = msg("bagged", s)
 check("bag: at the bag update the slot holds it: ok, with a bagged message first",
   res(s) == "ok" and before(s, "bagged") and equipped[32] == 4502)
 check("bag: bagged holds item 4502, inventory id 32, slots 8 before and 12 after",
@@ -187,6 +182,20 @@ m = msg("bagged", s)
 check("bag: 1 s with the slot empty: failed, with a bagged message first",
   res(s) == "failed" and before(s, "bagged") and m ~= nil and m.inv == 31 and m.before == 4 and m.after == 4)
 check("bag: its own bag left on the cursor is put back (ClearCursor)", count("^clear") == 1 and cursor == nil)
+
+-- A second copy of the same bag: the player puts this one back and picks the other up; it is never cleared.
+local function secondCopy(how)
+  fresh()
+  bags[0] = { [1] = item(4501), [2] = item(4501) }
+  equips = false
+  s = ht("bag 4501")
+  cursor = { 4501, 0, 2 }
+  if how then ht(how) else advance(1) end
+  return res(s) ~= "pending" and before(s, "bagged") and count("^clear") == 0 and cursor ~= nil and cursor[3] == 2
+end
+check("bag: a second copy of the same bag on the cursor at the 1 s end stays there", secondCopy())
+check("bag: ... and at a cancel", secondCopy("cancel"))
+check("bag: ... and at mode off", secondCopy("mode off"))
 
 -- Cancel and mode off while it runs: bagged, then cancelled; an equip that already happened stays.
 for _, how in ipairs({ "cancel", "mode off" }) do
@@ -218,7 +227,7 @@ check("bag: not a bag: why 12", refused("bag 2589", 12))
 combat = true
 check("bag: in combat: why 11", refused("bag 4501", 11))
 combat = false
-cursor = { 2589 }
+cursor = { 2589, 0, 2 }
 check("bag: the cursor holds the player's item: why 13, the item left there", refused("bag 4501", 13) and cursor[1] == 2589)
 cursor = nil
 equipped = { [31] = 4400, [32] = 4400, [33] = 4400, [34] = 4400 }
@@ -236,8 +245,7 @@ for _, line in ipairs({ "bag", "bag x", "bag 0", "bag 1 2", "bag 123456789012345
 end
 check("bag: lines that do not parse are bad", all)
 
-
--- The strip carries both new messages (414-strip section 8): kind 13 found, kind 14 bagged, the body in the spec's order.
+-- The strip carries the new message (414-strip section 8): kind 13 bagged, the body in the spec's order.
 local E = HelloTrade.strip
 local function bytes(n, kind, vals)
   local body = {}
@@ -248,12 +256,9 @@ local function bytes(n, kind, vals)
   for i, b in ipairs(o) do p[i] = string.char(b) end
   return table.concat(p)
 end
-check("the strip: found is kind 13: seq, item, quantity, lowest unit, rows, full",
-  E.message({ kind = "found", n = 300, seq = 7, item = 2589, qty = 25, unit = 150, rows = 2, full = 1 })
-    == bytes(300, 13, { 7, 2589, 25, 150, 2, 1 }))
-check("the strip: bagged is kind 14: seq, item, inventory id, slots before, slots after",
+check("the strip: bagged is kind 13: seq, item, inventory id, slots before, slots after",
   E.message({ kind = "bagged", n = 301, seq = 8, item = 4502, inv = 32, before = 8, after = 12 })
-    == bytes(301, 14, { 8, 4502, 32, 8, 12 }))
+    == bytes(301, 13, { 8, 4502, 32, 8, 12 }))
 
 check("no addon error", #errors == 0)
 check("no restricted call outside the slash command", #violations == 0)

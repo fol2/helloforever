@@ -40,28 +40,27 @@ the sequence again. After a game restart on 2 Dec 2026 the trade strip waited th
 
 ## HelloTrade 0.4.0 — 2026-12-03 (search a commodity, bag)
 
-**Added: `/ht <seq> search ITEM` for a commodity** (`docs/specs/414.md`, section 15.1): one item id sends the
-browse a person makes before a buy, `SendSearchQuery` of the bare item key sorted by price, in the command's own
-hardware event; no typed name. The answer is one `found` message (kind 13: item id, quantity, lowest unit price, rows,
-full), then `ok`. An item the client knows is not a commodity is `refused` at once with `not done` (verb 5, why 3);
-one it did not know, answered with item results, the same. It needs a quiet auction channel and takes only an
-answer that comes after its own throttled message is sent, so a result of Blizzard's own frame for the same item is
-not taken for it. No answer in 10 s is `noanswer`. The three-number gear form
-stays behind `gear on`. The trading session asked for it on 3 Dec 2026, so that a `buy` of an item never browsed no
-longer meets why 9 (live check L13).
+**Added: `/ht <seq> search ITEM` for a commodity** (`docs/specs/414.md`, section 15.1): one item id makes the
+client know the item, as the browse a person does before a buy, so a `buy` of it no longer meets why 9. When the
+client already has the item's key info, it ends at once and sends nothing; else it sends `SendSearchQuery` of the bare
+item key, sorted by price, in the command's own hardware event, and looks at `GetItemKeyInfo` every 0.2 s. It ends by
+that state, never by an event: `ok` a commodity; `refused` with `not done` (verb 5, why 3) not one; `noanswer` after
+10 s with nothing. Search results and the auction channel's events name an item, never a request, so nothing is
+credited to the command (the review of #498); it sends no price of its own (the buy's quote is the live price). The
+three-number gear form stays behind `gear on`. The trading session asked for it on 3 Dec 2026 (live check L13).
 
 **Added: `/ht <seq> bag ITEM`** (section 15.2): the first bag of that item id in the bags goes into the first empty bag
 slot, as the client's own bag slot button does it (`C_Container.PickupContainerItem`, then `PutItemInBag`); the house
-need not be open. A `bagged` message (kind 14: item id, inventory id, bag slots before and after), then `ok` when the
-slot holds it (at the first `BAG_UPDATE_DELAYED` that shows it, else at 1 s), else `failed`; a bag left on the cursor
-is put back (only its own bag: an item of another id on the cursor is the player's). Before any equip: `refused`
-with `not done` verb 4, why 1 not in the bags, 10 no empty bag slot, 11 in combat, 12 not a bag, 13 the cursor
-already holds an item, 14 the pickup did not give the cursor the bag.
+need not be open. A `bagged` message (kind 13: item id, inventory id, bag slots before and after), then `ok` when the
+slot holds it (at the first `BAG_UPDATE_DELAYED` that shows it, else at 1 s), else `failed`. The cursor item is
+proved by its place (`C_Cursor.GetCursorItem()`: the bag and slot it was picked up from), never by its id: only its
+own bag is put back, never what the player holds. Before any equip: `refused` with `not done` verb 4, why 1 not in the
+bags, 10 no empty bag slot, 11 in combat, 12 not a bag, 13 the cursor already holds an item, 14 the pickup did not
+give the cursor the bag.
 
 The trade strip's header and the reader do not change: a reader keeps a message kind it does not know with its raw
-values. The test fixtures add the calls 0.4.0 uses (the commodity search part regenerated from the client's own
-dump). Section 15.3 (`hover`, for the app's mouse) comes in 0.4.1. Only `HelloTrade.lua`, `Strip.lua` and the `.toc`'s
-version line change in the addon.
+values. Section 15.3 (`hover`, kind 14, for the app's mouse) comes in 0.4.1. Only `HelloTrade.lua`, `Strip.lua` and
+the `.toc`'s version line change in the addon.
 
 ## HelloTrade 0.3.3 — 2026-12-03 (a buy's bad says why)
 

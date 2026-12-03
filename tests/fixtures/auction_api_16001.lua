@@ -47,16 +47,6 @@ functions = {
     returns = { { "cancelCost", "BigUInteger", false } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
-  ["C_AuctionHouse.GetCommoditySearchResultInfo"] = {
-    args = { { "itemID", "number", false }, { "commoditySearchResultIndex", "luaIndex", false } },
-    returns = { { "result", "CommoditySearchResultInfo", true } },
-    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
-  },
-  ["C_AuctionHouse.GetCommoditySearchResultsQuantity"] = {
-    args = { { "itemID", "number", false } },
-    returns = { { "totalQuantity", "number", false } },
-    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
-  },
   ["C_AuctionHouse.GetItemCommodityStatus"] = {
     args = { { "item", "ItemLocation", false } },
     returns = { { "isCommodity", "ItemCommodityStatus", false } },
@@ -70,11 +60,6 @@ functions = {
   ["C_AuctionHouse.GetItemSearchResultInfo"] = {
     args = { { "itemKey", "ItemKey", false }, { "itemSearchResultIndex", "luaIndex", false } },
     returns = { { "result", "ItemSearchResultInfo", true } },
-    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
-  },
-  ["C_AuctionHouse.GetNumCommoditySearchResults"] = {
-    args = { { "itemID", "number", false } },
-    returns = { { "numSearchResults", "number", false } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
   ["C_AuctionHouse.GetNumItemSearchResults"] = {
@@ -96,11 +81,6 @@ functions = {
     args = {  },
     returns = { { "quoteDurationSeconds", "number", false } },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
-  },
-  ["C_AuctionHouse.HasFullCommoditySearchResults"] = {
-    args = { { "itemID", "number", false } },
-    returns = { { "hasFullResults", "bool", false } },
-    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
   ["C_AuctionHouse.HasFullOwnedAuctionResults"] = {
     args = {  },
@@ -166,7 +146,6 @@ events = {
   COMMODITY_PURCHASE_SUCCEEDED = {  },
   COMMODITY_PURCHASE_FAILED = {  },
   ITEM_SEARCH_RESULTS_UPDATED = { { "itemKey", "ItemKey", false }, { "newAuctionID", "number", true } },
-  COMMODITY_SEARCH_RESULTS_UPDATED = { { "itemID", "number", false } },
   AUCTION_HOUSE_PURCHASE_COMPLETED = { { "auctionID", "number", false } },
   AUCTION_HOUSE_SHOW_ERROR = { { "error", "AuctionHouseError", false } },
   AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = {  },
@@ -185,7 +164,6 @@ events = {
 },
 tables = {
   AuctionHouseSortType = { { "sortOrder", "AuctionHouseSortOrder", false }, { "reverseSort", "bool", false } },
-  CommoditySearchResultInfo = { { "itemID", "number", false }, { "quantity", "number", false }, { "unitPrice", "BigUInteger", false }, { "auctionID", "number", false }, { "owners", "table", false }, { "totalNumberOfOwners", "number", false }, { "timeLeftSeconds", "number", true }, { "numOwnerItems", "number", false }, { "containsOwnerItem", "bool", false }, { "containsAccountItem", "bool", false } },
   ItemKey = { { "itemID", "number", false }, { "itemLevel", "number", false, 0 }, { "itemSuffix", "number", false, 0 }, { "battlePetSpeciesID", "number", false, 0 } },
   ItemKeyInfo = { { "itemID", "number", false }, { "battlePetSpeciesID", "number", false }, { "itemName", "string", false }, { "battlePetLink", "string", true }, { "appearanceLink", "string", true }, { "quality", "ItemQuality", false }, { "iconFileID", "number", false }, { "isPet", "bool", false }, { "isCommodity", "bool", false }, { "isEquipment", "bool", false } },
   ItemSearchResultInfo = { { "itemKey", "ItemKey", false }, { "owners", "table", false }, { "totalNumberOfOwners", "number", false }, { "timeLeft", "AuctionHouseTimeLeftBand", false }, { "auctionID", "number", false }, { "quantity", "number", false }, { "itemLink", "string", true }, { "containsOwnerItem", "bool", false }, { "containsAccountItem", "bool", false }, { "containsSocketedItem", "bool", false }, { "bidder", "WOWGUID", true }, { "minBid", "BigUInteger", true }, { "bidAmount", "BigUInteger", true }, { "buyoutAmount", "BigUInteger", true }, { "timeLeftSeconds", "number", true } },
