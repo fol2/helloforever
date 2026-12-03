@@ -1035,7 +1035,7 @@ ON = {
         -- take's dialog, with the running mail's seq; any other (a person's shift-click) has seq 0 and no take
         hooks.dialog = hooks.ours and cmd ~= nil and cmd.verb == "mail" and cmd.took ~= nil
         S.mailMoney, S.mailSeq = true, hooks.dialog and cmd.seq or 0
-        if hooks.dialog then cmd.took.dialog = true end
+        if hooks.dialog then cmd.took.dialog, cmd.took.busy = true, true end   -- busy from its event, not a tick's sample
         post({ kind = "mailmoney", seq = S.mailSeq })
     end,
     SECURE_TRANSFER_CANCEL = function()   -- the running mail's last take did not pay, when the dialog was its own
