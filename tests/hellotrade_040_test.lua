@@ -155,8 +155,13 @@ unknown[9] = true
 ht("search 9")
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- the client holds its query
 ht("cancel")
+-- 0.4.2: with gear on the one-number search has its request in flight (section 8: a cancelled search's request waits
+-- for its answer or its 10 s, one auction request at a time)
+check("0.4.2: a gear search right after the cancel: busy while its request is in flight",
+  res(ht("search 9 5 0")) == "busy")
+advance(10.2)
 s = ht("search 9 5 0")
-check("a gear search of the same item right after: not busy", res(s) == "pending")
+check("a gear search of the same item after it: not busy", res(s) == "pending")
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the one-number search's late results
@@ -393,6 +398,74 @@ check("the strip: bagged is kind 13: seq, item, inventory id, slots before, slot
 
 check("no addon error", #errors == 0)
 check("no restricted call outside the slash command", #violations == 0)
+-- HelloTrade 0.4.2 (the trading session, 3 Dec 2026): a non-commodity whose key has item level 0 (a bag, a recipe) has
+-- no gear form (level 0 is `bad`), so with `gear on` the one-number `search ITEM` lists its auctions, as the gear form
+-- does for its own key. The bare key stays with one form. With gear search off it is refused as before (why 3).
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+s = ht("search 9")
+check("0.4.2: gear on, a non-commodity the client knows: SendSearchQuery for the bare key; it runs",
+  res(s) == "pending" and calls[1] == "search 9 0 0 false" and #calls == 1 and S().inflight == "search")
+found = { { 51, 900 }, { 52, 1200 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+local r = msg("result", s)
+check("0.4.2: ... its bare key's results end it ok with the listings, no not done",
+  res(s) == "ok" and #r.listings == 2 and r.listings[1].auction == 51 and msg("not done", s) == nil)
+check("0.4.2: ... and the next command is not busy", res(ht("search 2589")) == "ok")
+
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[9] = true
+s = ht("search 9")
+check("0.4.2: gear on, an item the client does not know: it runs, with its request in flight",
+  res(s) == "pending" and calls[1] == "search 9 0 0 false" and S().inflight == "search")
+unknown[9] = nil
+advance(0.2)
+check("0.4.2: ... the client knows it as a non-commodity: it waits for its listings", res(s) == "pending")
+found = { { 53, 800 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2: ... which end it ok", res(s) == "ok" and #msg("result", s).listings == 1)
+
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[9] = true
+s = ht("search 9")
+found = { { 54, 700 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the listings come before the client's item info
+check("0.4.2: listings before the item info end it ok", res(s) == "ok" and #msg("result", s).listings == 1)
+unknown[9] = nil
+advance(1)
+check("0.4.2: ... with no second result", seqMsgs(s) == "listing result")
+
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[7020] = true
+s = ht("search 7020")
+unknown[7020] = nil
+advance(0.2)
+check("0.4.2: gear on, an unknown item that is a commodity: ok by the state", res(s) == "ok" and S().inflight == nil)
+check("0.4.2: ... and the next command is not busy", res(ht("search 9 5 0")) == "pending")
+
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[9] = true
+s = ht("search 9")
+unknown[9] = nil
+advance(10.2)
+check("0.4.2: a non-commodity whose listings never come: noanswer at 10 s", res(s) == "noanswer")
+
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear off")
+s = ht("search 9")
+check("0.4.2: gear off: a non-commodity is still refused (why 3), nothing sent",
+  res(s) == "refused" and nd(s) == "5 9 3 0" and #calls == 0)
+check("no addon error (0.4.2)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]

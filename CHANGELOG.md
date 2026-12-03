@@ -22,6 +22,17 @@ purse's change. `hover` (15.3) moves to 0.4.4. Only `HelloTrade.lua` and the `.t
 #499, #500 and #501 (each redesigned after two review rounds: a rise of one purse cannot say which mail paid; a
 fallback for a client with no hook, and a take's key saved only once it settled, let other money stand for a mail's). #505 closed after its round 1 because its test double had to fire the Accept dialog inside the take, as the client does.
 
+## HelloTrade 0.4.2 — 2026-12-03 (`search ITEM` lists a non-commodity's auctions with `gear on`)
+
+**Fixed: 0.4.0 had no search for a bag or a recipe** (414 section 15.1; asked by the trading session). Such an item is
+not a commodity, and its key has item level 0. 0.4.0 made the gear form need level 1 or more, and `search ITEM` refused
+a non-commodity, so no line listed its auctions. With `gear on`, `search ITEM` now lists them: `SendSearchQuery` for the
+bare key with a `search` request in flight, then `listing` messages and `ok` with the listings when that key's results
+come (before or after the client's item info), or `noanswer` after 10 s. A commodity still ends `ok` by the client's
+state. With `gear off` nothing changes: a non-commodity is `refused` (why 3). The bare key stays with this one form, so
+the gear form keeps level 1 or more. A listing search is `busy` while its key has a query not proven answered (HelloTrade's own, or the house
+frame's, seen by post-hooks), kept across a `/reload` and cleared when the house closes: results name no query. The post-hooks are set when the addon loads; a visit that began without them answers `unsupported`. A listing search of a key also waits 10 s after its last query and after an update no counted query explains. An update is a search's answer only once its query left the client's queue, and a cancelled search's request goes only with its own answer. Only `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloLink 0.23.1.1 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
 
 **Added to `/hlink probe api`** (#489, `docs/STRIP.md` section 11): a `sheet` line (the player's and the pet's

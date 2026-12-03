@@ -208,6 +208,9 @@ C_AuctionHouse = api("C_AuctionHouse", {
     rec("search " .. k.itemID .. " " .. k.itemLevel .. " " .. k.itemSuffix .. " " .. tostring(separate))
   end,
   GetNumItemSearchResults = function() return #found end,
+  -- the client's house frame's own item searches (Blizzard_AuctionHouseFrame.lua: QueryItem, RefreshSearchResults)
+  SendSellSearchQuery = function(k) rec("sell search " .. k.itemID) end,
+  RefreshItemSearchResults = function(k) rec("refresh " .. k.itemID) end,
   GetItemSearchResultInfo = function(k, i)
     local r = found[i]
     return r and { itemKey = k, owners = {}, totalNumberOfOwners = 1, timeLeft = 2, auctionID = r[1], quantity = 1,
@@ -405,7 +408,7 @@ end
 local function load()   -- the client loads the addon: on a /reload, all but HelloTradeDB is new
   frames, timers, SlashCmdList, HelloTrade, HelloTradeDB = {}, {}, {}, nil, copy(HelloTradeDB)
   for i = #hooked, 1, -1 do rawset(hooked[i][1], hooked[i][2], hooked[i][3]) end
-  hooked, hookFails = {}, 0
+  hooked = {}   -- hookFails stays: a test can make a load's hooks fail
   local chunk, err = loadfile("./HelloTrade/HelloTrade.lua")
   if not chunk then error(err) end
   run(chunk, "HelloTrade", {})
