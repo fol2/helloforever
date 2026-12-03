@@ -8,7 +8,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 three mails, and the purse rose by the sales' money, but no `mail taken` with that money came: the money landed after
 the client's mail command had ended, and so after the command's last look at the purse. After it takes a mail with money
 (not a player's: that gold comes after its Accept dialog), `mail` now takes the next mail, or ends, only once the purse
-has risen by that mail's header money, or ends the command with `noanswer` when it has not landed by the first tick at or after 5 s. One mail's money at a time can be coming, so each rise is a `mail
+has risen by that mail's header money, or ends the command with `noanswer` when it has not landed by the first tick at or after 5 s (also while the client's
+mail command is pending); a new `mail` is then `busy` for 60 s, so that money never looks like the new command's. One mail's money at a time can be coming, so each rise is a `mail
 taken` (item 0) with that mail's sender kind, before the result.
 Only `HelloTrade.lua` and the `.toc`'s version line change.
 

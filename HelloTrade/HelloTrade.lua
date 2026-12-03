@@ -20,7 +20,7 @@
 -- HelloTradeDB, so a running command ends with no result.
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
-local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE = 0.4, 10, 60, 5 -- s
+local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_HOLD = 0.4, 10, 60, 5, 60 -- s
 local SELL_TICK, SALE_WAIT, BAGS = 0.2, 1, 5             -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
@@ -41,6 +41,7 @@ HelloTrade = {
 local H, S = HelloTrade, HelloTrade.state
 
 local cmd           -- the running command: { seq, verb, phase = "quote"|"money"|"search"|"owned"|"ticker", req, ... }
+local mailHold      -- when a `mail` ended with a mail's money still coming: a new `mail` is busy for MAIL_HOLD s
 local req           -- HelloTrade's auction request in flight:
                     -- { kind = "start"|"confirm"|"bid"|"search"|"post"|"owned"|"unpost", at }
 local window        -- 14.6: the last post's or unpost's window { seq, sends, own }, open until the next such call
@@ -215,7 +216,10 @@ local function finish(result, m)
     local c = cmd
     cmd = nil
     m = m or {}
-    if c.verb == "mail" then mailTaken(c) end
+    if c.verb == "mail" then
+        mailTaken(c)
+        if c.due and GetMoney() - c.due.from < c.due.money then mailHold = GetTime() end
+    end
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
@@ -394,23 +398,25 @@ local function mailTick()
         return
     end
     c.dialog = nil
+    mailTaken(c)
+    -- a mail's money can land after the client's mail command has ended (live, 3 Dec 2026): the next mail is taken
+    -- once it has, so each rise is that one mail's (a player's gold comes after the Accept dialog, above). Money that
+    -- has not landed by the first look at or after MAIL_SETTLE s ends the command, also while the client's mail
+    -- command is pending, so no two mails' money is ever coming at once.
+    if c.due then
+        if GetMoney() - c.due.from < c.due.money then
+            if now - c.due.at < MAIL_SETTLE then return end
+            log("mail %d: the money of a mail taken did not land in %d s", c.seq, MAIL_SETTLE)
+            return finish("noanswer")
+        end
+        c.due = nil
+    end
     if C_Mail.IsCommandPending() then
         c.pending = c.pending or now
         if now - c.pending >= MAIL_PENDING then return finish("noanswer") end
         return
     end
     c.pending = nil
-    mailTaken(c)
-    -- a mail's money can land after the client's mail command has ended (live, 3 Dec 2026): the next mail is taken
-    -- once it has, so each rise is that one mail's (a player's gold: its dialog, above); money that has not landed by
-    -- the first look at or after MAIL_SETTLE s ends the command, so no two mails' money is ever coming at once
-    if c.due then
-        if GetMoney() - c.due.from < c.due.money then
-            if now - c.due.at < MAIL_SETTLE then return end
-            return finish("noanswer")
-        end
-        c.due = nil
-    end
     c.i = math.min(c.i, (GetInboxNumItems()))
     if c.i < 1 then return finish("ok") end
     local _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
@@ -528,6 +534,8 @@ local VERBS = {
         if #a > 0 then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
+        -- the last `mail`'s money may still land: it must never look like this one's (section 6)
+        if mailHold and GetTime() - mailHold < MAIL_HOLD then return "busy" end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
             bags = bagCounts(), purse = GetMoney(), sender = 3 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)

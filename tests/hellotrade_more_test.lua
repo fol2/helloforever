@@ -4,6 +4,8 @@
 -- that request's 10 s and before its timer runs.
 -- #485: an owned row's time left from timeLeftSeconds when the client gives no band.
 -- HelloTrade 0.3.3: a buy's `bad` after it parsed says why (`not done`, verb 3).
+-- HelloTrade 0.3.4 (review of #500): overdue mail money ends the command, also while the client is pending, and holds a
+-- new `mail` for 60 s.
 -- Run: lua5.1 tests/hellotrade_more_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")
@@ -85,6 +87,37 @@ check("buy: an item id of 15 digits still parses (why 9)",
 rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
 check("no addon error", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
+-- HelloTrade 0.3.4 (review of #500): a mail's money that is overdue at the 5 s look ends the command, also while
+-- the client's mail command is pending, and holds a new `mail` for 60 s so it never looks like the new one's.
+local function mailMoneyMsgs(s)
+  local out = {}
+  for _, m in ipairs(HelloTrade.messages) do
+    if m.seq == s and m.kind == "mail taken" and m.money > 0 then out[#out + 1] = m.money .. "/" .. m.sender end
+  end
+  return table.concat(out, " ")
+end
+reset()
+fire("MAIL_SHOW")
+inbox[1] = { money = 200, invoice = true, late = 6.1 }
+s = ht("mail")
+advance(0.4)
+pending = true   -- the client's mail command stays pending past the 5 s
+advance(5.2)
+check("0.3.4: overdue money while the client's command is pending: noanswer at the first look at or after 5 s",
+  res(s) == "noanswer")
+check("0.3.4: ... with a log line that names it (not the 10 s pending stop)",
+  HelloTradeDB.log[#HelloTradeDB.log - 1]:find("did not land in 5 s", 1, true) ~= nil)
+pending = false
+inbox[1] = { money = 100, invoice = true }
+check("0.3.4: a new mail while that money may still land: busy", res(ht("mail")) == "busy")
+advance(59)
+check("0.3.4: ... still busy 59 s later", res(ht("mail")) == "busy")
+advance(1.6)
+local s2 = ht("mail")
+advance(0.8)
+check("0.3.4: after 60 s it runs; the old money (landed at 6.5 s) is not its own: only its 100",
+  res(s2) == "ok" and mailMoneyMsgs(s2) == "100/1")
+
 os.exit(failed == 0 and 0 or 1)
 ]==]
 
