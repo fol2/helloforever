@@ -636,12 +636,12 @@ fn the_trade_block_and_the_scan() {
     );
     // the newest hover's age on the monotonic clock alone (#516 redesign): stamped when a hand-on first carries its
     // session and number, so it goes on while no frame comes, and a wall clock that moves changes nothing
-    let hover = |at: f64, number: u64| {
-        json!({"at": at, "age": 0.0, "header": {"seq": 9, "session": 1},
+    let hover = |at: f64, session: u64, number: u64| {
+        json!({"at": at, "age": 0.0, "header": {"seq": 9, "session": session},
             "hover": {"number": number, "what": 2, "text": "Mailbox", "at": at, "age": 0.0}})
     };
     let hover_age = || present(rs.port)["trade"]["hover"]["age"].as_f64();
-    rs.tell_trade(hover(5.0, 2), None, vec![]);
+    rs.tell_trade(hover(5.0, 1, 2), None, vec![]);
     thread::sleep(Duration::from_millis(300));
     let a = hover_age();
     assert!(
@@ -649,7 +649,7 @@ fn the_trade_block_and_the_scan() {
         "it goes on while no frame comes ({a:?})"
     );
     // a new frame with the same hover, its wall clock 2 s back: the age goes on, never back
-    rs.tell_trade(hover(3.0, 2), None, vec![]);
+    rs.tell_trade(hover(3.0, 1, 2), None, vec![]);
     thread::sleep(Duration::from_millis(100));
     let b = hover_age();
     assert!(
@@ -657,24 +657,43 @@ fn the_trade_block_and_the_scan() {
         "the same hover keeps its stamp ({b:?})"
     );
     // another session with the same number is another hover
-    rs.tell_trade(
-        json!({"at": 3.1, "header": {"seq": 9, "session": 2},
-            "hover": {"number": 2, "what": 2, "text": "Mailbox", "at": 3.1, "age": 0.0}}),
-        None,
-        vec![],
-    );
+    rs.tell_trade(hover(3.1, 2, 2), None, vec![]);
     let c = hover_age();
     assert!(
         c.is_some_and(|c| c < 0.1),
         "a new session's hover: a new stamp ({c:?})"
     );
-    // a new number: a new stamp
+    // a new number in the same session: a new stamp
     thread::sleep(Duration::from_millis(200));
-    rs.tell_trade(hover(3.2, 3), None, vec![]);
+    rs.tell_trade(hover(3.2, 2, 3), None, vec![]);
     let d = hover_age();
     assert!(
         d.is_some_and(|d| d < 0.1),
-        "a new hover: a new stamp ({d:?})"
+        "a new number: a new stamp ({d:?})"
+    );
+    // a hand-on with only a new `why` keeps the stamp
+    thread::sleep(Duration::from_millis(200));
+    let mut why = hover(3.2, 2, 3);
+    why["why"] = json!("w");
+    rs.tell_trade(why, None, vec![]);
+    let e = hover_age();
+    assert!(
+        e.is_some_and(|e| e >= 0.2),
+        "a new why only: the same stamp ({e:?})"
+    );
+    // the hover gone, then back with the same identity: a new stamp
+    rs.tell_trade(
+        json!({"at": 3.3, "header": {"seq": 9, "session": 2}}),
+        None,
+        vec![],
+    );
+    assert!(hover_age().is_none(), "no hover, no age");
+    thread::sleep(Duration::from_millis(200));
+    rs.tell_trade(hover(3.4, 2, 3), None, vec![]);
+    let g = hover_age();
+    assert!(
+        g.is_some_and(|g| g < 0.1),
+        "back after a block without it: a new stamp ({g:?})"
     );
     rs.tell_trade(json!({"at": null, "age": null, "why": "w"}), None, vec![]);
     let trade = present(rs.port)["trade"].clone();
