@@ -1171,19 +1171,19 @@ BAGS[0][4], BAGS[0][2].stackCount = nil, 3
 events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
--- 436 pixels: 327 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 245 bytes; less the 231 the addon keeps for the frame without a chunk (HEAD3, section 11; 29 objects, the time,
--- a ring of 8 actions, #406): 14
-GetPhysicalScreenSize = function() return 436, 1440 end
+-- 440 pixels: 331 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
+-- 248 bytes; less the 231 the addon keeps for the frame without a chunk (HEAD3, section 11; 29 objects, the time,
+-- a ring of 8 actions, #406): 17 (436 pixels until #481, with 28 objects)
+GetPhysicalScreenSize = function() return 440, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (245 - 231 = 14 bytes)", size == 14, size)
+check("the chunk is as long as the row has room for (248 - 231 = 17 bytes)", size == 17, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
-GetPhysicalScreenSize = function() return 420, 1440 end   -- 311 squares: 233 bytes, chunks of 5 (228 of head)
+GetPhysicalScreenSize = function() return 424, 1440 end   -- 315 squares: 236 bytes, chunks of 5 (231 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 check("an object of more than 12 chunks is sent as format 254 in one chunk", has(watch(60), '[4, 254, null]'))
@@ -4370,7 +4370,7 @@ do
   -- the game's window made narrower: the steps choose again against the new room, with no guide
   -- event (chunks of 20 bytes, 240 for 12: the full steps deflate to 325 bytes and do not fit, the
   -- lighter ones to 177 and do; review of #325, round 2), and take their lines again when the room comes back
-  GetPhysicalScreenSize = function() return 436, 1440 end   -- 8 more bytes for the ring of #406
+  GetPhysicalScreenSize = function() return 440, 1440 end   -- 8 more bytes for the ring of #406, 3 for object 29 (#481)
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   local slim = watch(60)
   local lastL = slim:match('.*(\\"guide\\": \\"L\\".*)') or ""   -- the newest version read
@@ -4460,12 +4460,12 @@ do
   check("...and the next build reads the book anew, not the old one", has(watch(40), q('["Beast Mastery", [[13165, 1, false]]]')))
   -- review of #340: a book too large for the row's 12 chunks gives object 10 without it, not format 254
   -- 200 spells whose ids do not compress away, and a row where object 10 fits without them but not with them:
-  -- 471 pixels, 271 bytes, chunks of 43 (228 of head), 516 bytes in 12; the stub's deflate on
+  -- 475 pixels, 274 bytes, chunks of 43 (231 of head), 516 bytes in 12; the stub's deflate on
   local items, seed = {}, 12345
   for i = 1, 200 do seed = (seed * 1103515245 + 12345) % 2147483648; items[i] = { 100000 + seed % 900000, 1, i % 3 == 0 } end
   BOOK[2].items = items
   C_EncodingUtil = { CompressString = rawDeflate }
-  GetPhysicalScreenSize = function() return 471, 1440 end
+  GetPhysicalScreenSize = function() return 475, 1440 end
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   events.OnEvent(events, "SPELLS_CHANGED")
   local narrow = watch(80)

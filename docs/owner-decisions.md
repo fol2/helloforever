@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-03: Addon data reaches the app by the strip and the reader first; saved data and a /reload only as a backfill
+- Decision: Every data path from an addon to the companion's app goes over the strip and the reader first, large data in chunks. The saved data (SavedVariables) is only a backfill for what the strip missed. A /reload is never a step of the normal path.
+- Why: Owner, 3 Dec 2026 at about 00:3x, relayed by the companion's session as a standing rule for every future addon-to-app data path: "remember this, maximum strip and reader, minimum the savedvariables and reload". Before it, the same night, for merchants: "of course i want instant. also instant update the database. strip can do such things". Recorded with #481, the merchant list over the strip.
+- Scope: All new addon-to-app data paths (HelloForever, HelloLink, HelloTrade). Saved data that exists stays as a backfill; this entry does not remove any.
+
 ## 2026-12-01: HelloTrade's data goes in a dedicated trade area; today's HelloLink strip is not touched
 - Decision: The trade data (the scan and the small live messages) go in a dedicated area of its own, as many lines as needed, drawn only in trader mode (it may cover the UI), read by the same reader from the same capture stream. Today's HelloLink strip is not changed for it. This states how the entries of 30 Nov below fit together: 'never touches the strip' means today's HelloLink strip, and the new strip line is this dedicated area.
 - Why: Owner, 30 Nov 2026, relayed by the trading session on 1 Dec 2026 as the owner's direction for the strip: "a DEDICATED area, as many lines as needed, drawn only in trader mode (covering the UI is fine), read by the same reader from the same capture; today's strip is not touched" (the session's words for the owner's direction). Recorded for the handover.

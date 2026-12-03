@@ -615,6 +615,7 @@ saved.
 
 At the SV root, by the vendor's creature id: a vendor's list belongs to the realm and the vendor. Each whole read
 replaces that vendor's block; other vendors stay.
+HelloLink 0.21.0.4 sends each new block of the open vendor live as the strip's object 29, with a read id (`docs/STRIP.md`, section 6; #481); the reference reader serves the last one at `GET /merchant`. The saved data still gets every read.
 
 ```lua
 HelloForeverDB.merchants = {

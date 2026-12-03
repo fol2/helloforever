@@ -83,6 +83,8 @@ struct Present {
     scan: Option<Arc<Scan>>,
     /// The complete owned lists, newest first (docs/specs/414-strip.md, section 8).
     owned: Vec<Arc<OwnedList>>,
+    /// Object 29 (#481): the last whole merchant read, its session, and when it came (a new `read`).
+    merchant: Option<(Value, Value, Instant)>,
     listeners: Vec<Listener>,
     next_id: u64,
     closed: bool,
@@ -121,6 +123,24 @@ impl Present {
                     );
                 }
             }
+        }
+    }
+
+    /// Object 29 (#481): a whole read is an object with a whole-number `read` and a list `items`
+    /// (HelloLink sends only HelloForever's saved, whole reads). `null` and anything else leave the
+    /// last whole read; the same read seen again keeps its time.
+    fn take_merchant(&mut self, text: &str) {
+        let Ok(read) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
+        if !(read["read"].is_u64() && read["items"].is_array()) {
+            return;
+        }
+        let same = self.merchant.as_ref().is_some_and(|(held, session, _)| {
+            held["read"] == read["read"] && *session == self.session
+        });
+        if !same {
+            self.merchant = Some((read, self.session.clone(), Instant::now()));
         }
     }
 
@@ -164,6 +184,14 @@ impl Present {
                 .then(|| (when.elapsed().as_secs_f64() * 100.0).round() / 100.0);
             trade.insert("age".into(), json!(age));
             out.insert("trade".into(), Value::Object(trade));
+        }
+        // the last whole merchant read's key (#481): a client fetches /merchant when it changes;
+        // absent before one, so /state is as it was
+        if let Some((read, session, _)) = &self.merchant {
+            out.insert(
+                "merchant".into(),
+                json!({"session": session, "read": read["read"], "npc": read["npc"]}),
+            );
         }
         // format 2: the keyframe's age now, not at the state's event
         if let (Some(key), Some(age)) = (self.state.get("keyAge").and_then(Value::as_f64), age) {
@@ -319,6 +347,11 @@ impl Api {
                 {
                     p.merge_names(text);
                 }
+                if event["id"] == 29
+                    && let Some(text) = event["text"].as_str()
+                {
+                    p.take_merchant(text);
+                }
                 let id = key(&event["id"]);
                 let object = json!({"format": event.get("format"), "text": event.get("text"), "stale": false});
                 match p.objects.iter_mut().find(|(k, _)| *k == id) {
@@ -415,6 +448,9 @@ fn state_body(objects: &[(String, Value)], p: &Map<String, Value>) -> String {
     }
     if let Some(trade) = p.get("trade") {
         key_age += &format!(", \"trade\": {}", dumps(trade));
+    }
+    if let Some(merchant) = p.get("merchant") {
+        key_age += &format!(", \"merchant\": {}", dumps(merchant));
     }
     format!(
         "{{\"state\": {}, \"levels\": {}, \"objects\": {{{}}}, \"condition\": {}, \"age\": {}{}}}\n",
@@ -611,6 +647,19 @@ fn serve(
                 dumps(&scan_json(&scan)).as_bytes(),
             ),
             None => answer(&mut out, 404, "text/plain", b"no complete trade scan yet\n"),
+        };
+    }
+    if route == "/merchant" {
+        let merchant = lock(present).merchant.clone();
+        return match merchant {
+            // made JSON here, after the lock
+            Some((mut read, session, when)) => {
+                read["whole"] = json!(true);
+                read["session"] = session;
+                read["age"] = json!(when.elapsed().as_secs_f64());
+                answer(&mut out, 200, "application/json", dumps(&read).as_bytes())
+            }
+            None => answer(&mut out, 404, "text/plain", b"no whole merchant read yet\n"),
         };
     }
     if path != "/events" {

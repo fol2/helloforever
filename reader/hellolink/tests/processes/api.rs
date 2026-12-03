@@ -743,6 +743,10 @@ fn the_last_whole_merchant_read() {
     rs.tell(&json!({"kind": "object", "id": 29, "format": 0, "text": "null"}));
     let (status, _, _) = get(rs.port, "/merchant", None, "GET");
     assert_eq!(status, 404, "null: no merchant open, still no read");
+    assert!(
+        present(rs.port).get("merchant").is_none(),
+        "no merchant key in /state before a whole read: /state is as it was"
+    );
     let one = r#"{"read": 1, "npc": 3518, "at": 1796300000, "count": 1, "items": [{"id": 159, "price": 25, "stack": 5, "stock": -1}]}"#;
     rs.tell(&json!({"kind": "object", "id": 29, "format": 1, "text": one}));
     let (status, head, body) = get(rs.port, "/merchant", None, "GET");
@@ -758,6 +762,11 @@ fn the_last_whole_merchant_read() {
             && got["age"].as_f64().is_some_and(|a| a < 1.0),
         "the whole read, with whole, session and age ({status}, {got})"
     );
+    assert_eq!(
+        present(rs.port)["merchant"],
+        json!({"session": 4, "read": 1, "npc": 3518}),
+        "/state names the last whole read, for a client to fetch /merchant when it changes"
+    );
     // the same read seen again (a send once again) keeps its age; null keeps the last read
     thread::sleep(Duration::from_millis(300));
     rs.tell(&json!({"kind": "object", "id": 29, "format": 1, "text": one}));
@@ -770,7 +779,10 @@ fn the_last_whole_merchant_read() {
     // too large (254) or unreadable (255): no text, nothing new is served
     rs.tell(&json!({"kind": "object", "id": 29, "format": 254, "text": null}));
     let got: Value = serde_json::from_str(&get(rs.port, "/merchant", None, "GET").2).unwrap();
-    assert_eq!(got["read"], 1, "a list too large to send is never served ({got})");
+    assert_eq!(
+        got["read"], 1,
+        "a list too large to send is never served ({got})"
+    );
     rs.tell(&json!({"kind": "object", "id": 29, "format": 0, "text": one.replace("\"read\": 1", "\"read\": 2")}));
     let got: Value = serde_json::from_str(&get(rs.port, "/merchant", None, "GET").2).unwrap();
     assert!(
