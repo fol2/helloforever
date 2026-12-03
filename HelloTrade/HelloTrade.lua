@@ -382,16 +382,22 @@ end
 -- a key, never a query: an update is a running search's answer only when its query is that key's one unproven query, in
 -- its 10 s and its house visit. Else the count stays, and a listing search of that key is `busy` until the house closes
 -- (the client drops its queries with it).
+-- An update that no counted query explains (the client sent it unasked, or it answers a query whose count an earlier
+-- update took) can come while a later query of that key waits: a key's listing search also waits WAIT after the key's
+-- last query and after its last unexplained update (searchAt), so an earlier query's answer cannot end a later one
+-- (review of #504, round 2).
 local function searches()
     local d = db()
     if type(d.searches) ~= "table" then d.searches = {} end
-    return d.searches
+    if type(d.searchAt) ~= "table" then d.searchAt = {} end
+    return d.searches, d.searchAt
 end
-local hooked, ours = {}, false
+local hooked, ours, covered = {}, false, false
 local function onSearchCall(key)
     if ours or type(key) ~= "table" then return end
-    local q, k = searches(), keyStr(key)
-    q[k] = (q[k] or 0) + 1
+    local q, at = searches()
+    local k = keyStr(key)
+    q[k], at[k] = (q[k] or 0) + 1, GetTime()
 end
 local function hookSearch()   -- nil once every hook is set, else the first error (that hook is tried again next time)
     for _, name in ipairs({ "SendSearchQuery", "SendSellSearchQuery", "RefreshItemSearchResults" }) do
@@ -402,20 +408,23 @@ local function hookSearch()   -- nil once every hook is set, else the first erro
         end
     end
 end
-local function searchHooks()   -- `unsupported` while a hook is not set: a search needs the client's queries seen
-    local err = hookSearch()
-    if not err then return end
-    log("search: the client's search calls cannot be followed: %s", err)
+local hookErr = hookSearch()   -- at load, before the house frame can search (review of #504, round 2)
+local function searchHooks()   -- `unsupported` in a visit that began before every hook was set: its queries are not all seen
+    if covered then return end
+    log("search: the client's search calls were not all followed from this visit's start: %s", tostring(hookErr))
     return "unsupported"
 end
-local function busyKey(key)   -- a listing search's key with a query not proven answered
-    if not searches()[keyStr(key)] then return false end
-    log("search: %s may still answer an earlier query", keyStr(key))
+local function busyKey(key)   -- a listing search's key with a query not proven answered, or within WAIT of searchAt
+    local q, at = searches()
+    local k = keyStr(key)
+    if not q[k] and not (at[k] and GetTime() - at[k] < WAIT) then return false end
+    log("search: %s may still answer an earlier query", k)
     return true
 end
 local function query(key)   -- the running command's SendSearchQuery for one key, by price; counted first
-    local q, k = searches(), keyStr(key)
-    q[k] = (q[k] or 0) + 1
+    local q, at = searches()
+    local k = keyStr(key)
+    q[k], at[k] = (q[k] or 0) + 1, GetTime()
     cmd.asked, cmd.askedAt = key, GetTime()
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
@@ -610,6 +619,7 @@ local VERBS = {
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
                 if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
+                if c.dropped then return end   -- the house closed: its query went with it; noanswer at 10 s
                 local r = itemKnown(c.seq, id, key, gear)
                 if r == "list" then   -- a non-commodity: its listings end it, or its request's 10 s
                     c.poll:Cancel()
@@ -817,10 +827,14 @@ ON = {
         log("durations: 1 %s, 2 %s, 3 %s", tostring(AUCTION_DURATION_ONE), tostring(AUCTION_DURATION_TWO),
             tostring(AUCTION_DURATION_THREE))
     end,
-    AUCTION_HOUSE_SHOW = function() S.house = true end,
+    AUCTION_HOUSE_SHOW = function()
+        S.house = true
+        covered = hookErr == nil   -- a visit is followed only when every hook was set before it began (15.1)
+        if not covered then hookErr = hookSearch() end   -- for the next visit
+    end,
     AUCTION_HOUSE_CLOSED = function()   -- the client drops its queries with the house (15.1)
-        S.house, cancelQuote = false, false
-        db().searches = {}
+        S.house, cancelQuote, covered = false, false, false
+        db().searches, db().searchAt = {}, {}
         if cmd and cmd.verb == "search" then cmd.asked, cmd.dropped = nil, true end   -- no update of a later visit ends it
     end,
     MAIL_SHOW = function() S.mailbox = true end,
@@ -884,10 +898,16 @@ ON = {
             .. " suffix=" .. tostring(key.itemSuffix))   -- plan/06 L13: the full key
         -- the running search's answer only when its query is the key's one unproven query, in its 10 s (15.1); an update
         -- with a new auction id is the client's own addition, not an answer
-        local q, k = searches(), keyStr(key)
+        local q, at = searches()
+        local k = keyStr(key)
         local mine = newAuction == nil and cmd ~= nil and not cmd.dropped and sameKey(cmd.asked, key)
             and GetTime() - cmd.askedAt < WAIT and q[k] == 1
-        if mine then q[k], cmd.asked = nil, nil end
+        if mine then
+            q[k], cmd.asked = nil, nil
+        elseif newAuction == nil and not q[k] then   -- no counted query explains it: the key waits WAIT from now
+            at[k] = GetTime()
+            log("search: an update of %s that no counted query explains", k)
+        end
         -- a request whose command ended goes with its key's update, as before; a running one only with its own answer
         local orphan = req ~= nil and not (cmd and cmd.req == req)
         local got = (mine or orphan) and answered("search", req and sameKey(key, req.key))
