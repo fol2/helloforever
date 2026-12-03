@@ -1,6 +1,7 @@
 //! What the reader keeps from the trade area's frames (docs/specs/414-strip.md, sections 5 and 6;
 //! docs/plans/414-T2.md, steps 6 and 7): the last header, the last 64 messages, and the scan
-//! put together from its chunks. Pure: the reader feeds it frames and the API reads it.
+//! put together from its chunks, and the newest `hover` (414 section 15.3) apart from the messages. Pure: the
+//! reader feeds it frames and the API reads it.
 
 use hellolink_format::trade::{self, Auction, Chunk, Frame, Header, Item, Message, OwnedHead};
 use serde_json::{Map, Value, json};
@@ -66,6 +67,33 @@ const KINDS: [&str; 13] = [
     "not done",
     "expired",
 ];
+
+/// The newest `hover` message (kind 14, 414 section 15.3). It is state, not an event: kept apart from the 64
+/// messages, so hover changes push out none of them.
+#[derive(Debug, Clone)]
+struct Hover {
+    number: u16,
+    what: u64,
+    text: String,
+    at: f64,
+}
+
+/// The longest hover text in bytes (414 section 15.3).
+const HOVER_TEXT: usize = 48;
+
+/// A hover message's `what` and text (seq 0, what 0 to 3, the text's byte count, then each byte: at most 48, UTF-8);
+/// None for a body that is not one.
+fn hover_of(m: &Message) -> Option<(u64, String)> {
+    let [0, what @ 0..=3, count, bytes @ ..] = m.values.as_slice() else {
+        return None;
+    };
+    if *count as usize != bytes.len() || bytes.len() > HOVER_TEXT || bytes.iter().any(|&b| b > 255)
+    {
+        return None;
+    }
+    let bytes: Vec<u8> = bytes.iter().map(|&b| b as u8).collect();
+    String::from_utf8(bytes).ok().map(|text| (*what, text))
+}
 
 /// A complete scan: its items in chunk-index order.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,6 +164,8 @@ pub struct TradeState {
     said: [usize; 3],
     /// Why no trade area is read now (None: it is read when drawn): `why` in the block (#475).
     why: Option<String>,
+    /// The newest hover; None before one, and after a new session.
+    hover: Option<Hover>,
 }
 
 fn named(table: &[&str], n: u8) -> Value {
@@ -153,6 +183,7 @@ impl TradeState {
             .is_some_and(|old| old.session != h.session)
         {
             self.messages.clear();
+            self.hover = None;
             self.pending = None;
             self.list_pending = None;
             self.lists.clear();
@@ -191,6 +222,20 @@ impl TradeState {
         self.header = Some(h.clone());
         self.at = Some(now);
         for m in &frame.messages {
+            if m.kind == 14 {
+                // the same number again (the next frames) keeps its time
+                if self.hover.as_ref().is_none_or(|h| h.number != m.number)
+                    && let Some((what, text)) = hover_of(m)
+                {
+                    self.hover = Some(Hover {
+                        number: m.number,
+                        what,
+                        text,
+                        at: now,
+                    });
+                }
+                continue;
+            }
             if !self.messages.iter().any(|k| k.number == m.number) {
                 self.messages.push(m.clone());
                 if self.messages.len() > MESSAGES {
@@ -434,6 +479,9 @@ impl TradeState {
             json!({"session": l.session, "list id": l.list_id, "at": l.at, "seq": l.head.seq,
                 "full": l.head.full, "count": l.head.count, "missing": l.head.missing})
         });
+        let hover = self.hover.as_ref().map(|h| {
+            json!({"number": h.number, "what": h.what, "text": h.text, "at": h.at, "age": now - h.at})
+        });
         json!({
             "at": self.at,
             "age": self.at.map(|at| now - at),
@@ -443,6 +491,7 @@ impl TradeState {
             "complete": complete,
             "owned": {"pending": pending, "complete": newest},
             "why": self.why,
+            "hover": hover,
         })
     }
 }

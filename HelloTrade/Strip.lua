@@ -35,6 +35,7 @@ local KINDS = {
     ["not done"] = { 11, "seq", "verb", "id", "why", "error" },
     expired = { 12, "seq", "auction" },
     bagged = { 13, "seq", "item", "inv", "before", "after" },   -- 414 section 15.5
+    hover = { 14, "seq", "what", "text" },   -- 414 section 15.3; the text: its byte count, then each byte
 }
 
 ----------------------------------------------------------------------
@@ -77,7 +78,13 @@ function E.message(m)
     for i = 2, #k do
         local v = m[k[i]]
         if k[i] == "result" then v = RESULT[v] or 0 end
-        E.varint(body, v)
+        if k[i] == "text" then
+            v = tostring(v or "")
+            E.varint(body, #v)
+            for j = 1, #v do E.varint(body, v:byte(j)) end
+        else
+            E.varint(body, v)
+        end
     end
     local out = {}
     E.put(out, m.n % 65536, 2)
@@ -358,6 +365,9 @@ local function pull()   -- new messages of the kinds the strip carries
         if m.n > lastN then
             lastN = m.n
             local b = E.message(m)
+            if b and m.kind == "hover" then   -- state: a newer hover replaces one not yet shown 3 times
+                for i = #pending, 1, -1 do if pending[i][2]:byte(3) == 14 then table.remove(pending, i) end end
+            end
             if b then pending[#pending + 1] = { m.n, b, 0 } end
         end
     end

@@ -2,6 +2,30 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.6 — 2026-12-03 (`hover`: what the mouse is over; the reader keeps it as state)
+
+**Added: `hover` (414 section 15.3, kind 14).** While trader mode is on, HelloTrade looks at what the mouse is over
+every 0.1 s: `what` 1 a unit (`UnitExists("mouseover")`); else, with `GameTooltip` shown, 2 a world object under the
+mouse now (the tooltip's primary info from the world cursor: a mailbox, a chair, a herb; a tooltip that fades after
+the mouse left the object is 0) or 3 the interface (a frame other than `UIParent` owns the tooltip); else 0 nothing.
+`text` is the tooltip's first line, at most 48 bytes and whole UTF-8 characters only, empty when `what` is 0, in
+combat or when the client marks the text secret (`issecretvalue`, asked before any string call). A look that raises
+counts as nothing, with one log line a load. A change posts a `hover` message, at most one each 200 ms (whole milliseconds); a
+change within 200 ms waits, and the newest state goes at the first look after. An unchanged state goes again each
+1 s, so a reader that missed it has it back within about 1 s. Only the newest `hover` is kept, in
+`HelloTrade.messages` and in the strip's queue, so hover changes push out no other message. Mode on posts the state at
+its first look 200 ms or more after the last message; mode off stops the looks. The app moves the mouse and waits for
+`hover` 2 `Mailbox` before its click (15.4). On the strip the body is seq 0, what, the text's byte count, then each
+byte as a varint (414-strip section 8); a new shared vector, `tests/vectors/trade/format2/hover_message.json`.
+
+**Reader: `trade.hover`.** The reader keeps the newest `hover` apart from its 64 messages: `/state`'s `trade.hover`
+has `number`, `what`, `text` (UTF-8), `at` and `age`, `null` before one and after a new session; a body outside the
+wire contract (what over 3, seq not 0, a byte count that does not match, over 48 bytes, not UTF-8) is dropped, and
+the hover's `age` is on the reader's monotonic clock, since a frame first carried it (it goes on while no frame
+comes, and a wall clock that moves changes nothing). Hover changes push out no `mail taken` or result. Replaces #515, whose hover was a
+one-off message a reader could miss for good. Live check L15 (plan/06). `HelloTrade.lua`, `Strip.lua`, the `.toc`'s
+version line and the reader (`trade_state.rs`) change.
+
 ## HelloTrade 0.4.5 — 2026-12-03 (`mail` runs when the client refuses the Accept button's hook)
 
 **Fixed: 0.4.3's `mail` answered `unsupported` at once** (414 section 6, `mail`; the trading session, 3 Dec 2026

@@ -71,7 +71,8 @@ Messages go before the carousel in each frame: a command's answer never waits be
 ## 6. Reliability
 
 - Every frame and every chunk carries a check (as today's frames do); a bad one is dropped and comes round again.
-- A message is kept on the strip for at least 3 frames.
+- A message is kept on the strip for at least 3 frames, but a `hover` (kind 14, state): a newer one replaces it at once,
+  and an unchanged state comes again each 1 s (414 section 15.3).
 - The app treats a scan as complete only with every chunk index of one scan id.
 - After a UI reload, a new session number: the reader drops the old partial scan.
 
@@ -216,7 +217,8 @@ every byte but the last.
 The fixed header is the first 32 bytes (31, then the message count). The chunk has its own check (section 6) as well as
 the frame's, so a chunk read alone from a stored frame can still be verified.
 
-**Messages.** A message keeps its number and stays in at least 3 frames; messages go before the chunk. Bodies are
+**Messages.** A message keeps its number and stays in at least 3 frames (a `hover` until a newer one replaces it:
+it is state, 414 section 15.3); messages go before the chunk. Bodies are
 varints, in this order:
 
 | Kind | Message | Body |
@@ -234,6 +236,7 @@ varints, in this order:
 | 11 | not done | seq, verb, id, why, error (414 section 14.4) |
 | 12 | expired | seq (always 0), auction id (414 section 14.4) |
 | 13 | bagged | seq, item id, inventory id, bag slots before, bag slots after (414 section 15.5) |
+| 14 | hover | seq (always 0), what (0 nothing, 1 a unit, 2 a world object, 3 the interface), the text's byte count, then each byte of the text (UTF-8, at most 48) as one varint (414 section 15.3); a reader keeps the newest apart from the messages, as state |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):

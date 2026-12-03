@@ -84,8 +84,13 @@ local function post(m)
     msgN = msgN + 1
     m.n, m.t = msgN, GetTime()
     local q = H.messages
+    if m.kind == "hover" then   -- state, not an event (414 section 15.3): only the newest is kept
+        for i = #q, 1, -1 do if q[i].kind == "hover" then table.remove(q, i) end end
+    end
     q[#q + 1] = m
-    while #q > MSG_MAX do table.remove(q, 1) end
+    local hover = 0   -- the one hover is not one of the MSG_MAX: it pushes out no answer, and none pushes it out
+    for _, x in ipairs(q) do if x.kind == "hover" then hover = 1 end end
+    while #q > MSG_MAX + hover do table.remove(q, q[1].kind == "hover" and 2 or 1) end
     if H.wake then H.wake() end   -- the strip draws it (Strip.lua)
 end
 
@@ -437,6 +442,55 @@ local function sampleFps(on)
     fpsTicker, fps = on and C_Timer.NewTicker(1, fpsTick) or nil, { n = 0 }
 end
 
+-- 414 section 15.3, `hover`: what the mouse is over, looked at every 0.1 s in trader mode. A change of `what` or `text`
+-- posts a message, at most one each 200 ms (in whole ms, so the clock's rounding never lets one go at 199 ms); the
+-- newest state goes then. An unchanged state goes again each 1 s, so a reader that missed it gets it back (state).
+local HOVER_TICK, HOVER_GAP, HOVER_AGAIN, HOVER_TEXT = 0.1, 200, 1000, 48   -- s; ms; ms; bytes
+local hoverTicker, hoverLast, hoverAt, hoverErr = nil, nil, -math.huge, nil
+
+local function cutText(s, n)   -- at most n bytes, whole UTF-8 characters only
+    if #s <= n then return s end
+    local i = n + 1
+    while i > 1 and s:byte(i) >= 128 and s:byte(i) < 192 do i = i - 1 end   -- back to the character's first byte
+    return s:sub(1, i - 1)
+end
+
+-- A world object is a tooltip whose primary info comes from the world cursor now: when the mouse leaves the object, the
+-- client clears that info and fades the tooltip out (GameTooltipDataMixin:SetWorldCursor), so a fading tooltip is 0.
+local function look()
+    local shown, what, text = GameTooltip:IsShown(), 0, ""
+    if UnitExists("mouseover") then what = 1
+    elseif shown then
+        local info = GameTooltip:GetPrimaryTooltipInfo()
+        if info and info.getterName == "GetWorldCursor" then what = 2
+        elseif GameTooltip:GetOwner() ~= UIParent then what = 3 end
+    end
+    if what > 0 and shown and not InCombatLockdown() then
+        local t = GameTooltipTextLeft1:GetText()
+        if t and not issecretvalue(t) then text = cutText(t, HOVER_TEXT) end   -- a secret value takes no string call
+    end
+    return what, text
+end
+
+local function hoverTick()
+    local ok, what, text = pcall(look)   -- a getter that raises, or a secret in a test: nothing, logged once a load
+    if not ok then
+        if not hoverErr then hoverErr = tostring(what); log("hover: the look failed, nothing posted: %s", hoverErr) end
+        what, text = 0, ""
+    end
+    local state = what .. ":" .. text
+    local ms = math.floor((GetTime() - hoverAt) * 1000 + 0.5)
+    if ms < HOVER_GAP or (state == hoverLast and ms < HOVER_AGAIN) then return end
+    hoverLast, hoverAt = state, GetTime()
+    post({ kind = "hover", seq = 0, what = what, text = text })
+end
+
+-- The look on or off with mode; mode on posts the state at its first look 0.2 s or more after the last message.
+local function watchHover(on)
+    if hoverTicker then hoverTicker:Cancel() end
+    hoverTicker, hoverLast = on and C_Timer.NewTicker(HOVER_TICK, hoverTick) or nil, nil
+end
+
 -- Mode on or off, answered (section 4): mode off starts the header tail. Answers given while nothing
 -- was drawn (`off`, `none`) stay in HelloTrade.messages, which the strip sends before the scan, so
 -- they are read first after mode on; the header shows mode on's own answer (section 6).
@@ -445,7 +499,7 @@ local function setMode(seq, on)
     local was = S.mode
     S.mode = on
     db().settings.mode = on
-    if on ~= was then sampleFps(on) end   -- a repeated mode on keeps the minute that runs (#447 review)
+    if on ~= was then sampleFps(on); watchHover(on) end   -- a repeated mode on keeps the minute that runs (#447 review)
     if not on then resultAt = GetTime() end
     report(seq, "ok")
 end
@@ -983,6 +1037,7 @@ ON = {
         if last then S.seq, S.result = last, d.seen.result[last] end
         H.refresh()
         sampleFps(S.mode)
+        watchHover(S.mode)
         -- plan/06 L8: the hours behind durations 1, 2 and 3 are the client's own strings (14.1, U1)
         log("durations: 1 %s, 2 %s, 3 %s", tostring(AUCTION_DURATION_ONE), tostring(AUCTION_DURATION_TWO),
             tostring(AUCTION_DURATION_THREE))

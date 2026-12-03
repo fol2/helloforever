@@ -754,7 +754,10 @@ at its largest, never smaller in a run (from x 0 and the window's top to the row
 side), keeps that rectangle in the `--remember` file, and starts the stream again through the
 game check. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
 the header's fields by name, the last 64 messages, the scan's progress (`scan id`, `cut`,
-`chunks`, `have`) and the last complete scan (`complete`). `GET /trade/scan` gives the last
+`chunks`, `have`) and the last complete scan (`complete`). `trade.hover` is the newest `hover` message (HelloTrade 0.4.6, `docs/specs/414.md`
+section 15.3): `number`, `what`, `text` (UTF-8), `at` (Unix time) and `age` (on the reader's monotonic clock, since a frame
+first carried that session's hover number, so it goes on while no frame comes); `null` before one and after a new session. It is
+state, kept apart from the 64 messages, and HelloTrade sends it again each 1 s while it does not change. `GET /trade/scan` gives the last
 complete scan (`scan id`, `cut`, `at`, `items`), 404 before one; a partial scan is never served. Format 2 frames (HelloTrade 0.3.0 on) carry
 also the owned list (`docs/specs/414-strip.md`, section 8, "The owned list"): `trade.owned` has the pending list's
 progress and the newest complete list's head; `GET /trade/owned` gives the newest complete list, and
