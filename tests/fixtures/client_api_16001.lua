@@ -10,7 +10,7 @@
 -- PlayerScriptDocumentation, ScreenDocumentation, ItemDocumentation, RestrictedActionsDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
 -- Replace it with a jq run on a new in-game dump of those systems.
--- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0) the generated documentation does not hold. Their
+-- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), and four more mail globals (0.4.3) the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
 -- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
 return {
@@ -111,6 +111,37 @@ functions = {
   },
   ["AutoLootMailItem"] = {
     args = { { "index", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  -- HelloTrade 0.4.3: SecureTransferDocumentation (TakeMailMoney: no arguments, no returns, HasRestrictions), the call
+  -- of the mail-money dialog's Accept button (Blizzard_SecureTransferUI.lua L147-158).
+  ["C_SecureTransfer.TakeMailMoney"] = {
+    args = {  },
+    returns = {  },
+    mayReturnNothing = false, restricted = true, secretArguments = nil,
+  },
+  -- HelloTrade 0.4.3: four mail globals the generated documentation does not hold, as the client's own
+  -- Blizzard_MailFrame/MailFrame.lua calls them (L585 and L1122 DeleteInboxItem(InboxFrame.openMailID), L1125
+  -- ReturnInboxItem(InboxFrame.openMailID), L1650 TakeInboxMoney(self.mailIndex), L1653 TakeInboxItem(self.mailIndex,
+  -- self.attachmentIndex)). Their returns are not used there.
+  ["DeleteInboxItem"] = {
+    args = { { "index", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["ReturnInboxItem"] = {
+    args = { { "index", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["TakeInboxMoney"] = {
+    args = { { "index", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["TakeInboxItem"] = {
+    args = { { "index", "luaIndex", false }, { "attachIndex", "luaIndex", false } },
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
