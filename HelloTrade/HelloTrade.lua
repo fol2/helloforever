@@ -236,18 +236,21 @@ local function onAccept()
     log("mail: Accept seen")   -- plan/06 L16: the secure button's call runs this post-hook
 end
 local function onMailCall() if not hooks.ours then hooks.foreign = hooks.foreign + 1 end end
-local HOOKS = { { "AutoLootMailItem" }, { "TakeInboxMoney" }, { "TakeInboxItem" }, { "DeleteInboxItem" },
-    { "ReturnInboxItem" }, { "TakeMailMoney", "C_SecureTransfer", onAccept } }
-local function hookMail()   -- nil when all are set, else the first error
-    for _, h in ipairs(HOOKS) do
-        local name, ns = h[1], h[2]
+local HOOKS = { "AutoLootMailItem", "TakeInboxMoney", "TakeInboxItem", "DeleteInboxItem", "ReturnInboxItem" }
+local function hookMail()   -- nil when the five mail calls' hooks are set, else the first error
+    for _, name in ipairs(HOOKS) do
         if not hooks.set[name] then
-            local ok, err = pcall(function()
-                if ns then hooksecurefunc(_G[ns], name, h[3]) else hooksecurefunc(name, onMailCall) end
-            end)
+            local ok, err = pcall(hooksecurefunc, name, onMailCall)
             if not ok then return tostring(err) end
             hooks.set[name] = true
         end
+    end
+    -- 0.4.5: the Accept button's call is in Blizzard_SecureTransferUI's secure environment (`UseSecureEnvironment: 1`):
+    -- addon code may not reach it (live, 3 Dec 2026: 0.4.3's `mail` answered `unsupported`). Without it, a take whose
+    -- dialog shows gets no money message, and its own money leaving the inbox ends the dialog's wait (mailTick).
+    if not hooks.set.TakeMailMoney then
+        local ok, err = pcall(function() hooksecurefunc(C_SecureTransfer, "TakeMailMoney", onAccept) end)
+        if ok then hooks.set.TakeMailMoney, hooks.acceptErr = true, nil else hooks.acceptErr = tostring(err) end
     end
 end
 
@@ -276,7 +279,8 @@ local function mailMoney(c, now, final)
             or ("its money was not seen leaving within %d s after the client was last busy"):format(MAIL_SETTLE)
     elseif mailsLike(t.key) < t.like then
         why = t.cancelled and "its Accept dialog was cancelled"
-            or (t.dialog and not t.accepted) and "its Accept dialog's Accept was not seen"
+            or (t.dialog and not t.accepted) and (hooks.set.TakeMailMoney and "its Accept dialog's Accept was not seen"
+                or "its Accept dialog's Accept cannot be followed in this client")
             or t.ambiguous and "a mail alike that an earlier take left unsettled can have paid instead"
             or hooks.foreign ~= t.foreign and "a mail call this addon did not make ran meanwhile"
             or (t.sender == 2 and t.like > 1) and "another player's mail alike can have gone instead"
@@ -594,6 +598,12 @@ end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
+    local t = c.took
+    if S.mailMoney and not hooks.set.TakeMailMoney and hooks.dialog and t and t.dialog and mailsLike(t.key) < t.like then
+        -- 0.4.5: no Accept hook: its own take's money leaving ends its dialog's wait (no money message: mailMoney)
+        S.mailMoney, S.mailSeq, hooks.dialog = false, 0, false
+        log("mail %d: its Accept dialog's wait ended as its money left (its Accept cannot be followed)", c.seq)
+    end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
         if c.took then c.took.busy = true end   -- MAIL_SETTLE counts from the first tick that sees the client free
@@ -830,6 +840,10 @@ local VERBS = {
         if err then   -- each mail's money needs the client's own mail calls seen (section 6)
             log("mail: the client's mail calls cannot be followed: %s", err)
             return "unsupported"
+        end
+        if hooks.acceptErr then
+            log("mail: the Accept dialog's Accept cannot be followed (no money message for a take whose dialog shows): %s",
+                hooks.acceptErr)
         end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
             bags = bagCounts(), sender = 3 }

@@ -2,6 +2,17 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.5 — 2026-12-03 (`mail` runs when the client refuses the Accept button's hook)
+
+**Fixed: 0.4.3's `mail` answered `unsupported` at once** (414 section 6, `mail`; the trading session, 3 Dec 2026
+20:25: `/ht 375 mail` gave `unsupported` in 0.7 s, where 0.3.3 took the mail at 18:23). `mail` needs post-hooks on the
+client's mail calls, and 0.4.3 also needed one on the Accept button's `C_SecureTransfer.TakeMailMoney`. That dialog is
+Blizzard_SecureTransferUI's, whose `.toc` says `UseSecureEnvironment: 1`: addon code may not reach it (the cause from
+the client's UI source; live check L19). Now only the five plain mail calls' hooks are needed. Without the Accept's
+hook, a take whose Accept dialog shows gets no money message, and that take's own money leaving the inbox ends the
+dialog's wait; a sale's money (no dialog) is still reported by the mail's header. `hover` (15.3) moves to 0.4.6. Only
+`HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloTrade 0.4.4 — 2026-12-03 (`buy ID QTY MAX upto` buys what is listed at or below MAX)
 
 **New: `buy ... upto`** (414 section 6; #506, asked by the trading session: "19 buy tries in 3 windows, 1 fill").
