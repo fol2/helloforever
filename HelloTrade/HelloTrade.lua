@@ -468,13 +468,13 @@ local function notDone(seq, verb, id, why, err)
     return "refused"
 end
 
--- 15.1: what the client knows of an item: "ok" a commodity; for a non-commodity, "list" when `gear` (the gear switch as
+-- 15.1: what the client knows of an item: "ok" a commodity whose rows it holds (0.4.4: `buy ... upto` counts them); for a non-commodity, "list" when `gear` (the gear switch as
 -- the command started) is on, else "refused" (with `not done`, verb 5, why 3); nil while it has no item key info. The
 -- state, whoever's request loaded it: nothing has to be credited to a request.
 local function itemKnown(seq, id, key, gear)
     local info = C_AuctionHouse.GetItemKeyInfo(key)
     if not info then return end
-    if info.isCommodity then return "ok" end
+    if info.isCommodity then return C_AuctionHouse.HasSearchResults(key) and "ok" or nil end
     if gear then return "list" end   -- 15.1: with gear search on, its listings (a bag's, a recipe's: item level 0)
     return notDone(seq, 5, id, 3)
 end

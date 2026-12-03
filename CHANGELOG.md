@@ -10,7 +10,7 @@ word `upto`, HelloTrade counts the units the client's commodity results list at 
 units), at most QTY, and buys that many: one `StartCommoditiesPurchase`, then the confirm in the price event. The
 quote's guard is unit ≤ MAX, total ≤ n × MAX and total ≤ the purse; a quote across two levels need not be unit × n.
 No unit at or below MAX gives `ok` with 0 units at once, with nothing sent. An item the client holds no results for
-gives `bad`, `not done` verb 3, why 15 (`search ITEM` first). Live check L18. `hover` (15.3) moves to 0.4.5. Only
+gives `bad`, `not done` verb 3, why 15 (`search ITEM` first). `search ITEM` of a commodity the client knows now also loads its commodity results when the client holds none, and answers `ok` once it holds them (the review of #510). Live check L18. `hover` (15.3) moves to 0.4.5. Only
 `HelloTrade.lua` and the `.toc`'s version line change.
 
 ## HelloTrade 0.4.3 — 2026-12-03 (`mail` reports each mail's money by the mail's header)
