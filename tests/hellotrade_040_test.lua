@@ -12,7 +12,12 @@ local function addTo(ns, t, name, fn) rawset(t, name, checked(ns .. "." .. name,
 -- The three action calls 0.4.0 makes must run inside the slash command (the hardware event), whatever the fixture marks.
 local function inSlash(name) if not hw then violations[#violations + 1] = name .. " outside the slash command" end end
 local search0 = C_AuctionHouse.SendSearchQuery
-rawset(C_AuctionHouse, "SendSearchQuery", function(...) inSlash("SendSearchQuery"); return search0(...) end)
+local searchFails, putFails, guidBlank   -- an error the client raises in the call; a GUID the client gives as ""
+rawset(C_AuctionHouse, "SendSearchQuery", function(...)
+  inSlash("SendSearchQuery")
+  if searchFails then error("the client raised") end
+  return search0(...)
+end)
 -- unknown[id]: the client has no item key info for it yet (the main double: only item 3; 9 is gear)
 local unknown = {}
 local keyInfo0 = C_AuctionHouse.GetItemKeyInfo
@@ -38,6 +43,7 @@ addTo("C_Item", C_Item, "GetItemInfoInstant", function(id)
 end)
 -- An item's GUID: the bag slot table's own name (each item is its own table); the cursor's, its fourth value.
 addTo("C_Item", C_Item, "GetItemGUID", function(loc)
+  if guidBlank then return "" end
   if loc.guid then return loc.guid end
   local i = bags[loc.bagID] and bags[loc.bagID][loc.slotIndex]
   return i and tostring(i) or ""
@@ -52,6 +58,7 @@ GetInventoryItemID = checked("GetInventoryItemID", function(_, inv) return equip
 PutItemInBag = checked("PutItemInBag", function(inv)
   inSlash("PutItemInBag")
   rec("put " .. inv)
+  if putFails then error("the client raised") end
   if not (cursor and equips) then return end
   local id, b, s = cursor[1], cursor[2], cursor[3]
   equipped[inv], bags[b][s], bags[inv - 30], cursor = id, nil, {}, nil
@@ -60,6 +67,7 @@ end)
 local function fresh()
   reset()
   unknown, equipped, cursor, combat, equips, picks = {}, {}, nil, false, true, true
+  searchFails, putFails, guidBlank = false, false, false
 end
 local function nd(s)   -- a seq's `not done` as "verb id why error"
   local m = msg("not done", s)
@@ -134,7 +142,8 @@ for _, how in ipairs({ "cancel", "mode off" }) do
     and seqMsgs(s) == "result")
 end
 
--- A cancelled one-number search may still answer with the same key: a gear search of that item is busy for its 10 s.
+-- A one-number search's results name its key, never its request: a gear search of that item waits until those results
+-- have come and the auction channel holds nothing not answered, or 60 s.
 fresh()
 fire("AUCTION_HOUSE_SHOW")
 ht("gear on")
@@ -142,13 +151,26 @@ unknown[9] = true
 s = ht("search 9")
 ht("cancel")
 check("gear search of an item a one-number search sent 0 s ago: busy", res(ht("search 9 0 0")) == "busy")
-advance(9.9)
-check("... still busy at 9.9 s", res(ht("search 9 0 0")) == "busy")
+advance(10)
+check("... still busy at 10 s while its results have not come", res(ht("search 9 0 0")) == "busy")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the cancelled search's results: raw, no command waits on them
+s = ht("search 9 0 0")
+check("... free once they came", res(s) == "pending")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("... and the gear search ends on results after its own call", res(s) == "ok")
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[9] = true
+ht("search 9")
+ht("cancel")
+advance(59.9)
+check("a one-number search whose results never come: busy at 59.9 s", res(ht("search 9 0 0")) == "busy")
 advance(0.1)
-check("... free at 10 s (the one-number search's own 10 s)", res(ht("search 9 0 0")) == "pending")
+check("... free at 60 s", res(ht("search 9 0 0")) == "pending")
 
 -- The reviewer's cases (#498): a later one-number search of another item keeps this item's guard; a query the client
--- queued keeps it after 10 s while the channel holds a message not answered.
+-- queued and answers late keeps it after its response until its results come (the next frame, no time passing).
 fresh()
 fire("AUCTION_HOUSE_SHOW")
 ht("gear on")
@@ -161,10 +183,34 @@ ht("cancel")
 check("gear search of item 9 after a one-number search of another item: still busy", res(ht("search 9 0 0")) == "busy")
 advance(9.9)
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- the queued query goes out at 9.9 s
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(7003))
 advance(0.2)
-check("... still busy after 10 s while the queued query waits for its response", res(ht("search 9 0 0")) == "busy")
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
-check("... free once the channel holds nothing", res(ht("search 9 0 0")) == "pending")
+check("... still busy after its response while its results have not come", res(ht("search 9 0 0")) == "busy")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- its results, the next frame
+check("... free once they came", res(ht("search 9 0 0")) == "pending")
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[9] = true
+ht("search 9")
+ht("cancel")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- someone's message, not answered
+check("its results came but the channel holds a message: busy", res(ht("search 9 0 0")) == "busy")
+
+-- An error the client raises in the action call: the command's deadline was armed first, so it still ends.
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+unknown[7001] = true
+searchFails = true
+s = ht("search 7001")
+local raised = #errors
+advance(10.2)
+searchFails = false
+check("search ITEM whose SendSearchQuery raises: noanswer at its 10 s; the next one is not busy",
+  raised == 1 and res(s) == "noanswer" and res(ht("search 2589")) ~= "busy")
+table.remove(errors)
 
 -- 14.6: a one-number search that sends counts as an own call in the open window, at its call.
 fresh()
@@ -258,6 +304,18 @@ check("bag: a second copy picked up from the same slot at the 1 s end stays ther
 check("bag: ... and at a cancel", secondCopy("cancel", true))
 check("bag: ... and at mode off", secondCopy("mode off", true))
 
+-- Review of #498: PutItemInBag raises; the 1 s end was armed first, so the command ends and its own bag goes back.
+fresh()
+bags[0] = { [1] = item(4501) }
+putFails = true
+s = ht("bag 4501")
+local raisedBag = #errors
+advance(1)
+putFails = false
+check("bag whose PutItemInBag raises: failed at 1 s, its bag put back from the cursor; the next one is not busy",
+  raisedBag == 1 and res(s) == "failed" and count("^clear") == 1 and cursor == nil and res(ht("bag 4501")) ~= "busy")
+table.remove(errors)
+
 -- The bag's slot reused: the player puts another item there and picks it up; it is never cleared.
 local function reused(how)
   fresh()
@@ -319,6 +377,12 @@ s = ht("bag 4501")
 check("bag: the pickup gives the cursor another item: why 14, no equip, the cursor left as it is",
   res(s) == "refused" and nd(s) == "4 4501 14 0" and count("^put") == 0 and count("^clear") == 0 and cursor[1] == 2589)
 cursor, picks = nil, true
+guidBlank = true   -- review of #498: two empty GUIDs would match
+calls = {}
+s = ht("bag 4501")
+check("bag: the client gives an empty GUID: why 14 before any pickup",
+  res(s) == "refused" and nd(s) == "4 4501 14 0" and #calls == 0 and cursor == nil)
+guidBlank = false
 all = true
 for _, line in ipairs({ "bag", "bag x", "bag 0", "bag 1 2", "bag 1234567890123456" }) do
   local q = ht(line)
