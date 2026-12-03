@@ -239,11 +239,14 @@ What the encoder puts in them (task 2 builds it; the producer of today, `HelloTr
 are not these):
 
 - `mail taken`: one message for each item the client took from a mail (item id, count by the bag change, money 0), and
-  one for the mail's money (item id 0, count 0, the money by `GetMoney()` before and after), each with the mail's sender
-  kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
-  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money at the rise in
-  `GetMoney()` (for a player's gold, after the secure dialog is accepted, which can come seconds later). A take that
-  fails gives no message (the command's result says why).
+  one for the mail's money (item id 0, count 0, the money in the mail's header; HelloTrade 0.4.3), each with the mail's
+  sender kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
+  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money once one fewer mail
+  with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
+  can come seconds later), and only when nothing else can explain that drop (the conditions are in 414 section 6, the
+  `mail` row). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
+  fails, or a money message left out under those conditions, gives no message; the command can still end `ok`, and
+  HelloTrade's log names the mail and the reason ("no money message: ...").
 - `sold`: posted only when the merchant took the item (the bag slot changed and the money rose); money by `GetMoney()`
   before and after. An item not sold gives a `refused` message with its id and why (the producer's UI error and its
   skipped slots), so the app tells a refused item from a skipped one.
