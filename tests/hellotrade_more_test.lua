@@ -113,7 +113,10 @@ check("0.4.2: ... the house closing does: the retry runs", res(s9) == "pending")
 found = { { 52, 200 } }
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 check("0.4.2: ... and ends with its own answer", res(s9) == "ok" and listingIds(s9) == "52")
-check("0.4.2: a query that was answered leaves its key free", res(ht("search 9")) == "pending")
+check("0.4.2 r4: a query that was answered: its key waits 10 s from that query (an earlier update can have taken its count)",
+  res(ht("search 9")) == "busy")
+advance(10.2)
+check("0.4.2: ... then a query that was answered leaves its key free", res(ht("search 9")) == "pending")
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 ht("search 9 5 0")
 ht("cancel")
@@ -225,13 +228,60 @@ check("0.4.2 r3: ... then its own answer ends it", res(d) == "ok")
 C_AuctionHouse.SendSellSearchQuery(key(9), {}, false)   -- the house frame's sell search of that key
 check("0.4.2 r3: the house frame's sell search counts too: busy", res(ht("search 9")) == "busy")
 
+-- Review of #504, round 2: the hooks are set at load, before the house frame can search; a visit that began before
+-- every hook was set refuses listing searches; a search whose house closed never ends by a later visit's state.
 reset()
 fire("AUCTION_HOUSE_SHOW")
 ht("gear on")
-hookFails = 1
-check("0.4.2 r3: a hook the client refuses: unsupported, nothing sent",
-  res(ht("search 9")) == "unsupported" and #calls == 0 and logged("search: the client's search calls cannot be followed"))
-check("0.4.2 r3: ... the next search sets it and runs", res(ht("search 9")) == "pending")
+C_AuctionHouse.SendSearchQuery(key(9), {}, false)   -- the house frame searches before any /ht search
+check("0.4.2 r4: the house frame's query before the first /ht search is counted: busy", res(ht("search 9")) == "busy")
+
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+local gik3, hide7 = C_AuctionHouse.GetItemKeyInfo, true   -- a commodity the client has no item info for yet
+rawset(C_AuctionHouse, "GetItemKeyInfo", function(k) if hide7 and k.itemID == 7001 then return nil end return gik3(k) end)
+local sc = ht("search 7001")
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+hide7 = false   -- a later visit loads its info
+advance(0.4)
+check("0.4.2 r4: a gear-on search whose house closed: a later visit's item info does not end it", res(sc) == "pending")
+advance(10)
+check("0.4.2 r4: ... noanswer at its 10 s", res(sc) == "noanswer")
+rawset(C_AuctionHouse, "GetItemKeyInfo", gik3)
+
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+local a = ht("search 9")
+found = { { 61, 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- an update the client sends unasked: taken as a's answer
+check("0.4.2 r4: an update that takes a query's count ...", res(a) == "ok")
+check("0.4.2 r4: ... a search of that key at once is busy (the query's own answer can still come)",
+  res(ht("search 9")) == "busy")
+advance(3)
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- a's own answer, late: no counted query explains it
+check("0.4.2 r4: an update no counted query explains is logged",
+  logged("search: an update of 9:0:0 that no counted query explains"))
+advance(7.4)
+check("0.4.2 r4: ... the key waits 10 s from it", res(ht("search 9")) == "busy")
+advance(3)
+local b = ht("search 9")
+found = { { 62, 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2 r4: ... then a search runs, ended by its own answer", res(b) == "ok" and listingIds(b) == "62")
+
+hookFails = 1   -- the next load: the client refuses its first search hook
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+check("0.4.2 r4: a visit that began before every hook was set: unsupported, nothing sent",
+  res(ht("search 9")) == "unsupported" and #calls == 0
+  and logged("search: the client's search calls were not all followed from this visit's start"))
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")   -- the first visit's start set the missing hook
+check("0.4.2 r4: ... the next visit runs", res(ht("search 9")) == "pending")
 check("no addon error (0.4.2)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
