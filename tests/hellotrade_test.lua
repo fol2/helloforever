@@ -273,22 +273,36 @@ C_Container = api("C_Container", {
   end,
 })
 C_Mail = api("C_Mail", { IsCommandPending = function() return pending end })
--- inbox[i] = { money, cod, items, count, id, player }
 GetInboxNumItems = checked("GetInboxNumItems", function() return #inbox, #inbox end)
 GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
   local m = inbox[i]
   return nil, 1, m.player and "Someone" or "Auction House", "subject", m.money or 0, m.cod or 0, 30, m.items,
     false, false, false, m.player or false, false, m.count, m.id and ("|Hitem:" .. m.id .. ":0|h") or nil
 end)
+-- inbox[i] = { money, cod, items, count, id, player, late, keeps }: late: its money reaches GetMoney() that many s
+-- after the take (live, 3 Dec 2026); keeps: the client takes the items but leaves the money in the mail.
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
-  local m = table.remove(inbox, i)
-  if not m.player then money = money + (m.money or 0) end   -- a player's gold waits for its dialog
+  local m = inbox[i]
   if m.id then   -- its item lands in bag 4
     bags[4] = bags[4] or {}
     bags[4][#bags[4] + 1] = item(m.id, m.count)
+    m.id, m.items = nil, 0
   end
+  if m.keeps or (m.player and (m.money or 0) > 0) then return end   -- a player's gold waits for its dialog (acceptGold)
+  table.remove(inbox, i)
+  if m.late then timers[#timers + 1] = { at = now + m.late, fn = function() money = money + m.money end }
+  else money = money + (m.money or 0) end
 end)
+local function acceptGold()   -- the Accept dialog clicked: the player's gold leaves its mail for the purse
+  for i, m in ipairs(inbox) do
+    if m.player and (m.money or 0) > 0 then
+      money = money + m.money
+      table.remove(inbox, i)
+      return fire("PLAYER_MONEY")
+    end
+  end
+end
 GetInboxInvoiceInfo = checked("GetInboxInvoiceInfo", function(i)   -- an invoice: the auction house's mail
   if inbox[i].invoice then return "seller", "Item", "Someone", 0, 0, 0, 0, 0, 0, 0, 1, false end
 end)
@@ -785,6 +799,13 @@ check("no addon error so far", #errors == 0)
 -- 7. mail (section 6).
 reset()
 check("mail with the mailbox closed answers closed", res(ht("mail")) == "closed")
+local function moneyMsgs(s)   -- a seq's money messages as "money/sender", in order
+  local out = {}
+  for _, m in ipairs(HelloTrade.messages) do
+    if m.seq == s and m.kind == "mail taken" and m.money > 0 then out[#out + 1] = m.money .. "/" .. m.sender end
+  end
+  return table.concat(out, " ")
+end
 do
   local s = mailing(3)
   inbox[3].id, inbox[3].count, inbox[3].items, inbox[3].player = 17, 4, 1, true
@@ -792,19 +813,70 @@ do
   check("mail: nothing before the first tick", #calls == 0 and res(s) == "pending")
   advance(0.01)
   check("mail takes the last mail first", calls[1] == "loot 3")
+  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")   -- a player's gold: the client's Accept dialog
+  advance(0.4)
+  check("mail waits while the dialog shows: no next take", #calls == 1)
+  acceptGold()
   advance(0.4)
   local m = msg("mail taken", s)
+  check("then the mail's money by its header, item 0, sender kind 2 (a player), once the mail is gone",
+    m.item == 0 and m.count == 0 and m.money == 300 and m.sender == 2 and calls[2] == "loot 2")
   check("mail taken: the item by the bag change, with the sender kind (2 a player)",
-    m.sender == 2 and m.item == 17 and m.count == 4 and m.money == 0)
-  check("one mail every 0.4 s, from the last down", calls[2] == "loot 2")
+    HelloTrade.messages[#HelloTrade.messages - 1].item == 17 and HelloTrade.messages[#HelloTrade.messages - 1].count == 4)
   advance(0.4)
-  m = msg("mail taken", s)
-  check("mail taken: the money by the rise in GetMoney(), item 0, sender kind 1 (an invoice)",
-    calls[3] == "loot 1" and m.item == 0 and m.count == 0 and m.money == 200 and m.sender == 1)
+  check("mail taken: an invoice's money by its header, sender kind 1", moneyMsgs(s) == "300/2 200/1" and calls[3] == "loot 1")
   advance(0.4)
   local r = msg("result", s)
-  check("an empty inbox stops it: ok, with what was taken", res(s) == "ok" and r.taken == 3)
-  check("its money is what arrived, not the player's gold still waiting for its dialog", r.money == 300)
+  check("an empty inbox stops it: ok, with what was taken and the purse's change",
+    res(s) == "ok" and r.taken == 3 and r.money == 600 and moneyMsgs(s) == "300/2 200/1 100/1")
+end
+do   -- live, 3 Dec 2026: a sale's money reached GetMoney() after the client's mail command had ended
+  local s = mailing(2)
+  inbox[1].late, inbox[2].late = 3, 0.2
+  advance(1.2)
+  local r = msg("result", s)
+  check("money that reaches the purse late: each mail's money by its header all the same, then ok",
+    moneyMsgs(s) == "200/1 100/1" and res(s) == "ok" and msg("mail taken", s).n < r.n)
+  check("... the result's money is the purse's change so far", r.money == 200)
+end
+do
+  local s = mailing(2)
+  inbox[2].keeps = true   -- the client leaves the money in the mail
+  advance(5.2)
+  check("a mail that keeps its money: no money message; the next take waits up to 5 s", #calls == 1 and moneyMsgs(s) == "")
+  advance(0.4)
+  check("... then the next mail; that money is never reported", calls[2] == "loot 1" and moneyMsgs(s) == "")
+  advance(0.4)
+  check("... ok with the other mail's money", res(s) == "ok" and moneyMsgs(s) == "100/1")
+end
+do
+  local s = mailing(2)
+  inbox[2].player = true
+  advance(0.4)
+  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+  fire("SECURE_TRANSFER_CANCEL")
+  advance(5.2)
+  check("a cancelled Accept dialog: the gold stays in its mail, no money message", moneyMsgs(s) == "")
+  advance(0.8)
+  check("... the next mail after 5 s", calls[2] == "loot 1" and res(s) == "ok" and moneyMsgs(s) == "100/1")
+end
+do
+  local s = mailing(2)
+  advance(0.4)
+  local c = ht("cancel")
+  check("a cancel right after a take: that mail's money under its own seq, before cancelled",
+    moneyMsgs(s) == "200/1" and res(s) == "cancelled" and res(c) == "cancelled")
+  local s2 = mailing(1)
+  advance(0.8)
+  check("... and the next mail command reports only its own", moneyMsgs(s2) == "100/1" and res(s2) == "ok")
+end
+do
+  local s = mailing(2)
+  advance(0.4)
+  fire("MAIL_CLOSED")
+  advance(0.4)
+  check("a closed mailbox right after a take: closed, no money message (the inbox is not shown)",
+    res(s) == "closed" and moneyMsgs(s) == "")
 end
 do
   local s = mailing(3)
@@ -1018,8 +1090,7 @@ do
   advance(0.4)
   fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
   advance(1)
-  money = money + 500   -- the app clicks Accept: the gold arrives
-  fire("PLAYER_MONEY")
+  acceptGold()   -- the app clicks Accept: the gold arrives
   advance(0.8)
   check("mail: the player's gold counts once its dialog is accepted", res(s) == "ok" and msg("result", s).money == 600)
   reset()
