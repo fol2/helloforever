@@ -142,62 +142,25 @@ for _, how in ipairs({ "cancel", "mode off" }) do
     and seqMsgs(s) == "result")
 end
 
--- A one-number search's results name its key, never its request: a gear search of that item waits until those results
--- have come and the auction channel holds nothing not answered, or 60 s.
+-- Results name a key, never a request (the reviews of #498): the bare key (item level 0) belongs to `search ITEM`
+-- alone, so the gear form needs an item level of 1 or more, and a one-number search's results, however late, can never
+-- be a gear search's.
 fresh()
 fire("AUCTION_HOUSE_SHOW")
 ht("gear on")
-unknown[9] = true
-s = ht("search 9")
-ht("cancel")
-check("gear search of an item a one-number search sent 0 s ago: busy", res(ht("search 9 0 0")) == "busy")
-advance(10)
-check("... still busy at 10 s while its results have not come", res(ht("search 9 0 0")) == "busy")
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the cancelled search's results: raw, no command waits on them
-s = ht("search 9 0 0")
-check("... free once they came", res(s) == "pending")
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
-check("... and the gear search ends on results after its own call", res(s) == "ok")
-fresh()
-fire("AUCTION_HOUSE_SHOW")
-ht("gear on")
+check("gear form with item level 0: bad (the bare key is search ITEM's)", res(ht("search 9 0 0")) == "bad")
 unknown[9] = true
 ht("search 9")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- the client holds its query
 ht("cancel")
-advance(59.9)
-check("a one-number search whose results never come: busy at 59.9 s", res(ht("search 9 0 0")) == "busy")
-advance(0.1)
-check("... free at 60 s", res(ht("search 9 0 0")) == "pending")
-
--- The reviewer's cases (#498): a later one-number search of another item keeps this item's guard; a query the client
--- queued and answers late keeps it after its response until its results come (the next frame, no time passing).
-fresh()
-fire("AUCTION_HOUSE_SHOW")
-ht("gear on")
-unknown[9], unknown[7003] = true, true
-ht("search 9")
-fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- the client holds the query of item 9
-ht("cancel")
-ht("search 7003")
-ht("cancel")
-check("gear search of item 9 after a one-number search of another item: still busy", res(ht("search 9 0 0")) == "busy")
-advance(9.9)
-fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- the queued query goes out at 9.9 s
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(7003))
-advance(0.2)
+s = ht("search 9 5 0")
+check("a gear search of the same item right after: not busy", res(s) == "pending")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
-check("... still busy after its response while its results have not come", res(ht("search 9 0 0")) == "busy")
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- its results, the next frame
-check("... free once they came", res(ht("search 9 0 0")) == "pending")
-fresh()
-fire("AUCTION_HOUSE_SHOW")
-ht("gear on")
-unknown[9] = true
-ht("search 9")
-ht("cancel")
-fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
-fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- someone's message, not answered
-check("its results came but the channel holds a message: busy", res(ht("search 9 0 0")) == "busy")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the one-number search's late results
+check("... the one-number search's late results are raw: the gear search still waits", res(s) == "pending")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9, 5, 0))
+check("... its own key ends it ok", res(s) == "ok")
 
 -- An error the client raises in the action call: the command's deadline was armed first, so it still ends.
 fresh()

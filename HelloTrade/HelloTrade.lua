@@ -22,7 +22,6 @@
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
-local LOOK_HOLD = 60                                    -- s: the longest a one-number search's guard holds (15.1)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
@@ -45,7 +44,6 @@ local cmd           -- the running command: { seq, verb, phase = "quote"|"money"
 local req           -- HelloTrade's auction request in flight:
                     -- { kind = "start"|"confirm"|"bid"|"search"|"post"|"owned"|"unpost", at }
 local window        -- 14.6: the last post's or unpost's window { seq, sends, own }, open until the next such call
-local looks = {}    -- 15.1: item id -> { at, seen } of the one-number search of it sent last: a gear search of that id waits
 local ON            -- the event handlers (below)
 local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
@@ -539,7 +537,6 @@ local VERBS = {
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
             cmd = c
             if window then window.own = window.own + 1 end   -- 14.6: every own request counts, at its call
-            looks[id] = { at = c.at }
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
                 if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
@@ -550,17 +547,10 @@ local VERBS = {
             return "pending"
         end
         local id, level, suffix = nums(a, 3)
-        if not id or id < 1 then return "bad" end
+        if not id or id < 1 or level < 1 then return "bad" end   -- 15.1: the bare key (level 0) is `search ITEM`'s alone
         if not H.GEAR then return "unsupported" end
         local why = needAuction()
         if why then return why end
-        -- a one-number search of this item answers with results of its key, which no event ties to a request: busy
-        -- until those results have come (`seen`) and the auction channel holds nothing not answered, or LOOK_HOLD s (15.1)
-        local l = looks[id]
-        if l then
-            if GetTime() - l.at < LOOK_HOLD and not (l.seen and not quiet()) then return "busy" end
-            looks[id] = nil
-        end
         local key = C_AuctionHouse.MakeItemKey(id, level, suffix)
         cmd = { seq = seq, verb = "search", phase = "search" }
         cmd.req = send("search", { key = key })
@@ -810,7 +800,6 @@ ON = {
     end,
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
         trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID))
-        if looks[key.itemID] then looks[key.itemID].seen = true end   -- 15.1: a one-number search's results came
         if not answered("search", req and sameKey(key, req.key)) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
         end

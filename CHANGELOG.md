@@ -47,7 +47,8 @@ item key, sorted by price, in the command's own hardware event, and looks at `Ge
 that state, never by an event (its 10 s deadline first): `ok` a commodity; `refused` with `not done` (verb 5, why 3) not one; `noanswer` after
 10 s with nothing. Search results and the auction channel's events name an item, never a request, so nothing is
 credited to the command (the review of #498); it sends no price of its own (the buy's quote is the live price). The
-three-number gear form stays behind `gear on`. The trading session asked for it on 3 Dec 2026 (live check L13).
+three-number gear form stays behind `gear on`, and now needs an item level of 1 or more: the bare key (level 0) is
+`search ITEM`'s alone, so its results, however late, are never a gear search's. The trading session asked for it on 3 Dec 2026 (live check L13).
 
 **Added: `/ht <seq> bag ITEM`** (section 15.2): the first bag of that item id in the bags goes into the first empty bag
 slot, as the client's own bag slot button does it (`C_Container.PickupContainerItem`, then `PutItemInBag`); the house
