@@ -20,7 +20,7 @@ Entry format (newest first):
 
 ### Read the MacBook Pro's rules before any change there; let the script wait for a free window
 - Cause: on 2 Dec 2026 this lane copied HelloForever 0.23.0's `.lua` files into the MacBook Pro's AddOns at 23:49 without the trading session's "go", and built reader 624f76d there under `mbp-run.sh` without the companion's request (`docs/handoff.md`, "Game or AddOns changes" and "Live build"). The version-line rule allowed the copy while the game ran, so the machine's own rule was not read. The review of #480 found both.
-- Fix: #480 (both departures recorded; the trading session told afterwards); the lane's install and build scripts now refuse the MacBook Pro unless the go or the request is named
+- Fix: #480 (both departures recorded; the trading session told afterwards); the lane's install and build scripts then refused the MacBook Pro unless the go or the request was named (until 3 Dec 2026; since then they wait for a free window instead, `docs/handoff.md`, Game or AddOns changes; a build while the reader runs still needs the companion's request)
 - Done right: before any change on the MacBook Pro (an addon file, a reader, a build), read `docs/handoff.md`'s rules for that machine (since 3 Dec 2026 no go is asked: the scripts wait for a free window, Game or AddOns changes) (and the companion's request for a build while its reader runs), and name in the install record the time the script found the machine free (and that request).
 - Seen: 1× (2026-12-02)
 
