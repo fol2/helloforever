@@ -209,14 +209,49 @@ local function mailsLike(key)
     end
     return n
 end
--- The keys of mails an earlier take left unsettled (still showing money, or not seen at a close), with the time: such a
--- mail can still pay later, so for MAIL_KEPT s a drop of its key is not tied to a new take.
-local unsettled = {}
+-- The keys of mails an earlier take left unsettled (still showing money, or not seen at a close), with GetTime() (the
+-- machine's uptime: it goes on across a /reload), kept in HelloTradeDB: such a mail can still pay later, so for MAIL_KEPT
+-- s a drop of its key is not tied to a new take. A time ahead of now (a restarted machine) is stale.
+local function unsettled()
+    local d = db()
+    if type(d.unsettled) ~= "table" then d.unsettled = {} end
+    return d.unsettled
+end
+local function recent(key, now)
+    local u = unsettled()[key]
+    return type(u) == "number" and now >= u and now - u < MAIL_KEPT
+end
+
+-- The client's own mail calls, seen by post-hooks (hooksecurefunc changes nothing for the client), installed at the
+-- first `mail`: `foreign` counts the mail calls this addon did not make (a person's take, delete or send-back); `accept`
+-- is true once the mail-money dialog's Accept (its button calls C_SecureTransfer.TakeMailMoney) can be seen.
+local hooks = { on = false, accept = false, ours = false, foreign = 0 }
+local function onAccept()
+    S.mailMoney, S.mailSeq = false, 0
+    local t = cmd and cmd.verb == "mail" and cmd.took
+    if t and t.dialog then t.accepted = true end
+end
+local function hookMail()
+    if hooks.on or type(hooksecurefunc) ~= "function" then return end
+    hooks.on = true
+    for _, name in ipairs({ "AutoLootMailItem", "TakeInboxMoney", "TakeInboxItem", "DeleteInboxItem", "ReturnInboxItem" }) do
+        if type(_G[name]) == "function" then
+            hooksecurefunc(name, function() if not hooks.ours then hooks.foreign = hooks.foreign + 1 end end)
+        end
+    end
+    if type(C_SecureTransfer) == "table" and type(C_SecureTransfer.TakeMailMoney) == "function" then
+        hooksecurefunc(C_SecureTransfer, "TakeMailMoney", onAccept)
+        hooks.accept = true
+    end
+end
+
 -- The money of the mail taken last (c.took): posted once one fewer mail like it shows money (any of them pays the same,
--- from the same sender), unless another cause can explain that drop. True once it is settled: posted, or no message
--- (a log line says why): a cancelled Accept dialog for this take, a close (even one the mailbox opens again after: the
--- inbox then shows nothing to tell), a drop a mail an earlier take left unsettled can explain, or the mail still
--- showing its money MAIL_SETTLE s after the client was last busy with it, or at the command's end (`final`).
+-- from the same sender), only when nothing else can explain that drop. True once it is settled: posted, or no message
+-- with a log line that says why. No message: a close (even one the mailbox opens again after: the inbox then shows
+-- nothing to tell); this take's Accept dialog cancelled, or shown and its Accept not seen; a mail alike an earlier take
+-- left unsettled; a mail call this addon did not make since the take; another player's mail alike in the inbox at the
+-- take (a person can send it back); the mail still showing its money MAIL_SETTLE s after the client was last busy with
+-- it, or at the command's end (`final`).
 local function mailMoney(c, now, final)
     local t = c.took
     if not t then return true end
@@ -224,14 +259,17 @@ local function mailMoney(c, now, final)
     if not S.mailbox or c.closed then
         why = "the mailbox closed before its money was seen taken"
     elseif mailsLike(t.key) < t.like then
-        if not t.ambiguous and not t.cancelled then
+        why = t.cancelled and "its Accept dialog was cancelled"
+            or (t.dialog and hooks.accept and not t.accepted) and "its Accept dialog's Accept was not seen"
+            or t.ambiguous and "a mail alike that an earlier take left unsettled can have paid instead"
+            or hooks.foreign ~= t.foreign and "a mail call this addon did not make ran meanwhile"
+            or (t.sender == 2 and t.like > 1) and "another player's mail alike can have gone instead"
+        if not why then
             post({ kind = "mail taken", seq = c.seq, sender = t.sender, item = 0, count = 0, money = t.money })
             log("mail %d: mail %d's money %d posted", c.seq, t.i, t.money)   -- plan/06 L16's order
             c.took = nil
             return true
         end
-        why = t.cancelled and "its Accept dialog was cancelled, so another mail alike went"
-            or "a mail alike that an earlier take left unsettled can have paid instead"
     elseif not final and now - t.at < MAIL_SETTLE then
         return false
     elseif t.cancelled then
@@ -241,7 +279,7 @@ local function mailMoney(c, now, final)
             or ("it still showed its money %d s after the client was last busy"):format(MAIL_SETTLE)
     end
     log("mail %d: mail %d, no money message: %s", c.seq, t.i, why)
-    if not t.cancelled then unsettled[t.key] = now end
+    if not t.cancelled then unsettled()[t.key] = now end
     c.took = nil
     return true
 end
@@ -464,8 +502,6 @@ end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
-    -- The client's own dialog says when it has gone: on Accept once its events came, or on Cancel.
-    if S.mailMoney and SecureTransferDialog and not SecureTransferDialog:IsShown() then S.mailMoney, S.mailSeq = false, 0 end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
         if c.took then c.took.at = now end   -- MAIL_SETTLE counts from when the client is free again
@@ -491,10 +527,13 @@ local function mailTick()
         if money > 0 then
             local key = mailKey(from, subject, money)
             c.took = { i = c.i, key = key, like = mailsLike(key), money = money, sender = c.sender, at = now,
-                ambiguous = unsettled[key] ~= nil and now - unsettled[key] < MAIL_KEPT }
+                ambiguous = recent(key, now), foreign = hooks.foreign }
         end
         log("mail %d: takes mail %d (money %d, sender kind %d)", c.seq, c.i, money, c.sender)   -- plan/06 L16's times
-        AutoLootMailItem(c.i)
+        hooks.ours = true
+        local ok, err = pcall(AutoLootMailItem, c.i)
+        hooks.ours = false
+        if not ok then error(err, 0) end
         c.taken = c.taken + 1
     end
     c.i = c.i - 1
@@ -667,6 +706,7 @@ local VERBS = {
         if #a > 0 then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
+        hookMail()
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
             bags = bagCounts(), sender = 3 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
@@ -963,15 +1003,18 @@ ON = {
     -- The client's mail-money Accept dialog (section 5.2): the seq of the `mail` that showed it.
     SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY = function()
         S.mailMoney, S.mailSeq = true, cmd and cmd.verb == "mail" and cmd.seq or 0
+        if S.mailSeq > 0 and cmd.took then cmd.took.dialog = true end   -- shown for the running mail's last take
         post({ kind = "mailmoney", seq = S.mailSeq })
     end,
     SECURE_TRANSFER_CANCEL = function()   -- the running mail's last take did not pay
         S.mailMoney, S.mailSeq = false, 0
         if cmd and cmd.verb == "mail" and cmd.took then cmd.took.cancelled = true end
     end,
-    -- The money arriving clears it, unless the running mail's last take still shows its money (another credit, such as
-    -- a late sale's, while that mail's Accept dialog waits).
+    -- Where the Accept cannot be seen (no hook), the money arriving clears it, unless the running mail's last take still
+    -- shows its money (another credit, such as a late sale's, while that mail's Accept dialog waits). With the hook,
+    -- only the Accept or SECURE_TRANSFER_CANCEL clears it.
     PLAYER_MONEY = function()
+        if hooks.accept then return end
         local t = cmd and cmd.verb == "mail" and cmd.took
         if S.mailMoney and not (t and S.mailbox and mailsLike(t.key) >= t.like) then S.mailMoney, S.mailSeq = false, 0 end
     end,

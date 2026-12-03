@@ -12,9 +12,10 @@ count. After a mail with money, the ticker takes the next mail only once one few
 `mail taken` (item 0) gives the header's money with that mail's sender kind. A mail that still shows its money 5 s
 after the client was last busy with it kept it: no money message, a log line. A close ends the command `closed`, also
 when the mailbox opens again before the next tick or a cancel comes first, and the mail taken last has no money
-message. No money message comes, with a log line, when another cause can explain the drop: a cancelled Accept dialog
-for that take, or a mail alike an earlier take left unsettled in the last 10 minutes. The Accept dialog's wait ends when
-the client's own dialog is no longer shown. The result's `money` stays the purse's change. `hover` (15.3) moves
+message. No money message comes, with a log line, when another cause can explain the drop: a cancelled or
+unaccepted Accept dialog for that take, a mail alike an earlier take left unsettled in the last 10 minutes (kept across
+a `/reload`), a mail call this addon did not make, or another player's mail alike. The Accept dialog's wait ends at its
+Accept (a post-hook on `C_SecureTransfer.TakeMailMoney`) or its cancel. The result's `money` stays the purse's change. `hover` (15.3) moves
 to 0.4.2. Only `HelloTrade.lua` and the `.toc`'s version line change. Replaces #499 and #500 (each redesigned after two
 review rounds: a rise of one purse cannot say which mail paid).
 

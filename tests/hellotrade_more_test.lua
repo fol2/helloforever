@@ -195,28 +195,6 @@ check("#501 r2: ... the old one's late money is not the new take's", mailMsgs(s2
 
 reset()
 advance(601)
-SecureTransferDialog = { shown = true, IsShown = function(self) return self.shown end }
-fire("MAIL_SHOW")
-inbox = { { money = 100, invoice = true }, { money = 200, player = true } }
-s = ht("mail")
-advance(0.4)
-fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
-inbox[3] = { money = 200, player = true }   -- a new mail alike arrives while Accept is open
-accept(2)
-SecureTransferDialog.shown = false   -- the client hides its dialog once Accept's events came
-advance(0.4)
-check("#501 r2: the dialog gone clears the flag, also when a mail alike arrived", S().mailMoney == false)
-advance(10)
-check("#501 r2: ... the ticker goes on to ok, never failed", res(s) == "ok")
-SecureTransferDialog.shown = true
-fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
-advance(0.4)
-check("#501 r2: a dialog still shown keeps the flag", S().mailMoney == true)
-SecureTransferDialog = nil
-fire("SECURE_TRANSFER_CANCEL")
-
-reset()
-advance(601)
 fire("MAIL_SHOW")
 inbox = { { money = 100, invoice = true }, { money = 200, invoice = true, keeps = true } }
 s = ht("mail")
@@ -273,6 +251,96 @@ for _, verb in ipairs({ "cancel", "mode off" }) do
   check("#501 r2: a close, an open, then " .. verb .. ": closed, no money message",
     res(s) == "closed" and mailMsgs(s) == "")
 end
+
+-- Review of #501, new round 1 (v4): the unsettled keys survive a /reload (HelloTradeDB).
+local hdb = HelloTradeDB.unsettled
+local any = 0
+for _, at in pairs(hdb or {}) do if type(at) == "number" then any = any + 1 end end
+check("#501 v4: the unsettled keys are kept in HelloTradeDB (a /reload keeps them)", any > 0)
+
+-- The client's own calls, by post-hooks: the double's hooksecurefunc wraps the global (or the table's field) and runs
+-- the hook after it, as the client does. These cases come last: once a `mail` installs the hooks, they stay.
+hooksecurefunc = function(t, name, fn)
+  if type(t) == "string" then t, name, fn = _G, t, name end
+  local orig = t[name]
+  t[name] = function(...)
+    local r = { orig(...) }
+    fn(...)
+    return unpack(r)
+  end
+end
+C_SecureTransfer = { TakeMailMoney = function() end }   -- the Accept button's call
+DeleteInboxItem = function(i) table.remove(inbox, i) end
+local function clickAccept(i)   -- the Accept button: TakeMailMoney, then the gold of mail i moves
+  C_SecureTransfer.TakeMailMoney()
+  accept(i)
+end
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 100, invoice = true }, { money = 200, player = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+money = money + 300   -- a late sale's money while Accept waits
+fire("PLAYER_MONEY")
+advance(2)
+check("#501 v4: with the Accept hook, other money never ends the dialog's wait", S().mailMoney == true and #calls == 1)
+clickAccept(2)
+check("#501 v4: ... the Accept ends it at once", S().mailMoney == false)
+advance(1)
+check("#501 v4: ... then that mail's money and the next mail", mailMsgs(s) == "200/2 100/1" and res(s) == "ok")
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 100, invoice = true }, { money = 200, player = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+inbox[3] = { money = 200, player = true }   -- a new mail alike arrives while Accept is open
+clickAccept(2)
+advance(0.4)
+check("#501 v4: an Accept with a mail alike arriving: the flag ends", S().mailMoney == false)
+advance(10)
+check("#501 v4: ... the ticker goes on to ok, never failed; the hidden drop gives no message",
+  res(s) == "ok" and mailMsgs(s) == "100/1")
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 200, player = true }, { money = 200, player = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+table.remove(inbox, 1)   -- the other letter alike goes while this dialog shows
+fire("PLAYER_MONEY")
+advance(2)
+check("#501 v4: a drop while the dialog shows: the wait goes on, no message", S().mailMoney == true and mailMsgs(s) == "")
+fire("SECURE_TRANSFER_CANCEL")
+advance(6)
+check("#501 v4: ... cancelled: still no message", mailMsgs(s) == "")
+advance(6)
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 200, invoice = true }, { money = 200, invoice = true, keeps = true } }
+s = ht("mail")
+advance(0.4)
+DeleteInboxItem(1)   -- a person deletes the other sale alike while this take has not paid
+advance(0.4)
+check("#501 v4: a mail call this addon did not make: no money message", mailMsgs(s) == "")
+advance(12)
+
+reset()
+advance(601)
+fire("MAIL_SHOW")
+inbox = { { money = 300, invoice = true } }
+s = ht("mail")
+advance(0.8)
+check("#501 v4: with the hooks, this addon's own take still posts", mailMsgs(s) == "300/1" and res(s) == "ok")
 check("no addon error (0.4.1)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

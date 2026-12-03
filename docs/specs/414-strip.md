@@ -243,8 +243,10 @@ are not these):
   sender kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
   answered), 3 another. Each is posted when the client has it: an item at its bag change, the money once one fewer mail
   with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
-  can come seconds later). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
-  fails gives no message (the command's result says why).
+  can come seconds later), and only when nothing else can explain that drop (the conditions are in 414 section 6, the
+  `mail` row). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
+  fails, or a money message left out under those conditions, gives no message; the command can still end `ok`, and
+  HelloTrade's log names the mail and the reason ("no money message: ...").
 - `sold`: posted only when the merchant took the item (the bag slot changed and the money rose); money by `GetMoney()`
   before and after. An item not sold gives a `refused` message with its id and why (the producer's UI error and its
   skipped slots), so the app tells a refused item from a skipped one.
