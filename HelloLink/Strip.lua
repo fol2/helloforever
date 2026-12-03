@@ -93,11 +93,11 @@ do
     ----------------------------------------------------------------------
     -- Which chunk goes next (section 7)
     ----------------------------------------------------------------------
-    local S = { idle = 0, nextAt = 0, rid = 0, rk = 0, rver = nil, scan = 0, tick = 0 }
+    local S = { idle = 0, nextAt = 0, rid = 0, rk = 0, rver = nil, scan = 0, tick = 0, look = 0 }
     local current = {}   -- the table handed back for a chunk; Strip.lua keeps it as `sending`
 
     function S2.resetSending()
-        S.idle, S.nextAt, S.rid, S.rk, S.rver, S.scan, S.tick = 0, 0, 0, 0, nil, 0, 0
+        S.idle, S.nextAt, S.rid, S.rk, S.rver, S.scan, S.tick, S.look = 0, 0, 0, 0, nil, 0, 0, 0
     end
 
     local function hand(id, o, chunks, index, new)
@@ -111,6 +111,16 @@ do
     -- `refresh(id)` gives the object's newest version (Strip.lua's `refresh`), `chunks(o)` its
     -- chunks. Decided once a dwell (`now`, `dwell` seconds).
     function S2.nextSend(sending, ids, objects, refresh, chunks, now, dwell)
+        -- the merchant's whole read (29, #481) is looked for every 0.5 s, also while another object's
+        -- chunks go (review of #482: a long send must not let two saves of HelloForever fold into
+        -- one), but not while its own version goes: a newer one in the directory would make a reader
+        -- drop the rest of it (section 11). A look that finds the same saved entry builds nothing.
+        if ids >= 29 and objects[29] and now >= S.look
+            and not (sending and sending.id == 29 and sending.index < #sending.chunks) then
+            S.look = now + 0.5
+            objects[29].dirty = true
+            refresh(29, now)
+        end
         if sending and sending.new then
             if sending.index < #sending.chunks then
                 sending.index, sending.till = sending.index + 1, nil
@@ -151,12 +161,8 @@ do
         -- the quest log's event comes often in play, and with it each second the read asks for 12.6 KB
         -- (review of #319); a quest's speed needs a cheaper read first
         if ids >= 7 and S.tick % 5 == 2 then refresh(7, now) end
-        -- the merchant's whole read (29, #481) is looked for every 5th decision: HelloForever saves it
-        -- a second after the window's events, with no event of its own. A look that finds the same
-        -- saved entry builds nothing.
-        if ids >= 29 and objects[29] and S.tick % 5 == 4 then objects[29].dirty = true refresh(29, now) end
         if S.tick % 2 == 0 then
-            S.scan = S.scan % min(ids, S2.SCAN) + 1   -- not 29: it is looked for every 5th decision (above)
+            S.scan = S.scan % min(ids, S2.SCAN) + 1   -- not 29: it has its own look every 0.5 s (above)
             -- the names (25) go by the refresh only: not built while the round sends them, or the
             -- directory names a newer version and the reader drops the rest of the send (spec 232,
             -- section 11). The mark stays, so they are built at their next turn.
@@ -234,7 +240,7 @@ do
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
     S2.IDS = 29      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481)
-    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 has its own look every 5th decision (#481)
+    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 has its own look every 0.5 s (#481)
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
 
@@ -2145,50 +2151,44 @@ ns.Strip2.windowText = function()
     return ('{"merchant": %s, "loot": %s, "quest": %s}'):format(merchant, lootText, quest)
 end
 
--- Object 29: the open merchant's whole list as HelloForever saved it (#481): the entry
--- HelloForeverDB.merchants.npcs[npc] (docs/SCHEMA.md), sent as it is with a read id, once for each
--- new entry of this visit. HelloForever saves only a whole read (#478), so a part never goes. An
--- entry whose `at` is before the server time at MERCHANT_SHOW is an earlier visit's: "null" until a
--- new one comes (HelloForever's first read may come before this addon's handler: its debounce runs
--- at once, review of #482). Without the server time nothing is sent. The text
--- function's key is the entry table itself: HelloForever saves each read as a new table, and a
--- check with the same key builds nothing (Strip.lua's refresh), so the poll below costs little.
-ns.Strip2.merchant = { read = 0 }
+-- Object 29: the open merchant's whole list as HelloForever read it (#481). HelloForever states it,
+-- unsaved, in HelloForeverLive (HelloForever/Snapshot.lua): `merchantVisit`, one more at each
+-- MERCHANT_SHOW before its first read, and `merchant` = { seq, visit, npc, block }, its last whole read
+-- (`block` is the entry it saves, docs/SCHEMA.md). A part is never there (#478). This object sends
+-- `block` with read = seq only while that read's visit is the open visit and its npc is the open npc:
+-- it infers nothing from times or the saved data (review of #482, round 2). The text function's key is
+-- the `merchant` table: HelloForever makes a new one at each read, and a check with the same key
+-- builds nothing (Strip.lua's refresh), so the look every 0.5 s costs little.
 do
-    local M = ns.Strip2.merchant
-    local function entryOf()   -- the saved entry of the open merchant, or nil
-        local okG, guid = read("UnitGUID", "npc")
-        local npc = okG and tonumber(creatureId(guid))
-        local hf = _G.HelloForeverDB
-        local m = npc and type(hf) == "table" and type(hf.merchants) == "table" and hf.merchants.v == 1 and hf.merchants.npcs
-        local e = type(m) == "table" and m[npc]
-        return type(e) == "table" and e or nil, npc
-    end
-    -- at MERCHANT_SHOW: the server time the visit began (GetServerTime, as HelloForever's `at`)
-    ns.Strip2.merchantShown = function()
-        local ok, t = read("GetServerTime")
-        M.since = ok and finite(t) and t or nil
-    end
+    -- a number JSON and the reader take whole: a price may pass 2^31 copper (review of #482)
+    local function fits(v) return type(v) == "number" and v == v and v > -2 ^ 53 and v < 2 ^ 53 end
     local function str(v) return type(v) == "string" and jsonString(v) or "null" end
     ns.Strip2.merchantText = function(o)
         if not ns.Strip2.windows.merchant then return "null", "null" end
-        local e, npc = entryOf()
-        if not e or not M.since or not finite(e.at) or e.at < M.since then return "null", "null" end
-        if e == o.key then return nil, e end   -- built already: refresh sees the same key
-        if type(e.items) ~= "table" then return nil end
+        local live = _G.HelloForeverLive
+        local m = type(live) == "table" and live.merchant
+        if type(m) ~= "table" or not fits(m.seq) or not fits(m.visit) or m.visit ~= live.merchantVisit then
+            return "null", "null"
+        end
+        local okG, guid = read("UnitGUID", "npc")
+        local npc = okG and tonumber(creatureId(guid))
+        if not npc or m.npc ~= npc then return "null", "null" end
+        if m == o.key then return nil, m end   -- built already: refresh sees the same key
+        local e = m.block
+        if type(e) ~= "table" or type(e.items) ~= "table" then return nil end
         local rows = {}
         for i, r in ipairs(e.items) do
-            if type(r) ~= "table" or not (finite(r.id) and finite(r.price) and finite(r.stack) and finite(r.stock)) then return nil end
+            if type(r) ~= "table" or not (fits(r.id) and fits(r.price) and fits(r.stack) and fits(r.stock)) then return nil end
             local row = ('{"id": %s, "price": %s, "stack": %s, "stock": %s'):format(jsonNumber(r.id), jsonNumber(r.price),
                 jsonNumber(r.stack), jsonNumber(r.stock))
             if r.costs ~= nil then
                 if type(r.costs) ~= "table" then return nil end
                 local costs = {}
                 for j, c in ipairs(r.costs) do
-                    if type(c) ~= "table" or not finite(c.count) then return nil end
+                    if type(c) ~= "table" or not fits(c.count) then return nil end
                     local what
-                    if finite(c.item) then what = '"item": ' .. jsonNumber(c.item)
-                    elseif finite(c.currency) then what = '"currency": ' .. jsonNumber(c.currency)
+                    if fits(c.item) then what = '"item": ' .. jsonNumber(c.item)
+                    elseif fits(c.currency) then what = '"currency": ' .. jsonNumber(c.currency)
                     elseif type(c.name) == "string" then what = '"name": ' .. jsonString(c.name)
                     else return nil end
                     costs[j] = ("{%s, \"count\": %s}"):format(what, jsonNumber(c.count))
@@ -2197,10 +2197,9 @@ do
             end
             rows[i] = row .. "}"
         end
-        M.read = M.read + 1
         return ('{"read": %d, "npc": %d, "at": %s, "realm": %s, "faction": %s, "class": %s, "name": %s, "filter": %s, "count": %s, "items": [%s]}')
-            :format(M.read, npc, finite(e.at) and jsonNumber(e.at) or "null", str(e.realm), str(e.faction), str(e.class), str(e.name),
-                finite(e.filter) and jsonNumber(e.filter) or "null", finite(e.count) and jsonNumber(e.count) or "null", concat(rows, ", ")), e
+            :format(m.seq, npc, fits(e.at) and jsonNumber(e.at) or "null", str(e.realm), str(e.faction), str(e.class), str(e.name),
+                fits(e.filter) and jsonNumber(e.filter) or "null", fits(e.count) and jsonNumber(e.count) or "null", concat(rows, ", ")), m
     end
 end
 
@@ -3833,7 +3832,7 @@ local EVENTS = {
     AUCTION_HOUSE_SHOW = function() auctionOpen = true end,     -- 32768 (HelloLink 0.21.0.1): the frame's own events
     AUCTION_HOUSE_CLOSED = function() auctionOpen = false end,
     LOOT_SLOT_CLEARED = function() mark(28) end,
-    MERCHANT_SHOW = function() ns.Strip2.windows.merchant = true mark(28) ns.Strip2.merchantShown() mark(29) end,
+    MERCHANT_SHOW = function() ns.Strip2.windows.merchant = true mark(28) mark(29) end,
     MERCHANT_UPDATE = function() mark(28) end,
     MERCHANT_CLOSED = function() ns.Strip2.windows.merchant = false mark(28) mark(29) end,
     QUEST_DETAIL = function() ns.Strip2.windows.quest = "detail" mark(28) end,
@@ -3936,7 +3935,7 @@ local function start()
         [26] = { bin = function(b) return ns.Strip2.aurasBin(b) end, every = 1, dirty = true },
         [27] = { bin = function(b) return ns.Strip2.cooldownsBin(b) end, every = 1, dirty = true },
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
-        [29] = { text = function(o) return ns.Strip2.merchantText(o) end, every = 1, dirty = true },   -- the merchant's whole read (#481)
+        [29] = { text = function(o) return ns.Strip2.merchantText(o) end, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

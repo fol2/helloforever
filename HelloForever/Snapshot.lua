@@ -2282,6 +2282,10 @@ end)
 -- player's merchant filter is never changed (`filter` and `class` say what it hides).
 ----------------------------------------------------------------------
 local merchantOpen, merchantVisit = false, 0  -- the window, and its visit (a count)
+-- What HelloForever knows now and does not save, for HelloLink (#481): `merchantVisit` (one more at each
+-- MERCHANT_SHOW, before its first read) and `merchant`, the last whole read saved:
+-- { seq (one more at each save, per UI load), visit, npc, block }. HelloLink infers neither.
+HelloForeverLive = HelloForeverLive or {}
 
 -- The block of the open merchant, or nil when any row, link or cost cannot be read (missing, an
 -- error, or a secret value): a part read is never saved.
@@ -2348,6 +2352,9 @@ function ns.ReadMerchant(visit)
     local db = _G.HelloForeverDB
     if type(db.merchants) ~= "table" or db.merchants.v ~= 1 then db.merchants = { v = 1, npcs = {} } end
     db.merchants.npcs[id] = block
+    -- the same read in memory with its visit, for HelloLink's strip (object 29, #481): never saved
+    HelloForeverLive.merchantSeq = (HelloForeverLive.merchantSeq or 0) + 1
+    HelloForeverLive.merchant = { seq = HelloForeverLive.merchantSeq, visit = merchantVisit, npc = id, block = block }
 end
 
 -- At the open, then again as the client fills in rows and links: at most one read a second, by
@@ -2359,6 +2366,7 @@ local function merchantChanged()
 end
 ns.On("MERCHANT_SHOW", function()
     merchantOpen, merchantVisit = true, merchantVisit + 1
+    HelloForeverLive.merchantVisit = merchantVisit
     merchantChanged()
 end)
 ns.On("MERCHANT_UPDATE", merchantChanged)

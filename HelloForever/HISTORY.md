@@ -800,7 +800,7 @@ section 8).
   with its title, type, start and end in realm time. Read only: the month the calendar shows is never moved (the reads
   take a month offset). Why: the trading app needs this realm's event dates, and no other source holds them.
 
-## v0.23.0 — each merchant's whole list (current)
+## v0.23.0 — each merchant's whole list
 
 - `Snapshot.lua`, the merchants (#478): at `MERCHANT_SHOW`, and at each `MERCHANT_UPDATE` and `GET_ITEM_INFO_RECEIVED`
   while the window is open (at most once a second), the vendor's whole list goes to `HelloForeverDB.merchants.npcs`
@@ -808,3 +808,12 @@ section 8).
   of every row, with the read's time, realm, faction, class and merchant filter. A part read is never saved. Read
   only: the merchant filter is never changed. Why: the trading app's vendor prices came from an item dump, which can
   be wrong for this realm (2 Dec 2026: a vendor's honour item shown with a gold price).
+
+## v0.23.1 — the merchant read, live for HelloLink (current)
+
+- `Snapshot.lua` (#481): the global `HelloForeverLive`, never saved (not in the `.toc`'s SavedVariables), states what
+  HelloForever knows now: `merchantVisit`, one more at each `MERCHANT_SHOW` before its first read, and `merchant` =
+  `{ seq, visit, npc, block }`, the last whole read it saved (`block` is the same table as
+  `HelloForeverDB.merchants.npcs[npc]`; `seq` is one more at each save, from 1 at each UI load). HelloLink sends it as
+  object 29 only while `visit` is the open visit (`docs/STRIP.md`). Why: HelloLink had to infer the visit and the
+  read from the saved data's times, which the review of #482 found unsound twice.
