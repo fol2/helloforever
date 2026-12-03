@@ -1723,12 +1723,18 @@ do
   e = entry(3); e.items[1].price = 2147483648
   save(e)
   check("#481: a price over 2^31 copper is sent whole (review of #482)", has(watch(40), esc('{"id": 159, "price": 2147483648, "stack": 5')))
-  save({ items = { { id = "x" } } })
-  check("#481: a block not in the saved data's shape makes the object unreadable", has(watch(0), '[29, 255, null]'))
+  -- the three checks below share the 80 ticks one watch(40) had (27 + 27 + 26: watch runs steps + 40),
+  -- so the carousel's phase for the later timing checks stays as it was
+  save({ count = 1, items = { { id = "x" } } })
+  check("#481: a block not in the saved data's shape makes the object unreadable", has(watch(-13), '[29, 255, null]'))
   e = entry(3); e.items[2] = nil
   save(e)
   check("#481: a block whose rows are not its count (2, one row) is unreadable, never a part (review of #482)",
-    has(watch(0), '[29, 255, null]'))
+    has(watch(-13), '[29, 255, null]'))
+  e = entry(3); e.items, e.count = { e.items[1], nil, e.items[2] }, 3   -- a literal: `#` may say 3
+  save(e)
+  check("#481: a block with a hole in its rows (count 3; rows 1 and 3) is unreadable, never a part (review of #482)",
+    has(watch(-14), '[29, 255, null]'))
   save(entry(3), 9999)
   check("#481: a read of another npc: null", has(watch(40), '[29, 0, "null"]'))
   save(entry(3))
@@ -1740,7 +1746,7 @@ do
   -- review of #482: HelloForever's debounce reads at once, so its first read of a visit may come before
   -- this addon's MERCHANT_SHOW handler runs; it is still this visit's
   show(); save(entry(3)); events.OnEvent(events, "MERCHANT_SHOW")
-  check("#481: a read made before HelloLink's handler runs is sent", has(watch(40), whole(10)))
+  check("#481: a read made before HelloLink's handler runs is sent", has(watch(40), whole(11)))
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
   HelloForeverLive = nil
   events.OnEvent(events, "MERCHANT_SHOW")
@@ -2707,7 +2713,7 @@ do
   -- at 13, and object 29 may begin at 14, before the next look (17).
   do
     local realLive, realOpen = HelloForeverLive, S2.windows.merchant
-    local objs = { [1] = { obj = "big", version = 1 }, [29] = { stale = S2.merchantStale } }
+    local objs = { [1] = { obj = "big", version = 1 }, [29] = { stale = S2.merchantStale, wholeFirst = true } }
     local lists = { [1] = {}, [29] = { { 29, 1 }, { 29, 2 } } }
     for i = 1, 13 do lists[1][i] = { 1, i } end
     local function chunks(o) for id, x in pairs(objs) do if x == o then return lists[id] end end end
@@ -2753,66 +2759,79 @@ do
       went[1] == 2 and not has1(went), went.text)
     went = run(function() HelloForeverLive.merchantVisit = 2 end, 14)   -- closed, another vendor opened
     check("#481: a read whose visit ended after the last look never begins to go (rule 1)", not has1(went), went.text)
-    -- rule 2: a refresh round begins on a 29 version not yet sent whole (object 24 takes every new
-    -- send); the window closes during the round; no newer 29 version may come before the round ends
+    -- rule 2 (redesign note 3): a refresh round never begins on a 29 version that has not gone whole; its
+    -- first delivery is its own new send. Object 24 takes every new send here, so 29 never goes whole,
+    -- while the rounds go on (24 by them)
     do
       HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
       local o24, saved1 = { obj = "units", version = 1 }, objs[1]
       objs[1], objs[24], lists[24] = nil, o24, { { 24, 1 } }
       objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
+      read(1)
       S2.resetSending()
-      local sending, round, closedAt = nil, {}, nil
+      local sending, on29, on24 = nil, 0, 0
       for k = 1, 60 do
         local t = 10 + k * 0.125
         o24.version = o24.version + 1             -- a new 24 at every decision: it is always sent first
-        if k == 2 then read(1) end
         sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
         if sending then
           sending.till = t
-          if sending.id == 29 and not sending.new then
-            round[#round + 1] = { index = sending.index, version = sending.version, now = objs[29].version }
-            if sending.index == 1 and not closedAt then S2.windows.merchant, closedAt = false, k end
-          end
+          if not sending.new and sending.id == 29 then on29 = on29 + 1 end
+          if not sending.new and sending.id == 24 then on24 = on24 + 1 end
         end
       end
-      local whole = #round >= 2 and round[1].index == 1 and round[2].index == 2 and round[2].version == round[1].version
-        and round[2].now == round[1].version
-      local later = #looks > 0 and looks[#looks] > 10 + (closedAt or 99) * 0.125
-      check("#481: a refresh round on a 29 version not yet sent whole ends before a newer 29 version is built (rule 2)",
-        closedAt ~= nil and whole and later, ("closed at %s; round %s; looks at %s"):format(tostring(closedAt),
-          #round >= 2 and ("%d/%d v%s v%s now %s"):format(round[1].index, round[2].index, round[1].version, round[2].version,
-            tostring(round[2].now)) or tostring(#round), table.concat(looks, " ")))
+      check("#481: a refresh round never begins on a 29 version not yet sent whole (rule 2)",
+        objs[29].obj == 1 and objs[29].sent == nil and on24 > 0 and on29 == 0,
+        ("29 is read %s, sent %s; round chunks of 24: %d, of 29: %d"):format(tostring(objs[29].obj), tostring(objs[29].sent),
+          on24, on29))
       objs[1], objs[24], lists[24] = saved1, nil, nil
     end
-    -- rule 2's other side (review of #482): a round on version 1, already sent whole, is part-way when
-    -- version 2 goes whole; `sent` then names 2, yet the round on 1 must not hold the look for read 3
+    -- the look during a refresh round (redesign note 3): a round on version 1 is part-way while versions 2
+    -- and 3 come; the look keeps its 0.5 s, held only across object 29's own new sends. After each chunk of
+    -- a round on 29, the next decision is put at the look's due time, if later: the look must happen there.
+    -- Read 2 comes 0 to 11 decisions after the round begins, so the round meets each phase of the looks.
     do
-      HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
       local saved1 = objs[1]
       objs[1] = nil
-      read(1)   -- before the first look, so that version 1 is read 1 (no "null" version first)
       lists[29] = { { 29, 1 }, { 29, 2 }, { 29, 3 }, { 29, 4 } }
-      objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
-      S2.resetSending()
-      local sending, roundOn1, two, three, built3, roundEnd = nil, nil, nil, nil, nil, nil
-      for k = 1, 160 do
-        local t = 10 + k * 0.125
-        if roundOn1 and not two then read(2); two = k end
-        if objs[29].version == 2 and objs[29].sent == 2 and not three then read(3); three = k end
-        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
-        if three and not built3 and objs[29].obj == 3 then built3 = k end
-        if sending then
-          sending.till = t
-          if sending.id == 29 and not sending.new and sending.version == 1 then
-            if sending.index == 1 and objs[29].sent == 1 then roundOn1 = roundOn1 or k end
-            if sending.index == #lists[29] and roundOn1 then roundEnd = roundEnd or k end
+      local function phase(offset)
+        HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
+        objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
+        read(1)   -- before the first look, so that version 1 is read 1 (no "null" version first)
+        S2.resetSending()
+        local sending, roundOn1, two, three, built3, roundEnd, late, t = nil, nil, nil, nil, nil, nil, nil, 10
+        local dues = 0
+        for k = 1, 200 do
+          local due = sending and not sending.new and sending.id == 29 and sending.index < #sending.chunks and #looks > 0
+          t = due and math.max(t + 0.125, looks[#looks] + 0.5) or t + 0.125
+          local before = #looks
+          local lookDue = due and t == looks[#looks] + 0.5
+          if lookDue then dues = dues + 1 end
+          if roundOn1 and not two and k >= roundOn1 + offset then read(2); two = k end
+          if objs[29].version == 2 and objs[29].sent == 2 and not three then read(3); three = k end
+          sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
+          if lookDue and #looks == before then late = late or t end
+          if three and not built3 and objs[29].obj == 3 then built3 = k end
+          if sending then
+            sending.till = t
+            if sending.id == 29 and not sending.new and sending.version == 1 then
+              if sending.index == 1 and objs[29].sent == 1 then roundOn1 = roundOn1 or k end
+              if sending.index == #lists[29] and roundOn1 then roundEnd = roundEnd or k end
+            end
           end
         end
+        local ok = roundOn1 and three and built3 and not late
+        return ok, dues, ("offset %d: " .. dues .. " looks due after a round chunk; round on 1 from %s to %s; read 3 at %s, built at %s; a look due and not made at %s"):format(offset,
+          tostring(roundOn1), tostring(roundEnd), tostring(three), tostring(built3), tostring(late))
       end
-      check("#481: a round on an older version does not hold the look once a newer one went whole (rule 2)",
-        roundOn1 and three and built3 and roundEnd and three < roundEnd and built3 < roundEnd,
-        ("round on 1 from %s to %s; read 3 at %s, built at %s; looks at %s"):format(tostring(roundOn1), tostring(roundEnd),
-          tostring(three), tostring(built3), table.concat(looks, " ")))
+      local bad, dues = nil, 0
+      for offset = 0, 11 do
+        local ok, n, said = phase(offset)
+        dues = dues + n
+        if not ok then bad = bad or said end
+      end
+      check("#481: the look keeps its 0.5 s during a refresh round of 29, at every phase (redesign note 3; "
+        .. dues .. " looks due after a round chunk)", dues > 0 and not bad, bad)
       objs[1], lists[29] = saved1, { { 29, 1 }, { 29, 2 } }
     end
     HelloForeverLive, S2.windows.merchant = realLive, realOpen

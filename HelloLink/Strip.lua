@@ -115,16 +115,13 @@ do
     local function mayStart(o) return not o.stale or not o.stale(o) end
     function S2.nextSend(sending, ids, objects, refresh, chunks, now, dwell)
         -- the merchant's whole read (29, #481) is looked for every 0.5 s, also while another object's
-        -- chunks go (review of #482), but not while a 29 version not yet sent whole is part-way through
-        -- any send: its own new send or send once again, or a refresh round on it (redesign note 2,
-        -- rule 2). A newer version in the directory would make a reader drop the rest of it (section 11).
-        -- A round on a version already sent whole, or on one a newer version has replaced, does not hold
-        -- the look (review of #482: `sent` names only the newest version sent). A look that finds the
-        -- same read builds nothing.
+        -- chunks go and during a refresh round (review of #482, redesign note 3), but not while its own
+        -- new send or send once again goes: a newer version in the directory would make a reader drop
+        -- the rest of it (section 11). A round is never a 29 version's first delivery (`wholeFirst`), so a
+        -- version built during one cuts only a resend. A look that finds the same read builds nothing.
         local o29 = ids >= 29 and objects[29]
         if o29 and now >= S.look
-            and not (sending and sending.id == 29 and sending.index < #sending.chunks)
-            and not (S.rid == 29 and S.rlist and S.rk < #S.rlist and S.rver == o29.version and o29.sent ~= o29.version) then
+            and not (sending and sending.new and sending.id == 29 and sending.index < #sending.chunks) then
             S.look = now + 0.5
             o29.dirty = true
             refresh(29, now)
@@ -194,7 +191,8 @@ do
             for step = 0, ids do
                 local id = step == 0 and S.rid or (S.rid + step - 1) % ids + 1
                 local o = id >= 1 and objects[id]
-                local list = o and o.obj and mayStart(o) and chunks(o)
+                -- `wholeFirst` (29): a round never begins on a version that has not gone whole (redesign note 3)
+                local list = o and o.obj and mayStart(o) and not (o.wholeFirst and o.sent ~= o.version) and chunks(o)
                 if list and step == 0 then list = nil end   -- the object the round was on: done
                 if list then
                     S.rid, S.rk, S.rver, S.rlist = id, 1, o.version, list
@@ -2194,14 +2192,16 @@ do
         -- a block whose rows are not its count is not whole (HelloForever saves `count` rows): format 255
         if type(e) ~= "table" or type(e.items) ~= "table" or not fits(e.count) or e.count ~= #e.items then return nil end
         local rows = {}
-        for i, r in ipairs(e.items) do
+        for i = 1, e.count do   -- 1 to count, not ipairs: a hole is a part (review of #482)
+            local r = e.items[i]
             if type(r) ~= "table" or not (fits(r.id) and fits(r.price) and fits(r.stack) and fits(r.stock)) then return nil end
             local row = ('{"id": %s, "price": %s, "stack": %s, "stock": %s'):format(jsonNumber(r.id), jsonNumber(r.price),
                 jsonNumber(r.stack), jsonNumber(r.stock))
             if r.costs ~= nil then
                 if type(r.costs) ~= "table" then return nil end
                 local costs = {}
-                for j, c in ipairs(r.costs) do
+                for j = 1, #r.costs do
+                    local c = r.costs[j]
                     if type(c) ~= "table" or not fits(c.count) then return nil end
                     local what
                     if fits(c.item) then what = '"item": ' .. jsonNumber(c.item)
@@ -3953,7 +3953,7 @@ local function start()
         [27] = { bin = function(b) return ns.Strip2.cooldownsBin(b) end, every = 1, dirty = true },
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
         [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
-            stale = function(o) return ns.Strip2.merchantStale(o) end, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
+            stale = function(o) return ns.Strip2.merchantStale(o) end, wholeFirst = true, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")
