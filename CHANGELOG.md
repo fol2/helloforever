@@ -2,6 +2,26 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.3 — 2026-12-03 (`mail` reports each mail's money by the mail's header)
+
+**Fixed: `mail` missed the money of an auction-house sale** (414 section 6, `mail`; 414-strip section 8). Live on 3
+Dec 2026 a `mail` took its mails, and the purse rose by 13,114 copper, but no `mail taken` with money came. The purse
+rise came outside the command's looks at `GetMoney()`, so the purse-based report missed it. A mail's money is now
+reported by the mail's own header, not by the purse. A mail is known by its header's sender, subject and money, not by
+its row or the inbox's count. After a mail with money, the ticker takes the next mail only once one fewer mail like it
+shows money. Then a `mail taken` (item 0) gives the header's money with that mail's sender kind. A mail that still
+shows its money 5 s after the client was last busy with it kept it: no money message, a log line. A close ends the
+command `closed`, also when the mailbox opens again before the next tick or a cancel comes first, and the mail taken
+last has no money message. No money message comes, with a log line, when another cause can explain the drop: a
+cancelled Accept dialog for that take, or one shown with no Accept seen; a mail alike an earlier take left unsettled in
+the last 10 minutes (each take's key is saved before the client's call, so a `/reload` keeps it); a mail call this
+addon did not make; or another player's mail alike. HelloTrade sees the client's mail calls and the Accept button's
+`C_SecureTransfer.TakeMailMoney` by post-hooks; only that Accept or the dialog's cancel ends its wait, and money
+arriving no longer does. A hook the client refuses makes `mail` answer `unsupported`. The result's `money` stays the
+purse's change. `hover` (15.3) moves to 0.4.4. Only `HelloTrade.lua` and the `.toc`'s version line change. Replaces
+#499, #500 and #501 (each redesigned after two review rounds: a rise of one purse cannot say which mail paid; a
+fallback for a client with no hook, and a take's key saved only once it settled, let other money stand for a mail's).
+
 ## HelloLink 0.23.1.1 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
 
 **Added to `/hlink probe api`** (#489, `docs/STRIP.md` section 11): a `sheet` line (the player's and the pet's
