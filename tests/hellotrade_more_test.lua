@@ -325,6 +325,35 @@ check("0.4.2 r5: a search answered ...", res(s10) == "ok")
 advance(10)
 check("0.4.2 r5: ... its key is still busy at exactly 10 s", res(ht("search 9")) == "busy")
 
+-- Review of #504, round 2 of the second redesign: a query the client may have dropped is never attributed.
+for _, after in ipairs({ "running", "cancel" }) do
+  reset()
+  fire("AUCTION_HOUSE_SHOW")
+  ht("gear on")
+  local sd = ht("search 9")
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- the client holds its query, the only one queued
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")   -- and drops it
+  if after == "cancel" then ht("cancel") end
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- a later send, for something else
+  found = { { 51, 100 } }
+  fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+  if after == "running" then
+    check("0.4.2 r6: a dropped query: a same-key update is not its answer", res(sd) == "pending")
+    advance(10.2)
+    check("0.4.2 r6: ... it ends noanswer", res(sd) == "noanswer")
+  else
+    check("0.4.2 r6: a dropped query after cancel: its request stays in flight", res(ht("search 9 5 0")) == "busy")
+  end
+end
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+local sr = ht("search 9")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")   -- the client's channel starts again
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2 r6: a queued query when the channel starts again: no update is its answer", res(sr) == "pending")
+
 hookFails = 1   -- the next load: the client refuses its first search hook
 reset()
 fire("AUCTION_HOUSE_SHOW")
