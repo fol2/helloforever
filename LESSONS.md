@@ -19,7 +19,7 @@ Entry format (newest first):
 ## Entries
 
 ### Never merge main into a fix branch when main changed its locked test files; commit the red tests again on main
-- Cause: on 3 Dec 2026 #507's locked test double (`tests/hellotrade_test.lua`) and fixture were also changed by #504 on main. Merging main into #507 (b5dc59c) changed those locked files, and the lock check failed. An earlier commit on #507 (09c62d1) had also changed the locked `tests/run_all.sh`, to register a second test file. The review of that head accepted the design and found only the lock; the PR had to be replaced.
+- Cause: on 3 Dec 2026 #507's locked test double (`tests/hellotrade_test.lua`) and fixture were also changed by #504 on main. Merging main into #507 (b5dc59c) changed those locked files, and the lock check failed. An earlier commit on #507 (09c62d1) had also changed the locked `tests/run_all.sh`, to register a second test file. The review of #507's head b5dc59c accepted the design and found only the lock; the PR had to be replaced.
 - Fix: #508 (the same files as b5dc59c on current main: the test files, `tests/run_all.sh` among them, committed first, then the code)
 - Done right: before updating a fix branch from main, check `git diff --name-only <merge-base> origin/main` against the files of the branch's first test commit. When they meet, open a new branch from main, commit the test files first (red), then the code, and close the old PR with a note. Put every test file the fix will need, the runner's line too, in that first commit.
 - Seen: 1× (2026-12-03)
