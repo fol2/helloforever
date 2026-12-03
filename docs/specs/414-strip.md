@@ -179,8 +179,11 @@ after the last. A frame's bytes start at square 31 at 9 bits and 73 at 6 bits.
   area, black after its bytes. 4,000 squares are 5 lines of 960 on the MacBook Pro and 2 lines of 2,560 on the mini. A frame
   holds `floor((squares − 31) × 9 / 8)` bytes at 9 bits (4,465 at 4,000 squares) and `floor((squares − 73) × 6 / 8)` at
   6 bits (2,945). **A design target, not measured:** 4,000 squares at 9 bits (section 7 ran 9 bits at 2,000 squares:
-  0.53 to 0.70 µs a square, so about 2.1 to 2.8 ms a frame). Task 2's live acceptance measures its paint, the reader's
-  decode cost a capture and the frame rate with the house open, and lowers the squares if section 9's budget fails.
+  0.53 to 0.70 µs a square, so about 2.1 to 2.8 ms a frame). Task 2's live acceptance measures the frame rate with the house open
+  (met: min 55.8 fps at 4,000 squares, 2 Dec 2026) and lowers the squares if section 9's budget fails. Its paint a
+  frame and the reader's decode a capture at this area are not measured and not gates (the lead's decision of 3 Dec
+  2026, `docs/plans/414-T2.md`, Divergences); they are measured if the frame rate falls below 30 or the reader's CPU
+  rises above 10 % of a core.
 - A new frame every 0.1 s (the strip's dwell). Only the squares whose colour changes are written.
 - Compression: none. Deflate saved 31 % at 188 ms in one frame.
 
