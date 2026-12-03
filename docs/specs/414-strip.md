@@ -234,6 +234,7 @@ varints, in this order:
 | 11 | not done | seq, verb, id, why, error (414 section 14.4) |
 | 12 | expired | seq (always 0), auction id (414 section 14.4) |
 | 13 | bagged | seq, item id, inventory id, bag slots before, bag slots after (414 section 15.5) |
+| 14 | hover | seq (always 0), what (0 nothing, 1 a unit, 2 a world object, 3 the interface), the text's byte count, then each byte of the text (UTF-8, at most 48) as one varint (414 section 15.3); a reader keeps the newest apart from the messages, as state |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
