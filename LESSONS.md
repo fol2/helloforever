@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never merge main into a fix branch when main changed its locked test files; commit the red tests again on main
+- Cause: on 3 Dec 2026 #507's locked test double (`tests/hellotrade_test.lua`) and fixture were also changed by #504 on main. Merging main into #507 (b5dc59c) changed those locked files, and the lock check failed. The review of that head accepted the design and found only the lock; the PR had to be replaced.
+- Fix: #508 (the same files as b5dc59c on current main: the tests committed first, then the code)
+- Done right: before updating a fix branch from main, check `git diff --name-only <merge-base> origin/main` against the files of the branch's first test commit. When they meet, open a new branch from main, commit the test files first (red), then the code, and close the old PR with a note.
+- Seen: 1× (2026-12-03)
+
 ### Read the MacBook Pro's rules before any change there; let the script wait for a free window
 - Cause: on 2 Dec 2026 this lane copied HelloForever 0.23.0's `.lua` files into the MacBook Pro's AddOns at 23:49 without the trading session's "go", and built reader 624f76d there under `mbp-run.sh` without the companion's request (`docs/handoff.md`, "Game or AddOns changes" and "Live build"). The version-line rule allowed the copy while the game ran, so the machine's own rule was not read. The review of #480 found both.
 - Fix: #480 (both departures recorded; the trading session told afterwards); the lane's install and build scripts then refused the MacBook Pro unless the go or the request was named (until 3 Dec 2026; since then they wait for a free window instead, `docs/handoff.md`, Game or AddOns changes; a build while the reader runs still needs the companion's request)
@@ -97,12 +103,6 @@ Entry format (newest first):
 - Fix: this entry (the measurement itself: object 10 came 8 s after the fresh reader's first frame, all 28 objects within 55 s, with no /reload)
 - Done right: measure through the live reader (`:8787/state`, `/events`) or from a `--record` file, never with a second capture while one runs. If a test needs its own reader, ask the session that holds the reader, and stop the live one only with the owner's word.
 - Seen: 1× (2026-11-28)
-
-### Do not accept a limit that fails open on a privacy gate; match what a process cannot set itself
-- Cause: #349 made the reader take no picture while the game is not running, by `pgrep -f` with the game's binary path (the pattern of the install checks). The PR wrote "a process whose command line holds the game's path ... makes the check say running" under ACCEPTED limits, as failing "towards the old behaviour". Within an hour of the install, on 24 Nov 2026 at 11:33, the reader took a capture with the game closed: some process's arguments held the path (the trigger is not known; a shell running `pgrep -f` with that pattern matches, shown by experiment). For a privacy gate the old behaviour is the failure.
-- Fix: #351 (candidates by name, then the executable's path from `lsof`; `tests/game_check.rs`, `tests/game_executable.rs`)
-- Done right: on a gate that exists to stop an action (privacy, money, deletion), a false "yes" is the defect, not an accepted limit. Match on what only the real thing has (the executable's path as the kernel knows it, a bundle id), never on text a process sets itself: its command line, or its name (the game's launcher shares the game's first 15 characters; review of #351). Before accepting a limit, ask which way it fails and whether that way is the one the gate exists to stop.
-- Seen: 1× (2026-11-24)
 
 ### Merge only after reading the checks as all pass; re-run a cancelled check; a CI job that never ran is no pass
 - Cause: on 23 Nov 2026 the command that merged #334 printed the checks that were not "pass" and then ran `gh pr merge` whatever they were. One check showed "fail": its job, in the run started when the PR opened, had the conclusion "cancelled" (most likely cancelled by the runs the review comments started), and `gh pr checks` shows a cancelled job as "fail". The comment-started run had already passed the review gate (`REVIEW-ON-HEAD OK` for the head) before the merge at 16:46:49 UTC; the cancelled job, re-run after the merge, passed at 16:47:41 UTC.
