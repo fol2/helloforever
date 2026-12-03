@@ -10,7 +10,7 @@
 -- PlayerScriptDocumentation, ScreenDocumentation, ItemDocumentation, RestrictedActionsDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
 -- Replace it with a jq run on a new in-game dump of those systems.
--- Section `undocumented`: four mail globals and four bag and cursor globals (HelloTrade 0.4.0) the generated documentation does not hold. Their
+-- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0) the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
 -- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
 return {
@@ -114,10 +114,9 @@ functions = {
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
-  -- HelloTrade 0.4.0: four globals the generated documentation does not hold, as the client's own UI calls them
-  -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; ContainerFrame and
-  -- PaperDollFrame: CursorHasItem(), ClearCursor(), GetInventoryItemID("player", slot)). PutItemInBag's return
-  -- (BankFrame: hadItem) is not used.
+  -- HelloTrade 0.4.0: two globals the generated documentation does not hold, as the client's own UI calls them
+  -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; PaperDollFrame:
+  -- GetInventoryItemID("player", slot)). PutItemInBag's return (BankFrame: hadItem) is not used.
   ["PutItemInBag"] = {
     args = { { "inventoryID", "luaIndex", false } },
     returns = { { "hadItem", "bool", true } },
@@ -128,15 +127,23 @@ functions = {
     returns = { { "itemID", "number", true } },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
+  -- HelloTrade 0.4.0: GameCursorDocumentation at the same mirror commit. CursorHasItem and ClearCursor as documented;
+  -- GetCursorInfo is documented with no returns (they vary by what the cursor holds): its returns here are those the
+  -- client's own UI reads for an item (`local infoType, itemID = GetCursorInfo()`), inferred, not documented.
   ["CursorHasItem"] = {
     args = {  },
-    returns = { { "hasItem", "bool", false } },
+    returns = { { "result", "bool", false } },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
   ["ClearCursor"] = {
     args = {  },
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["GetCursorInfo"] = {
+    args = {  },
+    returns = { { "infoType", "cstring", false }, { "itemID", "number", false }, { "itemLink", "string", false } },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
 },
 events = {
