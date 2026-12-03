@@ -351,8 +351,35 @@ ht("gear on")
 local sr = ht("search 9")
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
 fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")   -- the client's channel starts again
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- a later send, for something else
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 check("0.4.2 r6: a queued query when the channel starts again: no update is its answer", res(sr) == "pending")
+
+-- Review of #504 (third redesign, round 1): an earlier queued message's send is not HelloTrade's own.
+for _, lost in ipairs({ "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" }) do
+  for _, after in ipairs({ "running", "cancel", "mode off" }) do
+    reset()
+    fire("AUCTION_HOUSE_SHOW")
+    ht("gear on")
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- an earlier message waits in the queue
+    local se = ht("search 9")
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- HelloTrade's query waits behind it
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- the earlier one goes out
+    fire(lost)   -- the client loses HelloTrade's query
+    if after ~= "running" then ht(after) end
+    if after == "mode off" then ht("mode on") end
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- a later send, for something else
+    found = { { 51, 100 } }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+    local name = lost:match("_([A-Z]+)$")
+    if after == "running" then
+      check("0.4.2 r7: " .. name .. " behind an earlier send: a same-key update is not its answer", res(se) == "pending")
+    else
+      check("0.4.2 r7: " .. name .. " behind an earlier send, then " .. after .. ": the request stays in flight",
+        res(ht("search 9 5 0")) == "busy")
+    end
+  end
+end
 
 hookFails = 1   -- the next load: the client refuses its first search hook
 reset()
