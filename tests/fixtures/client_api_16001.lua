@@ -127,7 +127,7 @@ functions = {
     returns = { { "itemID", "number", true } },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
-  -- HelloTrade 0.4.0: GameCursorDocumentation and CursorDocumentation at the same mirror commit.
+  -- HelloTrade 0.4.0: GameCursorDocumentation, CursorDocumentation and ItemDocumentation (GetItemGUID) at the same mirror commit.
   ["CursorHasItem"] = {
     args = {  },
     returns = { { "result", "bool", false } },
@@ -143,9 +143,9 @@ functions = {
     returns = { { "item", "ItemLocation", false } },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
-  ["C_Item.GetItemID"] = {
+  ["C_Item.GetItemGUID"] = {
     args = { { "itemLocation", "ItemLocation", false } },
-    returns = { { "itemID", "number", false } },
+    returns = { { "itemGUID", "WOWGUID", false } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
 },

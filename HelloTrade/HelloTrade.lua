@@ -44,7 +44,7 @@ local cmd           -- the running command: { seq, verb, phase = "quote"|"money"
 local req           -- HelloTrade's auction request in flight:
                     -- { kind = "start"|"confirm"|"bid"|"search"|"post"|"owned"|"unpost", at }
 local window        -- 14.6: the last post's or unpost's window { seq, sends, own }, open until the next such call
-local lastLook      -- 15.1: the last one-number search sent { id, at }: a gear search of that id is busy for its 10 s
+local looks = {}    -- 15.1: item id -> when a one-number search of it was sent: a gear search of that id is busy
 local ON            -- the event handlers (below)
 local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
@@ -138,13 +138,11 @@ local function bagCounts()
     return n
 end
 local function bagCount(id) return bagCounts()[id] or 0 end
--- The cursor holds the item picked up from this bag slot (15.2): its place and its id both (a second copy of the same
--- bag is in another slot; another item put in that slot has another id).
-local function onCursor(bag, slot, id)
+-- The cursor holds the very item picked up (15.2): the same item GUID, which no second copy of the bag and no other
+-- item has.
+local function onCursor(guid)
     local loc = C_Cursor.GetCursorItem()
-    if not (loc and loc:IsBagAndSlot()) then return false end
-    local b, s = loc:GetBagAndSlot()
-    return b == bag and s == slot and C_Item.GetItemID(loc) == id
+    return loc ~= nil and loc:IsBagAndSlot() and C_Item.GetItemGUID(loc) == guid
 end
 local function slotCount()   -- the bag slots over bags 0 to BAGS (15.2)
     local n = 0
@@ -235,7 +233,7 @@ local function finish(result, m)
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
-        if GetInventoryItemID("player", c.inv) ~= c.item and onCursor(c.from[1], c.from[2], c.item) then ClearCursor() end
+        if GetInventoryItemID("player", c.inv) ~= c.item and onCursor(c.guid) then ClearCursor() end
     end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
@@ -540,7 +538,7 @@ local VERBS = {
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
             cmd = c
             if window then window.own = window.own + 1 end   -- 14.6: every own request counts, at its call
-            lastLook = { id = id, at = c.at }
+            looks[id] = c.at
             C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
@@ -555,8 +553,12 @@ local VERBS = {
         if not H.GEAR then return "unsupported" end
         local why = needAuction()
         if why then return why end
-        -- a one-number search of this item sent within 10 s may still answer with this same key: busy until then (15.1)
-        if lastLook and lastLook.id == id and GetTime() - lastLook.at < WAIT then return "busy" end
+        -- a one-number search of this item may still answer with this same key: busy for its 10 s, and after them while
+        -- the auction channel holds a message not answered (the client may send a queued query late) (15.1)
+        if looks[id] then
+            if GetTime() - looks[id] < WAIT or quiet() then return "busy" end
+            looks[id] = nil
+        end
         local key = C_AuctionHouse.MakeItemKey(id, level, suffix)
         cmd = { seq = seq, verb = "search", phase = "search" }
         cmd.req = send("search", { key = key })
@@ -587,11 +589,12 @@ local VERBS = {
         if not to then return notDone(seq, 4, id, 10) end
         if CursorHasItem() then return notDone(seq, 4, id, 13) end   -- never move what the player holds
         local before = slotCount()
+        local guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(from[1], from[2]))
         C_Container.PickupContainerItem(from[1], from[2])
-        if not onCursor(from[1], from[2], id) then   -- the pickup did not give the cursor this bag: no equip, the cursor left
+        if not onCursor(guid) then   -- the pickup did not give the cursor this bag: no equip, the cursor left
             return notDone(seq, 4, id, 14)
         end
-        local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, from = from, before = before }
+        local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, guid = guid, before = before }
         cmd = c
         PutItemInBag(to)
         C_Timer.After(BAG_WAIT, function()

@@ -22,7 +22,7 @@ addTo("C_AuctionHouse", C_AuctionHouse, "GetItemKeyInfo", function(k)
 end)
 
 -- The bags: item ids 4500 to 4599 are bags. Bag slot b is inventory id 30 + b (the client's CONTAINER_BAG_OFFSET).
--- equipped: inventory id -> item id; cursor: { id, bag, slot } of what the cursor holds, picked up from that place;
+-- equipped: inventory id -> item id; cursor: { id, bag, slot, guid } of what the cursor holds, picked up from that place;
 -- equips: PutItemInBag equips the cursor's bag; picks: PickupContainerItem takes the slot's item.
 NUM_BAG_SLOTS = 4
 local equipped, cursor, combat, equips, picks = {}, nil, false, true, true
@@ -30,19 +30,20 @@ addTo("C_Container", C_Container, "ContainerIDToInventoryID", function(b) return
 addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
   inSlash("PickupContainerItem")
   rec("pickup " .. b .. " " .. s)
-  if picks == "other" then cursor = { 2589, 0, 2 }   -- the client gives the cursor another item
-  elseif picks then cursor = { bags[b][s].itemID, b, s } end
+  if picks == "other" then cursor = { 2589, 0, 2, "other" }   -- the client gives the cursor another item
+  elseif picks then cursor = { bags[b][s].itemID, b, s, tostring(bags[b][s]) } end
 end)
 addTo("C_Item", C_Item, "GetItemInfoInstant", function(id)
   return id, "Container", "Bag", (id >= 4500 and id < 4600) and "INVTYPE_BAG" or "", 1, 1, 0
 end)
-addTo("C_Item", C_Item, "GetItemID", function(loc) return loc.id end)
-local function place(id, b, s)   -- Blizzard_ObjectAPI's ItemLocation for a bag slot (its two calls HelloTrade uses)
-  return { id = id, bagID = b, slotIndex = s, IsBagAndSlot = function() return true end,
-    GetBagAndSlot = function(l) return l.bagID, l.slotIndex end }
-end
-C_Cursor = api("C_Cursor", { GetCursorItem = function()
-  if cursor then return place(cursor[1], cursor[2], cursor[3]) end
+-- An item's GUID: the bag slot table's own name (each item is its own table); the cursor's, its fourth value.
+addTo("C_Item", C_Item, "GetItemGUID", function(loc)
+  if loc.guid then return loc.guid end
+  local i = bags[loc.bagID] and bags[loc.bagID][loc.slotIndex]
+  return i and tostring(i) or ""
+end)
+C_Cursor = api("C_Cursor", { GetCursorItem = function()   -- Blizzard_ObjectAPI's ItemLocation (the call HelloTrade uses)
+  if cursor then return { guid = cursor[4] or "none", IsBagAndSlot = function() return true end } end
 end })
 InCombatLockdown = checked("InCombatLockdown", function() return combat end)
 CursorHasItem = checked("CursorHasItem", function() return cursor ~= nil end)
@@ -146,6 +147,25 @@ check("... still busy at 9.9 s", res(ht("search 9 0 0")) == "busy")
 advance(0.1)
 check("... free at 10 s (the one-number search's own 10 s)", res(ht("search 9 0 0")) == "pending")
 
+-- The reviewer's cases (#498): a later one-number search of another item keeps this item's guard; a query the client
+-- queued keeps it after 10 s while the channel holds a message not answered.
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+unknown[9], unknown[7003] = true, true
+ht("search 9")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- the client holds the query of item 9
+ht("cancel")
+ht("search 7003")
+ht("cancel")
+check("gear search of item 9 after a one-number search of another item: still busy", res(ht("search 9 0 0")) == "busy")
+advance(9.9)
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- the queued query goes out at 9.9 s
+advance(0.2)
+check("... still busy after 10 s while the queued query waits for its response", res(ht("search 9 0 0")) == "busy")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+check("... free once the channel holds nothing", res(ht("search 9 0 0")) == "pending")
+
 -- 14.6: a one-number search that sends counts as an own call in the open window, at its call.
 fresh()
 fire("AUCTION_HOUSE_SHOW")
@@ -221,18 +241,22 @@ check("bag: 1 s with the slot empty: failed, with a bagged message first",
 check("bag: its own bag left on the cursor is put back (ClearCursor)", count("^clear") == 1 and cursor == nil)
 
 -- A second copy of the same bag: the player puts this one back and picks the other up; it is never cleared.
-local function secondCopy(how)
+local function secondCopy(how, same)
   fresh()
   bags[0] = { [1] = item(4501), [2] = item(4501) }
   equips = false
   s = ht("bag 4501")
-  cursor = { 4501, 0, 2 }
+  cursor = same and { 4501, 0, 1, "copy" } or { 4501, 0, 2, tostring(bags[0][2]) }
   if how then ht(how) else advance(1) end
-  return res(s) ~= "pending" and before(s, "bagged") and count("^clear") == 0 and cursor ~= nil and cursor[3] == 2
+  return res(s) ~= "pending" and before(s, "bagged") and count("^clear") == 0 and cursor ~= nil and cursor[4] ~= nil
 end
 check("bag: a second copy of the same bag on the cursor at the 1 s end stays there", secondCopy())
 check("bag: ... and at a cancel", secondCopy("cancel"))
 check("bag: ... and at mode off", secondCopy("mode off"))
+-- The reviewer's case (#498): a second copy put in the same slot and picked up from there: another GUID.
+check("bag: a second copy picked up from the same slot at the 1 s end stays there", secondCopy(nil, true))
+check("bag: ... and at a cancel", secondCopy("cancel", true))
+check("bag: ... and at mode off", secondCopy("mode off", true))
 
 -- The bag's slot reused: the player puts another item there and picks it up; it is never cleared.
 local function reused(how)
