@@ -28,6 +28,12 @@ last trade frame with a growing `age` and no word.
 the reader looks at the window after 10 s, then 20 and 40 s, then every 60 s as before; a frame from the window starts
 the sequence again. After a game restart on 2 Dec 2026 the trade strip waited the full 60 s.
 
+## HelloTrade 0.3.1 — 2026-12-03 (an unpost ends on the client's cancel event)
+
+**Fixed** (#483, 414 section 14): an `unpost` now ends `ok` on the first `AUCTION_CANCELED` while it is in flight, whatever its id. This client sends an id that is not the owned list's auction id (111 for auction 410303281 on 3 Dec 2026), so 0.3.0 gave `noanswer` after a cancel that worked (L11). The event's id goes to the log. An `AUCTION_CANCELED` with no unpost in flight is still reported raw and ends nothing. Accepted limit: a cancel by hand in Blizzard's Auctions tab within the unpost's 10 s answers it too; `owned` shows the truth.
+
+**Added**: each owned snapshot logs row 1's `timeLeft` band and `timeLeftSeconds`, so the next live post shows which one the client fills (L10: `time left` was null). The strip format does not change.
+
 ## HelloTrade 0.3.0 — 2026-12-02 (post, owned and unpost; format 2 frames)
 
 **Added: `post`, `owned` and `unpost`** (plan/06 task 8, `docs/specs/414.md` section 14, Amendment 1):

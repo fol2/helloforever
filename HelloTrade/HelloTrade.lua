@@ -144,18 +144,21 @@ local function snapshot(seq, item)
     local AH = C_AuctionHouse
     local n = AH.GetNumOwnedAuctions()
     local rows, missing = {}, math.max(0, n - LIST_MAX)   -- the rows past the 1,000th are left out
+    local first   -- #483: the client's own row behind rows[1], to log which time field it fills
     for i = 1, math.min(n, LIST_MAX) do
         local a = AH.GetOwnedAuctionInfo(i)
         local price = a and a.buyoutAmount or 0
         if a and a.auctionID <= U32 and a.itemKey.itemID <= U32 and a.quantity <= U32 and price <= U48 then
             rows[#rows + 1] = { auction = a.auctionID, item = a.itemKey.itemID, qty = a.quantity, price = price,
                 left = a.timeLeft or 255, status = a.status }
+            first = first or a
         else
             missing = missing + 1
         end
     end
     local w = window or { seq = 0, sends = 0, own = 0 }
     made = made + 1
+    if first then log("owned row 1: band %s, seconds %s", tostring(first.timeLeft), tostring(first.timeLeftSeconds)) end
     S.owned = { n = made, seq = seq or 0, full = AH.HasFullOwnedAuctionResults() and missing == 0, count = #rows,
         missing = missing, item = item or 0, bags = item and bagCount(item) or 0, checkOf = w.seq, sends = w.sends,
         own = w.own, rows = rows }
@@ -735,8 +738,15 @@ ON = {
         raw("AUCTION_HOUSE_POST_ERROR")
     end,
     AUCTION_HOUSE_POST_WARNING = function() raw("AUCTION_HOUSE_POST_WARNING") end,   -- never confirmed (14.2)
-    AUCTION_CANCELED = function(auction)   -- matched by its auction id; another id ends nothing
-        if answered("unpost", req and req.auction == auction) then return finish("ok") end
+    -- this client's id is not the owned list's auction id (111 for 410303281, 0 during a buy; #483): the first
+    -- AUCTION_CANCELED while an unpost is in flight is its answer, whatever its id; otherwise raw, and it never
+    -- touches another request, not even one past its 10 s whose timer has not run (review of #484)
+    AUCTION_CANCELED = function(auction)
+        local r = req
+        if r and r.kind == "unpost" and answered("unpost") then
+            log("unpost %d: AUCTION_CANCELED %s", r.auction, tostring(auction))
+            return finish("ok")
+        end
         raw("AUCTION_CANCELED", auction)
     end,
     AUCTION_HOUSE_AUCTIONS_EXPIRED = function(auction)

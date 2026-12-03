@@ -1780,16 +1780,16 @@ do
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
   check("unpost: CancelAuction(900) once in the slash command; pending; request 7", res(s) == "pending"
     and calls[#calls] == "unpost 900" and S().inflight == "unpost" and restrictedCalls == 1)
-  fire("AUCTION_CANCELED", 901)
-  check("AUCTION_CANCELED with another id: raw, ends nothing", res(s) == "pending" and msg("event").a1 == 901
-    and S().inflight == "unpost")
+  -- #483: this client's AUCTION_CANCELED id is not the owned list's auction id (111 for 410303281, 3 Dec 2026)
   money = money - 40
-  fire("AUCTION_CANCELED", 900)
+  fire("AUCTION_CANCELED", 111)
   local u = msg("unposted", s)
-  check("AUCTION_CANCELED with its id: ok; unposted: auction id, result, cancel cost, purse fall, sends, own calls",
+  check("#483: AUCTION_CANCELED with another id while the unpost is in flight: ok; unposted: auction id, result, "
+    .. "cancel cost, purse fall, sends, own calls",
     res(s) == "ok" and u and u.auction == 900 and u.result == "ok" and u.cost == 40 and u.fall == 40 and u.sends == 1
     and u.own == 1)
-  ah.during, ah.spend = { { "AUCTION_CANCELED", 900 } }, 40   -- the purse falls after the event, in the call
+  check("#483: the event's id goes to the log", table.concat(HelloTradeDB.log, "\n"):find("unpost 900: AUCTION_CANCELED 111", 1, true) ~= nil)
+  ah.during, ah.spend = { { "AUCTION_CANCELED", 111 } }, 40   -- the purse falls after the event, in the call
   s = ht("unpost 900")
   check("an AUCTION_CANCELED during the call is held: ok after it", res(s) == "ok" and S().result == "ok"
     and msg("unposted", s).result == "ok")
@@ -1806,6 +1806,9 @@ do
   advance(10.1)
   check("cancel while an unpost is sent: late; then noanswer at 10 s, unposted", res(c) == "late" and res(s) == "noanswer"
     and msg("unposted", s).result == "noanswer")
+  fire("AUCTION_CANCELED", 0)   -- as during a buy on 2 Dec 2026 at 23:58:36
+  check("#483: AUCTION_CANCELED with no unpost in flight: raw, ends nothing", msg("event").event == "AUCTION_CANCELED"
+    and msg("event").a1 == 0 and res(s) == "noanswer" and S().inflight == nil)
 end
 
 -- 14.6: the window's counts (sends from any source, own calls), over each window and its retries.
@@ -1815,6 +1818,13 @@ do
   fire("OWNED_AUCTIONS_UPDATED")
   check("before any post or unpost: check of 0, sends 0, own calls 0", snap().checkOf == 0 and snap().sends == 0
     and snap().own == 0)
+  ah.owned = { row(901, 2589, 1, 5000, nil) }
+  ah.owned[1].timeLeftSeconds = 7140
+  fire("OWNED_AUCTIONS_UPDATED")
+  check("#483: the snapshot logs its first row's band and timeLeftSeconds (a fresh auction gave no band, 3 Dec 2026)",
+    snap().count == 1 and table.concat(HelloTradeDB.log, "\n"):find("owned row 1: band nil, seconds 7140", 1, true) ~= nil)
+  ah.owned = { row(900, 2589, 2, 3000, 3) }
+  fire("OWNED_AUCTIONS_UPDATED")
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")   -- another source, before the call: not in the window
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
   ah.during = { { "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" } }   -- during the call
