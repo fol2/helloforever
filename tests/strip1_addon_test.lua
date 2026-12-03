@@ -2696,6 +2696,56 @@ do
     S2.resetSending()
   end
 
+  -- #481, review of #482: object 29 built while another object's 12 chunks go. A read whose visit has
+  -- ended (the window closed, another opened) never begins to go; of two reads of one visit built
+  -- during that send, the newest goes (the read ids show the gap). The look and the stale check are
+  -- the real ones; `refresh` here builds 29 from the live read as Strip.lua's refresh does.
+  do
+    local realLive, realOpen = HelloForeverLive, S2.windows.merchant
+    local objs = { [1] = { obj = "big", version = 1 }, [29] = { stale = S2.merchantStale } }
+    local lists = { [1] = {}, [29] = { { 29, 1 }, { 29, 2 } } }
+    for i = 1, 12 do lists[1][i] = { 1, i } end
+    local function chunks(o) for id, x in pairs(objs) do if x == o then return lists[id] end end end
+    local function refresh(id, now)
+      local o, m = objs[id], HelloForeverLive.merchant
+      if id ~= 29 or not o.dirty then return end
+      o.dirty = false
+      if m ~= o.key then o.key, o.obj, o.version, o.changedAt = m, m and m.seq, (o.version or 0) + 1, now end
+    end
+    local function run(before, during)
+      HelloForeverLive, S2.windows.merchant = { merchantVisit = 1 }, true
+      objs[1].sent, objs[29].key, objs[29].obj, objs[29].sent = nil, nil, nil, nil
+      S2.resetSending()
+      local sending, t, went = nil, 10, {}
+      for k = 1, 40 do
+        t = t + 0.1
+        if k == 2 then before() end
+        if k == 9 then during() end
+        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.1)
+        if sending then
+          sending.till = t
+          if sending.id == 29 and sending.index == 1 then went[#went + 1] = objs[29].obj end
+          if sending.id == 1 and sending.index == 12 and not went.oneDone then went.oneDone = k end
+        end
+      end
+      return went
+    end
+    local function read(seq) HelloForeverLive.merchant = { seq = seq, visit = HelloForeverLive.merchantVisit, npc = 3518 } end
+    local went = run(function() read(1) end, function() end)
+    check("#481: a read built during another object's send goes after it", went[1] == 1, tostring(went[1]))
+    went = run(function() read(1) end, function()
+      S2.windows.merchant = false
+      HelloForeverLive.merchantVisit = 2; S2.windows.merchant = true   -- closed, another vendor opened
+    end)
+    check("#481: a read built during another send, whose visit then ended, never begins to go", went[1] == nil,
+      tostring(went[1]))
+    went = run(function() read(1) end, function() read(2) end)
+    check("#481: two reads of one visit during another send: the newest goes (read 2), the other not",
+      went[1] == 2 and went[2] ~= 1, tostring(went[1]) .. " " .. tostring(went[2]))
+    HelloForeverLive, S2.windows.merchant = realLive, realOpen
+    S2.resetSending()
+  end
+
   -- Whether tests/vectors/objects3.json's `k`th object reads as `json`, compared as values (jq's
   -- ==): its `json`, what the reader reads its payload as (reader/hellolink-format/tests/strip3.rs).
   -- With the bytes the addon wrote equal to that payload, the values the addon sent are these.

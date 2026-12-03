@@ -796,6 +796,10 @@ fn the_last_whole_merchant_read() {
         got["read"], 2,
         "one row of a count of 2 is not served ({got})"
     );
+    // review of #482 (redesign round 1): a row that is not an object is no whole read, though the count fits
+    rs.tell(&json!({"kind": "object", "id": 29, "format": 0, "text": r#"{"read": 4, "npc": 3518, "count": 1, "items": [null]}"#}));
+    let got: Value = serde_json::from_str(&get(rs.port, "/merchant", None, "GET").2).unwrap();
+    assert_eq!(got["read"], 2, "a null row is not served ({got})");
     // a new UI load: the last read stays; the same read id of the new session replaces it
     thread::sleep(Duration::from_millis(300));
     rs.tell(&json!({"kind": "state", "seq": 6, "session": 5}));

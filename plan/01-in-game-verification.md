@@ -221,12 +221,12 @@ With 0.23.0 loaded. Read `HelloForeverDB.merchants.npcs` after a `/reload`.
 - [ ] `filter` and `class` are saved; with the class filter on, the rows are the ones the window shows.
 - [ ] Nothing was bought, and the merchant filter is as the player left it.
 
-## 15. Each merchant's whole list, live (HelloForever 0.23.1, HelloLink 0.21.0.4 and its reader, #481)
+## 15. Each merchant's whole list, live (HelloForever and HelloLink 0.23.1, and the reader, #481)
 
-With HelloForever 0.23.1, HelloLink 0.21.0.4 and the reader of #481 running. No `/reload` for these checks.
+With HelloForever and HelloLink 0.23.1 and the reader of #481 running. No `/reload` for these checks.
 
 - [ ] Before you open a vendor, note `curl -s localhost:8787/state | jq -c .merchant` (absent or a key). Open the
-      vendor and note the time. Read it again until its `session` and `read` differ from the noted key and its `npc`
+      vendor and note the time. Read it again until the pair (`session`, `read`) differs from the noted pair (one field is enough) and its `npc`
       is this vendor (a vendor already named there is no new read); note the time. Write the seconds from the open to it on #481 (the estimate is about 2 s for
       20 rows with two costs each).
 - [ ] `curl -s localhost:8787/merchant`: `whole` is `true`, `npc` is the vendor, `count` equals the rows the window

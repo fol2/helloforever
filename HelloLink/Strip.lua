@@ -110,6 +110,9 @@ do
     -- The chunk to draw next, or nil for none. `sending` is the chunk whose time is up, or nil.
     -- `refresh(id)` gives the object's newest version (Strip.lua's `refresh`), `chunks(o)` its
     -- chunks. Decided once a dwell (`now`, `dwell` seconds).
+    -- whether a version may begin to go: object 29 says no for a read whose visit has ended (review of
+    -- #482): built while another send went, it must not start after its window closed. A send begun goes on.
+    local function mayStart(o) return not o.stale or not o.stale(o) end
     function S2.nextSend(sending, ids, objects, refresh, chunks, now, dwell)
         -- the merchant's whole read (29, #481) is looked for every 0.5 s, also while another object's
         -- chunks go (review of #482: a long send must not let two saves of HelloForever fold into
@@ -186,7 +189,7 @@ do
             for step = 0, ids do
                 local id = step == 0 and S.rid or (S.rid + step - 1) % ids + 1
                 local o = id >= 1 and objects[id]
-                local list = o and o.obj and chunks(o)
+                local list = o and o.obj and mayStart(o) and chunks(o)
                 if list and step == 0 then list = nil end   -- the object the round was on: done
                 if list then
                     S.rid, S.rk, S.rver, S.rlist = id, 1, o.version, list
@@ -200,7 +203,7 @@ do
             local o = objects[id]
             if o and not o.obj then o = nil end
             -- object 25 (names) goes by the refresh only (section 7)
-            if o and id ~= 25 and o.sent ~= o.version and chunks(o) then
+            if o and id ~= 25 and o.sent ~= o.version and mayStart(o) and chunks(o) then
                 if id == 24 then best = id break end
                 if not best or (o.changedAt or 0) < bestAt then best, bestAt = id, o.changedAt or 0 end
             end
@@ -214,7 +217,7 @@ do
         for id = 1, ids do
             local o = objects[id]
             if o and o.againAt and o.againVer ~= o.version then o.againAt = nil end
-            if o and o.obj and o.againAt and now >= o.againAt and chunks(o) then
+            if o and o.obj and o.againAt and now >= o.againAt and mayStart(o) and chunks(o) then
                 local c = hand(id, o, chunks(o), 1, true)
                 c.again, c.startedAt = true, now
                 return c
@@ -2163,6 +2166,13 @@ do
     -- a number JSON and the reader take whole: a price may pass 2^31 copper (review of #482)
     local function fits(v) return type(v) == "number" and v == v and v > -2 ^ 53 and v < 2 ^ 53 end
     local function str(v) return type(v) == "string" and jsonString(v) or "null" end
+    -- a version built from a read whose visit has ended (the window closed, or another opened): nextSend
+    -- begins no send of it, though it may be built while another object's chunks go (review of #482)
+    ns.Strip2.merchantStale = function(o)
+        local m, live = o.key, _G.HelloForeverLive
+        if type(m) ~= "table" then return false end
+        return not ns.Strip2.windows.merchant or type(live) ~= "table" or m.visit ~= live.merchantVisit
+    end
     ns.Strip2.merchantText = function(o)
         if not ns.Strip2.windows.merchant then return "null", "null" end
         local live = _G.HelloForeverLive
@@ -3935,7 +3945,8 @@ local function start()
         [26] = { bin = function(b) return ns.Strip2.aurasBin(b) end, every = 1, dirty = true },
         [27] = { bin = function(b) return ns.Strip2.cooldownsBin(b) end, every = 1, dirty = true },
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
-        [29] = { text = function(o) return ns.Strip2.merchantText(o) end, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
+        [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
+            stale = function(o) return ns.Strip2.merchantStale(o) end, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")
