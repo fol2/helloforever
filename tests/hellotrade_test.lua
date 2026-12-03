@@ -808,29 +808,6 @@ do
   check("an empty inbox stops it: ok, with what was taken", res(s) == "ok" and r.taken == 3)
   check("its money is what arrived, not the player's gold still waiting for its dialog", r.money == 300)
 end
-do   -- live, 3 Dec 2026: an auction-house sale's money landed after the client's mail command had ended
-  local s = mailing(2)
-  inbox[1].late, inbox[2].late = 1.5, 0.2
-  advance(1.2)
-  check("mail waits at its end for the money of the mails taken", res(s) == "pending" and #calls == 2)
-  advance(1.2)
-  local r = msg("result", s)
-  check("its money comes as mail taken before the result, then ok",
-    msg("mail taken", s) and msg("mail taken", s).n < r.n and res(s) == "ok" and r.money == 300 and count("^loot") == 2)
-  local sum = 0
-  for _, m in ipairs(HelloTrade.messages) do if m.seq == s and m.kind == "mail taken" then sum = sum + m.money end end
-  check("... all of it", sum == 300)
-end
-do
-  local s = mailing(1)
-  inbox[1].late = 99
-  advance(0.8)
-  check("money that never lands: it waits 5 s", res(s) == "pending")
-  advance(4.8)
-  check("... still pending before 5 s", res(s) == "pending")
-  advance(0.6)
-  check("then ok, with the money that arrived", res(s) == "ok" and msg("result", s).money == 0)
-end
 local function moneyMsgs(s)   -- a seq's money messages as "money/sender", in order
   local out = {}
   for _, m in ipairs(HelloTrade.messages) do
@@ -838,26 +815,53 @@ local function moneyMsgs(s)   -- a seq's money messages as "money/sender", in or
   end
   return table.concat(out, " ")
 end
-do   -- review of #499: a player's gold that comes first does not end the wait for a late sale's money
+do   -- live, 3 Dec 2026: an auction-house sale's money landed after the client's mail command had ended
+  local s = mailing(2)
+  inbox[1].late, inbox[2].late = 1.5, 0.2
+  advance(1.2)
+  check("mail takes the next mail once the last one's money has landed", calls[2] == "loot 1" and #calls == 2)
+  check("... and waits at the end for the money of the mail taken last", res(s) == "pending")
+  advance(1.2)
+  local r = msg("result", s)
+  check("each mail's money comes as mail taken before the result, then ok",
+    moneyMsgs(s) == "200/1 100/1" and msg("mail taken", s).n < r.n and res(s) == "ok" and r.money == 300)
+end
+do
+  local s = mailing(1)
+  inbox[1].late = 99
+  advance(4.8)
+  check("money that never lands: it waits 5 s", res(s) == "pending")
+  advance(1.2)
+  check("then ok, with the money that arrived", res(s) == "ok" and msg("result", s).money == 0)
+end
+do   -- review of #499: three sales, the first late: one rise each, none merged
+  local s = mailing(3)
+  inbox[3].late = 1
+  advance(1.2)
+  check("a late sale holds the next take", #calls == 1)
+  advance(1.2)
+  check("... then each sale's money alone, in order, sender 1", moneyMsgs(s) == "300/1 200/1 100/1" and res(s) == "ok")
+end
+do   -- review of #499: a late sale and a player's gold of the same amount: each its own sender
   local s = mailing(2)
   inbox[2].late = 1.5
-  inbox[1] = { money = 250, player = true }
+  inbox[1] = { money = 200, player = true }
+  advance(1.2)
+  check("a player's mail waits while a sale's money is due", #calls == 1 and res(s) == "pending")
   advance(0.8)
+  check("... the sale's money with sender 1, then the player's mail", moneyMsgs(s) == "200/1" and calls[2] == "loot 1")
   fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
-  money = money + 250
+  money = money + 200
   fire("PLAYER_MONEY")
   advance(0.4)
-  check("a player's gold before a late sale's money: the gold with sender 2, still waiting",
-    moneyMsgs(s) == "250/2" and res(s) == "pending")
-  advance(0.8)
-  check("... then the sale's money with sender 1, then ok", moneyMsgs(s) == "250/2 200/1" and res(s) == "ok")
+  check("... its gold with sender 2, then ok", moneyMsgs(s) == "200/1 200/2" and res(s) == "ok")
 end
 do   -- review of #499: a late sale's money keeps its own sender after a player's item-only mail
   local s = mailing(2)
   inbox[2].late = 1
   inbox[1] = { money = 0, player = true, id = 17, count = 1, items = 1 }
-  advance(2)
-  check("a late sale's money after a player's item: sender 1", moneyMsgs(s) == "200/1" and res(s) == "ok")
+  advance(2.4)
+  check("a late sale's money before a player's item: sender 1", moneyMsgs(s) == "200/1" and res(s) == "ok")
 end
 do   -- review of #499: a COD mail with nothing due ends on the tick that finds it
   local s = mailing(3)

@@ -175,13 +175,9 @@ local function snapshot(seq, item)
 end
 
 -- Mail: what the client has handed over since the last look, as `mail taken` messages (414-strip
--- section 8): each item by the bag change, with the sender kind of the mail taken last (1 the auction
--- house, 2 a player, 3 another); the money by the rise in GetMoney(), matched to the mails taken by
--- their header money (c.due, oldest first): each mail's money comes as one credit, possibly late (an
--- auction-house sale's, live on 3 Dec 2026), so a rise gets the sender of the mail it pays for.
-local function moneyTaken(c, rise, d)
-    post({ kind = "mail taken", seq = c.seq, sender = d and d.sender or c.sender, item = 0, count = 0, money = rise })
-end
+-- section 8): each item by the bag change, the money by the rise in GetMoney(); the sender kind of
+-- the mail taken last (1 the auction house, 2 a player, 3 another). Only that mail's money can still
+-- be coming: the ticker takes the next mail only once it has landed (c.due) or its dialog has ended.
 local function mailTaken(c)
     local now = bagCounts()
     for id, n in pairs(now) do
@@ -189,28 +185,10 @@ local function mailTaken(c)
         if more > 0 then post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = id, count = more, money = 0 }) end
     end
     local purse = GetMoney()
-    local rise = purse - c.purse
+    if purse > c.purse then
+        post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = 0, count = 0, money = purse - c.purse })
+    end
     c.bags, c.purse = now, purse
-    if rise <= 0 then return end
-    for i, d in ipairs(c.due) do   -- one mail's credit
-        if d.money == rise then return moneyTaken(c, rise, table.remove(c.due, i)) end
-    end
-    local n, sum = 0, 0   -- several mails' credits in one look: the oldest whose sum it covers
-    while c.due[n + 1] and sum + c.due[n + 1].money <= rise do n, sum = n + 1, sum + c.due[n + 1].money end
-    if n > 0 and sum == rise then
-        for _ = 1, n do local d = table.remove(c.due, 1) moneyTaken(c, d.money, d) end
-        return
-    end
-    -- ponytail: a rise that matches no mail (money from elsewhere, or credits out of order) is one message with
-    -- the sender of the oldest mail due; the credits it covers are no longer due
-    moneyTaken(c, rise, c.due[1])
-    for _ = 1, n do table.remove(c.due, 1) end
-end
--- Money still due from a mail taken that is not a player's (a player's gold comes after its Accept dialog, which
--- the ticker waits on, and never when the dialog is cancelled).
-local function owed(c)
-    for _, d in ipairs(c.due) do if d.sender ~= 2 then return true end end
-    return false
 end
 
 -- Sell: the last sale is `sold` only once the merchant took it (the slot changed and the money rose);
@@ -423,22 +401,21 @@ local function mailTick()
     end
     c.pending = nil
     mailTaken(c)
+    -- a mail's money can land after the client's mail command has ended (live, 3 Dec 2026): the next mail is taken
+    -- once it has, or after MAIL_SETTLE s, so each rise is that one mail's (a player's gold: its dialog, above)
+    if c.due then
+        if GetMoney() - c.due.from < c.due.money and now - c.due.at < MAIL_SETTLE then return end
+        c.due = nil
+    end
     c.i = math.min(c.i, (GetInboxNumItems()))
-    local money, cod, items, canReply, _
-    if c.i >= 1 then
-        _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
-        if cod > 0 then c.stop = "cod" end
-    end
-    if c.i < 1 or c.stop then   -- the end waits up to MAIL_SETTLE s for the money still due (mailTaken, owed)
-        c.ending = c.ending or now
-        if owed(c) and now - c.ending < MAIL_SETTLE then return end
-        return finish("ok", c.stop and { stop = c.stop })
-    end
+    if c.i < 1 then return finish("ok") end
+    local _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
+    if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 or (items or 0) > 0 then
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
+        if money > 0 and not canReply then c.due = { money = money, from = GetMoney(), at = now } end
         AutoLootMailItem(c.i)
         c.taken = c.taken + 1
-        if money > 0 then c.due[#c.due + 1] = { money = money, sender = c.sender } end
     end
     c.i = c.i - 1
 end
@@ -548,7 +525,7 @@ local VERBS = {
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), purse = GetMoney(), sender = 3, due = {} }
+            bags = bagCounts(), purse = GetMoney(), sender = 3 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
