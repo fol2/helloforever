@@ -226,7 +226,8 @@ end
 -- The client's own mail calls, seen by post-hooks (hooksecurefunc changes nothing for the client), set at a `mail`:
 -- `foreign` counts the mail calls this addon did not make (a person's take, delete or send-back); the mail-money
 -- dialog's Accept is its button's C_SecureTransfer.TakeMailMoney call. Each hook is set once; one the client refuses is
--- tried again at the next `mail`, which runs only once all are set.
+-- tried again at the next `mail`, which runs only once the five plain mail calls' hooks are set (0.4.5: the Accept's may be
+-- refused; hookMail).
 local hooks = { set = {}, ours = false, foreign = 0, dialog = false }   -- dialog: the shown one is HelloTrade's take's
 local function onAccept()
     S.mailMoney, S.mailSeq = false, 0
@@ -236,18 +237,21 @@ local function onAccept()
     log("mail: Accept seen")   -- plan/06 L16: the secure button's call runs this post-hook
 end
 local function onMailCall() if not hooks.ours then hooks.foreign = hooks.foreign + 1 end end
-local HOOKS = { { "AutoLootMailItem" }, { "TakeInboxMoney" }, { "TakeInboxItem" }, { "DeleteInboxItem" },
-    { "ReturnInboxItem" }, { "TakeMailMoney", "C_SecureTransfer", onAccept } }
-local function hookMail()   -- nil when all are set, else the first error
-    for _, h in ipairs(HOOKS) do
-        local name, ns = h[1], h[2]
+local HOOKS = { "AutoLootMailItem", "TakeInboxMoney", "TakeInboxItem", "DeleteInboxItem", "ReturnInboxItem" }
+local function hookMail()   -- nil when the five mail calls' hooks are set, else the first error
+    for _, name in ipairs(HOOKS) do
         if not hooks.set[name] then
-            local ok, err = pcall(function()
-                if ns then hooksecurefunc(_G[ns], name, h[3]) else hooksecurefunc(name, onMailCall) end
-            end)
+            local ok, err = pcall(hooksecurefunc, name, onMailCall)
             if not ok then return tostring(err) end
             hooks.set[name] = true
         end
+    end
+    -- 0.4.5: the Accept button's hook may be refused (live, 3 Dec 2026: 0.4.3's `mail` answered `unsupported`; which
+    -- hook is plan/06 L19; the hypothesis: Blizzard_SecureTransferUI's `UseSecureEnvironment: 1`). Without it the end
+    -- of an Accept dialog cannot be seen: `mail` opens none (a player's mail with money is left), and none is followed.
+    if not hooks.set.TakeMailMoney then
+        local ok, err = pcall(function() hooksecurefunc(C_SecureTransfer, "TakeMailMoney", onAccept) end)
+        if ok then hooks.set.TakeMailMoney, hooks.acceptErr = true, nil else hooks.acceptErr = tostring(err) end
     end
 end
 
@@ -615,7 +619,10 @@ local function mailTick()
     if c.i < 1 then return finish("ok") end
     local _, _, from, subject, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
     if cod > 0 then return finish("ok", { stop = "cod" }) end
-    if money > 0 or (items or 0) > 0 then
+    if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
+        log("mail %d: mail %d (a player's, money %d) left for a person: its Accept dialog cannot be followed", c.seq, c.i,
+            money)
+    elseif money > 0 or (items or 0) > 0 then
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
         if money > 0 then
             local key = mailKey(from, subject, money)
@@ -631,6 +638,10 @@ local function mailTick()
         local ok, err = pcall(AutoLootMailItem, c.i)
         hooks.ours = false
         if not ok then error(err, 0) end
+        if c.ownDialog then   -- 0.4.5: a dialog whose end cannot be seen: no next take while it may be open
+            log("mail %d: its own take opened an Accept dialog that cannot be followed: it stops", c.seq)
+            return finish("failed")
+        end
         -- a mail command still pending as the call returns: MAIL_SETTLE counts from the first tick that sees it end
         if c.took and C_Mail.IsCommandPending() then c.took.busy = true end
         c.taken = c.taken + 1
@@ -830,6 +841,10 @@ local VERBS = {
         if err then   -- each mail's money needs the client's own mail calls seen (section 6)
             log("mail: the client's mail calls cannot be followed: %s", err)
             return "unsupported"
+        end
+        if hooks.acceptErr then
+            log("mail: the Accept dialog's Accept cannot be followed (a player's mail with money is left): %s",
+                hooks.acceptErr)
         end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
             bags = bagCounts(), sender = 3 }
@@ -1164,6 +1179,13 @@ ON = {
     SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY = function()
         local err = hookMail()   -- its Accept is seen only by the post-hook: set before the dialog is followed
         if err then return log("mail: an Accept dialog not followed (the client's mail calls cannot be followed: %s)", err) end
+        if not hooks.set.TakeMailMoney then   -- 0.4.5: its end cannot be seen, so no flag (a person's dialog: mail opens none)
+            if hooks.ours and cmd and cmd.verb == "mail" then   -- its own take opened one anyway: it ends after the call
+                cmd.ownDialog = true
+                if cmd.took then cmd.took.dialog = true end   -- no money message: its Accept cannot be seen
+            end
+            return log("mail: an Accept dialog not followed (its Accept cannot be followed: %s)", tostring(hooks.acceptErr))
+        end
         -- the client fires it inside the call that opens it (SynchronousEvent): inside HelloTrade's own take it is that
         -- take's dialog, with the running mail's seq; any other (a person's shift-click) has seq 0 and no take
         hooks.dialog = hooks.ours and cmd ~= nil and cmd.verb == "mail" and cmd.took ~= nil

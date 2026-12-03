@@ -392,6 +392,32 @@ fire("AUCTION_HOUSE_CLOSED")
 fire("AUCTION_HOUSE_SHOW")   -- the first visit's start set the missing hook
 check("0.4.2 r4: ... the next visit runs", res(ht("search 9")) == "pending")
 check("no addon error (0.4.2)", #errors == 0)
+-- 0.4.5, the review of #513: HelloTrade's own take opens an Accept dialog while the client refuses the Accept's hook
+-- (a mail its header does not show as a player's): no flag, no money message for it, and the command ends `failed` at
+-- once, so no next take runs while that dialog may be open.
+do
+  local header = GetInboxHeaderInfo
+  GetInboxHeaderInfo = function(i)   -- canReply (its 12th value) false for a mail marked noReply
+    local v = { header(i) }
+    if inbox[i] and inbox[i].noReply then v[12] = false end
+    return unpack(v, 1, 15)
+  end
+  refuseHook.TakeMailMoney = true
+  reset()
+  fire("MAIL_SHOW")
+  inbox = { { money = 100, invoice = true }, { money = 200, player = true, noReply = true } }
+  local s = ht("mail")
+  advance(0.4)
+  check("0.4.5: its own take opens a dialog with the Accept's hook refused: failed at once, no flag",
+    calls[1] == "loot 2" and res(s) == "failed" and S().mailMoney == false)
+  advance(2)
+  check("0.4.5: ... no next take, no money message, the reason in the log",
+    #calls == 1 and msg("mail taken", s) == nil and logged("its own take opened an Accept dialog"))
+  refuseHook.TakeMailMoney = nil
+  GetInboxHeaderInfo = header
+  check("no addon error (0.4.5)", #errors == 0)
+end
+
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]
