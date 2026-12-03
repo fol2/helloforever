@@ -85,6 +85,49 @@ table.remove(inbox, 1)   -- 30 days left: it did not expire
 advance(0.4)
 check("... with 30 days left the drop is the take's: posted", mailMsgs(s) == "200/1")
 advance(12)
+-- Review of #507, round 2: a full inbox (the client loads only its newest mails) and a call still pending as it returns.
+local gin, extra = GetInboxNumItems, 0   -- extra: mails beyond the ones the client loaded
+GetInboxNumItems = function() local n = gin(); return n, n + extra end
+reset()
+fire("MAIL_SHOW")
+extra = 50
+inbox = { { money = 200, invoice = true }, { money = 200, invoice = true, keeps = true } }
+s = ht("mail")
+advance(0.4)   -- the take of mail 2: it keeps its money
+table.remove(inbox, 1)   -- a refresh moves the other sale alike out of view, with its money; the total stays
+extra = 51
+advance(0.4)
+check("a full inbox whose total did not fall: no money message, the reason in the log",
+  mailMsgs(s) == "" and logged("a mail alike can have moved out of view"))
+advance(12)
+
+reset()
+fire("MAIL_SHOW")
+extra = 50
+inbox = { { money = 100, invoice = true }, { money = 200, invoice = true } }
+s = ht("mail")
+advance(0.8)
+check("... a full inbox whose total fell with the take: posted", mailMsgs(s):find("200/1", 1, true) == 1)
+advance(12)
+extra = 0
+
+reset()   -- a load puts the client's own functions back: the change comes after it
+fire("MAIL_SHOW")
+local alm = AutoLootMailItem   -- the client's mail command stays pending 0.3 s after the call returns
+AutoLootMailItem = function(i)
+  alm(i)
+  pending = true
+  timers[#timers + 1] = { at = now + 0.3, fn = function() pending = false end }
+end
+inbox = { { money = 100, invoice = true }, { money = 200, invoice = true, keeps = true } }
+s = ht("mail")
+advance(0.4)   -- the take; pending until 0.3 s after it, the next tick sees it free
+advance(4.8)
+inbox[2].money = 0   -- the money leaves 4.8 s after that first free tick
+advance(0.4)
+check("a call pending as it returns: 5 s count from the first tick that sees it end", mailMsgs(s) == "200/1")
+advance(12)
+AutoLootMailItem = alm
 check("no addon error (mail, review of #507)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
