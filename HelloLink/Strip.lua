@@ -2169,6 +2169,13 @@ do
     -- a number JSON and the reader take whole: a price may pass 2^31 copper (review of #482)
     local function fits(v) return type(v) == "number" and v == v and v > -2 ^ 53 and v < 2 ^ 53 end
     local function str(v) return type(v) == "string" and jsonString(v) or "null" end
+    -- a list with keys 1 to #t and no other: `#` of a list with a hole may name either border, so the
+    -- keys are counted (review of #482)
+    local function dense(t)
+        local n = 0
+        for _ in pairs(t) do n = n + 1 end
+        return n == #t
+    end
     -- a version that must not begin to go, on any path (nextSend's mayStart): its read is not HelloForever's
     -- newest (a newer one waits for the next look), or its visit has ended (the window closed, or another
     -- opened). It may be built while another object's chunks go (review of #482, redesign note 2).
@@ -2190,15 +2197,16 @@ do
         if m == o.key then return nil, m end   -- built already: refresh sees the same key
         local e = m.block
         -- a block whose rows are not its count is not whole (HelloForever saves `count` rows): format 255
-        if type(e) ~= "table" or type(e.items) ~= "table" or not fits(e.count) or e.count ~= #e.items then return nil end
+        if type(e) ~= "table" or type(e.items) ~= "table" or not fits(e.count) or e.count ~= #e.items
+            or not dense(e.items) then return nil end
         local rows = {}
-        for i = 1, e.count do   -- 1 to count, not ipairs: a hole is a part (review of #482)
+        for i = 1, e.count do
             local r = e.items[i]
             if type(r) ~= "table" or not (fits(r.id) and fits(r.price) and fits(r.stack) and fits(r.stock)) then return nil end
             local row = ('{"id": %s, "price": %s, "stack": %s, "stock": %s'):format(jsonNumber(r.id), jsonNumber(r.price),
                 jsonNumber(r.stack), jsonNumber(r.stock))
             if r.costs ~= nil then
-                if type(r.costs) ~= "table" then return nil end
+                if type(r.costs) ~= "table" or not dense(r.costs) then return nil end
                 local costs = {}
                 for j = 1, #r.costs do
                     local c = r.costs[j]

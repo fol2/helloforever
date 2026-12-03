@@ -225,7 +225,8 @@ With 0.23.0 loaded. Read `HelloForeverDB.merchants.npcs` after a `/reload`.
 
 With HelloForever and HelloLink 0.23.1 and the reader of #481 running. No `/reload` for these checks.
 
-- [ ] Before you open a vendor, note `curl -s localhost:8787/state | jq -c .merchant` (absent or a key). Open the
+- [ ] With no vendor open for at least 5 s (so that no earlier read is still going), note
+      `curl -s localhost:8787/state | jq -c .merchant` (absent or a key). Open the
       vendor and note the time. Read it again until the pair (`session`, `read`) differs from the noted pair (one field is enough) and its `npc`
       is this vendor (a vendor already named there is no new read); note the time. Write the seconds from the open to it on #481 (the estimate is about 2 s for
       20 rows with two costs each).

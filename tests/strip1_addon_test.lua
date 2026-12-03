@@ -1735,6 +1735,18 @@ do
   save(e)
   check("#481: a block with a hole in its rows (count 3; rows 1 and 3) is unreadable, never a part (review of #482)",
     has(watch(-14), '[29, 255, null]'))
+  -- the text function itself (no ticks): a cost list with a hole, whatever `#` says of it
+  e = entry(3); e.items[2].costs = { e.items[2].costs[1], nil, e.items[2].costs[3] }
+  save(e)
+  local holed = ns.Strip2.merchantText({})
+  e = entry(3); e.items[2].costs[4] = { item = 1, count = 1 }; e.items[2].costs.extra = { item = 2, count = 1 }
+  save(e)
+  local keyed = ns.Strip2.merchantText({})
+  save(entry(3))
+  local fine = ns.Strip2.merchantText({})
+  check("#481: a cost list with a hole, or a key past its rows, is unreadable (review of #482)",
+    holed == nil and keyed == nil and type(fine) == "string" and fine:find('"name": "Honor"', 1, true) ~= nil,
+    tostring(holed) .. " | " .. tostring(keyed))
   save(entry(3), 9999)
   check("#481: a read of another npc: null", has(watch(40), '[29, 0, "null"]'))
   save(entry(3))
@@ -1746,7 +1758,7 @@ do
   -- review of #482: HelloForever's debounce reads at once, so its first read of a visit may come before
   -- this addon's MERCHANT_SHOW handler runs; it is still this visit's
   show(); save(entry(3)); events.OnEvent(events, "MERCHANT_SHOW")
-  check("#481: a read made before HelloLink's handler runs is sent", has(watch(40), whole(11)))
+  check("#481: a read made before HelloLink's handler runs is sent", has(watch(40), whole(14)))
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
   HelloForeverLive = nil
   events.OnEvent(events, "MERCHANT_SHOW")
