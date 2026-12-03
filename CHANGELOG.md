@@ -15,7 +15,7 @@ command `closed`, also when the mailbox opens again before the next tick or a ca
 last has no money message. No money message comes, with a log line, when another cause can explain the drop: a
 cancelled Accept dialog for that take, or one shown with no Accept seen; a mail alike an earlier take left unsettled in
 the last 10 minutes (each take's key is saved before the client's call, so a `/reload` keeps it); a mail call this
-addon did not make; another player's mail alike; or a mail alike whose days left ran out (it can have expired). HelloTrade sees the client's mail calls and the Accept button's
+addon did not make; another player's mail alike; a mail alike whose days left ran out (it can have expired); or a full inbox whose total did not fall (a mail alike can have moved out of view). HelloTrade sees the client's mail calls and the Accept button's
 `C_SecureTransfer.TakeMailMoney` by post-hooks; only that Accept or the dialog's cancel ends its wait, and money
 arriving no longer does. The dialog is the take's only when it opens inside HelloTrade's own call (a person's dialog shows `seq` 0), and a drop first seen over 5 s after the client is free gives no money message. A dialog a person opens before the first `mail` is followed: its hooks are set as it shows. A hook the client refuses makes `mail` answer `unsupported`. The result's `money` stays the
 purse's change. `hover` (15.3) moves to 0.4.4. Only `HelloTrade.lua` and the `.toc`'s version line change. Replaces

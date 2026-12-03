@@ -257,6 +257,13 @@ end
 -- left unsettled; a mail call this addon did not make since the take; another player's mail alike in the inbox at the
 -- take (a person can send it back); the mail still showing its money MAIL_SETTLE s after the client was last busy with
 -- it, or at the command's end (`final`); a mail alike whose days left ran out since the take (it can have expired).
+-- A full inbox whose total did not fall (a mail alike can have moved out of view).
+-- The client loads only the newest mails of a full inbox (GetInboxNumItems: shown, total): a refresh can move a mail out
+-- of view with its money. A drop then counts only when the total fell since the take.
+local function outOfView(t)
+    local shown, total = GetInboxNumItems()
+    return total ~= nil and total > shown and not (t.total and total < t.total)
+end
 local function mailMoney(c, now, final)
     local t = c.took
     if not t then return true end
@@ -273,6 +280,7 @@ local function mailMoney(c, now, final)
             or hooks.foreign ~= t.foreign and "a mail call this addon did not make ran meanwhile"
             or (t.sender == 2 and t.like > 1) and "another player's mail alike can have gone instead"
             or now >= t.expires and "a mail alike can have expired meanwhile (the client's days left)"
+            or outOfView(t) and "the inbox holds more mails than it shows and its total did not fall: a mail alike can have moved out of view"
         if not why then
             post({ kind = "mail taken", seq = c.seq, sender = t.sender, item = 0, count = 0, money = t.money })
             log("mail %d: mail %d's money %d posted", c.seq, t.i, t.money)   -- plan/06 L16's order
@@ -540,6 +548,7 @@ local function mailTick()
             local like, left = mailsLike(key)
             c.took = { i = c.i, key = key, like = like, expires = now + left, money = money, sender = c.sender, at = now,
                 ambiguous = u[key] ~= nil, foreign = hooks.foreign }
+            c.took.total = select(2, GetInboxNumItems())
             u[key] = now   -- before the client's call: a /reload before it settles keeps it
         end
         log("mail %d: takes mail %d (money %d, sender kind %d)", c.seq, c.i, money, c.sender)   -- plan/06 L16's times
@@ -547,6 +556,8 @@ local function mailTick()
         local ok, err = pcall(AutoLootMailItem, c.i)
         hooks.ours = false
         if not ok then error(err, 0) end
+        -- a mail command still pending as the call returns: MAIL_SETTLE counts from the first tick that sees it end
+        if c.took and C_Mail.IsCommandPending() then c.took.busy = true end
         c.taken = c.taken + 1
     end
     c.i = c.i - 1
