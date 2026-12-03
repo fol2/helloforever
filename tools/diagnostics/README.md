@@ -79,7 +79,7 @@ Only while no reader runs there (during a reader install the companion has close
           rm -rf /tmp/hf-ci && git clone -q -b <branch> /tmp/hf-ci.bundle /tmp/hf-ci && cd /tmp/hf-ci &&
           ln -s /tmp/hf-target reader/target && sh tests/run_all.sh; s=$?; cd /; rm -rf /tmp/hf-ci /tmp/hf-ci.bundle; exit $s'
 
-   For an install build, replace `sh tests/run_all.sh` with `cd reader && cargo build --release --locked -q && target/release/hellolink install-reader`. Then read the installed `VERSION` back (`ssh macbookpro 'cat "$HOME/Library/Application Support/HelloLink/reader/VERSION"'`): it must be the whole sha of the commit you built. Only then send the companion "reader installed" with it.
+   This procedure installs no reader: a reader install on the MacBook Pro is the written procedure of `docs/handoff.md` (the build with `build-reader-mbp.sh`, then `install-reader.sh mbp --prebuilt`, two acts that each check the free window).
 4. It has passed only on exit status 0 (the suite ends `== N steps, 0 failed`, N its number of steps). Delete the local bundle.
 
 
