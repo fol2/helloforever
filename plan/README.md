@@ -51,7 +51,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     HelloLink 0.23.1 `.lua` and HelloTrade 0.3.2 at 04:24:15 (b265241). The trading session reported its `/reload` (its F9
     macro) at 03:24:55 and 04:24:25, each with HelloTrade's saved data rewritten in that minute; which revisions the
     client runs is not verified by this lane (HelloTrade logs no version line). Later evidence for HelloTrade only:
-    at 04:53 to 04:58 its owned row showed `time left` 1 from the seconds, which only 0.3.2 does (#414). The `.toc` version lines there wait
+    at 04:53 to 04:58 its owned row showed `time left` 1 (the trading session's report, #414); that report names no
+    raw band or seconds for that auction, so "from the seconds, which only 0.3.2 does" is that session's inference,
+    in line with the earlier log of this client ("band nil", 03:54). The `.toc` version lines there wait
     for the game's next close.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
