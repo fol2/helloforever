@@ -257,7 +257,7 @@ ht("gear on")
 local a = ht("search 9")
 found = { { 61, 100 } }
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- an update the client sends unasked: taken as a's answer
-check("0.4.2 r4: an update that takes a query's count ...", res(a) == "ok")
+check("0.4.2 r4: an update after the query went out is taken as its answer (ACCEPTED limit 3) ...", res(a) == "ok")
 check("0.4.2 r4: ... a search of that key at once is busy (the query's own answer can still come)",
   res(ht("search 9")) == "busy")
 advance(3)
@@ -271,6 +271,59 @@ local b = ht("search 9")
 found = { { 62, 100 } }
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 check("0.4.2 r4: ... then a search runs, ended by its own answer", res(b) == "ok" and listingIds(b) == "62")
+
+-- Review of #504, round 1 of the second redesign: no update while HelloTrade's own query is still queued is its answer;
+-- an ended command's request goes only with its own answer; gear off keeps its close behaviour; 10 s is inclusive.
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+local qd = ht("search 9")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- the client holds its query
+found = { { 51, 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- an update before the query is sent
+check("0.4.2 r5: an update while the query is queued is not its answer", res(qd) == "pending")
+advance(3)
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+found = { { 52, 100 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2 r5: ... the update after it is sent is", res(qd) == "ok" and listingIds(qd) == "52")
+
+for _, verb in ipairs({ "cancel", "mode off" }) do
+  reset()
+  fire("AUCTION_HOUSE_SHOW")
+  ht("gear on")
+  ht("search 9")
+  C_AuctionHouse.RefreshItemSearchResults(key(9))   -- the house frame's refresh of that key
+  ht(verb)
+  if verb == "mode off" then ht("mode on") end
+  fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- two queries counted: not the ended search's answer
+  check("0.4.2 r5: after " .. verb .. ", an update of a key with two counted queries keeps the request in flight",
+    res(ht("search 9 5 0")) == "busy")
+  advance(10.2)
+  check("0.4.2 r5: ... until its 10 s", res(ht("search 9 5 0")) == "pending")
+end
+
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear off")
+local gik4, hide8 = C_AuctionHouse.GetItemKeyInfo, true
+rawset(C_AuctionHouse, "GetItemKeyInfo", function(k) if hide8 and k.itemID == 7001 then return nil end return gik4(k) end)
+local so = ht("search 7001")
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+hide8 = false
+advance(0.4)
+check("0.4.2 r5: gear off: a search whose house closed still ends by the client's item info, as on 0.4.0", res(so) == "ok")
+rawset(C_AuctionHouse, "GetItemKeyInfo", gik4)
+
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+local s10 = ht("search 9")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2 r5: a search answered ...", res(s10) == "ok")
+advance(10)
+check("0.4.2 r5: ... its key is still busy at exactly 10 s", res(ht("search 9")) == "busy")
 
 hookFails = 1   -- the next load: the client refuses its first search hook
 reset()
