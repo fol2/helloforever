@@ -831,6 +831,40 @@ do
   advance(0.6)
   check("then ok, with the money that arrived", res(s) == "ok" and msg("result", s).money == 0)
 end
+local function moneyMsgs(s)   -- a seq's money messages as "money/sender", in order
+  local out = {}
+  for _, m in ipairs(HelloTrade.messages) do
+    if m.seq == s and m.kind == "mail taken" and m.money > 0 then out[#out + 1] = m.money .. "/" .. m.sender end
+  end
+  return table.concat(out, " ")
+end
+do   -- review of #499: a player's gold that comes first does not end the wait for a late sale's money
+  local s = mailing(2)
+  inbox[2].late = 1.5
+  inbox[1] = { money = 250, player = true }
+  advance(0.8)
+  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+  money = money + 250
+  fire("PLAYER_MONEY")
+  advance(0.4)
+  check("a player's gold before a late sale's money: the gold with sender 2, still waiting",
+    moneyMsgs(s) == "250/2" and res(s) == "pending")
+  advance(0.8)
+  check("... then the sale's money with sender 1, then ok", moneyMsgs(s) == "250/2 200/1" and res(s) == "ok")
+end
+do   -- review of #499: a late sale's money keeps its own sender after a player's item-only mail
+  local s = mailing(2)
+  inbox[2].late = 1
+  inbox[1] = { money = 0, player = true, id = 17, count = 1, items = 1 }
+  advance(2)
+  check("a late sale's money after a player's item: sender 1", moneyMsgs(s) == "200/1" and res(s) == "ok")
+end
+do   -- review of #499: a COD mail with nothing due ends on the tick that finds it
+  local s = mailing(3)
+  inbox[2].cod = 50
+  advance(0.8)
+  check("a COD mail with no money due ends at once", res(s) == "ok" and msg("result", s).stop == "cod")
+end
 do
   local s = mailing(3)
   inbox[2].cod = 50
