@@ -10,12 +10,12 @@ rise came outside the command's looks at `GetMoney()`, so the purse-based report
 reported by the mail's own header, not by the purse. A mail is known by its header's sender, subject and money, not by
 its row or the inbox's count. After a mail with money, the ticker takes the next mail only once one fewer mail like it
 shows money. Then a `mail taken` (item 0) gives the header's money with that mail's sender kind. A mail that still
-shows its money 5 s after the first tick that sees the client free after the take kept it: no money message, a log line. A close ends the
+shows its money 5 s after the take, or after the first tick that sees the client free when it was busy, kept it: no money message, a log line. A close ends the
 command `closed`, also when the mailbox opens again before the next tick or a cancel comes first, and the mail taken
 last has no money message. No money message comes, with a log line, when another cause can explain the drop: a
 cancelled Accept dialog for that take, or one shown with no Accept seen; a mail alike an earlier take left unsettled in
 the last 10 minutes (each take's key is saved before the client's call, so a `/reload` keeps it); a mail call this
-addon did not make; another player's mail alike; a mail alike whose days left ran out (it can have expired); or a full inbox whose total did not fall (a mail alike can have moved out of view). HelloTrade sees the client's mail calls and the Accept button's
+addon did not make; another player's mail alike; a mail alike whose days left ran out (it can have expired); or a full inbox (a mail alike can have moved out of view). HelloTrade sees the client's mail calls and the Accept button's
 `C_SecureTransfer.TakeMailMoney` by post-hooks; only that Accept or the dialog's cancel ends its wait, and money
 arriving no longer does. The dialog is the take's only when it opens inside HelloTrade's own call (a person's dialog shows `seq` 0), and a drop first seen over 5 s after the client is free gives no money message. A dialog a person opens before the first `mail` is followed: its hooks are set as it shows. A hook the client refuses makes `mail` answer `unsupported`. The result's `money` stays the
 purse's change. `hover` (15.3) moves to 0.4.4. Only `HelloTrade.lua` and the `.toc`'s version line change. Replaces
