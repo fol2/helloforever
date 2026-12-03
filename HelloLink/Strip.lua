@@ -2148,7 +2148,9 @@ end
 -- Object 29: the open merchant's whole list as HelloForever saved it (#481): the entry
 -- HelloForeverDB.merchants.npcs[npc] (docs/SCHEMA.md), sent as it is with a read id, once for each
 -- new entry of this visit. HelloForever saves only a whole read (#478), so a part never goes. An
--- entry saved before the window opened is not this visit's: "null" until a new one comes. The text
+-- entry whose `at` is before the server time at MERCHANT_SHOW is an earlier visit's: "null" until a
+-- new one comes (HelloForever's first read may come before this addon's handler: its debounce runs
+-- at once, review of #482). Without the server time nothing is sent. The text
 -- function's key is the entry table itself: HelloForever saves each read as a new table, and a
 -- check with the same key builds nothing (Strip.lua's refresh), so the poll below costs little.
 ns.Strip2.merchant = { read = 0 }
@@ -2157,34 +2159,36 @@ do
     local function entryOf()   -- the saved entry of the open merchant, or nil
         local okG, guid = read("UnitGUID", "npc")
         local npc = okG and tonumber(creatureId(guid))
-        local db = _G.HelloForeverDB
-        local m = npc and type(db) == "table" and type(db.merchants) == "table" and db.merchants.v == 1 and db.merchants.npcs
+        local hf = _G.HelloForeverDB
+        local m = npc and type(hf) == "table" and type(hf.merchants) == "table" and hf.merchants.v == 1 and hf.merchants.npcs
         local e = type(m) == "table" and m[npc]
         return type(e) == "table" and e or nil, npc
     end
-    -- at MERCHANT_SHOW: the entry there before this visit (HelloForever reads a second later)
-    ns.Strip2.merchantShown = function() M.old = entryOf() or false end
-    local function num(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+    -- at MERCHANT_SHOW: the server time the visit began (GetServerTime, as HelloForever's `at`)
+    ns.Strip2.merchantShown = function()
+        local ok, t = read("GetServerTime")
+        M.since = ok and finite(t) and t or nil
+    end
     local function str(v) return type(v) == "string" and jsonString(v) or "null" end
     ns.Strip2.merchantText = function(o)
         if not ns.Strip2.windows.merchant then return "null", "null" end
         local e, npc = entryOf()
-        if not e or e == M.old then return "null", "null" end
+        if not e or not M.since or not finite(e.at) or e.at < M.since then return "null", "null" end
         if e == o.key then return nil, e end   -- built already: refresh sees the same key
         if type(e.items) ~= "table" then return nil end
         local rows = {}
         for i, r in ipairs(e.items) do
-            if type(r) ~= "table" or not (num(r.id) and num(r.price) and num(r.stack) and num(r.stock)) then return nil end
+            if type(r) ~= "table" or not (finite(r.id) and finite(r.price) and finite(r.stack) and finite(r.stock)) then return nil end
             local row = ('{"id": %s, "price": %s, "stack": %s, "stock": %s'):format(jsonNumber(r.id), jsonNumber(r.price),
                 jsonNumber(r.stack), jsonNumber(r.stock))
             if r.costs ~= nil then
                 if type(r.costs) ~= "table" then return nil end
                 local costs = {}
                 for j, c in ipairs(r.costs) do
-                    if type(c) ~= "table" or not num(c.count) then return nil end
+                    if type(c) ~= "table" or not finite(c.count) then return nil end
                     local what
-                    if num(c.item) then what = '"item": ' .. jsonNumber(c.item)
-                    elseif num(c.currency) then what = '"currency": ' .. jsonNumber(c.currency)
+                    if finite(c.item) then what = '"item": ' .. jsonNumber(c.item)
+                    elseif finite(c.currency) then what = '"currency": ' .. jsonNumber(c.currency)
                     elseif type(c.name) == "string" then what = '"name": ' .. jsonString(c.name)
                     else return nil end
                     costs[j] = ("{%s, \"count\": %s}"):format(what, jsonNumber(c.count))
@@ -2195,8 +2199,8 @@ do
         end
         M.read = M.read + 1
         return ('{"read": %d, "npc": %d, "at": %s, "realm": %s, "faction": %s, "class": %s, "name": %s, "filter": %s, "count": %s, "items": [%s]}')
-            :format(M.read, npc, num(e.at) and jsonNumber(e.at) or "null", str(e.realm), str(e.faction), str(e.class), str(e.name),
-                num(e.filter) and jsonNumber(e.filter) or "null", num(e.count) and jsonNumber(e.count) or "null", concat(rows, ", ")), e
+            :format(M.read, npc, finite(e.at) and jsonNumber(e.at) or "null", str(e.realm), str(e.faction), str(e.class), str(e.name),
+                finite(e.filter) and jsonNumber(e.filter) or "null", finite(e.count) and jsonNumber(e.count) or "null", concat(rows, ", ")), e
     end
 end
 

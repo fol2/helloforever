@@ -789,6 +789,27 @@ fn the_last_whole_merchant_read() {
         got["read"] == 2 && got["age"].as_f64().is_some_and(|a| a < 0.3),
         "a new read replaces it ({got})"
     );
+    // review of #482: a read whose rows are not its count is no whole read
+    rs.tell(&json!({"kind": "object", "id": 29, "format": 0, "text": one.replace("\"read\": 1", "\"read\": 3").replace("\"count\": 1", "\"count\": 2")}));
+    let got: Value = serde_json::from_str(&get(rs.port, "/merchant", None, "GET").2).unwrap();
+    assert_eq!(
+        got["read"], 2,
+        "one row of a count of 2 is not served ({got})"
+    );
+    // a new UI load: the last read stays; the same read id of the new session replaces it
+    thread::sleep(Duration::from_millis(300));
+    rs.tell(&json!({"kind": "state", "seq": 6, "session": 5}));
+    let got: Value = serde_json::from_str(&get(rs.port, "/merchant", None, "GET").2).unwrap();
+    assert!(
+        got["read"] == 2 && got["session"] == 4,
+        "the last read is kept across the reload ({got})"
+    );
+    rs.tell(&json!({"kind": "object", "id": 29, "format": 0, "text": one.replace("\"read\": 1", "\"read\": 2")}));
+    let got: Value = serde_json::from_str(&get(rs.port, "/merchant", None, "GET").2).unwrap();
+    assert!(
+        got["read"] == 2 && got["session"] == 5 && got["age"].as_f64().is_some_and(|a| a < 0.3),
+        "read 2 of the new session is a new read ({got})"
+    );
     let (status, _, _) = get(rs.port, "/merchant", Some("evil.example"), "GET");
     assert_eq!(status, 403, "behind the same Host check as /state");
 }

@@ -1680,25 +1680,29 @@ do
 end
 
 -- ---------------- the open merchant's whole list, as HelloForever saved it (object 29, #481) ----------------
--- HelloForever saves only a whole read, a second after the window's events (#478); HelloLink sends each
--- new entry of this visit as it is, with a read id. An entry saved before the window opened is never sent.
+-- HelloForever saves only a whole read, at the window's first event and then at most once a second
+-- (#478); HelloLink sends each new entry of this visit as it is, with a read id. An entry whose `at`
+-- is before the server time at MERCHANT_SHOW is an earlier visit's and is never sent.
 do
-  local realGuid, realDb = UnitGUID, HelloForeverDB
+  local realGuid, realDb, realServer = UnitGUID, HelloForeverDB, GetServerTime
+  local T0 = 1796300000
+  local clock = T0
+  GetServerTime = function() return clock end
   UnitGUID = function(u) if u == "npc" then return "Creature-0-6848-0-12-3518-0000ABCDEF" end return realGuid(u) end
   local function esc(s) return (s:gsub('"', '\\"')) end
-  local function entry(stock)
-    return { at = 1796300000, realm = "", faction = "Alliance", class = "HUNTER", name = "Innkeeper Farley", filter = 1, count = 2,
+  local function entry(stock, at)
+    return { at = at or T0, realm = "", faction = "Alliance", class = "HUNTER", name = "Innkeeper Farley", filter = 1, count = 2,
       items = { { id = 159, price = 25, stack = 5, stock = -1 },
                 { id = 2901, price = 0, stack = 1, stock = stock,
                   costs = { { currency = 1901, count = 30 }, { item = 12345, count = 2 }, { name = "Honor", count = 5 } } } } }
   end
   local ITEMS = '"items": [{"id": 159, "price": 25, "stack": 5, "stock": -1}, {"id": 2901, "price": 0, "stack": 1, "stock": 3, '
     .. '"costs": [{"currency": 1901, "count": 30}, {"item": 12345, "count": 2}, {"name": "Honor", "count": 5}]}]}'
-  local function whole(read)
-    return esc(('{"read": %d, "npc": 3518, "at": 1796300000, "realm": "", "faction": "Alliance", "class": "HUNTER", '
-      .. '"name": "Innkeeper Farley", "filter": 1, "count": 2, '):format(read) .. ITEMS)
+  local function whole(read, at)
+    return esc(('{"read": %d, "npc": 3518, "at": %d, "realm": "", "faction": "Alliance", "class": "HUNTER", '
+      .. '"name": "Innkeeper Farley", "filter": 1, "count": 2, '):format(read, at or T0) .. ITEMS)
   end
-  HelloForeverDB = { merchants = { v = 1, npcs = { [3518] = entry(9) } } }   -- a read of an earlier visit
+  HelloForeverDB = { merchants = { v = 1, npcs = { [3518] = entry(9, T0 - 60) } } }   -- a read of an earlier visit
   check("#481: object 29 is null while no merchant is open", has(watch(40), '[29, 0, "null"]'))
   events.OnEvent(events, "MERCHANT_SHOW")
   check("#481: open, with only an earlier visit's read saved: null, never the old read", has(watch(40), '[29, 0, "null"]'))
@@ -1710,17 +1714,32 @@ do
   local e = entry(3); e.realm, e.filter = nil, nil
   HelloForeverDB.merchants.npcs[3518] = e
   check("#481: a value the client did not give is null", has(watch(40), esc('"realm": null, "faction": "Alliance"')) )
-  HelloForeverDB.merchants.npcs[3518] = { at = 1, items = { { id = "x" } } }
+  HelloForeverDB.merchants.npcs[3518] = { at = T0, items = { { id = "x" } } }
   check("#481: an entry not in the saved data's shape makes the object unreadable", has(watch(40), '[29, 255, null]'))
   events.OnEvent(events, "MERCHANT_CLOSED")
   check("#481: the merchant closed: null", has(watch(40), '[29, 0, "null"]'))
   HelloForeverDB.merchants.npcs[3518] = entry(3)
+  clock = T0 + 60
   events.OnEvent(events, "MERCHANT_SHOW")
-  check("#481: open again: the last visit's read is not sent", has(watch(40), '[29, 0, "null"]'))
+  check("#481: open again a minute later: the last visit's read is not sent", has(watch(40), '[29, 0, "null"]'))
+  events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  -- review of #482: HelloForever's debounce reads at once, so its first read of a visit can be saved
+  -- before this addon's MERCHANT_SHOW handler runs: it is this visit's (its `at` is the open's second)
+  clock = T0 + 120
+  HelloForeverDB.merchants.npcs[3518] = entry(3, clock)
+  events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: a read saved before HelloLink's handler, in the open's second, is sent", has(watch(40), whole(4, clock)))
+  events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  GetServerTime = nil
+  HelloForeverDB.merchants.npcs[3518] = entry(3, clock)
+  events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: without the server time nothing is sent (no way to tell this visit's read)", has(watch(40), '[29, 0, "null"]'))
+  GetServerTime = function() return clock end
+  events.OnEvent(events, "MERCHANT_SHOW")
   HelloForeverDB = nil
   check("#481: without HelloForever's saved data: null", has(watch(40), '[29, 0, "null"]'))
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
-  UnitGUID, HelloForeverDB = realGuid, realDb
+  UnitGUID, HelloForeverDB, GetServerTime = realGuid, realDb, realServer
 end
 -- ---------------- the character's looks, taken at a barber (#168) ----------------
 -- Saved data only: HelloLinkDB.looks, nothing on the strip. ASSUMED, not seen in the game: the

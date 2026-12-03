@@ -126,14 +126,16 @@ impl Present {
         }
     }
 
-    /// Object 29 (#481): a whole read is an object with a whole-number `read` and a list `items`
-    /// (HelloLink sends only HelloForever's saved, whole reads). `null` and anything else leave the
-    /// last whole read; the same read seen again keeps its time.
+    /// Object 29 (#481): a whole read is an object with a whole-number `read`, a whole-number `count`
+    /// and a list `items` of `count` rows (HelloLink sends only HelloForever's saved, whole reads;
+    /// the count is checked here too, review of #482). `null` and anything else leave the last whole
+    /// read; the same read of the same session seen again keeps its time.
     fn take_merchant(&mut self, text: &str) {
         let Ok(read) = serde_json::from_str::<Value>(text) else {
             return;
         };
-        if !(read["read"].is_u64() && read["items"].is_array()) {
+        let rows = read["items"].as_array().map(|items| items.len() as u64);
+        if !(read["read"].is_u64() && rows.is_some() && read["count"].as_u64() == rows) {
             return;
         }
         let same = self.merchant.as_ref().is_some_and(|(held, session, _)| {
