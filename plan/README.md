@@ -67,7 +67,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `install-hf-lua.sh mbp` after `mbp-free.sh` found the machine free at 16:24:21 (the trading session had agreed the
     window, 16:24 to 16:38); SHA-256 read back equal; the old file in `before-HelloTrade-0.3.3-lua-20261203T162423`. The
     trading session reported its `/reload` (its action log: 16:28). At 16:29:35 `/state` showed the trade block's
-    session 88 (87 before the copy) with `trade.age` 138.8 s (a frame of about 16:27:17). Which revision the client runs is still open: only its behaviour shows it (`plan/06` L12). The `.toc` still reads 0.3.2 until a close.
+    session 88 (87 before the copy) with `trade.age` 138.8 s (a frame of about 16:27:17). Which revision the client runs is still open: only its behaviour shows it (`plan/06` L12). The `.toc` there reads 0.3.0 until a close (read at
+    18:13 on 3 Dec 2026; this entry first said 0.3.2, unread).
+  - HelloTrade 0.4.0 `.lua` (#498: `search ITEM`, `bag ITEM`) on the MacBook Pro at 18:08:02 on 3 Dec 2026 (9818b26), by
+    `install-hf-lua.sh mbp` after `mbp-free.sh` found the machine free at 18:08:01 (no go asked, `docs/handoff.md`);
+    SHA-256 read back equal (7575c334..., read again at 18:13); the old files in
+    `before-HelloTrade-0.4.0-lua-20261203T180802`. No `/reload` after the copy by 18:14: the trading session's action
+    log ends at 18:05:44, and at 18:14:12 `/state` showed session 92 with `trade.age` 523.6 s (a frame of about 18:05:28).
+    0.4.0 loads at that session's next `/reload`; the `.toc` waits for a close.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
