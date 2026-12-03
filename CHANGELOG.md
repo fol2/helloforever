@@ -10,7 +10,8 @@ a non-commodity, so no line listed its auctions. With `gear on`, `search ITEM` n
 bare key with a `search` request in flight, then `listing` messages and `ok` with the listings when that key's results
 come (before or after the client's item info), or `noanswer` after 10 s. A commodity still ends `ok` by the client's
 state. With `gear off` nothing changes: a non-commodity is `refused` (why 3). The bare key stays with this one form, so
-the gear form keeps level 1 or more. Only `HelloTrade.lua` and the `.toc`'s version line change.
+the gear form keeps level 1 or more. A search that ends before its key's results (`cancel`, 10 s, `refused`) leaves
+that key `busy` for a listing search until the house closes, as results name no query. Only `HelloTrade.lua` and the `.toc`'s version line change.
 
 ## HelloLink 0.23.1.1 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
 

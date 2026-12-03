@@ -85,9 +85,9 @@ check("buy: an item id of 15 digits still parses (why 9)",
 rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
 check("no addon error", #errors == 0)
 
--- HelloTrade 0.4.2 (review of #504): a key whose query has not answered is `busy` for a listing search, until its
--- results come or the house closes, so a late answer is never read as a newer query's; a search keeps the gear switch
--- it started with.
+-- HelloTrade 0.4.2 (reviews of #504): a key of an own query that ended with no answer seen is `busy` for a listing
+-- search until the house closes: results name a key, never a query, so no answer (late, or another's) ever frees it;
+-- a search keeps the gear switch it started with.
 local function listingIds(s)
   local got = {}
   for _, l in ipairs((msg("result", s) or {}).listings or {}) do got[#got + 1] = l.auction end
@@ -105,11 +105,16 @@ check("0.4.2: a retry of a key whose query has not answered: busy", res(ht("sear
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the first query's late answer
+check("0.4.2: ... its late answer (raw) does not free it", res(ht("search 9")) == "busy")
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
 local s9 = ht("search 9")
-check("0.4.2: ... once that answer came (raw), the retry runs", res(s9) == "pending")
+check("0.4.2: ... the house closing does: the retry runs", res(s9) == "pending")
 found = { { 52, 200 } }
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 check("0.4.2: ... and ends with its own answer", res(s9) == "ok" and listingIds(s9) == "52")
+check("0.4.2: a query that was answered leaves its key free", res(ht("search 9")) == "pending")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 ht("search 9 5 0")
 ht("cancel")
 advance(10.2)
@@ -132,6 +137,41 @@ hide = false
 advance(0.2)
 check("0.4.2: a search keeps the gear switch it started with: refused (gear off), not stranded",
   res(sg) == "refused" and res(ht("search 2589")) ~= "busy")
+
+-- round 2 of #504: two cache-warming queries of one key (gear off, each cancelled), then a listing search. No answer
+-- frees the key, in any order, nor an update another's query brings; the house closing does.
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+hide = true
+ht("gear off")
+ht("search 9")
+ht("cancel")
+ht("search 9")
+ht("cancel")
+hide = false
+ht("gear on")
+found = { { 51, 500 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the first query's answer
+check("0.4.2: two cancelled queries, the first answered: a listing search is busy", res(ht("search 9")) == "busy")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the second's
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- another's query of that key (the client's own house frame)
+check("0.4.2: ... both answered, and one more update: still busy", res(ht("search 9")) == "busy")
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+local s3 = ht("search 9")
+found = { { 52, 200 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2: ... after the house closed, the third search reports its own answer only",
+  res(s3) == "ok" and listingIds(s3) == "52")
+
+-- the house closing while a listing search waits: its query is dropped, so its end frees the key
+local s4 = ht("search 9")
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+advance(10.2)
+check("0.4.2: a search whose house closed under it leaves its key free",
+  res(s4) ~= "pending" and res(ht("search 9")) == "pending")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
 rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
 check("no addon error (0.4.2)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))

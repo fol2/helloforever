@@ -48,6 +48,11 @@ local ON            -- the event handlers (below)
 local made = 0      -- owned-list snapshots made this session (each snapshot's `n`)
 local cancelQuote   -- a buy was cancelled or timed out before its quote: the quote gets a cancel
 local listed = {}   -- auction id -> buyout, from the last search's results
+-- 15.1: the keys of an own query that ended with no answer seen (cancel, 10 s, a command that ended by the client's
+-- state). Results name a key, never a query, and such a query may still answer, so a listing search of that key is
+-- `busy` until the house closes (the client drops its queries with it): a late answer is never read as a newer query's.
+local tainted = {}
+local function keyStr(k) return ("%s:%s:%s"):format(tostring(k.itemID), tostring(k.itemLevel), tostring(k.itemSuffix)) end
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
 local resultAt, msgN = -math.huge, 0   -- resultAt: when the header tail last (re)started
 local fps = { n = 0 }   -- this minute's frame-rate samples: n, sum, min, house (samples with the house open)
@@ -230,6 +235,7 @@ local function finish(result, m)
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
+    if c.asked then tainted[keyStr(c.asked)] = true end   -- 15.1: its query may still answer
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
         -- an error the client raises in the identity check leaves the cursor alone; the result still follows
@@ -376,21 +382,16 @@ local function itemKnown(seq, id, key, gear)
     return notDone(seq, 5, id, 3)
 end
 
--- The keys whose query went out and whose ITEM_SEARCH_RESULTS_UPDATED has not come. Results name a key, never a request,
--- so a listing search of such a key is `busy` until they come or the house closes (15.1): a late answer can never be
--- read as a newer query's.
-local queried = {}
-local function keyStr(k) return ("%s:%s:%s"):format(tostring(k.itemID), tostring(k.itemLevel), tostring(k.itemSuffix)) end
-local function query(key)   -- SendSearchQuery for one key, by price; the key is marked first
-    queried[keyStr(key)] = true
+local function query(key)   -- the running command's SendSearchQuery for one key, by price (`tainted` above)
+    cmd.asked = key
     C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
 end
 
 -- The client's item search for one key, in the slash command: its own key's results end it with the listings
 -- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
 local function listSearch(seq, key)
-    if queried[keyStr(key)] then
-        log("search: %s still has a query out", keyStr(key))
+    if tainted[keyStr(key)] then
+        log("search: %s may still answer an earlier query", keyStr(key))
         return "busy"
     end
     cmd = { seq = seq, verb = "search", phase = "search" }
@@ -566,8 +567,8 @@ local VERBS = {
             local known = itemKnown(seq, id, key, gear)
             if known == "list" then return listSearch(seq, key) end
             if known then return known end
-            if gear and queried[keyStr(key)] then
-                log("search: %s still has a query out", keyStr(key))
+            if gear and tainted[keyStr(key)] then
+                log("search: %s may still answer an earlier query", keyStr(key))
                 return "busy"
             end
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
@@ -789,7 +790,8 @@ ON = {
     AUCTION_HOUSE_SHOW = function() S.house = true end,
     AUCTION_HOUSE_CLOSED = function()   -- the client drops its queries with the house (15.1)
         S.house, cancelQuote = false, false
-        queried = {}
+        tainted = {}
+        if cmd then cmd.asked = nil end   -- its query is dropped too: it can no longer answer
     end,
     MAIL_SHOW = function() S.mailbox = true end,
     MAIL_CLOSED = function() S.mailbox = false end,
@@ -850,7 +852,7 @@ ON = {
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
         trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID) .. " level=" .. tostring(key.itemLevel)
             .. " suffix=" .. tostring(key.itemSuffix))   -- plan/06 L13: the full key
-        queried[keyStr(key)] = nil   -- its query has answered
+        if cmd and sameKey(cmd.asked, key) then cmd.asked = nil end   -- the running command's query has answered
         if not answered("search", req and sameKey(key, req.key)) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
         end
