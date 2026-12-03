@@ -232,7 +232,10 @@ local function finish(result, m)
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
-        if GetInventoryItemID("player", c.inv) ~= c.item and onCursor(c.guid) then ClearCursor() end
+        -- an error the client raises in the identity check leaves the cursor alone; the result still follows
+        if GetInventoryItemID("player", c.inv) ~= c.item and c.guid and select(2, pcall(onCursor, c.guid)) == true then
+            ClearCursor()
+        end
     end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
@@ -544,6 +547,7 @@ local VERBS = {
                 if r then finish(r) end
             end)
             C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)   -- its deadline armed first
+            trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0")
             return "pending"
         end
         local id, level, suffix = nums(a, 3)
@@ -581,18 +585,23 @@ local VERBS = {
         if not to then return notDone(seq, 4, id, 10) end
         if CursorHasItem() then return notDone(seq, 4, id, 13) end   -- never move what the player holds
         local before = slotCount()
-        local guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(from[1], from[2]))
-        if not guid or guid == "" then return notDone(seq, 4, id, 14) end   -- no identity to prove the pickup by
-        C_Container.PickupContainerItem(from[1], from[2])
-        if not onCursor(guid) then   -- the pickup did not give the cursor this bag: no equip, the cursor left
-            return notDone(seq, 4, id, 14)
-        end
-        local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, guid = guid, before = before }
+        -- its 1 s end armed before any call: an error the client raises in one still ends the command (rule 10)
+        local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, before = before }
         cmd = c
         C_Timer.After(BAG_WAIT, function()
             if cmd == c then finish(GetInventoryItemID("player", c.inv) == c.item and "ok" or "failed") end
         end)
-        PutItemInBag(to)   -- its 1 s end armed first
+        c.guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(from[1], from[2]))
+        if not c.guid or c.guid == "" then   -- no identity to prove the pickup by
+            cmd = nil
+            return notDone(seq, 4, id, 14)
+        end
+        C_Container.PickupContainerItem(from[1], from[2])
+        if not onCursor(c.guid) then   -- the pickup did not give the cursor this bag: no equip, the cursor left
+            cmd = nil
+            return notDone(seq, 4, id, 14)
+        end
+        PutItemInBag(to)
         return "pending"
     end,
     mail = function(seq, a)
@@ -799,7 +808,8 @@ ON = {
         raw("AUCTION_HOUSE_SHOW_ERROR", err)
     end,
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
-        trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID))
+        trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID) .. " level=" .. tostring(key.itemLevel)
+            .. " suffix=" .. tostring(key.itemSuffix))   -- plan/06 L13: the full key
         if not answered("search", req and sameKey(key, req.key)) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
         end

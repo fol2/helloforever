@@ -12,7 +12,7 @@ local function addTo(ns, t, name, fn) rawset(t, name, checked(ns .. "." .. name,
 -- The three action calls 0.4.0 makes must run inside the slash command (the hardware event), whatever the fixture marks.
 local function inSlash(name) if not hw then violations[#violations + 1] = name .. " outside the slash command" end end
 local search0 = C_AuctionHouse.SendSearchQuery
-local searchFails, putFails, guidBlank   -- an error the client raises in the call; a GUID the client gives as ""
+local searchFails, putFails, guidBlank, pickFails, guidFails   -- errors the client raises; a GUID given as ""
 rawset(C_AuctionHouse, "SendSearchQuery", function(...)
   inSlash("SendSearchQuery")
   if searchFails then error("the client raised") end
@@ -35,6 +35,7 @@ addTo("C_Container", C_Container, "ContainerIDToInventoryID", function(b) return
 addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
   inSlash("PickupContainerItem")
   rec("pickup " .. b .. " " .. s)
+  if pickFails then error("the client raised") end
   if picks == "other" then cursor = { 2589, 0, 2, "other" }   -- the client gives the cursor another item
   elseif picks then cursor = { bags[b][s].itemID, b, s, tostring(bags[b][s]) } end
 end)
@@ -44,6 +45,7 @@ end)
 -- An item's GUID: the bag slot table's own name (each item is its own table); the cursor's, its fourth value.
 addTo("C_Item", C_Item, "GetItemGUID", function(loc)
   if guidBlank then return "" end
+  if guidFails and loc.guid then error("the client raised") end   -- the cursor's lookup
   if loc.guid then return loc.guid end
   local i = bags[loc.bagID] and bags[loc.bagID][loc.slotIndex]
   return i and tostring(i) or ""
@@ -67,7 +69,7 @@ end)
 local function fresh()
   reset()
   unknown, equipped, cursor, combat, equips, picks = {}, {}, nil, false, true, true
-  searchFails, putFails, guidBlank = false, false, false
+  searchFails, putFails, guidBlank, pickFails, guidFails = false, false, false, false, false
 end
 local function nd(s)   -- a seq's `not done` as "verb id why error"
   local m = msg("not done", s)
@@ -278,6 +280,27 @@ putFails = false
 check("bag whose PutItemInBag raises: failed at 1 s, its bag put back from the cursor; the next one is not busy",
   raisedBag == 1 and res(s) == "failed" and count("^clear") == 1 and cursor == nil and res(ht("bag 4501")) ~= "busy")
 table.remove(errors)
+
+-- Review of #498: PickupContainerItem raises, or the cursor's GUID lookup at the end does; the command still ends.
+fresh()
+bags[0] = { [1] = item(4501) }
+pickFails = true
+s = ht("bag 4501")
+local raisedPick = #errors
+advance(1)
+pickFails = false
+check("bag whose PickupContainerItem raises: failed at 1 s with bagged, no clear",
+  raisedPick == 1 and res(s) == "failed" and before(s, "bagged") and count("^clear") == 0)
+table.remove(errors)
+fresh()
+bags[0] = { [1] = item(4501) }
+equips = false
+s = ht("bag 4501")
+guidFails = true
+advance(1)
+guidFails = false
+check("bag whose cursor GUID lookup raises at the end: failed, the cursor left as it is",
+  res(s) == "failed" and before(s, "bagged") and count("^clear") == 0 and cursor ~= nil and #errors == 0)
 
 -- The bag's slot reused: the player puts another item there and picks it up; it is never cleared.
 local function reused(how)
