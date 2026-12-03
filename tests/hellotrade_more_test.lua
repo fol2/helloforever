@@ -3,6 +3,7 @@
 -- #483 (review of #484): AUCTION_CANCELED never changes a request that is not an unpost, even when it comes after
 -- that request's 10 s and before its timer runs.
 -- #485: an owned row's time left from timeLeftSeconds when the client gives no band.
+-- HelloTrade 0.3.3: a buy's `bad` after it parsed says why (`not done`, verb 3).
 -- Run: lua5.1 tests/hellotrade_more_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")
@@ -41,6 +42,47 @@ check("#485: the bounds 1799/1800, 7199/7200, 43200/43201: 0 1 1 2 2 3",
     == "0 1 1 2 2 3")
 check("#485: the client's band wins over the seconds", owned({ r(1, 3, 60) }) == "3")
 check("#485: no band and no seconds: 255", owned({ r(1, nil, nil) }) == "255")
+
+-- A buy's `bad` says why (the trading session, 3 Dec 2026: a `bad` for an item whose cheap rows were gone could not be
+-- told from one never browsed): a `not done` message, verb 3 (buy), before the result. Why 9: the client gave no item key
+-- info for it (it does not say why); why 3: not a commodity. A line that does
+-- not parse stays a plain `bad` with no message. Nothing is sent to the house in any of them.
+reset()
+fire("AUCTION_HOUSE_SHOW")
+local function notDone(s) local m = msg("not done", s); return m and (m.verb .. " " .. m.id .. " " .. m.why .. " " .. m.error) end
+local b3 = ht("buy 3 1 5")
+check("buy: an item the client does not know is bad with not done verb 3, why 9",
+  res(b3) == "bad" and notDone(b3) == "3 3 9 0" and #calls == 0)
+local b9 = ht("buy 9 1 5")
+check("buy: an item that is not a commodity is bad with not done verb 3, why 3",
+  res(b9) == "bad" and notDone(b9) == "3 9 3 0" and #calls == 0)
+local bx = ht("buy 2589 1")
+check("buy: a line that does not parse is a plain bad", res(bx) == "bad" and msg("not done", bx) == nil and #calls == 0)
+-- review of #493: the order and the count for both reasons, also after the same seq is sent again; an item id too
+-- long for the strip's varint is a plain `bad` (as `post`: at most 15 digits, 14.3)
+local function seqOf(s, kind)   -- the indexes of a seq's messages of a kind
+  local out = {}
+  for i, m in ipairs(HelloTrade.messages) do if m.seq == s and m.kind == kind then out[#out + 1] = i end end
+  return out
+end
+for _, s in ipairs({ b3, b9 }) do
+  local nd, r = seqOf(s, "not done"), seqOf(s, "result")
+  check("buy " .. s .. ": one not done, then one result", #nd == 1 and #r == 1 and nd[1] < r[1])
+  slash(s .. " buy " .. (s == b3 and 3 or 9) .. " 1 5")
+  local r1 = r
+  nd, r = seqOf(s, "not done"), seqOf(s, "result")
+  check("buy " .. s .. ": the same seq again sends no second not done and one more bad, after the first pair",
+    #nd == 1 and #r == 2 and r[2] > r1[1] and HelloTrade.messages[r[2]].result == "bad" and #calls == 0)
+end
+local gik = C_AuctionHouse.GetItemKeyInfo   -- the client knows no item id this long (the review's case)
+rawset(C_AuctionHouse, "GetItemKeyInfo", function(k) if k.itemID > 1e9 then return nil end return gik(k) end)
+local big = ht("buy 18446744073709551616 1 5")
+check("buy: an item id of 20 digits is a plain bad", res(big) == "bad" and msg("not done", big) == nil and #calls == 0)
+local b15 = ht("buy 999999999999999 1 5")
+local m15 = msg("not done", b15)
+check("buy: an item id of 15 digits still parses (why 9)",
+  res(b15) == "bad" and m15 ~= nil and m15.id == 999999999999999 and m15.why == 9)
+rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
 check("no addon error", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

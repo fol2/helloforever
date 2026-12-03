@@ -339,7 +339,7 @@ local function quiet(posting)
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost; why 1 to 8; error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy; why 1 to 9; error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -472,12 +472,15 @@ local VERBS = {
         return "ok"
     end,
     buy = function(seq, a)
-        local id, qty, max = nums(a, 3)
+        local id, qty, max = nums(a, 3, 15)
         if not id or id < 1 or qty < 1 then return "bad" end
         local why = needAuction()
         if why then return why end
+        -- a `bad` that parsed says why (verb 3): 9 the client gave no item key info (it does not say why), 3 not a
+        -- commodity. A commodity whose info the client keeps but with no listing goes on to the quote (`failed`).
         local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(id))
-        if not (info and info.isCommodity) then return "bad" end
+        if not info then notDone(seq, 3, id, 9); return "bad" end
+        if not info.isCommodity then notDone(seq, 3, id, 3); return "bad" end
         cancelQuote = false
         cmd = { seq = seq, verb = "buy", phase = "quote", id = id, qty = qty, max = max }
         cmd.req = send("start")
