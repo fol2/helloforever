@@ -84,6 +84,56 @@ check("buy: an item id of 15 digits still parses (why 9)",
   res(b15) == "bad" and m15 ~= nil and m15.id == 999999999999999 and m15.why == 9)
 rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
 check("no addon error", #errors == 0)
+
+-- HelloTrade 0.4.2 (review of #504): a key whose query has not answered is `busy` for a listing search, until its
+-- results come or the house closes, so a late answer is never read as a newer query's; a search keeps the gear switch
+-- it started with.
+local function listingIds(s)
+  local got = {}
+  for _, l in ipairs((msg("result", s) or {}).listings or {}) do got[#got + 1] = l.auction end
+  return table.concat(got, " ")
+end
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+found = { { 51, 500 } }
+ht("search 9")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")   -- the client holds its query
+ht("cancel")
+advance(10.2)
+check("0.4.2: a retry of a key whose query has not answered: busy", res(ht("search 9")) == "busy")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))   -- the first query's late answer
+local s9 = ht("search 9")
+check("0.4.2: ... once that answer came (raw), the retry runs", res(s9) == "pending")
+found = { { 52, 200 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.2: ... and ends with its own answer", res(s9) == "ok" and listingIds(s9) == "52")
+ht("search 9 5 0")
+ht("cancel")
+advance(10.2)
+check("0.4.2: the gear form too: busy while its key's query has not answered", res(ht("search 9 5 0")) == "busy")
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+check("0.4.2: ... the house closing ends that wait", res(ht("search 9 5 0")) == "pending")
+ht("cancel")
+advance(10.2)
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+
+local gik2 = C_AuctionHouse.GetItemKeyInfo
+local hide = true
+rawset(C_AuctionHouse, "GetItemKeyInfo", function(k) if hide and k.itemID == 9 then return nil end return gik2(k) end)
+ht("gear off")
+local sg = ht("search 9")
+ht("gear on")   -- the switch changes while it runs
+hide = false
+advance(0.2)
+check("0.4.2: a search keeps the gear switch it started with: refused (gear off), not stranded",
+  res(sg) == "refused" and res(ht("search 2589")) ~= "busy")
+rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
+check("no addon error (0.4.2)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]

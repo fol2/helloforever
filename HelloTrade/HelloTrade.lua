@@ -365,22 +365,37 @@ local function notDone(seq, verb, id, why, err)
     return "refused"
 end
 
--- 15.1: what the client knows of an item: "ok" a commodity; "refused" (with `not done`, verb 5, why 3) not one; nil while
--- it has no item key info. The state, whoever's request loaded it: nothing has to be credited to a request.
-local function itemKnown(seq, id, key)
+-- 15.1: what the client knows of an item: "ok" a commodity; for a non-commodity, "list" when `gear` (the gear switch as
+-- the command started) is on, else "refused" (with `not done`, verb 5, why 3); nil while it has no item key info. The
+-- state, whoever's request loaded it: nothing has to be credited to a request.
+local function itemKnown(seq, id, key, gear)
     local info = C_AuctionHouse.GetItemKeyInfo(key)
     if not info then return end
     if info.isCommodity then return "ok" end
-    if H.GEAR then return "list" end   -- 15.1: with gear search on, its listings (a bag's, a recipe's: item level 0)
+    if gear then return "list" end   -- 15.1: with gear search on, its listings (a bag's, a recipe's: item level 0)
     return notDone(seq, 5, id, 3)
+end
+
+-- The keys whose query went out and whose ITEM_SEARCH_RESULTS_UPDATED has not come. Results name a key, never a request,
+-- so a listing search of such a key is `busy` until they come or the house closes (15.1): a late answer can never be
+-- read as a newer query's.
+local queried = {}
+local function keyStr(k) return ("%s:%s:%s"):format(tostring(k.itemID), tostring(k.itemLevel), tostring(k.itemSuffix)) end
+local function query(key)   -- SendSearchQuery for one key, by price; the key is marked first
+    queried[keyStr(key)] = true
+    C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
 end
 
 -- The client's item search for one key, in the slash command: its own key's results end it with the listings
 -- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
 local function listSearch(seq, key)
+    if queried[keyStr(key)] then
+        log("search: %s still has a query out", keyStr(key))
+        return "busy"
+    end
     cmd = { seq = seq, verb = "search", phase = "search" }
     cmd.req = send("search", { key = key })
-    C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
+    query(key)
     trace("SendSearchQuery called (it returns nothing)", ("item=%s level=%s suffix=%s"):format(
         tostring(key.itemID), tostring(key.itemLevel), tostring(key.itemSuffix)))
     return "pending"
@@ -547,19 +562,24 @@ local VERBS = {
             local why = needAuction()
             if why then return why end
             local key = C_AuctionHouse.MakeItemKey(id)
-            local known = itemKnown(seq, id, key)
+            local gear = H.GEAR == true   -- the switch as it starts: a later `gear` changes nothing for it
+            local known = itemKnown(seq, id, key, gear)
             if known == "list" then return listSearch(seq, key) end
             if known then return known end
+            if gear and queried[keyStr(key)] then
+                log("search: %s still has a query out", keyStr(key))
+                return "busy"
+            end
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
             cmd = c
             -- With gear search on, a non-commodity's listings may answer it, even before the client's item info: its
             -- request waits for them (send counts it, 14.6). Else it counts here, at its call.
-            if H.GEAR then c.req = send("search", { key = key })
+            if gear then c.req = send("search", { key = key })
             elseif window then window.own = window.own + 1 end
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
                 if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
-                local r = itemKnown(c.seq, id, key)
+                local r = itemKnown(c.seq, id, key, gear)
                 if r == "list" then   -- a non-commodity: its listings end it, or its request's 10 s
                     c.poll:Cancel()
                     c.poll = nil
@@ -568,7 +588,7 @@ local VERBS = {
                     finish(r)
                 end
             end)
-            C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)   -- its deadline armed first
+            query(key)   -- its deadline armed first
             trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0")
             return "pending"
         end
@@ -767,7 +787,10 @@ ON = {
             tostring(AUCTION_DURATION_THREE))
     end,
     AUCTION_HOUSE_SHOW = function() S.house = true end,
-    AUCTION_HOUSE_CLOSED = function() S.house, cancelQuote = false, false end,
+    AUCTION_HOUSE_CLOSED = function()   -- the client drops its queries with the house (15.1)
+        S.house, cancelQuote = false, false
+        queried = {}
+    end,
     MAIL_SHOW = function() S.mailbox = true end,
     MAIL_CLOSED = function() S.mailbox = false end,
     MERCHANT_SHOW = function() S.merchant = true end,
@@ -827,6 +850,7 @@ ON = {
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
         trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID) .. " level=" .. tostring(key.itemLevel)
             .. " suffix=" .. tostring(key.itemSuffix))   -- plan/06 L13: the full key
+        queried[keyStr(key)] = nil   -- its query has answered
         if not answered("search", req and sameKey(key, req.key)) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
         end
