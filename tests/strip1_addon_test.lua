@@ -1172,8 +1172,8 @@ events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
 -- 436 pixels: 327 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 245 bytes; less the 228 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects, the time,
--- a ring of 8 actions, #406): 17
+-- 245 bytes; less the 231 the addon keeps for the frame without a chunk (HEAD3, section 11; 29 objects, the time,
+-- a ring of 8 actions, #406): 14
 GetPhysicalScreenSize = function() return 436, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
@@ -1181,7 +1181,7 @@ events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (245 - 228 = 17 bytes)", size == 17, size)
+check("the chunk is as long as the row has room for (245 - 231 = 14 bytes)", size == 14, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
 GetPhysicalScreenSize = function() return 420, 1440 end   -- 311 squares: 233 bytes, chunks of 5 (228 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
@@ -1677,6 +1677,50 @@ do
   issecretvalue, W.merchant[1].price = realSecret, 23
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
   UnitGUID = realGuid
+end
+
+-- ---------------- the open merchant's whole list, as HelloForever saved it (object 29, #481) ----------------
+-- HelloForever saves only a whole read, a second after the window's events (#478); HelloLink sends each
+-- new entry of this visit as it is, with a read id. An entry saved before the window opened is never sent.
+do
+  local realGuid, realDb = UnitGUID, HelloForeverDB
+  UnitGUID = function(u) if u == "npc" then return "Creature-0-6848-0-12-3518-0000ABCDEF" end return realGuid(u) end
+  local function esc(s) return (s:gsub('"', '\\"')) end
+  local function entry(stock)
+    return { at = 1796300000, realm = "", faction = "Alliance", class = "HUNTER", name = "Innkeeper Farley", filter = 1, count = 2,
+      items = { { id = 159, price = 25, stack = 5, stock = -1 },
+                { id = 2901, price = 0, stack = 1, stock = stock,
+                  costs = { { currency = 1901, count = 30 }, { item = 12345, count = 2 }, { name = "Honor", count = 5 } } } } }
+  end
+  local ITEMS = '"items": [{"id": 159, "price": 25, "stack": 5, "stock": -1}, {"id": 2901, "price": 0, "stack": 1, "stock": 3, '
+    .. '"costs": [{"currency": 1901, "count": 30}, {"item": 12345, "count": 2}, {"name": "Honor", "count": 5}]}]}'
+  local function whole(read)
+    return esc(('{"read": %d, "npc": 3518, "at": 1796300000, "realm": "", "faction": "Alliance", "class": "HUNTER", '
+      .. '"name": "Innkeeper Farley", "filter": 1, "count": 2, '):format(read) .. ITEMS)
+  end
+  HelloForeverDB = { merchants = { v = 1, npcs = { [3518] = entry(9) } } }   -- a read of an earlier visit
+  check("#481: object 29 is null while no merchant is open", has(watch(40), '[29, 0, "null"]'))
+  events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: open, with only an earlier visit's read saved: null, never the old read", has(watch(40), '[29, 0, "null"]'))
+  HelloForeverDB.merchants.npcs[3518] = entry(3)
+  local sent = watch(40)
+  check("#481: HelloForever's new entry as it saved it, with read 1 and the npc", has(sent, whole(1)), sent:match('%[29, .-%]"?%]') or "no object 29")
+  HelloForeverDB.merchants.npcs[3518] = entry(3)
+  check("#481: a new save, the same rows: a new read (2)", has(watch(40), whole(2)))
+  local e = entry(3); e.realm, e.filter = nil, nil
+  HelloForeverDB.merchants.npcs[3518] = e
+  check("#481: a value the client did not give is null", has(watch(40), esc('"realm": null, "faction": "Alliance"')) )
+  HelloForeverDB.merchants.npcs[3518] = { at = 1, items = { { id = "x" } } }
+  check("#481: an entry not in the saved data's shape makes the object unreadable", has(watch(40), '[29, 255, null]'))
+  events.OnEvent(events, "MERCHANT_CLOSED")
+  check("#481: the merchant closed: null", has(watch(40), '[29, 0, "null"]'))
+  HelloForeverDB.merchants.npcs[3518] = entry(3)
+  events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: open again: the last visit's read is not sent", has(watch(40), '[29, 0, "null"]'))
+  HelloForeverDB = nil
+  check("#481: without HelloForever's saved data: null", has(watch(40), '[29, 0, "null"]'))
+  events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  UnitGUID, HelloForeverDB = realGuid, realDb
 end
 -- ---------------- the character's looks, taken at a barber (#168) ----------------
 -- Saved data only: HelloLinkDB.looks, nothing on the strip. ASSUMED, not seen in the game: the
@@ -2596,7 +2640,7 @@ do
     check("#406: an action behind a loot event stays while the loot does", #S2.ringNow(4) == 3, acts())
     local kept = S2.ringNow(10.2)
     check("#406: then both leave from the head; the error after them stays", #kept == 1 and kept[1][2] == 2, acts())
-    check("#406: the head reserved before a chunk holds a ring of 8 actions (228 bytes)", S2.HEAD3 == 228, S2.HEAD3)
+    check("#406: the head reserved before a chunk holds a ring of 8 actions (231 bytes, 29 objects)", S2.HEAD3 == 231, S2.HEAD3)
     S2.ring, S2.ringCount, S2.ringWas = ring, count, was
   end
 
