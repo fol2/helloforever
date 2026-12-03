@@ -30,6 +30,26 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **3 Dec 2026 (supersedes the reader and the HelloForever lines below).** The reader of main f39ba34 (#481/#482:
+    object 29, `GET /merchant`) on both Macs, by the handshake. Built once on the MacBook Pro with
+    `build-reader-mbp.sh` under `mbp-run.sh` at the companion's request and after the trading session's "trade done
+    02:58"; it waited in `mbp-run.sh`'s queue from 02:59 behind other lanes' jobs and ended at 04:04; never built on
+    the mini. `install-reader --prebuilt` (on the mini from a temporary worktree at f39ba34, because the script reads
+    the checkout's commit): the mini at 04:05:54 ("app closed (mini)" 04:05:29; kept as `reader-previous-14`; its
+    process from 04:06:30, `waiting` with the game closed), the MacBook Pro at 04:24:10 ("app closed (mbp)" 04:24:02
+    after the trading session's go for the 04:24 window; kept as `reader-previous-9`; its process from 04:24:52,
+    `/state` `live` at 04:25:30). `VERSION` read back f39ba349a685... on each.
+  - Addons on the mini, its game closed (this lane's game check by the executable's path, `closed`), whole files
+    from main f585fe8 and b265241, every file's SHA-256 equal to the commit's (`HISTORY.md` not installed):
+    HelloForever 0.23.1 and HelloLink 0.23.1 (`.lua` 04:06:08, `.toc` 04:06:16), HelloTrade 0.3.1 as a new folder
+    (04:06:16; it was not installed on the mini before), then HelloTrade 0.3.2 (04:09:33). They load at the mini's
+    next login. Backups under `~/Library/Application Support/HelloLink/backups/` (`before-HelloForever-0.23.1-lua-…`,
+    `before-HelloLink-0.23.1-lua-…`, `before-toc-hellotrade-20261203T040616`, `before-HelloTrade-0.3.2-lua-…`).
+  - Addons on the MacBook Pro by the version-line rule (`install-hf-lua.sh`, now taking `HF_ADDON`), each with the
+    trading session's go: HelloForever 0.23.1 `.lua` and HelloTrade 0.3.1 at 03:24:19 (f585fe8; "app closed (mbp)"
+    03:24:04; the reader's build was not ready, so HelloLink 0.23.1 waited for it: install the reader first), then
+    HelloLink 0.23.1 `.lua` and HelloTrade 0.3.2 at 04:24:15 (b265241). The trading session's `/reload` (its F9 macro)
+    loaded them at 03:24:55 and 04:24:25. The `.toc` version lines there wait for the game's next close.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro

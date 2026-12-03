@@ -46,5 +46,5 @@ out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]
 
-local chunk = assert(loadstring(src:sub(1, cut) .. cases, "=hellotrade_cancel_test"))
+local chunk = assert(loadstring(src:sub(1, cut) .. cases, "=hellotrade_more_test"))
 chunk()

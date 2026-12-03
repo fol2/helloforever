@@ -1736,7 +1736,8 @@ do
   check("#481: a block with a hole in its rows (count 3; rows 1 and 3) is unreadable, never a part (review of #482)",
     has(watch(-14), '[29, 255, null]'))
   -- the text function itself (no ticks): a cost list with a hole, whatever `#` says of it
-  e = entry(3); e.items[2].costs = { e.items[2].costs[1], nil, e.items[2].costs[3] }
+  e = entry(3); local c = e.items[2].costs
+  e.items[2].costs = { [1] = c[1], [3] = c[3] }   -- explicit keys: `#` is 1 here in LuaJIT (review of #482)
   save(e)
   local holed = ns.Strip2.merchantText({})
   e = entry(3); e.items[2].costs[4] = { item = 1, count = 1 }; e.items[2].costs.extra = { item = 2, count = 1 }

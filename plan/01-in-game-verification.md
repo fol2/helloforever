@@ -223,7 +223,9 @@ With 0.23.0 loaded. Read `HelloForeverDB.merchants.npcs` after a `/reload`.
 
 ## 15. Each merchant's whole list, live (HelloForever and HelloLink 0.23.1, and the reader, #481)
 
-With HelloForever and HelloLink 0.23.1 and the reader of #481 running. No `/reload` for these checks.
+With HelloForever and HelloLink 0.23.1 and the reader of #481 running. No `/reload` for these checks. Keep the
+default dwell (0.1 s; no `/hlink strip dwell` this session): at a long dwell an earlier visit's send can still end
+after the 5 s below and look like a new read (review of #482).
 
 - [ ] With no vendor open for at least 5 s (so that no earlier read is still going), note
       `curl -s localhost:8787/state | jq -c .merchant` (absent or a key). Open the
