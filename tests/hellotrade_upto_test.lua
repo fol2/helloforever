@@ -40,6 +40,36 @@ check("a quote across levels within n x max is confirmed", calls[2] == "confirm 
 fire("COMMODITY_PURCHASE_SUCCEEDED")
 check("... ok with its units and total", res(s) == "ok" and mm("result", s).units == 5 and mm("result", s).total == 460)
 
+-- Each guard alone changes the result (review of #510, round 1, P2).
+open()
+tiers[1] = { { 90, 3, 1 } }   -- 3 listed, 1 of them the character's own
+s = ht("buy 1 5 100 upto")
+check("the character's own units are not counted: n = 2", calls[1] == "start 1 2")
+open()
+tiers[1] = { { 90, 3 } }
+s = ht("buy 1 5 100 upto")
+fire("COMMODITY_PRICE_UPDATED", 110, 290)   -- the total within n x max, the unit above max
+check("a quote with unit above max and total within n x max is cancelled: over",
+  res(s) == "over" and calls[2] == "cancel" and count("^confirm") == 0)
+
+-- The recovery from why 15 (review of #510, round 1, P1): `search ITEM` of a commodity the client knows but holds no
+-- rows for sends a query and ends ok only once the client holds its rows; then `buy ... upto` runs.
+open()
+s = ht("search 1")
+check("search of a known commodity with no rows sends a query", res(s) == "pending" and count("^search 1 0 0") == 1)
+tiers[1] = { { 90, 3 } }   -- the client's rows come
+advance(0.4)
+check("... ok once the client holds its rows", res(s) == "ok")
+check("... then buy ... upto starts", res(ht("buy 1 5 100 upto")) == "pending" and calls[#calls] == "start 1 3")
+open()
+tiers[1] = { { 90, 3 } }
+s = ht("search 1")
+check("search of a known commodity with rows: ok at once, nothing sent", res(s) == "ok" and #calls == 0)
+open()
+s = ht("search 1")
+advance(10.2)
+check("no rows within 10 s: noanswer", res(s) == "noanswer")
+
 -- No unit at or below max: ok with 0 units at once, nothing sent, nothing in flight.
 open()
 tiers[1] = { { 120, 10 } }
