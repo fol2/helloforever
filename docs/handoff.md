@@ -34,7 +34,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   - Build: `cd reader && cargo build --release --locked`.
   - Installed copy: `~/Library/Application Support/HelloLink/reader` (`VERSION`). Earlier installs are kept as `reader-previous-N`.
   - Live outputs: `~/Library/Application Support/HelloLink/{records,pulls,plates}`. They hold the character's state: never in the repository.
-- The addons:
+- The addons (on the MacBook Pro each copy first runs `mbp-free.sh N` itself, immediately before it starts: Game or AddOns changes, below; `.lua` files only through `install-hf-lua.sh mbp`, which does that):
   - HelloLink: `reader/target/release/hellolink install "<game>/Interface/AddOns"`.
   - HelloForever: follow `docs/code-standards.md`, Deploy, step by step.
   - Before either, back up the SavedVariables in `dist/sv-backup-before-<what>/`. `dist/` is ignored.
