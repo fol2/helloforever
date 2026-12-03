@@ -156,6 +156,8 @@ local function snapshot(seq, item)
     end
     local w = window or { seq = 0, sends = 0, own = 0 }
     made = made + 1
+    local first = rows[1] and AH.GetOwnedAuctionInfo(1)   -- #483: which time field the client fills
+    if first then log("owned row 1: band %s, seconds %s", tostring(first.timeLeft), tostring(first.timeLeftSeconds)) end
     S.owned = { n = made, seq = seq or 0, full = AH.HasFullOwnedAuctionResults() and missing == 0, count = #rows,
         missing = missing, item = item or 0, bags = item and bagCount(item) or 0, checkOf = w.seq, sends = w.sends,
         own = w.own, rows = rows }
@@ -735,8 +737,14 @@ ON = {
         raw("AUCTION_HOUSE_POST_ERROR")
     end,
     AUCTION_HOUSE_POST_WARNING = function() raw("AUCTION_HOUSE_POST_WARNING") end,   -- never confirmed (14.2)
-    AUCTION_CANCELED = function(auction)   -- matched by its auction id; another id ends nothing
-        if answered("unpost", req and req.auction == auction) then return finish("ok") end
+    -- this client's id is not the owned list's auction id (111 for 410303281, 0 during a buy; #483): the first
+    -- AUCTION_CANCELED while an unpost is in flight is its answer, whatever its id; with none in flight, raw
+    AUCTION_CANCELED = function(auction)
+        local r = req
+        if answered("unpost") then
+            log("unpost %d: AUCTION_CANCELED %s", r.auction, tostring(auction))
+            return finish("ok")
+        end
         raw("AUCTION_CANCELED", auction)
     end,
     AUCTION_HOUSE_AUCTIONS_EXPIRED = function(auction)
