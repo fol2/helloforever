@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Wait for the trading session's "go" before any change on the MacBook Pro; a script does not carry that rule
+- Cause: on 2 Dec 2026 this lane copied HelloForever 0.23.0's `.lua` files into the MacBook Pro's AddOns at 23:49 without the trading session's "go", and built reader 624f76d there under `mbp-run.sh` without the companion's request (`docs/handoff.md`, "Game or AddOns changes" and "Live build"). The version-line rule allowed the copy while the game ran, so the machine's own rule was not read. The review of #480 found both.
+- Fix: #480 (both departures recorded; the trading session told afterwards); the lane's install and build scripts now refuse the MacBook Pro unless the go or the request is named
+- Done right: before any change on the MacBook Pro (an addon file, a reader, a build), read `docs/handoff.md`'s rules for that machine, wait for the trading session's "go" (and the companion's request for a build while its reader runs), and name that word in the install record.
+- Seen: 1× (2026-12-02)
+
 ### Never tell a build tool its inputs are older than they are; measure a cache shortcut before keeping it
 - Cause: CI dated the reader's sources to 2000 after an exact cache hit, so cargo would reuse the cached build. On 2 Dec 2026 the same cache key gave one pass and two fails (`trade::owned` not found) with identical `.rs` files, on #467 and #462: cargo trusted a build that did not match the sources. Those runs showed no clear speed gain from the shortcut: the tests step took 61 and 68 s after it, 64 and 66 s after a partial hit that rebuilds the workspace's crates.
 - Fix: #468 (the sources dated now after the restore, `.github/workflows/ci.yml`)
@@ -104,9 +110,3 @@ Entry format (newest first):
 - Done right: merge only on one read in which the CI jobs exist and every check's bucket is `pass`: `c=$(gh pr checks <n> --json name,bucket) && [ "$(printf '%s' "$c" | jq '(["test (addon)","test (rest)","test (rust)","test (harness)"] - [.[].name] | length) == 0 and all(.[]; .bucket == "pass")')" = true ] && gh pr merge ...`. A check that never ran is absent, not failed; a skipped check is not a pass. The one exception is a lead decision after round 2 (REVIEW.md, Rounds), which leaves `ai-sdlc/review-on-head` pending: then that check alone may be `pending` (in place of `.bucket == "pass"`: `.bucket == "pass" or (.name == "ai-sdlc/review-on-head" and .bucket == "pending")`), and the PR body names the decision. `gh pr checks <n> && ...` is not enough: a cancelled job (bucket `cancel`) shows as "fail" but leaves the exit status 0 when the rest pass. Re-run a cancelled job (`gh run rerun <id> --failed`) and read again before the merge. When GitHub starts no CI run, wait for it (on 2 Dec 2026 the first came at 16:37:43, 3 min 10 s after #468's merge), push again or open a new PR; never merge without it.
 - Seen: 2× (2026-11-23, 2026-12-02)
 
-### Give a check that compares two measures a stated margin; CI's own build is the judge
-- Cause: in #266 every step passed on the MacBook Pro (Lua 5.1: format 1 11.9 KB a second, format 2 11.3), but CI's Lua 5.1 on Ubuntu gave 15.1 and 15.2, and "format 2 asks for no more memory than format 1" failed. The check had no margin, and a change that made format 1 cheaper broke it. `run_all.sh` prints a step's numbers only when it fails, so the local run hid how close they were.
-- Fix: #266 (a 2 % margin, written in spec 213; a format switch rebuilds binary objects only across format 3)
-- Again on 23 Nov 2026: the Rust test `a_capture_that_gives_no_frame` held 5.0 s, exactly its two waits' budget (the 3 s frame wait and `STOP_WAIT` 2 s before the kill), with nothing for the signal, the pipes and the reaping; on the loaded MacBook Pro it took 5.03 s and a CI run failed. The bound is now that budget and 1 s, from the constants, with the reason in the test.
-- Done right: a check that compares two measures states its margin and the reason in the spec. After a change that moves memory or time, read the push's CI result before the review, not only the local run.
-- Seen: 2× (2026-11-21, 2026-11-23)
