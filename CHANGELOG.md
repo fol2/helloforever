@@ -38,6 +38,31 @@ last trade frame with a growing `age` and no word.
 the reader looks at the window after 10 s, then 20 and 40 s, then every 60 s as before; a frame from the window starts
 the sequence again. After a game restart on 2 Dec 2026 the trade strip waited the full 60 s.
 
+## HelloTrade 0.4.0 — 2026-12-03 (search a commodity, bag)
+
+**Added: `/ht <seq> search ITEM` for a commodity** (`docs/specs/414.md`, section 15.1): one item id makes the
+client know the item, as the browse a person does before a buy, so a `buy` of it no longer meets why 9. When the
+client already has the item's key info, it ends at once and sends nothing; else it sends `SendSearchQuery` of the bare
+item key, sorted by price, in the command's own hardware event, and looks at `GetItemKeyInfo` every 0.2 s. It ends by
+that state, never by an event (its 10 s deadline first): `ok` a commodity; `refused` with `not done` (verb 5, why 3) not one; `noanswer` after
+10 s with nothing. Search results and the auction channel's events name an item, never a request, so nothing is
+credited to the command (the review of #498); it sends no price of its own (the buy's quote is the live price). The
+three-number gear form stays behind `gear on`, and now needs an item level of 1 or more: the bare key (level 0) is
+`search ITEM`'s alone, so its results, however late, are never a gear search's. The trading session asked for it on 3 Dec 2026 (live check L13).
+
+**Added: `/ht <seq> bag ITEM`** (section 15.2): the first bag of that item id in the bags goes into the first empty bag
+slot, as the client's own bag slot button does it (`C_Container.PickupContainerItem`, then `PutItemInBag`); the house
+need not be open. A `bagged` message (kind 13: item id, inventory id, bag slots before and after), then `ok` when the
+slot holds it (at the first `BAG_UPDATE_DELAYED` that shows it, else at 1 s), else `failed`. The cursor item is
+proved by its item GUID (`C_Item.GetItemGUID` of `C_Cursor.GetCursorItem()`, against the one read before the pickup): only its
+own bag is put back, never what the player holds. Before any equip: `refused` with `not done` verb 4, why 1 not in the
+bags, 10 no empty bag slot, 11 in combat, 12 not a bag, 13 the cursor already holds an item, 14 the pickup did not
+give the cursor the bag (the cursor then left as it is).
+
+The trade strip's header and the reader do not change: a reader keeps a message kind it does not know with its raw
+values. Section 15.3 (`hover`, kind 14, for the app's mouse) comes in 0.4.1. Only `HelloTrade.lua`, `Strip.lua` and
+the `.toc`'s version line change in the addon.
+
 ## HelloTrade 0.3.3 — 2026-12-03 (a buy's bad says why)
 
 **Changed: a `buy` that answers `bad` after it parsed now sends a `not done` message first** (`docs/specs/414.md`,

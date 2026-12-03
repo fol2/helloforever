@@ -233,6 +233,7 @@ varints, in this order:
 | 10 | unposted | seq, auction id, result, cancel cost, purse fall, sends, own calls (414 section 14.4) |
 | 11 | not done | seq, verb, id, why, error (414 section 14.4) |
 | 12 | expired | seq (always 0), auction id (414 section 14.4) |
+| 13 | bagged | seq, item id, inventory id, bag slots before, bag slots after (414 section 15.5) |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):

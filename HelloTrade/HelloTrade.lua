@@ -21,7 +21,7 @@
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
-local SELL_TICK, SALE_WAIT, BAGS = 0.2, 1, 5             -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
+local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
@@ -137,6 +137,17 @@ local function bagCounts()
     return n
 end
 local function bagCount(id) return bagCounts()[id] or 0 end
+-- The cursor holds the very item picked up (15.2): the same item GUID, which no second copy of the bag and no other
+-- item has.
+local function onCursor(guid)
+    local loc = C_Cursor.GetCursorItem()
+    return guid ~= "" and loc ~= nil and loc:IsBagAndSlot() and C_Item.GetItemGUID(loc) == guid
+end
+local function slotCount()   -- the bag slots over bags 0 to BAGS (15.2)
+    local n = 0
+    for bag = 0, BAGS do n = n + C_Container.GetContainerNumSlots(bag) end
+    return n
+end
 
 -- An owned row's band (D5: 0 Short, 1 Medium, 2 Long, 3 Very Long) from its seconds, by the bands' own bounds:
 -- under 30 min, to 2 h, to 12 h, over 12 h. This client gives the seconds and no band (L10, #485); 255 for neither.
@@ -218,6 +229,14 @@ local function finish(result, m)
     if c.verb == "mail" then mailTaken(c) end
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
+    if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
+    if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
+        post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
+        -- an error the client raises in the identity check leaves the cursor alone; the result still follows
+        if GetInventoryItemID("player", c.inv) ~= c.item and c.guid and select(2, pcall(onCursor, c.guid)) == true then
+            ClearCursor()
+        end
+    end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
         -- ponytail: the purse change over the command; a purchase the player makes meanwhile counts against
@@ -339,11 +358,20 @@ local function quiet(posting)
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy; why 1 to 9; error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search; why 1 to 14 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
     return "refused"
+end
+
+-- 15.1: what the client knows of an item: "ok" a commodity; "refused" (with `not done`, verb 5, why 3) not one; nil while
+-- it has no item key info. The state, whoever's request loaded it: nothing has to be credited to a request.
+local function itemKnown(seq, id, key)
+    local info = C_AuctionHouse.GetItemKeyInfo(key)
+    if not info then return end
+    if info.isCommodity then return "ok" end
+    return notDone(seq, 5, id, 3)
 end
 
 local function failedWith(verb, id, err)   -- the server's error to a post or unpost (why 8)
@@ -501,8 +529,29 @@ local VERBS = {
         return "pending"
     end,
     search = function(seq, a)
+        if #a == 1 then   -- a commodity by item id (15.1): it ends by the client's state, never by an event
+            local id = nums(a, 1, 15)
+            if not id or id < 1 then return "bad" end
+            local why = needAuction()
+            if why then return why end
+            local key = C_AuctionHouse.MakeItemKey(id)
+            local known = itemKnown(seq, id, key)
+            if known then return known end
+            local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
+            cmd = c
+            if window then window.own = window.own + 1 end   -- 14.6: every own request counts, at its call
+            c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
+                if cmd ~= c then return end
+                if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
+                local r = itemKnown(c.seq, id, key)
+                if r then finish(r) end
+            end)
+            C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)   -- its deadline armed first
+            trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0")
+            return "pending"
+        end
         local id, level, suffix = nums(a, 3)
-        if not id or id < 1 then return "bad" end
+        if not id or id < 1 or level < 1 then return "bad" end   -- 15.1: the bare key (level 0) is `search ITEM`'s alone
         if not H.GEAR then return "unsupported" end
         local why = needAuction()
         if why then return why end
@@ -511,6 +560,48 @@ local VERBS = {
         cmd.req = send("search", { key = key })
         C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
         trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=" .. level .. " suffix=" .. suffix)
+        return "pending"
+    end,
+    -- 15.2: the first bag of that item id in the bags into the first empty bag slot, as the client's own bag slot
+    -- button does (PutItemInBag with the cursor holding the bag). Ends ok when the slot holds it, else failed at 1 s.
+    bag = function(seq, a)
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        if cmd then return "busy" end
+        if InCombatLockdown() then return notDone(seq, 4, id, 11) end
+        local from, to
+        for b = 0, BAGS do
+            for s = 1, C_Container.GetContainerNumSlots(b) do
+                local i = not from and C_Container.GetContainerItemInfo(b, s)
+                if i and i.itemID == id then from = { b, s } end
+            end
+        end
+        if not from then return notDone(seq, 4, id, 1) end
+        if select(4, C_Item.GetItemInfoInstant(id)) ~= "INVTYPE_BAG" then return notDone(seq, 4, id, 12) end
+        for b = NUM_BAG_SLOTS, 1, -1 do
+            local inv = C_Container.ContainerIDToInventoryID(b)
+            if inv and not GetInventoryItemID("player", inv) then to = inv end
+        end
+        if not to then return notDone(seq, 4, id, 10) end
+        if CursorHasItem() then return notDone(seq, 4, id, 13) end   -- never move what the player holds
+        local before = slotCount()
+        -- its 1 s end armed before any call: an error the client raises in one still ends the command (rule 10)
+        local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, before = before }
+        cmd = c
+        C_Timer.After(BAG_WAIT, function()
+            if cmd == c then finish(GetInventoryItemID("player", c.inv) == c.item and "ok" or "failed") end
+        end)
+        c.guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(from[1], from[2]))
+        if not c.guid or c.guid == "" then   -- no identity to prove the pickup by
+            cmd = nil
+            return notDone(seq, 4, id, 14)
+        end
+        C_Container.PickupContainerItem(from[1], from[2])
+        if not onCursor(c.guid) then   -- the pickup did not give the cursor this bag: no equip, the cursor left
+            cmd = nil
+            return notDone(seq, 4, id, 14)
+        end
+        PutItemInBag(to)
         return "pending"
     end,
     mail = function(seq, a)
@@ -717,7 +808,8 @@ ON = {
         raw("AUCTION_HOUSE_SHOW_ERROR", err)
     end,
     ITEM_SEARCH_RESULTS_UPDATED = function(key, newAuction)
-        trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID))
+        trace("ITEM_SEARCH_RESULTS_UPDATED", "item=" .. tostring(key.itemID) .. " level=" .. tostring(key.itemLevel)
+            .. " suffix=" .. tostring(key.itemSuffix))   -- plan/06 L13: the full key
         if not answered("search", req and sameKey(key, req.key)) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
         end
@@ -734,6 +826,11 @@ ON = {
             end
         end
         finish("ok", { item = key.itemID, listings = out })
+    end,
+
+    -- 15.2: the bag verb ends at the first bag update after which its bag slot holds the bag
+    BAG_UPDATE_DELAYED = function()
+        if cmd and cmd.verb == "bag" and GetInventoryItemID("player", cmd.inv) == cmd.item then finish("ok") end
     end,
 
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
