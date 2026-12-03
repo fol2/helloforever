@@ -18,10 +18,10 @@ Entry format (newest first):
 
 ## Entries
 
-### Wait for the "go" before any change on the MacBook Pro; a script does not carry that rule
+### Wait for the trading session's "go" before any change on the MacBook Pro; a script does not carry that rule
 - Cause: on 2 Dec 2026 this lane copied HelloForever 0.23.0's `.lua` files into the MacBook Pro's AddOns at 23:49 without the trading session's "go", and built reader 624f76d there under `mbp-run.sh` without the companion's request (`docs/handoff.md`, "Game or AddOns changes" and "Live build"). The version-line rule allowed the copy while the game ran, so the machine's own rule was not read. The review of #480 found both.
 - Fix: #480 (both departures recorded; the trading session told afterwards); the lane's install and build scripts now refuse the MacBook Pro unless the go or the request is named
-- Done right: before any change on the MacBook Pro (an addon file, a reader, a build), read `docs/handoff.md`'s rules for that machine, wait for the go (who gives it: `docs/handoff.md`, Game or AddOns changes) (and the companion's request for a build while its reader runs), and name that word in the install record.
+- Done right: before any change on the MacBook Pro (an addon file, a reader, a build), read `docs/handoff.md`'s rules for that machine, wait for the trading session's "go" (and the companion's request for a build while its reader runs), and name that word in the install record.
 - Seen: 1× (2026-12-02)
 
 ### Never tell a build tool its inputs are older than they are; measure a cache shortcut before keeping it
