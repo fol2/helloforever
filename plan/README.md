@@ -89,11 +89,11 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `HelloTrade.toc` (0.4.3) and `Strip.lua` each equal to the commit's by SHA-256. This folder replaces the 0.3.3 and
     0.4.0 entries' `.toc` waits. Which revision the client runs is open: only its behaviour shows it (`plan/06` L16,
     L17).
-  - HelloTrade 0.4.4 (#510: `buy ID QTY MAX upto`; `search ITEM` loads a known commodity's rows) on the MacBook Pro on
+  - HelloTrade 0.4.4 (#510: `buy ID QTY MAX upto`; `search ITEM` requests a known commodity's missing rows) on the MacBook Pro on
     3 Dec 2026 (f23dd14), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 20:18:19 and found the
     machine free at 20:24:20; `HelloTrade.lua` copied at 20:24:23, SHA-256 equal (bdc4cf94...); the old one in
     `before-HelloTrade-0.4.4-lua-20261203T202423`. The game ran (started 20:15:53, `state.sh mbp` at 20:24:36), so the
-    `.toc` (0.4.4) waits for a close and the `.lua` loads at the next `/reload` or start. Which revision the client
+    `.toc` (0.4.4) waits for a close. Which revision the client
     runs is open: only its behaviour shows it (`plan/06` L18).
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
