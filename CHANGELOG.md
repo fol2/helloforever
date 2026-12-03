@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.3.4 — 2026-12-03 (`mail` reports a sale's money that lands late)
+
+**Fixed: `mail` missed the money of an auction-house sale** (414 section 6, `mail`). Live on 3 Dec 2026, a `mail` took
+three mails, and the purse rose by the sales' money, but no `mail taken` with that money came: the money landed after
+the client's mail command had ended, and so after the command's last look at the purse. At a COD mail or an empty
+inbox, `mail` now waits, up to 5 s, until the purse has risen by the money in the headers of the mails it took (not a
+player's gold, which comes after its Accept dialog). Each rise is a `mail taken` (item 0) before the result, as before.
+Only `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloLink 0.23.1.1 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
 
 **Added to `/hlink probe api`** (#489, `docs/STRIP.md` section 11): a `sheet` line (the player's and the pet's

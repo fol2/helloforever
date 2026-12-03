@@ -283,7 +283,9 @@ end)
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
   local m = table.remove(inbox, i)
-  if not m.player then money = money + (m.money or 0) end   -- a player's gold waits for its dialog
+  if m.late then   -- the money lands m.late s after the take (live, 3 Dec 2026)
+    timers[#timers + 1] = { at = now + m.late, fn = function() money = money + m.money end }
+  elseif not m.player then money = money + (m.money or 0) end   -- a player's gold waits for its dialog
   if m.id then   -- its item lands in bag 4
     bags[4] = bags[4] or {}
     bags[4][#bags[4] + 1] = item(m.id, m.count)
@@ -805,6 +807,29 @@ do
   local r = msg("result", s)
   check("an empty inbox stops it: ok, with what was taken", res(s) == "ok" and r.taken == 3)
   check("its money is what arrived, not the player's gold still waiting for its dialog", r.money == 300)
+end
+do   -- live, 3 Dec 2026: an auction-house sale's money landed after the client's mail command had ended
+  local s = mailing(2)
+  inbox[1].late, inbox[2].late = 1.5, 0.2
+  advance(1.2)
+  check("mail waits at its end for the money of the mails taken", res(s) == "pending" and #calls == 2)
+  advance(1.2)
+  local r = msg("result", s)
+  check("its money comes as mail taken before the result, then ok",
+    msg("mail taken", s) and msg("mail taken", s).n < r.n and res(s) == "ok" and r.money == 300 and count("^loot") == 2)
+  local sum = 0
+  for _, m in ipairs(HelloTrade.messages) do if m.seq == s and m.kind == "mail taken" then sum = sum + m.money end end
+  check("... all of it", sum == 300)
+end
+do
+  local s = mailing(1)
+  inbox[1].late = 99
+  advance(0.8)
+  check("money that never lands: it waits 5 s", res(s) == "pending")
+  advance(4.8)
+  check("... still pending before 5 s", res(s) == "pending")
+  advance(0.6)
+  check("then ok, with the money that arrived", res(s) == "ok" and msg("result", s).money == 0)
 end
 do
   local s = mailing(3)

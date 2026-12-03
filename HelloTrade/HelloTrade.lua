@@ -20,7 +20,7 @@
 -- HelloTradeDB, so a running command ends with no result.
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
-local MAIL_TICK, MAIL_PENDING, MAIL_MONEY = 0.4, 10, 60 -- s
+local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE = 0.4, 10, 60, 5 -- s
 local SELL_TICK, SALE_WAIT, BAGS = 0.2, 1, 5             -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
@@ -402,13 +402,21 @@ local function mailTick()
     c.pending = nil
     mailTaken(c)
     c.i = math.min(c.i, (GetInboxNumItems()))
-    if c.i < 1 then return finish("ok") end
+    if c.i < 1 or c.stop then   -- the end waits up to MAIL_SETTLE s for the money of the mails taken: it can land
+        c.ending = c.ending or now   -- after the client's mail command ends (live, 3 Dec 2026)
+        -- ponytail: the purse's rise over the command; a player's gold that came meanwhile counts towards it, so the
+        -- wait may end before a late sale's money (rare: both kinds in one take); per-mail sums if it shows up live
+        if GetMoney() - c.money0 < c.owed and now - c.ending < MAIL_SETTLE then return end
+        return finish("ok", c.stop and { stop = c.stop })
+    end
     local _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
-    if cod > 0 then return finish("ok", { stop = "cod" }) end
+    if cod > 0 then c.stop = "cod" return end
     if money > 0 or (items or 0) > 0 then
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
         AutoLootMailItem(c.i)
         c.taken = c.taken + 1
+        -- a player's gold is not owed: it comes after the client's Accept dialog, which the ticker waits on
+        if not canReply then c.owed = c.owed + money end
     end
     c.i = c.i - 1
 end
@@ -518,7 +526,7 @@ local VERBS = {
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), purse = GetMoney(), sender = 3 }
+            bags = bagCounts(), purse = GetMoney(), sender = 3, owed = 0 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
