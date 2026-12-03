@@ -178,6 +178,9 @@ local function key(id, level, suffix)
   return { itemID = id, itemLevel = level or 0, itemSuffix = suffix or 0, battlePetSpeciesID = 0 }
 end
 local found = {}   -- the search results: { auctionID, buyoutAmount }
+-- the client's commodity results (`buy ... upto`, 414 section 6): tiers[id] = { { unitPrice, quantity[, numOwnerItems] }, ... };
+-- false: the client holds no results for that item (HasSearchResults false); no entry: results with no rows
+local tiers = {}
 GetTime = checked("GetTime", function() return now end)
 GetMoney = checked("GetMoney", function() return money end)
 local framerate = function() return 60 end   -- the frame rate the client reports; a case may replace it
@@ -203,6 +206,14 @@ C_AuctionHouse = api("C_AuctionHouse", {
     rec("confirm " .. id .. " " .. qty)
   end,
   CancelCommoditiesPurchase = function() rec("cancel") end,
+  HasSearchResults = function(k) return tiers[k.itemID] ~= false end,
+  GetNumCommoditySearchResults = function(id) return tiers[id] and #tiers[id] or 0 end,
+  GetCommoditySearchResultInfo = function(id, i)
+    local t = tiers[id] and tiers[id][i]
+    if not t then return nil end
+    return { itemID = id, quantity = t[2], unitPrice = t[1], auctionID = 1000 + i, owners = {}, totalNumberOfOwners = 1,
+      numOwnerItems = t[3] or 0, containsOwnerItem = (t[3] or 0) > 0, containsAccountItem = false }
+  end,
   SendSearchQuery = function(k, sorts, separate)
     for i, s in ipairs(sorts) do conform("SendSearchQuery sorts[" .. i .. "]", { "sort", "AuctionHouseSortType", false }, s) end
     rec("search " .. k.itemID .. " " .. k.itemLevel .. " " .. k.itemSuffix .. " " .. tostring(separate))
@@ -447,7 +458,7 @@ local function count(pat)
   return n
 end
 local function reset()   -- a fresh install: mode on, nothing open
-  money, free, pending, inbox, bags, calls, found, refuses = 100000, 12, false, {}, {}, {}, {}, {}
+  money, free, pending, inbox, bags, calls, found, refuses, tiers = 100000, 12, false, {}, {}, {}, {}, {}, {}
   ah = { copper = true, ready = true, deposit = 60, valid = true, status = 2, needs = false, during = {}, owned = {},
     full = true, canCancel = true, cost = 0 }
   HelloTradeDB = nil

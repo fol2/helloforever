@@ -157,6 +157,22 @@ functions = {
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
+  -- HelloTrade 0.4.4: the client's commodity results, which `buy ... upto` counts (414 section 6). The same source.
+  ["C_AuctionHouse.HasSearchResults"] = {
+    args = { { "itemKey", "ItemKey", false } },
+    returns = { { "hasSearchResults", "bool", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_AuctionHouse.GetNumCommoditySearchResults"] = {
+    args = { { "itemID", "number", false } },
+    returns = { { "numSearchResults", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_AuctionHouse.GetCommoditySearchResultInfo"] = {
+    args = { { "itemID", "number", false }, { "commoditySearchResultIndex", "luaIndex", false } },
+    returns = { { "result", "CommoditySearchResultInfo", true } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
   -- HelloTrade 0.4.0: two globals the generated documentation does not hold, as the client's own UI calls them
   -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; PaperDollFrame:
   -- GetInventoryItemID("player", slot)). PutItemInBag's return (BankFrame: hadItem) is not used.
@@ -209,5 +225,6 @@ events = {
 },
 tables = {
   ContainerItemInfo = { { "iconFileID", "fileID", false }, { "stackCount", "number", false }, { "isLocked", "bool", false }, { "quality", "ItemQuality", true }, { "isReadable", "bool", false }, { "hasLoot", "bool", false }, { "hyperlink", "string", false }, { "isFiltered", "bool", false }, { "hasNoValue", "bool", false }, { "itemID", "number", false }, { "isBound", "bool", false }, { "itemName", "string", false } },
+  CommoditySearchResultInfo = { { "itemID", "number", false }, { "quantity", "number", false }, { "unitPrice", "BigUInteger", false }, { "auctionID", "number", false }, { "owners", "table", false }, { "totalNumberOfOwners", "number", false }, { "timeLeftSeconds", "number", true }, { "numOwnerItems", "number", false }, { "containsOwnerItem", "bool", false }, { "containsAccountItem", "bool", false } },
 },
 }

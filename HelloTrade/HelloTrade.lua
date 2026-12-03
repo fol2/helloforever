@@ -468,13 +468,13 @@ local function notDone(seq, verb, id, why, err)
     return "refused"
 end
 
--- 15.1: what the client knows of an item: "ok" a commodity; for a non-commodity, "list" when `gear` (the gear switch as
+-- 15.1: what the client knows of an item: "ok" a commodity whose rows it holds (0.4.4: `buy ... upto` counts them); for a non-commodity, "list" when `gear` (the gear switch as
 -- the command started) is on, else "refused" (with `not done`, verb 5, why 3); nil while it has no item key info. The
 -- state, whoever's request loaded it: nothing has to be credited to a request.
 local function itemKnown(seq, id, key, gear)
     local info = C_AuctionHouse.GetItemKeyInfo(key)
     if not info then return end
-    if info.isCommodity then return "ok" end
+    if info.isCommodity then return C_AuctionHouse.HasSearchResults(key) and "ok" or nil end
     if gear then return "list" end   -- 15.1: with gear search on, its listings (a bag's, a recipe's: item level 0)
     return notDone(seq, 5, id, 3)
 end
@@ -697,17 +697,30 @@ local VERBS = {
         return "ok"
     end,
     buy = function(seq, a)
+        local upto = #a == 4 and a[4] == "upto"   -- 0.4.4: buy every listed unit at or below max, at most qty
+        if upto then a[4] = nil end
         local id, qty, max = nums(a, 3, 15)
         if not id or id < 1 or qty < 1 then return "bad" end
         local why = needAuction()
         if why then return why end
         -- a `bad` that parsed says why (verb 3): 9 the client gave no item key info (it does not say why), 3 not a
         -- commodity. A commodity whose info the client keeps but with no listing goes on to the quote (`failed`).
-        local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(id))
+        local key = C_AuctionHouse.MakeItemKey(id)
+        local info = C_AuctionHouse.GetItemKeyInfo(key)
         if not info then notDone(seq, 3, id, 9); return "bad" end
         if not info.isCommodity then notDone(seq, 3, id, 3); return "bad" end
+        if upto then   -- n from the client's rows at or below max, less the character's own units; 15: no rows
+            if not C_AuctionHouse.HasSearchResults(key) then notDone(seq, 3, id, 15); return "bad" end
+            local n = 0
+            for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
+                local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
+                if r and r.unitPrice <= max then n = n + r.quantity - r.numOwnerItems end
+            end
+            qty = math.min(qty, n)
+            if qty <= 0 then return "ok" end   -- nothing at or below max: ok with 0 units, nothing sent
+        end
         cancelQuote = false
-        cmd = { seq = seq, verb = "buy", phase = "quote", id = id, qty = qty, max = max }
+        cmd = { seq = seq, verb = "buy", phase = "quote", id = id, qty = qty, max = max, upto = upto }
         cmd.req = send("start")
         C_AuctionHouse.StartCommoditiesPurchase(id, qty)
         return "pending"
@@ -985,7 +998,8 @@ ON = {
         if answered("start") then   -- the running buy's quote
             local c = cmd
             post({ kind = "quote", seq = c.seq, item = c.id, qty = c.qty, unit = unit, total = total })
-            if unit > c.max or total ~= unit * c.qty then
+            -- `upto` may span price levels: its guard is total <= qty x max, not total = unit x qty (414 section 6)
+            if unit > c.max or (c.upto and total > c.max * c.qty) or (not c.upto and total ~= unit * c.qty) then
                 C_AuctionHouse.CancelCommoditiesPurchase()
                 return finish("over", { unit = unit, total = total })
             end
