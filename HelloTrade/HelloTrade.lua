@@ -201,13 +201,15 @@ end
 -- A mail is known by what its header says (sender, subject, money), never by its row or the inbox's count: the client
 -- can refill rows and refresh the inbox. The number of mails that still show money and match a key:
 local function mailKey(from, subject, money) return table.concat({ tostring(from), tostring(subject), money }, "\n") end
-local function mailsLike(key)
-    local n = 0
+local function mailsLike(key)   -- and the least time left (s) of any of them: a mail can expire instead of paying
+    local n, left = 0, math.huge
     for i = 1, (GetInboxNumItems()) do
-        local _, _, from, subject, money = GetInboxHeaderInfo(i)
-        if (money or 0) > 0 and mailKey(from, subject, money) == key then n = n + 1 end
+        local _, _, from, subject, money, _, days = GetInboxHeaderInfo(i)
+        if (money or 0) > 0 and mailKey(from, subject, money) == key then
+            n, left = n + 1, math.min(left, (days or 0) * 86400)
+        end
     end
-    return n
+    return n, left
 end
 -- The keys of mails a take left unsettled, with GetTime() (the machine's uptime: it goes on across a /reload), kept in
 -- HelloTradeDB: such a mail can still pay later, so for MAIL_KEPT s a drop of its key is not tied to a new take. A take
@@ -254,14 +256,14 @@ end
 -- nothing to tell); this take's Accept dialog cancelled, or shown and its Accept not seen; a mail alike an earlier take
 -- left unsettled; a mail call this addon did not make since the take; another player's mail alike in the inbox at the
 -- take (a person can send it back); the mail still showing its money MAIL_SETTLE s after the client was last busy with
--- it, or at the command's end (`final`).
+-- it, or at the command's end (`final`); a mail alike whose days left ran out since the take (it can have expired).
 local function mailMoney(c, now, final)
     local t = c.took
     if not t then return true end
     local why
     if not S.mailbox or c.closed then
         why = "the mailbox closed before its money was seen taken"
-    elseif now - t.at >= MAIL_SETTLE then   -- a drop first seen this late cannot be timed to the take (review of #505)
+    elseif not t.busy and now - t.at >= MAIL_SETTLE then   -- a drop first seen this late cannot be timed to the take (review of #505)
         why = t.cancelled and "its Accept dialog was cancelled"
             or ("its money was not seen leaving within %d s after the client was last busy"):format(MAIL_SETTLE)
     elseif mailsLike(t.key) < t.like then
@@ -270,6 +272,7 @@ local function mailMoney(c, now, final)
             or t.ambiguous and "a mail alike that an earlier take left unsettled can have paid instead"
             or hooks.foreign ~= t.foreign and "a mail call this addon did not make ran meanwhile"
             or (t.sender == 2 and t.like > 1) and "another player's mail alike can have gone instead"
+            or now >= t.expires and "a mail alike can have expired meanwhile (the client's days left)"
         if not why then
             post({ kind = "mail taken", seq = c.seq, sender = t.sender, item = 0, count = 0, money = t.money })
             log("mail %d: mail %d's money %d posted", c.seq, t.i, t.money)   -- plan/06 L16's order
@@ -509,18 +512,19 @@ local function mailTick()
     if not S.mailbox or c.closed then return finish("closed") end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
-        if c.took then c.took.at = now end   -- MAIL_SETTLE counts from when the client is free again
+        if c.took then c.took.busy = true end   -- MAIL_SETTLE counts from the first tick that sees the client free
         if now - c.dialog >= MAIL_MONEY then return finish("failed") end
         return
     end
     c.dialog = nil
     if C_Mail.IsCommandPending() then
         c.pending = c.pending or now
-        if c.took then c.took.at = now end
+        if c.took then c.took.busy = true end
         if now - c.pending >= MAIL_PENDING then return finish("noanswer") end
         return
     end
     c.pending = nil
+    if c.took and c.took.busy then c.took.at, c.took.busy = now, nil end   -- the Accept or the pending call ended
     mailTaken(c)
     if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
     c.i = math.min(c.i, (GetInboxNumItems()))
@@ -533,7 +537,8 @@ local function mailTick()
             local key = mailKey(from, subject, money)
             local u = unsettled()
             for k, at in pairs(u) do if not fresh(at, now) then u[k] = nil end end
-            c.took = { i = c.i, key = key, like = mailsLike(key), money = money, sender = c.sender, at = now,
+            local like, left = mailsLike(key)
+            c.took = { i = c.i, key = key, like = like, expires = now + left, money = money, sender = c.sender, at = now,
                 ambiguous = u[key] ~= nil, foreign = hooks.foreign }
             u[key] = now   -- before the client's call: a /reload before it settles keeps it
         end
@@ -1014,6 +1019,8 @@ ON = {
 
     -- The client's mail-money Accept dialog (section 5.2): the seq of the `mail` that showed it.
     SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY = function()
+        local err = hookMail()   -- its Accept is seen only by the post-hook: set before the dialog is followed
+        if err then return log("mail: an Accept dialog not followed (the client's mail calls cannot be followed: %s)", err) end
         -- the client fires it inside the call that opens it (SynchronousEvent): inside HelloTrade's own take it is that
         -- take's dialog, with the running mail's seq; any other (a person's shift-click) has seq 0 and no take
         hooks.dialog = hooks.ours and cmd ~= nil and cmd.verb == "mail" and cmd.took ~= nil
