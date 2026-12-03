@@ -41,6 +41,7 @@ step harness "Each merchant's whole list (#478)" "lua5.1 tests/merchant_test.lua
 step harness "HelloTrade: commands, the lifecycle table, mail and sell, the channel (#414)" "lua5.1 tests/hellotrade_test.lua"
 step harness "HelloTrade: cases after the main file, on its test double (#483, #485)" "lua5.1 tests/hellotrade_more_test.lua"
 step harness "HelloTrade 0.4.3: each mail's money by its own header (#501)" "lua5.1 tests/hellotrade_mail_test.lua"
+step harness "HelloTrade 0.4.3: a person's Accept, the settle time, an expired mail alike (#507)" "lua5.1 tests/hellotrade_mail2_test.lua"
 step harness "HelloTrade 0.4.0: search a commodity, bag (414 section 15)" "lua5.1 tests/hellotrade_040_test.lua"
 step harness "HelloTrade: the trade strip's bytes and squares against tests/vectors/trade (#414)" "lua5.1 tests/hellotrade_strip_test.lua"
 step harness "Mock-client harness" "lua5.1 tests/fights_harness_v4.lua ./HelloForever '$T/sv1.lua' '$T/truth1.json'"
