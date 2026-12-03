@@ -7,10 +7,12 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Fixed: `mail` missed the money of an auction-house sale** (414 section 6, `mail`; 414-strip section 8). Live on 3
 Dec 2026 a `mail` took its mails, and the purse rose by 13,114 copper, but no `mail taken` with money came. The
 purse rise came outside the command's looks at `GetMoney()`, so the purse-based report missed it. A mail's money is now reported by the mail's own
-header, not by the purse. After a mail with money, the ticker takes the next mail only once that mail is gone from
-the inbox or shows no money. Then a `mail taken` (item 0) gives the header's money with that mail's sender kind. A mail
-that still shows its money 5 s after the take kept it: no money message. A closed mailbox shows no inbox, so a mail
-taken just before the close has no money message. The result's `money` stays the purse's change. `hover` (15.3) moves
+header, not by the purse. A mail is known by its header's sender, subject and money, not by its row or the inbox's
+count. After a mail with money, the ticker takes the next mail only once one fewer mail like it shows money. Then a
+`mail taken` (item 0) gives the header's money with that mail's sender kind. A mail that still shows its money 5 s
+after the client was last busy with it kept it: no money message, a log line. A close ends the command `closed`, also
+when the mailbox opens again before the next tick, and the mail taken last has no money message. Another credit
+leaves the Accept dialog's wait as it is while that mail still shows its money. The result's `money` stays the purse's change. `hover` (15.3) moves
 to 0.4.2. Only `HelloTrade.lua` and the `.toc`'s version line change. Replaces #499 and #500 (each redesigned after two
 review rounds: a rise of one purse cannot say which mail paid).
 

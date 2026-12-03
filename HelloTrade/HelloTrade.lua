@@ -198,24 +198,33 @@ local function mailTaken(c)
     end
     c.bags = now
 end
--- The money of the mail taken last: true once it is settled (posted, or the mail kept it: a cancelled Accept dialog,
--- or a take the client did not do by MAIL_SETTLE s, or `final` at the command's end).
+-- A mail is known by what its header says (sender, subject, money), never by its row or the inbox's count: the client
+-- can refill rows and refresh the inbox. The number of mails that still show money and match a key:
+local function mailKey(from, subject, money) return table.concat({ tostring(from), tostring(subject), money }, "\n") end
+local function mailsLike(key)
+    local n = 0
+    for i = 1, (GetInboxNumItems()) do
+        local _, _, from, subject, money = GetInboxHeaderInfo(i)
+        if (money or 0) > 0 and mailKey(from, subject, money) == key then n = n + 1 end
+    end
+    return n
+end
+-- The money of the mail taken last (c.took): posted once one fewer mail like it shows money (any of them pays the same,
+-- from the same sender). True once it is settled: posted, or the mail kept it (a cancelled Accept dialog, or a take the
+-- client did not do) MAIL_SETTLE s after the client was last busy with it, or `final` at the command's end. A close,
+-- even one the mailbox opens again after, gives no money message: the inbox then shows nothing to tell.
 local function mailMoney(c, now, final)
     local t = c.took
     if not t then return true end
-    if not S.mailbox then   -- a closed mailbox shows no inbox: whether it took the money is not known
+    if not S.mailbox or c.closed then
         log("mail %d: the mailbox closed before mail %d's money was seen taken", c.seq, t.i)
-        c.took = nil
-        return true
-    end
-    local n = GetInboxNumItems()
-    local left = n >= t.n and select(5, GetInboxHeaderInfo(t.i)) or 0   -- fewer mails: it is gone
-    if left == 0 then
+    elseif mailsLike(t.key) < t.like then
         post({ kind = "mail taken", seq = c.seq, sender = t.sender, item = 0, count = 0, money = t.money })
     elseif not final and now - t.at < MAIL_SETTLE then
         return false
     else
-        log("mail %d: mail %d kept its money", c.seq, t.i)
+        log("mail %d: mail %d still showed its money %s", c.seq, t.i,
+            final and "when the command ended" or ("%d s after the client was last busy"):format(MAIL_SETTLE))
     end
     c.took = nil
     return true
@@ -437,15 +446,17 @@ end
 -- Mail: one mail a tick from the last down (section 6, `mail`).
 local function mailTick()
     local c, now = cmd, GetTime()
-    if not S.mailbox then return finish("closed") end
+    if not S.mailbox or c.closed then return finish("closed") end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
+        if c.took then c.took.at = now end   -- MAIL_SETTLE counts from when the client is free again
         if now - c.dialog >= MAIL_MONEY then return finish("failed") end
         return
     end
     c.dialog = nil
     if C_Mail.IsCommandPending() then
         c.pending = c.pending or now
+        if c.took then c.took.at = now end
         if now - c.pending >= MAIL_PENDING then return finish("noanswer") end
         return
     end
@@ -454,11 +465,15 @@ local function mailTick()
     if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
     c.i = math.min(c.i, (GetInboxNumItems()))
     if c.i < 1 then return finish("ok") end
-    local _, _, _, _, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
+    local _, _, from, subject, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 or (items or 0) > 0 then
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
-        if money > 0 then c.took = { i = c.i, n = (GetInboxNumItems()), money = money, sender = c.sender, at = now } end
+        if money > 0 then
+            local key = mailKey(from, subject, money)
+            c.took = { i = c.i, key = key, like = mailsLike(key), money = money, sender = c.sender, at = now }
+        end
+        log("mail %d: takes mail %d (money %d, sender kind %d)", c.seq, c.i, money, c.sender)   -- plan/06 L16's times
         AutoLootMailItem(c.i)
         c.taken = c.taken + 1
     end
@@ -633,7 +648,7 @@ local VERBS = {
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), purse = GetMoney(), sender = 3 }
+            bags = bagCounts(), sender = 3 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
@@ -776,7 +791,10 @@ ON = {
     AUCTION_HOUSE_SHOW = function() S.house = true end,
     AUCTION_HOUSE_CLOSED = function() S.house, cancelQuote = false, false end,
     MAIL_SHOW = function() S.mailbox = true end,
-    MAIL_CLOSED = function() S.mailbox = false end,
+    MAIL_CLOSED = function()   -- kept on a running mail: it ends closed even if the mailbox opens before its tick
+        S.mailbox = false
+        if cmd and cmd.verb == "mail" then cmd.closed = true end
+    end,
     MERCHANT_SHOW = function() S.merchant = true end,
     MERCHANT_CLOSED = function()
         S.merchant = false
@@ -928,7 +946,12 @@ ON = {
         post({ kind = "mailmoney", seq = S.mailSeq })
     end,
     SECURE_TRANSFER_CANCEL = function() S.mailMoney, S.mailSeq = false, 0 end,
-    PLAYER_MONEY = function() if S.mailMoney then S.mailMoney, S.mailSeq = false, 0 end end,
+    -- The money arriving clears it, unless the running mail's last take still shows its money (another credit, such as
+    -- a late sale's, while that mail's Accept dialog waits).
+    PLAYER_MONEY = function()
+        local t = cmd and cmd.verb == "mail" and cmd.took
+        if S.mailMoney and not (t and S.mailbox and mailsLike(t.key) >= t.like) then S.mailMoney, S.mailSeq = false, 0 end
+    end,
     UI_ERROR_MESSAGE = function(_, message)   -- e.g. a vendor that refuses an item
         if not (cmd and cmd.phase == "ticker") then return end
         log("%s: %s", cmd.verb, message)

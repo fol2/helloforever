@@ -4,6 +4,8 @@
 -- that request's 10 s and before its timer runs.
 -- #485: an owned row's time left from timeLeftSeconds when the client gives no band.
 -- HelloTrade 0.3.3: a buy's `bad` after it parsed says why (`not done`, verb 3).
+-- HelloTrade 0.4.1 (review of #501): a mail's money by what its header says, not its row; a close kept; the Accept
+-- dialog's wait kept through another credit; the settle clock from when the client is free.
 -- Run: lua5.1 tests/hellotrade_more_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")
@@ -84,6 +86,83 @@ check("buy: an item id of 15 digits still parses (why 9)",
   res(b15) == "bad" and m15 ~= nil and m15.id == 999999999999999 and m15.why == 9)
 rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
 check("no addon error", #errors == 0)
+
+-- HelloTrade 0.4.1 (review of #501): a mail's money follows that mail's own header, by what the header says (sender,
+-- subject, money), never by its row or the inbox's count.
+local function mailMsgs(s)   -- a seq's money messages as "money/sender", in order
+  local got = {}
+  for _, m in ipairs(HelloTrade.messages) do
+    if m.seq == s and m.kind == "mail taken" and m.money > 0 then got[#got + 1] = m.money .. "/" .. m.sender end
+  end
+  return table.concat(got, " ")
+end
+local function accept(i)   -- the Accept dialog clicked for mail i: its gold goes to the purse
+  money = money + inbox[i].money
+  table.remove(inbox, i)
+  fire("PLAYER_MONEY")
+end
+reset()
+fire("MAIL_SHOW")
+inbox[1] = { money = 0 }   -- a letter
+inbox[2] = { money = 200, invoice = true, keeps = true }
+s = ht("mail")
+advance(0.4)
+table.remove(inbox, 1)   -- the letter goes: one mail fewer, the taken mail still holds its money
+advance(0.4)
+check("#501: another mail going is not the taken mail's money", mailMsgs(s) == "" and res(s) == "pending")
+advance(12)
+check("#501: ... the mail kept its money: ok, no money message", res(s) == "ok" and mailMsgs(s) == "")
+
+reset()
+fire("MAIL_SHOW")
+inbox[1] = { money = 200, invoice = true }
+s = ht("mail")
+advance(0.4)
+inbox[1] = { money = 300, invoice = true }   -- the client refills the row with a new mail
+advance(0.4)
+check("#501: a refilled row does not hide the taken mail's money", mailMsgs(s) == "200/1" and res(s) == "ok")
+
+reset()
+fire("MAIL_SHOW")
+inbox[1] = { money = 200, invoice = true, keeps = true }
+s = ht("mail")
+advance(0.4)
+fire("MAIL_CLOSED")
+fire("MAIL_SHOW")
+inbox = {}   -- the mailbox opens again; its inbox is still loading
+advance(0.4)
+check("#501: a close and an open between two ticks: closed, no money message", res(s) == "closed" and mailMsgs(s) == "")
+
+reset()
+fire("MAIL_SHOW")
+inbox = { { money = 100, invoice = true }, { money = 200, player = true } }
+s = ht("mail")
+advance(0.4)
+fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+money = money + 300   -- a late sale's money while the player's gold waits for Accept
+fire("PLAYER_MONEY")
+advance(2)
+check("#501: another credit keeps the Accept dialog's wait", S().mailMoney == true and #calls == 1 and mailMsgs(s) == "")
+accept(2)
+check("#501: ... the gold of the mail it took clears it", S().mailMoney == false)
+advance(1)
+check("#501: ... then that mail's money, then the next mail", mailMsgs(s) == "200/2 100/1" and res(s) == "ok")
+
+reset()
+fire("MAIL_SHOW")
+inbox[1] = { money = 200, invoice = true, keeps = true }
+s = ht("mail")
+advance(0.4)
+pending = true
+advance(5.6)
+inbox[1].money, money, pending = 0, money + 200, false   -- the take ends: the mail stays, with no money
+advance(0.4)
+check("#501: money that leaves the mail as the client's pending command ends: posted (5 s count from when it is free)",
+  mailMsgs(s) == "200/1")
+check("#501: ... a mail that stays with no money is not taken again", #calls == 1)
+advance(0.4)
+check("#501: ... ok", res(s) == "ok")
+check("no addon error (0.4.1)", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]

@@ -241,9 +241,9 @@ are not these):
 - `mail taken`: one message for each item the client took from a mail (item id, count by the bag change, money 0), and
   one for the mail's money (item id 0, count 0, the money in the mail's header; HelloTrade 0.4.1), each with the mail's
   sender kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
-  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money once the mail is
-  gone from the inbox or its header shows no money (for a player's gold, after the secure dialog is accepted, which can
-  come seconds later). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
+  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money once one fewer mail
+  with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
+  can come seconds later). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
   fails gives no message (the command's result says why).
 - `sold`: posted only when the merchant took the item (the bag slot changed and the money rose); money by `GetMoney()`
   before and after. An item not sold gives a `refused` message with its id and why (the producer's UI error and its
