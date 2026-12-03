@@ -417,15 +417,20 @@ end
 local function busyKey(key)   -- a listing search's key with a query not proven answered, or within WAIT of searchAt
     local q, at = searches()
     local k = keyStr(key)
-    if not q[k] and not (at[k] and GetTime() - at[k] < WAIT) then return false end
+    if not q[k] and not (at[k] and GetTime() - at[k] <= WAIT) then return false end
     log("search: %s may still answer an earlier query", k)
     return true
 end
+-- HelloTrade's own query whose answer is not proven yet: its key, its time and its command. While the client holds it
+-- queued (a QUEUED after it, before it is sent), `ahead` counts the queued messages that go out first, its own last: no
+-- update before it is sent is its answer (review of #504, round 1 of the second redesign). It outlives a cancel, so an
+-- ended command's request goes only with its own answer; the house closing drops it (the client drops its queries).
+local asked
 local function query(key)   -- the running command's SendSearchQuery for one key, by price; counted first
     local q, at = searches()
     local k = keyStr(key)
     q[k], at[k] = (q[k] or 0) + 1, GetTime()
-    cmd.asked, cmd.askedAt = key, GetTime()
+    asked = { key = key, at = GetTime(), cmd = cmd }
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
     ours = false
@@ -619,7 +624,7 @@ local VERBS = {
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
                 if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
-                if c.dropped then return end   -- the house closed: its query went with it; noanswer at 10 s
+                if c.dropped and gear then return end   -- its house closed: its listings never come; noanswer at 10 s
                 local r = itemKnown(c.seq, id, key, gear)
                 if r == "list" then   -- a non-commodity: its listings end it, or its request's 10 s
                     c.poll:Cancel()
@@ -835,7 +840,8 @@ ON = {
     AUCTION_HOUSE_CLOSED = function()   -- the client drops its queries with the house (15.1)
         S.house, cancelQuote, covered = false, false, false
         db().searches, db().searchAt = {}, {}
-        if cmd and cmd.verb == "search" then cmd.asked, cmd.dropped = nil, true end   -- no update of a later visit ends it
+        asked = nil   -- no update of a later visit answers it
+        if cmd and cmd.verb == "search" then cmd.dropped = true end
     end,
     MAIL_SHOW = function() S.mailbox = true end,
     MAIL_CLOSED = function() S.mailbox = false end,
@@ -900,16 +906,18 @@ ON = {
         -- with a new auction id is the client's own addition, not an answer
         local q, at = searches()
         local k = keyStr(key)
-        local mine = newAuction == nil and cmd ~= nil and not cmd.dropped and sameKey(cmd.asked, key)
-            and GetTime() - cmd.askedAt < WAIT and q[k] == 1
-        if mine then
-            q[k], cmd.asked = nil, nil
+        local a = asked
+        local own = newAuction == nil and a ~= nil and not a.ahead and sameKey(a.key, key) and GetTime() - a.at < WAIT
+            and q[k] == 1
+        if own then
+            q[k], asked = nil, nil
         elseif newAuction == nil and not q[k] then   -- no counted query explains it: the key waits WAIT from now
             at[k] = GetTime()
             log("search: an update of %s that no counted query explains", k)
         end
-        -- a request whose command ended goes with its key's update, as before; a running one only with its own answer
-        local orphan = req ~= nil and not (cmd and cmd.req == req)
+        -- the running command's answer; a request whose command ended goes only with that command's own answer too
+        local mine = own and cmd ~= nil and cmd == a.cmd
+        local orphan = own and req ~= nil and not (cmd and cmd.req == req)
         local got = (mine or orphan) and answered("search", req and sameKey(key, req.key))
         if not (mine and got) then
             return raw("ITEM_SEARCH_RESULTS_UPDATED", key.itemID, newAuction)
@@ -973,6 +981,10 @@ ON = {
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
         chan.wait = chan.wait or GetTime()
         chan.waiting = math.max(0, (chan.waiting or 0) - 1)   -- a queued message goes out first (the queue's order)
+        if asked and asked.ahead then   -- the queue moved: HelloTrade's own query goes out when its turn comes
+            asked.ahead = asked.ahead > 1 and asked.ahead - 1 or nil
+        end
+        if asked then asked.sent = true end
         chan.queued = chan.waiting > 0 and GetTime() or nil   -- the queue moved: its 20 s start again while one waits
         if window then window.sends = window.sends + 1 end   -- 14.6: every send, from any source
     end,
@@ -987,6 +999,7 @@ ON = {
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
         chan.queued = chan.queued or GetTime()
         chan.waiting = (chan.waiting or 0) + 1
+        if asked and not asked.sent and not asked.ahead then asked.ahead = chan.waiting end   -- it waits, last in the queue
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
