@@ -142,7 +142,7 @@ local BODY = {   -- 414-strip section 8's body names -> HelloTrade.messages' fie
   ["item id"] = "item", quantity = "qty", ["unit price"] = "unit", ["bag count"] = "bags", ["auction id"] = "auction",
   ["bag count at the call"] = "bagsCall", ["bag count at the end"] = "bagsEnd", ["purse fall"] = "fall",
   ["own calls"] = "own", ["cancel cost"] = "cost" }
-local KIND = { [1] = "result", [8] = "deposit", [9] = "posted", [10] = "unposted", [11] = "not done", [12] = "expired" }
+local KIND = { [1] = "result", [8] = "deposit", [9] = "posted", [10] = "unposted", [11] = "not done", [12] = "expired", [14] = "hover" }
 local ORDER = {   -- each kind's body, in order (414-strip section 8)
   result = { "seq", "result", "units", "total" },
   deposit = { "seq", "item id", "quantity", "unit price", "duration", "deposit", "bag count" },
@@ -151,6 +151,7 @@ local ORDER = {   -- each kind's body, in order (414-strip section 8)
   unposted = { "seq", "auction id", "result", "cancel cost", "purse fall", "sends", "own calls" },
   ["not done"] = { "seq", "verb", "id", "why", "error" },
   expired = { "seq", "auction id" },
+  hover = { "seq", "what", "text" },   -- the text: its byte count, then each byte as a varint
 }
 local HEAD = { { "format", 1 }, { "session", 2 }, { "seq", 2 }, { "side", 1 }, { "lines", 1 }, { "per line", 2 },
   { "flags", 1 }, { "money", 6 }, { "bag slots", 1 }, { "last seq", 2 }, { "last result", 1 }, { "request", 1 },
@@ -216,6 +217,11 @@ local CASES = {
         { ["auction id"] = 4294967295, ["item id"] = 2589, quantity = 1, price = 281474976710655, ["time left"] = 0,
           status = 0 } } } },
     expect = "accepted: list id 2 complete with full 0 and missing 3" },
+  { file = "hover_message", name = "format 2: a hover message (414 section 15.3), text with a 3-byte character",
+    about = "No request in flight. One hover message: seq 0, what 2 (a world object), the text \"\228\184\173b\" (U+4E2D then b): its byte count 4, then each byte as a varint, so 228, 184 and 173 take two bytes each. A reader passes kind 14's values on as they are: seq, what, the byte count, then the bytes.",
+    header = header({}),
+    messages = { { number = 50, kind = 14, body = { seq = 0, what = 2, text = "\228\184\173b" } } },
+    expect = "accepted: the header and the message; no chunk" },
   { file = "no_chunk_tail", name = "format 2: no chunk (the tail), a post refused for a confirmation",
     about = "The header-only tail (flags 128 + 2) with list id 3 known but no chunk (stream 0, index 65535, length 0, no check). Messages of a post whose call returned true (414 section 14.3: the client asks for a confirmation): not done (verb 1, item 2589, why 4), posted (result 16 refused, auction 0, bags 20 at the call and at the end, sends 1, own calls 1) and the result 16 refused.",
     header = header({ flags = 130, ["last seq"] = 22, ["last result"] = 16, ["list id"] = 3, ["list chunks"] = 1 }),

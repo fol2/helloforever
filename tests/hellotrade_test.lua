@@ -183,6 +183,20 @@ local found = {}   -- the search results: { auctionID, buyoutAmount }
 local tiers = {}
 GetTime = checked("GetTime", function() return now end)
 GetMoney = checked("GetMoney", function() return money end)
+-- 0.4.6 `hover` (414 section 15.3): what the mouse is over. mouseUnit: UnitExists("mouseover"); tip: GameTooltip shown,
+-- its owner, its primary info (the client's GameTooltipDataMixin: { getterName = "GetWorldCursor" } for a world object
+-- under the cursor, nil while a tooltip fades) and its first line; tip.raise: IsShown raises; secret: issecretvalue
+-- says the text is secret; combat: InCombatLockdown(). reset() clears them.
+local mouseUnit, tip, secret, combat = false, { shown = false }, false, false
+UnitExists = checked("UnitExists", function(u) return u == "mouseover" and mouseUnit end)
+issecretvalue = checked("issecretvalue", function() return secret end)
+InCombatLockdown = checked("InCombatLockdown", function() return combat end)
+GameTooltip = {   -- a widget and the client's Lua mixin, plain tables
+  IsShown = function() if tip.raise then error("IsShown raised", 0) end return tip.shown end,
+  GetOwner = function() return tip.owner end,
+  GetPrimaryTooltipInfo = function() return tip.info end,
+}
+GameTooltipTextLeft1 = { GetText = function() return tip.text end }
 local framerate = function() return 60 end   -- the frame rate the client reports; a case may replace it
 GetFramerate = checked("GetFramerate", function() return framerate() end)
 ERR_VENDOR_DOESNT_BUY = "The merchant doesn't want that item."   -- the client's global string
@@ -463,6 +477,7 @@ local function count(pat)
 end
 local function reset()   -- a fresh install: mode on, nothing open
   money, free, pending, inbox, bags, calls, found, refuses, tiers = 100000, 12, false, {}, {}, {}, {}, {}, {}
+  mouseUnit, tip, secret, combat = false, { shown = false }, false, false
   ah = { copper = true, ready = true, deposit = 60, valid = true, status = 2, needs = false, during = {}, owned = {},
     full = true, canCancel = true, cost = 0 }
   HelloTradeDB = nil

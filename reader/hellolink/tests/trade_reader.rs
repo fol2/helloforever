@@ -417,6 +417,54 @@ fn messages_last_64_in_arrival_order_across_the_wrap() {
     );
 }
 
+/// A `hover` message (kind 14, 414 section 15.3): seq 0, what, the text's byte count, then each byte.
+fn hover(number: u16, what: u64, text: &str) -> Message {
+    let mut values = vec![0, what, text.len() as u64];
+    values.extend(text.bytes().map(u64::from));
+    Message {
+        number,
+        kind: 14,
+        values,
+    }
+}
+
+#[test]
+fn the_newest_hover_is_kept_apart_from_the_messages() {
+    let mut s = TradeState::default();
+    let f = |m: Vec<Message>| frame(header(1, 0, 0, 0), m, Chunk::None);
+    assert!(s.json(0.0)["hover"].is_null(), "no hover before one comes");
+    s.take(&f(vec![result(1, 1), hover(2, 2, "Mailbox")]), 1.0);
+    s.take(&f(vec![hover(2, 2, "Mailbox")]), 1.1); // the same message in the next frame keeps its time
+    assert_eq!(s.messages().len(), 1, "a hover is not one of the messages");
+    let h = s.json(1.5)["hover"].clone();
+    assert_eq!(h["number"], 2);
+    assert_eq!(h["what"], 2);
+    assert_eq!(h["text"], "Mailbox");
+    assert_eq!(h["at"], 1.0);
+    assert_eq!(h["age"], 0.5);
+    // 70 hovers push out no message; the newest is the one kept
+    for i in 0..70u16 {
+        s.take(&f(vec![hover(3 + i, 1, "中b")]), 2.0 + f64::from(i));
+    }
+    assert_eq!(s.messages().len(), 1);
+    assert_eq!(s.messages()[0].number, 1);
+    assert_eq!(s.json(80.0)["hover"]["number"], 72);
+    assert_eq!(s.json(80.0)["hover"]["text"], "中b");
+    // a body whose byte count does not match, or with a value over 255, is dropped
+    let bad = |values: Vec<u64>| Message {
+        number: 200,
+        kind: 14,
+        values,
+    };
+    s.take(&f(vec![bad(vec![0, 2, 5, 65])]), 90.0);
+    s.take(&f(vec![bad(vec![0, 2, 1, 300])]), 91.0);
+    assert_eq!(s.json(92.0)["hover"]["number"], 72);
+    assert_eq!(s.messages().len(), 1);
+    // a new session drops it
+    s.take(&frame(header(2, 0, 0, 0), vec![], Chunk::None), 93.0);
+    assert!(s.json(94.0)["hover"].is_null());
+}
+
 #[test]
 fn a_new_session_drops_the_messages_and_the_partial_scan() {
     let mut s = TradeState::default();
@@ -646,7 +694,7 @@ fn the_json_shapes_are_fixed() {
     s.take(
         &frame(
             h,
-            vec![result(1, 7)],
+            vec![result(1, 7), hover(2, 2, "Mailbox")],
             Chunk::Good {
                 stream: 0,
                 index: 0,
@@ -659,7 +707,7 @@ fn the_json_shapes_are_fixed() {
     assert_eq!(
         keys(&j),
         [
-            "age", "at", "complete", "header", "messages", "owned", "scan", "why"
+            "age", "at", "complete", "header", "hover", "messages", "owned", "scan", "why"
         ]
     );
     assert_eq!(
@@ -685,6 +733,7 @@ fn the_json_shapes_are_fixed() {
         ]
     );
     assert_eq!(keys(&j["scan"]), ["chunks", "cut", "have", "scan id"]);
+    assert_eq!(keys(&j["hover"]), ["age", "at", "number", "text", "what"]);
     assert_eq!(keys(&j["complete"]), ["at", "cut", "items", "scan id"]);
     assert_eq!(
         keys(&j["messages"][0]),
