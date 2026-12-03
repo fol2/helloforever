@@ -58,9 +58,29 @@ check("buy: an item that is not a commodity is bad with not done verb 3, why 3",
   res(b9) == "bad" and notDone(b9) == "3 9 3 0" and #calls == 0)
 local bx = ht("buy 2589 1")
 check("buy: a line that does not parse is a plain bad", res(bx) == "bad" and msg("not done", bx) == nil and #calls == 0)
-local q = HelloTrade.messages
-check("buy: the not done message comes before its result", q[#q - 1].kind == "result" and q[#q - 1].seq == b9
-  and q[#q - 2].kind == "not done" and q[#q - 2].seq == b9)
+-- review of #493: the order and the count for both reasons, also after the same seq is sent again; an item id too
+-- long for the strip's varint is a plain `bad` (as `post`: at most 15 digits, 14.3)
+local function seqOf(s, kind)   -- the indexes of a seq's messages of a kind
+  local out = {}
+  for i, m in ipairs(HelloTrade.messages) do if m.seq == s and m.kind == kind then out[#out + 1] = i end end
+  return out
+end
+for _, s in ipairs({ b3, b9 }) do
+  local nd, r = seqOf(s, "not done"), seqOf(s, "result")
+  check("buy " .. s .. ": one not done, then one result", #nd == 1 and #r == 1 and nd[1] < r[1])
+  slash(s .. " buy " .. (s == b3 and 3 or 9) .. " 1 5")
+  nd, r = seqOf(s, "not done"), seqOf(s, "result")
+  check("buy " .. s .. ": the same seq again sends no second not done", #nd == 1 and res(s) == "bad" and #calls == 0)
+end
+local gik = C_AuctionHouse.GetItemKeyInfo   -- the client knows no item id this long (the review's case)
+rawset(C_AuctionHouse, "GetItemKeyInfo", function(k) if k.itemID > 1e9 then return nil end return gik(k) end)
+local big = ht("buy 18446744073709551616 1 5")
+check("buy: an item id of 20 digits is a plain bad", res(big) == "bad" and msg("not done", big) == nil and #calls == 0)
+local b15 = ht("buy 999999999999999 1 5")
+local m15 = msg("not done", b15)
+check("buy: an item id of 15 digits still parses (why 9)",
+  res(b15) == "bad" and m15 ~= nil and m15.id == 999999999999999 and m15.why == 9)
+rawset(C_AuctionHouse, "GetItemKeyInfo", nil)
 check("no addon error", #errors == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
