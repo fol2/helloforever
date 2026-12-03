@@ -371,7 +371,19 @@ local function itemKnown(seq, id, key)
     local info = C_AuctionHouse.GetItemKeyInfo(key)
     if not info then return end
     if info.isCommodity then return "ok" end
+    if H.GEAR then return "list" end   -- 15.1: with gear search on, its listings (a bag's, a recipe's: item level 0)
     return notDone(seq, 5, id, 3)
+end
+
+-- The client's item search for one key, in the slash command: its own key's results end it with the listings
+-- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
+local function listSearch(seq, key)
+    cmd = { seq = seq, verb = "search", phase = "search" }
+    cmd.req = send("search", { key = key })
+    C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
+    trace("SendSearchQuery called (it returns nothing)", ("item=%s level=%s suffix=%s"):format(
+        tostring(key.itemID), tostring(key.itemLevel), tostring(key.itemSuffix)))
+    return "pending"
 end
 
 local function failedWith(verb, id, err)   -- the server's error to a post or unpost (why 8)
@@ -536,15 +548,25 @@ local VERBS = {
             if why then return why end
             local key = C_AuctionHouse.MakeItemKey(id)
             local known = itemKnown(seq, id, key)
+            if known == "list" then return listSearch(seq, key) end
             if known then return known end
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
             cmd = c
-            if window then window.own = window.own + 1 end   -- 14.6: every own request counts, at its call
+            -- With gear search on, a non-commodity's listings may answer it, even before the client's item info: its
+            -- request waits for them (send counts it, 14.6). Else it counts here, at its call.
+            if H.GEAR then c.req = send("search", { key = key })
+            elseif window then window.own = window.own + 1 end
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
                 if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
                 local r = itemKnown(c.seq, id, key)
-                if r then finish(r) end
+                if r == "list" then   -- a non-commodity: its listings end it, or its request's 10 s
+                    c.poll:Cancel()
+                    c.poll = nil
+                elseif r then
+                    if req and req == c.req then req = nil end   -- a commodity: its request ends with it
+                    finish(r)
+                end
             end)
             C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)   -- its deadline armed first
             trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0")
@@ -555,12 +577,7 @@ local VERBS = {
         if not H.GEAR then return "unsupported" end
         local why = needAuction()
         if why then return why end
-        local key = C_AuctionHouse.MakeItemKey(id, level, suffix)
-        cmd = { seq = seq, verb = "search", phase = "search" }
-        cmd.req = send("search", { key = key })
-        C_AuctionHouse.SendSearchQuery(key, { { sortOrder = 0, reverseSort = false } }, false)
-        trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=" .. level .. " suffix=" .. suffix)
-        return "pending"
+        return listSearch(seq, C_AuctionHouse.MakeItemKey(id, level, suffix))
     end,
     -- 15.2: the first bag of that item id in the bags into the first empty bag slot, as the client's own bag slot
     -- button does (PutItemInBag with the cursor holding the bag). Ends ok when the slot holds it, else failed at 1 s.
