@@ -3898,11 +3898,13 @@ do
       local d = seq and drawnAt[seq]
       return d ~= nil and builtOn[seq] == true and d.clock == tonumber(clock) and d.x == tonumber(x) and d.y == tonumber(y)
     end
-    -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line
+    -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line. The
+    -- frame drawn before the walk is replayed too: a build at the walk's first decision names it (review
+    -- of #482: a longer test before this one moved the carousel's phase there)
     local phase = 0
     local function walk(frames)
       phase = phase + 1
-      local paths = {}
+      local paths = { dump() }
       for _ = 1, frames do step = step + 1; tick(0.1); paths[#paths + 1] = dump() end
       local path = ("%s/range401_%d.jsonl"):format(DIR, phase)
       local f = assert(io.open(path, "w")); f:write((replay(read(paths, 0.1)))); f:close()
