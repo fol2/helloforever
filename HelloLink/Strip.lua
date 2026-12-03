@@ -110,18 +110,22 @@ do
     -- The chunk to draw next, or nil for none. `sending` is the chunk whose time is up, or nil.
     -- `refresh(id)` gives the object's newest version (Strip.lua's `refresh`), `chunks(o)` its
     -- chunks. Decided once a dwell (`now`, `dwell` seconds).
-    -- whether a version may begin to go: object 29 says no for a read whose visit has ended (review of
-    -- #482): built while another send went, it must not start after its window closed. A send begun goes on.
+    -- whether a version may begin to go, on any path: object 29 says no for a read that is not the newest
+    -- of the open visit (review of #482, redesign note 2, rule 1). A send begun goes on.
     local function mayStart(o) return not o.stale or not o.stale(o) end
     function S2.nextSend(sending, ids, objects, refresh, chunks, now, dwell)
         -- the merchant's whole read (29, #481) is looked for every 0.5 s, also while another object's
-        -- chunks go (review of #482: a long send must not let two saves of HelloForever fold into
-        -- one), but not while its own version goes: a newer one in the directory would make a reader
-        -- drop the rest of it (section 11). A look that finds the same saved entry builds nothing.
-        if ids >= 29 and objects[29] and now >= S.look
-            and not (sending and sending.id == 29 and sending.index < #sending.chunks) then
+        -- chunks go (review of #482), but not while a 29 version not yet sent whole is part-way through
+        -- any send: its own new send or send once again, or a refresh round on it (redesign note 2,
+        -- rule 2). A newer version in the directory would make a reader drop the rest of it (section 11).
+        -- A round on a version already sent whole does not hold the look. A look that finds the same
+        -- read builds nothing.
+        local o29 = ids >= 29 and objects[29]
+        if o29 and now >= S.look
+            and not (sending and sending.id == 29 and sending.index < #sending.chunks)
+            and not (S.rid == 29 and S.rlist and S.rk < #S.rlist and o29.sent ~= S.rver) then
             S.look = now + 0.5
-            objects[29].dirty = true
+            o29.dirty = true
             refresh(29, now)
         end
         if sending and sending.new then
@@ -2166,12 +2170,13 @@ do
     -- a number JSON and the reader take whole: a price may pass 2^31 copper (review of #482)
     local function fits(v) return type(v) == "number" and v == v and v > -2 ^ 53 and v < 2 ^ 53 end
     local function str(v) return type(v) == "string" and jsonString(v) or "null" end
-    -- a version built from a read whose visit has ended (the window closed, or another opened): nextSend
-    -- begins no send of it, though it may be built while another object's chunks go (review of #482)
+    -- a version that must not begin to go, on any path (nextSend's mayStart): its read is not HelloForever's
+    -- newest (a newer one waits for the next look), or its visit has ended (the window closed, or another
+    -- opened). It may be built while another object's chunks go (review of #482, redesign note 2).
     ns.Strip2.merchantStale = function(o)
         local m, live = o.key, _G.HelloForeverLive
         if type(m) ~= "table" then return false end
-        return not ns.Strip2.windows.merchant or type(live) ~= "table" or m.visit ~= live.merchantVisit
+        return not ns.Strip2.windows.merchant or type(live) ~= "table" or m ~= live.merchant or m.visit ~= live.merchantVisit
     end
     ns.Strip2.merchantText = function(o)
         if not ns.Strip2.windows.merchant then return "null", "null" end

@@ -2712,7 +2712,7 @@ do
       o.dirty = false
       if m ~= o.key then o.key, o.obj, o.version, o.changedAt = m, m and m.seq, (o.version or 0) + 1, now end
     end
-    local function run(before, during)
+    local function run(before, during, at)
       HelloForeverLive, S2.windows.merchant = { merchantVisit = 1 }, true
       objs[1].sent, objs[29].key, objs[29].obj, objs[29].sent = nil, nil, nil, nil
       S2.resetSending()
@@ -2720,7 +2720,7 @@ do
       for k = 1, 40 do
         t = t + 0.1
         if k == 2 then before() end
-        if k == 9 then during() end
+        if k == (at or 9) then during() end
         sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.1)
         if sending then
           sending.till = t
@@ -2742,6 +2742,42 @@ do
     went = run(function() read(1) end, function() read(2) end)
     check("#481: two reads of one visit during another send: the newest goes (read 2), the other not",
       went[1] == 2 and went[2] ~= 1, tostring(went[1]) .. " " .. tostring(went[2]))
+    -- redesign note 2, rule 1: read 2 comes after the last look before the other send ends (decision 12)
+    went = run(function() read(1) end, function() read(2) end, 12)
+    check("#481: a read superseded after the last look never begins to go; the newest goes at the next look",
+      went[1] == 2 and went[2] ~= 1, tostring(went[1]) .. " " .. tostring(went[2]))
+    -- rule 2: a refresh round begins on a 29 version not yet sent whole (object 24 takes every new
+    -- send); the window closes during the round; no newer 29 version may come before the round ends
+    do
+      HelloForeverLive, S2.windows.merchant = { merchantVisit = 1 }, true
+      local o24 = { obj = "units", version = 1 }
+      local saved1 = objs[1]
+      objs[1], objs[24] = nil, o24
+      lists[24] = { { 24, 1 } }
+      objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
+      S2.resetSending()
+      local sending, t, round, closedAt = nil, 10, {}, nil
+      for k = 1, 60 do
+        t = t + 0.1
+        o24.version = o24.version + 1             -- a new 24 at every decision: it is always sent first
+        if k == 2 then read(1) end
+        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.1)
+        if sending then
+          sending.till = t
+          if sending.id == 29 and not sending.new then
+            round[#round + 1] = { index = sending.index, version = sending.version, now = objs[29].version }
+            if sending.index == 1 and not closedAt then S2.windows.merchant, closedAt = false, k end
+          end
+        end
+      end
+      local last = round[#round]
+      local whole = #round >= 2 and round[1].index == 1 and round[2].index == 2 and round[2].version == round[1].version
+        and round[2].now == round[1].version
+      check("#481: a refresh round on a 29 version not yet sent whole ends before a newer 29 version is built",
+        closedAt ~= nil and whole, ("%d chunks; last %s, version %s, newest %s"):format(#round, tostring(last and last.index),
+          tostring(last and last.version), tostring(last and last.now)))
+      objs[1], objs[24], lists[24] = saved1, nil, nil
+    end
     HelloForeverLive, S2.windows.merchant = realLive, realOpen
     S2.resetSending()
   end

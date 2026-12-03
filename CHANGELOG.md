@@ -2,7 +2,7 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
-## HelloForever and HelloLink 0.23.1, and the reader — 2026-12-03 (each merchant's whole list, live)
+## HelloForever 0.23.1, HelloLink 0.23.1 and the reader — 2026-12-03 (each merchant's whole list, live)
 
 **Added: object 29, `merchant`** (#481, `docs/STRIP.md` section 6): while a merchant window is open, each whole read
 HelloForever makes goes over the strip as it is, with a `read` id and the `npc`. HelloForever 0.23.1 states the read
