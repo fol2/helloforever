@@ -121,6 +121,9 @@ check("a cost with no link keeps its name",
   and it[3].costs[1].item == nil and it[3].costs[1].currency == nil)
 check("a limited row's stock and stack", it[4] and it[4].stock == 3 and it[4].stack == 5)
 check("the merchant filter is never changed", setFilter == 0)
+local L = HelloForeverLive
+check("#481: the same read in memory for HelloLink: seq 1, visit 1, the npc, the saved block",
+  L.merchantVisit == 1 and L.merchant.seq == 1 and L.merchant.visit == 1 and L.merchant.npc == 12777 and L.merchant.block == b)
 
 -- 2. A burst of updates while open: at most one read a second, the last one with the later data.
 reads = 0
@@ -139,6 +142,7 @@ for _, case in ipairs({ { "a link the client has not yet", "link" }, { "a failed
   advance(2)
   fire("MERCHANT_UPDATE")
   check(case[1] .. ": the previous block stays", block() == before)
+  check(case[1] .. ": the read in memory stays (#481)", HelloForeverLive.merchant.block == before)
 end
 brokenLink, brokenInfo, brokenCost = nil, nil, nil
 
@@ -154,6 +158,9 @@ filter = 1
 fire("MERCHANT_SHOW")
 check("the next visit replaces that NPC's block", block() ~= before and block().count == 3 and #block().items == 3
   and block().filter == 1)
+check("#481: the next visit's read in memory has the new visit", L.merchantVisit == 2 and L.merchant.visit == 2 and L.merchant.block == block())
+do local t = io.open("HelloForever/HelloForever.toc"):read("*a")
+  check("#481: HelloForeverLive is never saved (not in the .toc's SavedVariables)", t:find("SavedVariables") and not t:find("HelloForeverLive")) end
 
 -- 5. Another NPC is kept beside it; a window with no creature (a player's or an object's) is not saved.
 fire("MERCHANT_CLOSED")

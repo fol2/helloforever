@@ -93,11 +93,11 @@ do
     ----------------------------------------------------------------------
     -- Which chunk goes next (section 7)
     ----------------------------------------------------------------------
-    local S = { idle = 0, nextAt = 0, rid = 0, rk = 0, rver = nil, scan = 0, tick = 0 }
+    local S = { idle = 0, nextAt = 0, rid = 0, rk = 0, rver = nil, scan = 0, tick = 0, look = 0 }
     local current = {}   -- the table handed back for a chunk; Strip.lua keeps it as `sending`
 
     function S2.resetSending()
-        S.idle, S.nextAt, S.rid, S.rk, S.rver, S.scan, S.tick = 0, 0, 0, 0, nil, 0, 0
+        S.idle, S.nextAt, S.rid, S.rk, S.rver, S.scan, S.tick, S.look = 0, 0, 0, 0, nil, 0, 0, 0
     end
 
     local function hand(id, o, chunks, index, new)
@@ -110,7 +110,22 @@ do
     -- The chunk to draw next, or nil for none. `sending` is the chunk whose time is up, or nil.
     -- `refresh(id)` gives the object's newest version (Strip.lua's `refresh`), `chunks(o)` its
     -- chunks. Decided once a dwell (`now`, `dwell` seconds).
+    -- whether a version may begin to go, on any path: object 29 says no for a read that is not the newest
+    -- of the open visit (review of #482, redesign note 2, rule 1). A send begun goes on.
+    local function mayStart(o) return not o.stale or not o.stale(o) end
     function S2.nextSend(sending, ids, objects, refresh, chunks, now, dwell)
+        -- the merchant's whole read (29, #481) is looked for every 0.5 s, also while another object's
+        -- chunks go and during a refresh round (review of #482, redesign note 3), but not while its own
+        -- new send or send once again goes: a newer version in the directory would make a reader drop
+        -- the rest of it (section 11). A round is never a 29 version's first delivery (`wholeFirst`), so a
+        -- version built during one cuts only a resend. A look that finds the same read builds nothing.
+        local o29 = ids >= 29 and objects[29]
+        if o29 and now >= S.look
+            and not (sending and sending.new and sending.id == 29 and sending.index < #sending.chunks) then
+            S.look = now + 0.5
+            o29.dirty = true
+            refresh(29, now)
+        end
         if sending and sending.new then
             if sending.index < #sending.chunks then
                 sending.index, sending.till = sending.index + 1, nil
@@ -152,7 +167,7 @@ do
         -- (review of #319); a quest's speed needs a cheaper read first
         if ids >= 7 and S.tick % 5 == 2 then refresh(7, now) end
         if S.tick % 2 == 0 then
-            S.scan = S.scan % ids + 1
+            S.scan = S.scan % min(ids, S2.SCAN) + 1   -- not 29: it has its own look every 0.5 s (above)
             -- the names (25) go by the refresh only: not built while the round sends them, or the
             -- directory names a newer version and the reader drops the rest of the send (spec 232,
             -- section 11). The mark stays, so they are built at their next turn.
@@ -176,7 +191,8 @@ do
             for step = 0, ids do
                 local id = step == 0 and S.rid or (S.rid + step - 1) % ids + 1
                 local o = id >= 1 and objects[id]
-                local list = o and o.obj and chunks(o)
+                -- `wholeFirst` (29): a round never begins on a version that has not gone whole (redesign note 3)
+                local list = o and o.obj and mayStart(o) and not (o.wholeFirst and o.sent ~= o.version) and chunks(o)
                 if list and step == 0 then list = nil end   -- the object the round was on: done
                 if list then
                     S.rid, S.rk, S.rver, S.rlist = id, 1, o.version, list
@@ -190,7 +206,7 @@ do
             local o = objects[id]
             if o and not o.obj then o = nil end
             -- object 25 (names) goes by the refresh only (section 7)
-            if o and id ~= 25 and o.sent ~= o.version and chunks(o) then
+            if o and id ~= 25 and o.sent ~= o.version and mayStart(o) and chunks(o) then
                 if id == 24 then best = id break end
                 if not best or (o.changedAt or 0) < bestAt then best, bestAt = id, o.changedAt or 0 end
             end
@@ -204,7 +220,7 @@ do
         for id = 1, ids do
             local o = objects[id]
             if o and o.againAt and o.againVer ~= o.version then o.againAt = nil end
-            if o and o.obj and o.againAt and now >= o.againAt and chunks(o) then
+            if o and o.obj and o.againAt and now >= o.againAt and mayStart(o) and chunks(o) then
                 local c = hand(id, o, chunks(o), 1, true)
                 c.again, c.startedAt = true, now
                 return c
@@ -229,7 +245,8 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 28      -- the object ids, 1 to this (28: the open windows, #232 part D item 4)
+    S2.IDS = 29      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481)
+    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 has its own look every 0.5 s (#481)
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
 
@@ -2140,6 +2157,77 @@ ns.Strip2.windowText = function()
     return ('{"merchant": %s, "loot": %s, "quest": %s}'):format(merchant, lootText, quest)
 end
 
+-- Object 29: the open merchant's whole list as HelloForever read it (#481). HelloForever states it,
+-- unsaved, in HelloForeverLive (HelloForever/Snapshot.lua): `merchantVisit`, one more at each
+-- MERCHANT_SHOW before its first read, and `merchant` = { seq, visit, npc, block }, its last whole read
+-- (`block` is the entry it saves, docs/SCHEMA.md). A part is never there (#478). This object sends
+-- `block` with read = seq only while that read's visit is the open visit and its npc is the open npc:
+-- it infers nothing from times or the saved data (review of #482, round 2). The text function's key is
+-- the `merchant` table: HelloForever makes a new one at each read, and a check with the same key
+-- builds nothing (Strip.lua's refresh), so the look every 0.5 s costs little.
+do
+    -- a number JSON and the reader take whole: a price may pass 2^31 copper (review of #482)
+    local function fits(v) return type(v) == "number" and v == v and v > -2 ^ 53 and v < 2 ^ 53 end
+    local function str(v) return type(v) == "string" and jsonString(v) or "null" end
+    -- a list with keys 1 to #t and no other: `#` of a list with a hole may name either border, so the
+    -- keys are counted (review of #482)
+    local function dense(t)
+        local n = 0
+        for _ in pairs(t) do n = n + 1 end
+        return n == #t
+    end
+    -- a version that must not begin to go, on any path (nextSend's mayStart): its read is not HelloForever's
+    -- newest (a newer one waits for the next look), or its visit has ended (the window closed, or another
+    -- opened). It may be built while another object's chunks go (review of #482, redesign note 2).
+    ns.Strip2.merchantStale = function(o)
+        local m, live = o.key, _G.HelloForeverLive
+        if type(m) ~= "table" then return false end
+        return not ns.Strip2.windows.merchant or type(live) ~= "table" or m ~= live.merchant or m.visit ~= live.merchantVisit
+    end
+    ns.Strip2.merchantText = function(o)
+        if not ns.Strip2.windows.merchant then return "null", "null" end
+        local live = _G.HelloForeverLive
+        local m = type(live) == "table" and live.merchant
+        if type(m) ~= "table" or not fits(m.seq) or not fits(m.visit) or m.visit ~= live.merchantVisit then
+            return "null", "null"
+        end
+        local okG, guid = read("UnitGUID", "npc")
+        local npc = okG and tonumber(creatureId(guid))
+        if not npc or m.npc ~= npc then return "null", "null" end
+        if m == o.key then return nil, m end   -- built already: refresh sees the same key
+        local e = m.block
+        -- a block whose rows are not its count is not whole (HelloForever saves `count` rows): format 255
+        if type(e) ~= "table" or type(e.items) ~= "table" or not fits(e.count) or e.count ~= #e.items
+            or not dense(e.items) then return nil end
+        local rows = {}
+        for i = 1, e.count do
+            local r = e.items[i]
+            if type(r) ~= "table" or not (fits(r.id) and fits(r.price) and fits(r.stack) and fits(r.stock)) then return nil end
+            local row = ('{"id": %s, "price": %s, "stack": %s, "stock": %s'):format(jsonNumber(r.id), jsonNumber(r.price),
+                jsonNumber(r.stack), jsonNumber(r.stock))
+            if r.costs ~= nil then
+                if type(r.costs) ~= "table" or not dense(r.costs) then return nil end
+                local costs = {}
+                for j = 1, #r.costs do
+                    local c = r.costs[j]
+                    if type(c) ~= "table" or not fits(c.count) then return nil end
+                    local what
+                    if fits(c.item) then what = '"item": ' .. jsonNumber(c.item)
+                    elseif fits(c.currency) then what = '"currency": ' .. jsonNumber(c.currency)
+                    elseif type(c.name) == "string" then what = '"name": ' .. jsonString(c.name)
+                    else return nil end
+                    costs[j] = ("{%s, \"count\": %s}"):format(what, jsonNumber(c.count))
+                end
+                row = row .. ', "costs": [' .. concat(costs, ", ") .. "]"
+            end
+            rows[i] = row .. "}"
+        end
+        return ('{"read": %d, "npc": %d, "at": %s, "realm": %s, "faction": %s, "class": %s, "name": %s, "filter": %s, "count": %s, "items": [%s]}')
+            :format(m.seq, npc, fits(e.at) and jsonNumber(e.at) or "null", str(e.realm), str(e.faction), str(e.class), str(e.name),
+                fits(e.filter) and jsonNumber(e.filter) or "null", jsonNumber(e.count), concat(rows, ", ")), m
+    end
+end
+
 -- A long text of a guide for the JSON: as guideText, but a text over `limit` bytes is cut and
 -- ends with an ellipsis, the whole within `limit`. The cut is at a character's border, and
 -- not inside a texture code (|T...|t) or the ten characters of a colour code (|cAARRGGBB).
@@ -3769,9 +3857,9 @@ local EVENTS = {
     AUCTION_HOUSE_SHOW = function() auctionOpen = true end,     -- 32768 (HelloLink 0.21.0.1): the frame's own events
     AUCTION_HOUSE_CLOSED = function() auctionOpen = false end,
     LOOT_SLOT_CLEARED = function() mark(28) end,
-    MERCHANT_SHOW = function() ns.Strip2.windows.merchant = true mark(28) end,
+    MERCHANT_SHOW = function() ns.Strip2.windows.merchant = true mark(28) mark(29) end,
     MERCHANT_UPDATE = function() mark(28) end,
-    MERCHANT_CLOSED = function() ns.Strip2.windows.merchant = false mark(28) end,
+    MERCHANT_CLOSED = function() ns.Strip2.windows.merchant = false mark(28) mark(29) end,
     QUEST_DETAIL = function() ns.Strip2.windows.quest = "detail" mark(28) end,
     QUEST_PROGRESS = function() ns.Strip2.windows.quest = "progress" mark(28) end,   -- a quest turned in: its pages
     QUEST_COMPLETE = function() ns.Strip2.windows.quest = "complete" mark(28) end,
@@ -3872,6 +3960,8 @@ local function start()
         [26] = { bin = function(b) return ns.Strip2.aurasBin(b) end, every = 1, dirty = true },
         [27] = { bin = function(b) return ns.Strip2.cooldownsBin(b) end, every = 1, dirty = true },
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
+        [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
+            stale = function(o) return ns.Strip2.merchantStale(o) end, wholeFirst = true, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

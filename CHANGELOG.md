@@ -2,6 +2,21 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.1, HelloLink 0.23.1 and the reader — 2026-12-03 (each merchant's whole list, live)
+
+**Added: object 29, `merchant`** (#481, `docs/STRIP.md` section 6): while a merchant window is open, the newest whole
+read HelloForever makes goes over the strip as it is, with a `read` id and the `npc`; a read replaced before it
+begins to go is not sent, and the read ids show the gap. HelloForever 0.23.1 states the read
+and its visit in memory (`HelloForeverLive`, never saved); HelloLink sends a read only while its visit is the open
+one, and HelloForever never keeps a part. Estimate: a list of 20 rows with two costs each comes within about 2 s of
+the window opening. A list over 12 chunks (about 80 rows, deflated) goes as "too large"; the saved data still gets
+it. The frame's directory has 3 bytes more (`HEAD3` 231).
+
+**Added: `GET /merchant`** in the reader (`docs/STRIP.md` section 10): the last whole read, with `whole`, `session`
+and `age`; 404 before one. It stays after the window closes. `/state` has `merchant` (`session`, `read`, `npc`) once one is held, so a client fetches `/merchant` only when it changes.
+
+Install the reader first: an older reader keeps object 29 in `/state` but has no `/merchant`. HelloLink 0.23.1 sends object 29 only with HelloForever 0.23.1 or later (`null` with 0.23.0).
+
 ## The reader — 2026-12-02 (the trade block says why it is not read)
 
 **Added: `trade.why` in `/state`** (#475, `docs/STRIP.md` section 10): on a display's stream, where the reader reads

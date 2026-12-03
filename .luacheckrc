@@ -7,7 +7,7 @@ exclude_files = { "tests/*_SV.lua", "tests/vectors/*" } -- a vector is a file as
 files["HelloForever/*.lua"] = {
     ignore = { "211/addonName" }, -- every file opens with `local addonName, ns = ...`
     globals = {
-        "HelloForeverDB", "SlashCmdList", "SLASH_HELLOFOREVER1",
+        "HelloForeverDB", "SlashCmdList", "SLASH_HELLOFOREVER1", "HelloForeverLive",
         "HelloForever_OnAddonCompartmentClick", "HelloForever_OnAddonCompartmentEnter",
         "HelloForever_OnAddonCompartmentLeave",
     },

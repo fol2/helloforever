@@ -1171,19 +1171,19 @@ BAGS[0][4], BAGS[0][2].stackCount = nil, 3
 events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
--- 436 pixels: 327 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 245 bytes; less the 228 the addon keeps for the frame without a chunk (HEAD3, section 11; 28 objects, the time,
--- a ring of 8 actions, #406): 17
-GetPhysicalScreenSize = function() return 436, 1440 end
+-- 440 pixels: 331 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
+-- 248 bytes; less the 231 the addon keeps for the frame without a chunk (HEAD3, section 11; 29 objects, the time,
+-- a ring of 8 actions, #406): 17 (436 pixels until #481, with 28 objects)
+GetPhysicalScreenSize = function() return 440, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (245 - 228 = 17 bytes)", size == 17, size)
+check("the chunk is as long as the row has room for (248 - 231 = 17 bytes)", size == 17, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
-GetPhysicalScreenSize = function() return 420, 1440 end   -- 311 squares: 233 bytes, chunks of 5 (228 of head)
+GetPhysicalScreenSize = function() return 424, 1440 end   -- 315 squares: 236 bytes, chunks of 5 (231 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 check("an object of more than 12 chunks is sent as format 254 in one chunk", has(watch(60), '[4, 254, null]'))
@@ -1677,6 +1677,94 @@ do
   issecretvalue, W.merchant[1].price = realSecret, 23
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
   UnitGUID = realGuid
+end
+
+-- ---------------- the open merchant's whole list, as HelloForever read it (object 29, #481) ----------------
+-- HelloForever states its last whole read, unsaved, in HelloForeverLive: `merchantVisit` (one more at
+-- each MERCHANT_SHOW) and `merchant` = { seq, visit, npc, block } (HelloForever/Snapshot.lua). HelloLink
+-- sends `block` with read = seq only while the read's visit is the open one and its npc the open npc.
+-- `show` and `save` below do what HelloForever does; tests/merchant_test.lua checks HelloForever itself.
+do
+  local realGuid, realLive = UnitGUID, HelloForeverLive
+  local live = {}
+  HelloForeverLive = live
+  UnitGUID = function(u) if u == "npc" then return "Creature-0-6848-0-12-3518-0000ABCDEF" end return realGuid(u) end
+  local function show() live.merchantVisit = (live.merchantVisit or 0) + 1 end   -- HelloForever's MERCHANT_SHOW
+  local function save(block, npc)                                                  -- HelloForever's ReadMerchant
+    live.merchantSeq = (live.merchantSeq or 0) + 1
+    live.merchant = { seq = live.merchantSeq, visit = live.merchantVisit, npc = npc or 3518, block = block }
+  end
+  local function esc(s) return (s:gsub('"', '\\"')) end
+  local function entry(stock)
+    return { at = 1796300000, realm = "", faction = "Alliance", class = "HUNTER", name = "Innkeeper Farley", filter = 1, count = 2,
+      items = { { id = 159, price = 25, stack = 5, stock = -1 },
+                { id = 2901, price = 0, stack = 1, stock = stock,
+                  costs = { { currency = 1901, count = 30 }, { item = 12345, count = 2 }, { name = "Honor", count = 5 } } } } }
+  end
+  local ITEMS = '"items": [{"id": 159, "price": 25, "stack": 5, "stock": -1}, {"id": 2901, "price": 0, "stack": 1, "stock": 3, '
+    .. '"costs": [{"currency": 1901, "count": 30}, {"item": 12345, "count": 2}, {"name": "Honor", "count": 5}]}]}'
+  local function whole(read)
+    return esc(('{"read": %d, "npc": 3518, "at": 1796300000, "realm": "", "faction": "Alliance", "class": "HUNTER", '
+      .. '"name": "Innkeeper Farley", "filter": 1, "count": 2, '):format(read) .. ITEMS)
+  end
+  show(); save(entry(9)); show()   -- a read of an earlier visit, and a later visit (the window closed)
+  check("#481: object 29 is null while no merchant is open", has(watch(40), '[29, 0, "null"]'))
+  show(); events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: open, with only an earlier visit's read: null, never the old read", has(watch(40), '[29, 0, "null"]'))
+  save(entry(3))
+  local sent = watch(40)
+  check("#481: HelloForever's read of this visit as it is, with its seq as the read and the npc", has(sent, whole(2)),
+    sent:match('%[29, .-%]"?%]') or "no object 29")
+  save(entry(3))
+  check("#481: a new read, the same rows: a new read id (3)", has(watch(40), whole(3)))
+  local e = entry(3); e.realm, e.filter = nil, nil
+  save(e)
+  check("#481: a value the client did not give is null", has(watch(40), esc('"realm": null, "faction": "Alliance"')))
+  e = entry(3); e.items[1].price = 2147483648
+  save(e)
+  check("#481: a price over 2^31 copper is sent whole (review of #482)", has(watch(40), esc('{"id": 159, "price": 2147483648, "stack": 5')))
+  -- the three checks below share the 80 ticks one watch(40) had (27 + 27 + 26: watch runs steps + 40),
+  -- so the carousel's phase for the later timing checks stays as it was
+  save({ count = 1, items = { { id = "x" } } })
+  check("#481: a block not in the saved data's shape makes the object unreadable", has(watch(-13), '[29, 255, null]'))
+  e = entry(3); e.items[2] = nil
+  save(e)
+  check("#481: a block whose rows are not its count (2, one row) is unreadable, never a part (review of #482)",
+    has(watch(-13), '[29, 255, null]'))
+  e = entry(3); e.items, e.count = { e.items[1], nil, e.items[2] }, 3   -- a literal: `#` may say 3
+  save(e)
+  check("#481: a block with a hole in its rows (count 3; rows 1 and 3) is unreadable, never a part (review of #482)",
+    has(watch(-14), '[29, 255, null]'))
+  -- the text function itself (no ticks): a cost list with a hole, whatever `#` says of it
+  e = entry(3); e.items[2].costs = { e.items[2].costs[1], nil, e.items[2].costs[3] }
+  save(e)
+  local holed = ns.Strip2.merchantText({})
+  e = entry(3); e.items[2].costs[4] = { item = 1, count = 1 }; e.items[2].costs.extra = { item = 2, count = 1 }
+  save(e)
+  local keyed = ns.Strip2.merchantText({})
+  save(entry(3))
+  local fine = ns.Strip2.merchantText({})
+  check("#481: a cost list with a hole, or a key past its rows, is unreadable (review of #482)",
+    holed == nil and keyed == nil and type(fine) == "string" and fine:find('"name": "Honor"', 1, true) ~= nil,
+    tostring(holed) .. " | " .. tostring(keyed))
+  save(entry(3), 9999)
+  check("#481: a read of another npc: null", has(watch(40), '[29, 0, "null"]'))
+  save(entry(3))
+  events.OnEvent(events, "MERCHANT_CLOSED")
+  check("#481: the merchant closed: null", has(watch(40), '[29, 0, "null"]'))
+  show(); events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: open again: the last visit's read is not sent", has(watch(40), '[29, 0, "null"]'))
+  events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  -- review of #482: HelloForever's debounce reads at once, so its first read of a visit may come before
+  -- this addon's MERCHANT_SHOW handler runs; it is still this visit's
+  show(); save(entry(3)); events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: a read made before HelloLink's handler runs is sent", has(watch(40), whole(14)))
+  events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  HelloForeverLive = nil
+  events.OnEvent(events, "MERCHANT_SHOW")
+  check("#481: without HelloForever: null", has(watch(40), '[29, 0, "null"]'))
+  events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  UnitGUID, HelloForeverLive = realGuid, realLive
 end
 -- ---------------- the character's looks, taken at a barber (#168) ----------------
 -- Saved data only: HelloLinkDB.looks, nothing on the strip. ASSUMED, not seen in the game: the
@@ -2596,7 +2684,7 @@ do
     check("#406: an action behind a loot event stays while the loot does", #S2.ringNow(4) == 3, acts())
     local kept = S2.ringNow(10.2)
     check("#406: then both leave from the head; the error after them stays", #kept == 1 and kept[1][2] == 2, acts())
-    check("#406: the head reserved before a chunk holds a ring of 8 actions (228 bytes)", S2.HEAD3 == 228, S2.HEAD3)
+    check("#406: the head reserved before a chunk holds a ring of 8 actions (231 bytes, 29 objects)", S2.HEAD3 == 231, S2.HEAD3)
     S2.ring, S2.ringCount, S2.ringWas = ring, count, was
   end
 
@@ -2627,6 +2715,138 @@ do
       if sending and sending.again and sending.index == 1 then again = k break end
     end
     check("format 3: a stop during a send once again is sent once more (" .. tostring(again) .. ")", first and again ~= nil)
+    S2.resetSending()
+  end
+
+  -- #481, review of #482 (redesign note 2): object 29 built while another object's chunks go. The look
+  -- and the stale check are the real ones; `refresh` here builds 29 as merchantText would (the open
+  -- visit's newest read, else "null"). Times are steps of 0.125 s, exact in binary, so the looks fall
+  -- at decisions 1, 5, 9, 13, 17, ...: object 1's 13 chunks go at decisions 1 to 13, after the look
+  -- at 13, and object 29 may begin at 14, before the next look (17).
+  do
+    local realLive, realOpen = HelloForeverLive, S2.windows.merchant
+    local objs = { [1] = { obj = "big", version = 1 }, [29] = { stale = S2.merchantStale, wholeFirst = true } }
+    local lists = { [1] = {}, [29] = { { 29, 1 }, { 29, 2 } } }
+    for i = 1, 13 do lists[1][i] = { 1, i } end
+    local function chunks(o) for id, x in pairs(objs) do if x == o then return lists[id] end end end
+    local looks
+    local function refresh(id, now)
+      local o, L = objs[id], HelloForeverLive
+      if id ~= 29 or not o.dirty then return end
+      looks[#looks + 1] = now
+      o.dirty = false
+      local m = L.merchant
+      if not (S2.windows.merchant and m and m.visit == L.merchantVisit) then m = "null" end
+      if m ~= o.key then
+        o.key, o.obj, o.version, o.changedAt = m, type(m) == "table" and m.seq or "null", (o.version or 0) + 1, now
+      end
+    end
+    local function read(seq) HelloForeverLive.merchant = { seq = seq, visit = HelloForeverLive.merchantVisit, npc = 3518 } end
+    local function run(during, at)
+      HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
+      objs[1].sent, objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil, nil
+      S2.resetSending()
+      local sending, went = nil, {}
+      for k = 1, 40 do
+        local t = 10 + k * 0.125
+        if k == 2 then read(1) end
+        if k == at then during() end
+        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
+        if sending then
+          sending.till = t
+          if sending.id == 29 and sending.index == 1 then went[#went + 1] = objs[29].obj end
+        end
+      end
+      went.text = table.concat(went, " ") .. " (looks at " .. table.concat(looks, " ") .. ")"
+      return went
+    end
+    local function has1(went) for _, v in ipairs(went) do if v == 1 then return true end end return false end
+    local went = run(function() end, 0)
+    check("#481: a read built during another object's send goes after it", went[1] == 1, went.text)
+    went = run(function() read(2) end, 9)
+    check("#481: two reads of one visit during another send, both looked at: the newest goes", went[1] == 2 and not has1(went),
+      went.text)
+    went = run(function() read(2) end, 14)
+    check("#481: a read superseded after the last look never begins to go (rule 1); the newest goes at the next look",
+      went[1] == 2 and not has1(went), went.text)
+    went = run(function() HelloForeverLive.merchantVisit = 2 end, 14)   -- closed, another vendor opened
+    check("#481: a read whose visit ended after the last look never begins to go (rule 1)", not has1(went), went.text)
+    -- rule 2 (redesign note 3): a refresh round never begins on a 29 version that has not gone whole; its
+    -- first delivery is its own new send. Object 24 takes every new send here, so 29 never goes whole,
+    -- while the rounds go on (24 by them)
+    do
+      HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
+      local o24, saved1 = { obj = "units", version = 1 }, objs[1]
+      objs[1], objs[24], lists[24] = nil, o24, { { 24, 1 } }
+      objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
+      read(1)
+      S2.resetSending()
+      local sending, on29, on24 = nil, 0, 0
+      for k = 1, 60 do
+        local t = 10 + k * 0.125
+        o24.version = o24.version + 1             -- a new 24 at every decision: it is always sent first
+        sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
+        if sending then
+          sending.till = t
+          if not sending.new and sending.id == 29 then on29 = on29 + 1 end
+          if not sending.new and sending.id == 24 then on24 = on24 + 1 end
+        end
+      end
+      check("#481: a refresh round never begins on a 29 version not yet sent whole (rule 2)",
+        objs[29].obj == 1 and objs[29].sent == nil and on24 > 0 and on29 == 0,
+        ("29 is read %s, sent %s; round chunks of 24: %d, of 29: %d"):format(tostring(objs[29].obj), tostring(objs[29].sent),
+          on24, on29))
+      objs[1], objs[24], lists[24] = saved1, nil, nil
+    end
+    -- the look during a refresh round (redesign note 3): a round on version 1 is part-way while versions 2
+    -- and 3 come; the look keeps its 0.5 s, held only across object 29's own new sends. After each chunk of
+    -- a round on 29, the next decision is put at the look's due time, if later: the look must happen there.
+    -- Read 2 comes 0 to 11 decisions after the round begins, so the round meets each phase of the looks.
+    do
+      local saved1 = objs[1]
+      objs[1] = nil
+      lists[29] = { { 29, 1 }, { 29, 2 }, { 29, 3 }, { 29, 4 } }
+      local function phase(offset)
+        HelloForeverLive, S2.windows.merchant, looks = { merchantVisit = 1 }, true, {}
+        objs[29].key, objs[29].obj, objs[29].sent, objs[29].version = nil, nil, nil, nil
+        read(1)   -- before the first look, so that version 1 is read 1 (no "null" version first)
+        S2.resetSending()
+        local sending, roundOn1, two, three, built3, roundEnd, late, t = nil, nil, nil, nil, nil, nil, nil, 10
+        local dues = 0
+        for k = 1, 200 do
+          local due = sending and not sending.new and sending.id == 29 and sending.index < #sending.chunks and #looks > 0
+          t = due and math.max(t + 0.125, looks[#looks] + 0.5) or t + 0.125
+          local before = #looks
+          local lookDue = due and t == looks[#looks] + 0.5
+          if lookDue then dues = dues + 1 end
+          if roundOn1 and not two and k >= roundOn1 + offset then read(2); two = k end
+          if objs[29].version == 2 and objs[29].sent == 2 and not three then read(3); three = k end
+          sending = S2.nextSend(sending, 29, objs, refresh, chunks, t, 0.125)
+          if lookDue and #looks == before then late = late or t end
+          if three and not built3 and objs[29].obj == 3 then built3 = k end
+          if sending then
+            sending.till = t
+            if sending.id == 29 and not sending.new and sending.version == 1 then
+              if sending.index == 1 and objs[29].sent == 1 then roundOn1 = roundOn1 or k end
+              if sending.index == #lists[29] and roundOn1 then roundEnd = roundEnd or k end
+            end
+          end
+        end
+        local ok = roundOn1 and three and built3 and not late
+        return ok, dues, ("offset %d: " .. dues .. " looks due after a round chunk; round on 1 from %s to %s; read 3 at %s, built at %s; a look due and not made at %s"):format(offset,
+          tostring(roundOn1), tostring(roundEnd), tostring(three), tostring(built3), tostring(late))
+      end
+      local bad, dues = nil, 0
+      for offset = 0, 11 do
+        local ok, n, said = phase(offset)
+        dues = dues + n
+        if not ok then bad = bad or said end
+      end
+      check("#481: the look keeps its 0.5 s during a refresh round of 29, at every phase (redesign note 3; "
+        .. dues .. " looks due after a round chunk)", dues > 0 and not bad, bad)
+      objs[1], lists[29] = saved1, { { 29, 1 }, { 29, 2 } }
+    end
+    HelloForeverLive, S2.windows.merchant = realLive, realOpen
     S2.resetSending()
   end
 
@@ -3835,11 +4055,13 @@ do
       local d = seq and drawnAt[seq]
       return d ~= nil and builtOn[seq] == true and d.clock == tonumber(clock) and d.x == tonumber(x) and d.y == tonumber(y)
     end
-    -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line
+    -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line. The
+    -- frame drawn before the walk is replayed too: a build at the walk's first decision names it (review
+    -- of #482: a longer test before this one moved the carousel's phase there)
     local phase = 0
     local function walk(frames)
       phase = phase + 1
-      local paths = {}
+      local paths = { dump() }
       for _ = 1, frames do step = step + 1; tick(0.1); paths[#paths + 1] = dump() end
       local path = ("%s/range401_%d.jsonl"):format(DIR, phase)
       local f = assert(io.open(path, "w")); f:write((replay(read(paths, 0.1)))); f:close()
@@ -4326,7 +4548,7 @@ do
   -- the game's window made narrower: the steps choose again against the new room, with no guide
   -- event (chunks of 20 bytes, 240 for 12: the full steps deflate to 325 bytes and do not fit, the
   -- lighter ones to 177 and do; review of #325, round 2), and take their lines again when the room comes back
-  GetPhysicalScreenSize = function() return 436, 1440 end   -- 8 more bytes for the ring of #406
+  GetPhysicalScreenSize = function() return 440, 1440 end   -- 8 more bytes for the ring of #406, 3 for object 29 (#481)
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   local slim = watch(60)
   local lastL = slim:match('.*(\\"guide\\": \\"L\\".*)') or ""   -- the newest version read
@@ -4416,12 +4638,12 @@ do
   check("...and the next build reads the book anew, not the old one", has(watch(40), q('["Beast Mastery", [[13165, 1, false]]]')))
   -- review of #340: a book too large for the row's 12 chunks gives object 10 without it, not format 254
   -- 200 spells whose ids do not compress away, and a row where object 10 fits without them but not with them:
-  -- 471 pixels, 271 bytes, chunks of 43 (228 of head), 516 bytes in 12; the stub's deflate on
+  -- 475 pixels, 274 bytes, chunks of 43 (231 of head), 516 bytes in 12; the stub's deflate on
   local items, seed = {}, 12345
   for i = 1, 200 do seed = (seed * 1103515245 + 12345) % 2147483648; items[i] = { 100000 + seed % 900000, 1, i % 3 == 0 } end
   BOOK[2].items = items
   C_EncodingUtil = { CompressString = rawDeflate }
-  GetPhysicalScreenSize = function() return 471, 1440 end
+  GetPhysicalScreenSize = function() return 475, 1440 end
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   events.OnEvent(events, "SPELLS_CHANGED")
   local narrow = watch(80)

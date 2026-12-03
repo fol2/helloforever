@@ -220,3 +220,21 @@ With 0.23.0 loaded. Read `HelloForeverDB.merchants.npcs` after a `/reload`.
       the cost getters failed: write that on #478.
 - [ ] `filter` and `class` are saved; with the class filter on, the rows are the ones the window shows.
 - [ ] Nothing was bought, and the merchant filter is as the player left it.
+
+## 15. Each merchant's whole list, live (HelloForever and HelloLink 0.23.1, and the reader, #481)
+
+With HelloForever and HelloLink 0.23.1 and the reader of #481 running. No `/reload` for these checks.
+
+- [ ] With no vendor open for at least 5 s (so that no earlier read is still going), note
+      `curl -s localhost:8787/state | jq -c .merchant` (absent or a key). Open the
+      vendor and note the time. Read it again until the pair (`session`, `read`) differs from the noted pair (one field is enough) and its `npc`
+      is this vendor (a vendor already named there is no new read); note the time. Write the seconds from the open to it on #481 (the estimate is about 2 s for
+      20 rows with two costs each).
+- [ ] `curl -s localhost:8787/merchant`: `whole` is `true`, `npc` is the vendor, `count` equals the rows the window
+      shows, and three rows' prices and costs match the window.
+- [ ] Close the vendor and open another: `/merchant` keeps the first vendor's read until the second one's read
+      comes, then names the second vendor. Open the first vendor again: its earlier read is not sent again as new
+      (`read` goes up only with a new read of this visit).
+- [ ] After the next `/reload`, the saved block of the last vendor has the same rows and costs as its `/merchant`
+      read (the saved data is the backfill).
+- [ ] Nothing was bought, and the merchant filter is as the player left it.
