@@ -244,8 +244,9 @@ like a new read (review of #482).
 
 ## 16. The probe's sheet and pet auras (HelloLink 0.23.1.1, #489 step 1)
 
-On the MacBook Pro, by the trading session (its go and its `/reload`), with HelloLink 0.23.1.1's `Probe.lua`
-installed. The mock client checked each line's form, a secret named and an error kept in its place; only the game
+On the mini, with a hunter and its pet, by the owner's play (the MacBook Pro's character has no pet and fights
+nothing: the trading session, 3 Dec 2026), with HelloLink 0.23.1.1's `Probe.lua` installed (both Macs since 3 Dec
+2026, 12:35). A plain login, a first fight and the next logout give the two runs; the steps below make them clean. The mock client checked each line's form, a secret named and an error kept in its place; only the game
 says which values this client gives, keeps secret, or lacks.
 
 - [ ] Before the `/reload`: the hunter's pet is summoned and alive, and has exactly one helpful aura the player can
