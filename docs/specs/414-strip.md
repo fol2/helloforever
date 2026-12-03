@@ -205,7 +205,7 @@ every byte but the last.
 | 1 | last result | 414 section 7 in its order: 1 `ok`, 2 `over`, 3 `money`, 4 `busy`, 5 `closed`, 6 `unsupported`, 7 `noanswer`, 8 `failed`, 9 `wedged`, 10 `bad`, 11 `off`, 12 `cancelled`, 13 `late`, 14 `none`; and 15 `pending` (the answer to a repeated `seq` whose command still runs); 16 `refused` (414 section 14.4); 0 none yet. |
 | 1 | request | HelloTrade's own auction request in flight: 0 none, 1 search (`SendSearchQuery`), 2 buy start (`StartCommoditiesPurchase`), 3 buy confirm (`ConfirmCommoditiesPurchase`), 4 bid (`PlaceBid`), 5 post (`PostCommodity`), 6 owned (`QueryOwnedAuctions`), 7 unpost (`CancelAuction`) (5 to 7: 414 section 14). Flag 64 is set exactly when this is not 0. |
 | 1 | request age | Tenths of a second since that request, at most 255; 0 when none. |
-| 2 | mail seq | The `seq` of the `mail` command that was running when the secure mail-money dialog showed (414 section 5.2); 0 when none was, and 0 again once that command ends. |
+| 2 | mail seq | The `seq` of the `mail` command whose own take opened the secure mail-money dialog (414 section 5.2); 0 for any other dialog (a person's), and 0 again once that command ends. |
 | 4 | scan id | The scan in the carousel: `HelloForeverDB.auction.at`; 0: no scan. |
 | 1 | cut | One more each time the scan is cut into chunks again (a new scan id starts at 1). |
 | 2 | chunks | The scan's chunk count in this cut, at least 1 with a scan, 0 with none. |
@@ -239,11 +239,14 @@ What the encoder puts in them (task 2 builds it; the producer of today, `HelloTr
 are not these):
 
 - `mail taken`: one message for each item the client took from a mail (item id, count by the bag change, money 0), and
-  one for the mail's money (item id 0, count 0, the money by `GetMoney()` before and after), each with the mail's sender
-  kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
-  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money at the rise in
-  `GetMoney()` (for a player's gold, after the secure dialog is accepted, which can come seconds later). A take that
-  fails gives no message (the command's result says why).
+  one for the mail's money (item id 0, count 0, the money in the mail's header; HelloTrade 0.4.3), each with the mail's
+  sender kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
+  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money once one fewer mail
+  with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
+  can come seconds later), and only when nothing else can explain that drop (the conditions are in 414 section 6, the
+  `mail` row). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
+  fails, or a money message left out under those conditions, gives no message; the command can still end `ok`, and
+  HelloTrade's log names the mail and the reason ("no money message: ...").
 - `sold`: posted only when the merchant took the item (the bag slot changed and the money rose); money by `GetMoney()`
   before and after. An item not sold gives a `refused` message with its id and why (the producer's UI error and its
   skipped slots), so the app tells a refused item from a skipped one.
