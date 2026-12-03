@@ -97,7 +97,7 @@ advance(0.4)   -- the take of mail 2: it keeps its money
 table.remove(inbox, 1)   -- a refresh moves the other sale alike out of view, with its money; the total stays
 extra = 51
 advance(0.4)
-check("a full inbox whose total did not fall: no money message, the reason in the log",
+check("a full inbox: no money message, the reason in the log",
   mailMsgs(s) == "" and logged("a mail alike can have moved out of view"))
 advance(12)
 
@@ -107,7 +107,8 @@ extra = 50
 inbox = { { money = 100, invoice = true }, { money = 200, invoice = true } }
 s = ht("mail")
 advance(0.8)
-check("... a full inbox whose total fell with the take: posted", mailMsgs(s):find("200/1", 1, true) == 1)
+check("... a full inbox even when its total fell: no money message (mails arrive and expire meanwhile)",
+  not mailMsgs(s):find("200/1", 1, true) and logged("a mail alike can have moved out of view"))
 advance(12)
 extra = 0
 
