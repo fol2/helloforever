@@ -124,7 +124,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     history: 0.4.9's copy (below) replaced its files. L20 (`plan/06`) is still open.
   - HelloTrade 0.4.9 (#522: `strip scan on`, the scan's chunks with trader mode off, 414-strip section 8, "The scan
     with mode off") on the MacBook Pro on 4 Dec 2026 (3a2f0b1), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh`
-    free at 02:09:47. `HelloTrade.lua` and `Strip.lua` copied at 02:09:49, SHA-256 equal (1324ee83..., 76bbd751...).
+    free at 02:09:47 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at 02:09:49, SHA-256 equal (1324ee83..., 76bbd751...).
     The old ones are in `before-HelloTrade-0.4.9-lua-20261204T020949`. No reader change: the reader takes a scan chunk
     in any frame. The setting is off by default: it acts only after `/ht strip scan on` (the trading session's, after
     its `/reload`). The `.toc` (0.4.9) waits for a close. It is the one HelloTrade `.toc` that waits. The `.lua` loads
