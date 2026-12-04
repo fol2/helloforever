@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never tie a client event that names no command to one; check before the act instead
+- Cause: on 4 Dec 2026 #537 (HelloTrade 0.4.15, `mail` stops when the bags fill) first read the client's "Inventory is full." error as the command's refused take. The error names no mail and no command: a take by hand, a loot or a purchase can raise it too. Three review rounds asked for changes, with P1s of two kinds: whose error it was (a take by hand while the addon's take was open), and a refused take handled in more than one place (a cancel, mode off or a mailbox close that ended the command before the next tick handled a refusal it had already received; a refused take with its money left). Two redesign notes followed; the fourth round approved.
+- Fix: #537 (551f9a3: a mail is taken only when its items fit the free slots of the general bags; the client error is only logged)
+- Done right: when a client event carries nothing that ties it to our call, build no state on it. Check the condition before the act (here: the free slots), so that the case cannot happen, and log the event as information. Before a design that guesses an event's owner, ask whether a check before the act prevents the case.
+- Seen: 1× (2026-12-04)
+
 ### Never merge main into a fix branch when main changed its locked test files; commit the red tests again on main
 - Cause: on 3 Dec 2026 #507's locked test double (`tests/hellotrade_test.lua`) and fixture were also changed by #504 on main. Merging main into #507 (b5dc59c) changed those locked files, and the lock check failed. An earlier commit on #507 (09c62d1) had also changed the locked `tests/run_all.sh`, to register a second test file. The review of #507's head b5dc59c accepted the design and found only the lock; the PR had to be replaced.
 - Fix: #508 (the same files as b5dc59c on current main: the test files, `tests/run_all.sh` among them, committed first, then the code)
@@ -91,12 +97,6 @@ Entry format (newest first):
 - Again on 3 Dec 2026: about 18:34 this lane ran `sh tests/run_all.sh` on the mini to check a HelloTrade change. The script's addon group starts the reader's `cargo build --release` (`tests/run_all.sh`), so Cargo built on the mini, which the owner forbids (`docs/handoff.md`, the reader install handshake, step 1). The worktree's `reader/target` was dated 18:34:07; it was removed after. The mini's reader process had started at 17:18:27 and its game at 18:24:10 (`ps`, `state.sh`); both processes were running while Cargo built. A separate sample after the build: the reader read `live`, age 0.06 s, at 18:35:39. #501's body records it.
 - Done right: before a build or test run on a machine, check `pgrep -fl "hellolink watch"`. When a reader runs there, build elsewhere. Or let CI be the suite, as `docs/code-standards.md` rule 9 allows, and say so in the PR. When a failure lines up with a load, match the record's gaps (`t` jumps, `seq` jumps) to the load's exact times before naming it the cause. The mini takes no reader build at all, even with its reader idle (`docs/handoff.md`, the reader install handshake, step 1). For a Lua change, `luajit tests/<name>_test.lua` and `luacheck` on the file are focused checks only, not the suite. The full suite runs on a machine that allows it. When both Macs run a live reader, CI on the pushed commit is the suite: the PR names the skipped local suite under "Checks not run" (`docs/code-standards.md` rule 9), and the merge waits for every CI job to pass.
 - Seen: 2× (2026-11-29, 2026-12-03)
-
-### Check a transform over all the real data, not the newest part
-- Cause: on 28 Nov 2026 `replay --pulls` (#362) was checked on the newest 40 of 136 records: every pull looked right. The simulator lane replayed all 136 and got 1,447 pulls; 117 of them, from three older records, were 65,536 s late, after their record had ended. The replay took the first frame's clock as at most 1 s behind the capture; in those records it was 2 s behind, and the rule picked the next cycle. The code assumed "the true time is never before the guess" without measuring a frame's age.
-- Fix: #364 (the median of all frames' clocks; a test with a stale first frame, committed first)
-- Done right: run a new transform over every real input there is, and check an invariant on each output (here: each pull inside its record's time span). A subset chosen for speed (`ls -t | head -40`) hides the old formats and the rare cases. Before relying on "X is never before Y", measure the gap on the data.
-- Seen: 1× (2026-11-28)
 
 ### Never run a second reader while the live one runs
 - Cause: on 28 Nov 2026 at about 05:07 a second `hellolink watch` ran for 150 s beside the live reader, to measure how soon a fresh reader gets object 10. Its capture stream broke the live reader's ("the capture stream does not answer (... application connection being interrupted)"): /state said `waiting` for about 3 minutes, a partner session ran `killall replayd` and nearly restarted the reader before a timed job, and the objects went stale.
