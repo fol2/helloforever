@@ -202,6 +202,7 @@ GameTooltipTextLeft1 = { GetText = function() return tip.text end }
 local framerate = function() return 60 end   -- the frame rate the client reports; a case may replace it
 GetFramerate = checked("GetFramerate", function() return framerate() end)
 ERR_VENDOR_DOESNT_BUY = "The merchant doesn't want that item."   -- the client's global string
+ERR_INV_FULL = "Inventory is full."   -- the client's global string (0.4.15, `mail`)
 C_Item = api("C_Item", {
   GetItemInfo = function(id)   -- sell price 7 copper an item
     return "Item" .. id, "|Hitem:" .. id .. "|h", 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 134400,
@@ -292,6 +293,7 @@ local function item(id, count, noValue)   -- a bag slot as the client describes 
 end
 C_Container = api("C_Container", {
   CalculateTotalNumberOfFreeBagSlots = function() return free end,
+  GetContainerNumFreeSlots = function(bag) if bag == 0 then return free, 0 end return 0, 0 end,   -- `free`: the backpack's
   GetContainerNumSlots = function(bag) return bags[bag] and 4 or 0 end,
   GetContainerItemInfo = function(bag, slot)   -- nothing for an empty slot
     local i = bags[bag] and bags[bag][slot]
@@ -316,11 +318,17 @@ GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
     false, false, false, m.player or false, false, m.count, m.id and ("|Hitem:" .. m.id .. ":0|h") or nil
 end)
 -- inbox[i] = { money, cod, items, count, id, player, late, keeps }: late: its money reaches GetMoney() that many s
--- after the take (live, 3 Dec 2026); keeps: the client takes the items but leaves the money in the mail.
+-- after the take (live, 3 Dec 2026); keeps: the client takes the items but leaves the money in the mail. full: the
+-- client refuses the take with its inventory-full error (0.4.15); fullLate: the same, the error 0.1 s after the call.
 local prompted   -- the player's mail whose gold waits for the Accept dialog: the last one a take left so
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
   local m = inbox[i]
+  if m.full then return fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end   -- 0.4.15: the client refuses: bags full
+  if m.fullLate then   -- the same refusal, its error 0.1 s after the call returns
+    timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end }
+    return
+  end
   if m.id then   -- its item lands in bag 4
     bags[4] = bags[4] or {}
     bags[4][#bags[4] + 1] = item(m.id, m.count)

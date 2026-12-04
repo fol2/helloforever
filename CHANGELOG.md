@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.15 — 2026-12-04 (`mail` stops when the bags fill; `mail item ITEM`, `mail first N`)
+
+**Changed: `mail` stops cleanly when the bags fill (#531).** Before each take of a mail with items it reads the free
+slots of the general bags (not a profession bag or the reagent bag); when they cannot hold the mail's items it stops
+`ok` and leaves the rest, with `stop` "full" on the result in HelloTrade's own messages. A take within that room is
+never refused for room, so the client's inventory-full error is only logged.
+
+**Added: `mail item ITEM` and `mail first N` (#532).** The first takes only the mails whose first item is that id;
+the second stops after N takes. `mail` with no word is unchanged. Live check L28 (`plan/06`).
+
 ## HelloTrade 0.4.14 — 2026-12-04 (`keys ITEM`: the item keys of the pieces in the bags)
 
 **Added: `keys ITEM` (414 section 15.11, kind 18).** A `post` of a piece that is not a commodity names the piece's

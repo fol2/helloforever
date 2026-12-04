@@ -742,6 +742,18 @@ local function sameKey(a, b)
         and a.itemSuffix == b.itemSuffix and a.battlePetSpeciesID == b.battlePetSpeciesID
 end
 
+-- 0.4.15: the free slots of the general bags (0 to 4, family 0), the room a mail's items can take: a profession bag
+-- holds only its own kind, the reagent bag (5) only reagents. A take within it is never refused for room, so the
+-- client's inventory-full error (UI_ERROR_MESSAGE) is never this command's: it is only logged.
+local function generalFree()
+    local n = 0
+    for b = 0, BAGS - 1 do
+        local free, family = C_Container.GetContainerNumFreeSlots(b)
+        if family == 0 then n = n + (free or 0) end
+    end
+    return n
+end
+
 -- Mail: one mail a tick from the last down (section 6, `mail`).
 local function mailTick()
     local c, now = cmd, GetTime()
@@ -763,14 +775,25 @@ local function mailTick()
     if c.took and c.took.busy then c.took.at, c.took.busy = now, nil end   -- the Accept or the pending call ended
     mailTaken(c)
     if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
+    if c.first and c.taken >= c.first then return finish("ok") end
     c.i = math.min(c.i, (GetInboxNumItems()))
+    local from, subject, money, cod, items, canReply, link, _
+    while c.i >= 1 do   -- `mail item ID`: the mails whose first item is another id are passed, all in this tick
+        _, _, from, subject, money, cod, _, items, _, _, _, canReply, _, _, link = GetInboxHeaderInfo(c.i)
+        if not c.only or tonumber(tostring(link or ""):match("item:(%d+)")) == c.only then break end
+        c.i = c.i - 1
+    end
     if c.i < 1 then return finish("ok") end
-    local _, _, from, subject, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
         log("mail %d: mail %d (a player's, money %d) left for a person: its Accept dialog cannot be followed", c.seq, c.i,
             money)
     elseif money > 0 or (items or 0) > 0 then
+        local free = generalFree()
+        if (items or 0) > free then   -- 0.4.15: no take the bags cannot hold; the rest stay
+            log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
+            return finish("ok", { stop = "full" })
+        end
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
         if money > 0 then
             local key = mailKey(from, subject, money)
@@ -1140,7 +1163,10 @@ local VERBS = {
         end)
     end,
     mail = function(seq, a)
-        if #a > 0 then return "bad" end
+        local only, first
+        if #a == 2 and a[1] == "item" then only = uint(a[2], 15)
+        elseif #a == 2 and a[1] == "first" then first = uint(a[2], 15) end
+        if #a > 0 and not ((only or 0) > 0 or (first or 0) > 0) then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
         local err = hookMail()
@@ -1153,7 +1179,7 @@ local VERBS = {
                 hooks.acceptErr)
         end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), sender = 3 }
+            bags = bagCounts(), sender = 3, only = only, first = first }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
