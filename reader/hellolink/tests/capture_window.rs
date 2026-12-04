@@ -2,7 +2,7 @@
 //! Seen on 4 Dec 2026 on the MacBook Pro: the game had an off-screen window at the popup-menu
 //! level (layer 101, 2333 x 3057 points), larger than its own window (layer 0, 1920 x 1080). The
 //! tool took the largest window, got no frame from it in 15 s, and the reader read display 0
-//! from 18:19 on, with no trade area. CI has no Swift, so this reads the tool's window filter.
+//! from 18:19 on, with no trade area. CI runs on Linux, with no ScreenCaptureKit, so this reads the tool's window filter.
 
 #[test]
 fn the_window_filter_keeps_only_windows_at_the_normal_level() {
