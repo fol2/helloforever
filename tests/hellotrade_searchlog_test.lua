@@ -104,7 +104,7 @@ check("... the update after the cutoff is not logged", lines:find("item=2589\n",
 -- Two bare-key queries in one frame: one window, one end.
 open()
 n0 = #HelloTradeDB.log
-p = ht("price 2589")
+ht("price 2589")
 ht("cancel")
 local p2 = ht("price 2590")
 advance(30.2)
