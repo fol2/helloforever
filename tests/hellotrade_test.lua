@@ -182,6 +182,7 @@ local found = {}   -- the search results: { auctionID, buyoutAmount }
 -- the client's commodity results (`buy ... upto`, 414 section 6): tiers[id] = { { unitPrice, quantity[, numOwnerItems] }, ... };
 -- false: the client holds no results for that item (HasSearchResults false); no entry: results with no rows
 local tiers = {}
+local totals = {}   -- item id -> the client's own count of every unit listed (0.4.7 `price`); none: the rows' sum
 GetTime = checked("GetTime", function() return now end)
 GetMoney = checked("GetMoney", function() return money end)
 -- 0.4.6 `hover` (414 section 15.3): what the mouse is over. mouseUnit: UnitExists("mouseover"); tip: GameTooltip shown,
@@ -223,6 +224,12 @@ C_AuctionHouse = api("C_AuctionHouse", {
   CancelCommoditiesPurchase = function() rec("cancel") end,
   HasSearchResults = function(k) return tiers[k.itemID] ~= false end,
   GetNumCommoditySearchResults = function(id) return tiers[id] and #tiers[id] or 0 end,
+  GetCommoditySearchResultsQuantity = function(id)   -- every unit listed (0.4.7 `price`): totals[id], else the rows' sum
+    if totals[id] then return totals[id] end
+    local n = 0
+    for _, t in ipairs(tiers[id] or {}) do n = n + t[2] end
+    return n
+  end,
   GetCommoditySearchResultInfo = function(id, i)
     local t = tiers[id] and tiers[id][i]
     if not t then return nil end
@@ -477,7 +484,7 @@ local function count(pat)
   return n
 end
 local function reset()   -- a fresh install: mode on, nothing open
-  money, free, pending, inbox, bags, calls, found, refuses, tiers = 100000, 12, false, {}, {}, {}, {}, {}, {}
+  money, free, pending, inbox, bags, calls, found, refuses, tiers, totals = 100000, 12, false, {}, {}, {}, {}, {}, {}, {}
   mouseUnit, tip, secret, combat = false, { shown = false }, false, false
   ah = { copper = true, ready = true, deposit = 60, valid = true, status = 2, needs = false, during = {}, owned = {},
     full = true, canCancel = true, cost = 0 }

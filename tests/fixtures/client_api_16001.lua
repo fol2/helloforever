@@ -173,6 +173,13 @@ functions = {
     returns = { { "result", "CommoditySearchResultInfo", true } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
+  -- HelloTrade 0.4.7 (`price ITEM`, 414 section 15.7): AuctionHouseDocumentation at the mirror commit (d9c22e3);
+  -- the in-game dump of 30 Nov names it (names) but its entry was not taken.
+  ["C_AuctionHouse.GetCommoditySearchResultsQuantity"] = {
+    args = { { "itemID", "number", false } },
+    returns = { { "totalQuantity", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
   -- HelloTrade 0.4.0: two globals the generated documentation does not hold, as the client's own UI calls them
   -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; PaperDollFrame:
   -- GetInventoryItemID("player", slot)). PutItemInBag's return (BankFrame: hadItem) is not used.
@@ -232,6 +239,7 @@ events = {
   UI_ERROR_MESSAGE = { { "errorType", "luaIndex", false }, { "message", "string", false } },
   -- AuctionHouseDocumentation at the same mirror commit (d9c22e3); the in-game dump of 30 Nov lacks it.
   ITEM_SEARCH_RESULTS_ADDED = { { "itemKey", "ItemKey", false } },
+  COMMODITY_SEARCH_RESULTS_UPDATED = { { "itemID", "number", false } },   -- HelloTrade 0.4.7 (`price`)
   -- ContainerDocumentation at the same mirror commit (HelloTrade 0.4.0, `bag`)
   BAG_UPDATE_DELAYED = {  },
 },

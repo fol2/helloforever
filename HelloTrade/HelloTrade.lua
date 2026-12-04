@@ -7,7 +7,7 @@
 --   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
 --   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
 --                        section 8 (result, quote, listing, bid, mail taken, sold, refused, deposit, posted,
---                        unposted, not done, expired) with its fields
+--                        unposted, not done, expired, bagged, hover, price) with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 -- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
 -- state.ownedCommand: the newest snapshot an `owned` command made (also state.owned until a newer one comes).
@@ -610,6 +610,22 @@ local function listSearch(seq, key)
     return "pending"
 end
 
+-- 15.7 (0.4.7): each commodity's last COMMODITY_SEARCH_RESULTS_UPDATED (GetTime). Results name an item, never a
+-- request: rows updated in a frame after a command started are at least as new as the command, whoever asked.
+local rowsAt = {}
+-- The client's rows of a commodity as a `price` message: the lowest unit price (0: no row), the units at it, the
+-- character's own units at it, every unit listed. The rows come by price, but the lowest is taken over all held.
+local function postPrice(seq, id)
+    local low, qty, own = 0, 0, 0
+    for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
+        local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
+        if r and (low == 0 or r.unitPrice < low) then low, qty, own = r.unitPrice, 0, 0 end
+        if r and r.unitPrice == low then qty, own = qty + r.quantity, own + r.numOwnerItems end
+    end
+    post({ kind = "price", seq = seq, item = id, unit = low, qty = qty, own = own,
+        total = C_AuctionHouse.GetCommoditySearchResultsQuantity(id) })
+end
+
 local function failedWith(verb, id, err)   -- the server's error to a post or unpost (why 8)
     notDone(cmd.seq, verb, id, 8, err)
     finish("failed")
@@ -844,6 +860,34 @@ local VERBS = {
         local why = needAuction() or searchHooks()
         if why then return why end
         return listSearch(seq, C_AuctionHouse.MakeItemKey(id, level, suffix))
+    end,
+    -- 15.7 (0.4.7): a commodity's lowest price from rows the client updated after the command started. The query
+    -- always goes (rows held from before may be old); it ends ok, with a `price` message first, at the first look
+    -- that finds such an update and the client holding its results; noanswer at 10 s.
+    price = function(seq, a)
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        local why = needAuction() or searchHooks()
+        if why then return why end
+        local key = C_AuctionHouse.MakeItemKey(id)
+        local info = C_AuctionHouse.GetItemKeyInfo(key)
+        if info and not info.isCommodity then return notDone(seq, 6, id, 3) end
+        local c = { seq = seq, verb = "price", phase = "search", item = id, at = GetTime() }
+        cmd = c
+        if window then window.own = window.own + 1 end   -- 14.6: it counts at its call
+        c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
+            if cmd ~= c then return end
+            if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
+            local i = C_AuctionHouse.GetItemKeyInfo(key)
+            if i and not i.isCommodity then return finish(notDone(c.seq, 6, id, 3)) end
+            if (rowsAt[id] or -1) > c.at and C_AuctionHouse.HasSearchResults(key) then
+                postPrice(c.seq, id)
+                finish("ok")
+            end
+        end)
+        query(key)   -- its deadline armed first
+        trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0 (price)")
+        return "pending"
     end,
     -- 15.2: the first bag of that item id in the bags into the first empty bag slot, as the client's own bag slot
     -- button does (PutItemInBag with the cursor holding the bag). Ends ok when the slot holds it, else failed at 1 s.
@@ -1156,6 +1200,7 @@ ON = {
         if cmd and cmd.verb == "bag" and GetInventoryItemID("player", cmd.inv) == cmd.item then finish("ok") end
     end,
 
+    COMMODITY_SEARCH_RESULTS_UPDATED = function(id) rowsAt[id] = GetTime() end,   -- 15.7
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
 
     -- post, owned and unpost (section 14). The post events name no request (section 8): each result is maybe done.
