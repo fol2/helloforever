@@ -223,6 +223,11 @@ C_AuctionHouse = api("C_AuctionHouse", {
   CancelCommoditiesPurchase = function() rec("cancel") end,
   HasSearchResults = function(k) return tiers[k.itemID] ~= false end,
   GetNumCommoditySearchResults = function(id) return tiers[id] and #tiers[id] or 0 end,
+  GetCommoditySearchResultsQuantity = function(id)   -- every unit listed (0.4.7 `price`)
+    local n = 0
+    for _, t in ipairs(tiers[id] or {}) do n = n + t[2] end
+    return n
+  end,
   GetCommoditySearchResultInfo = function(id, i)
     local t = tiers[id] and tiers[id][i]
     if not t then return nil end

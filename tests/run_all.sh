@@ -44,6 +44,7 @@ step harness "HelloTrade 0.4.3: each mail's money by its own header (#501)" "lua
 step harness "HelloTrade 0.4.3: a person's Accept, the settle time, an expired mail alike (#507)" "lua5.1 tests/hellotrade_mail2_test.lua"
 step harness "HelloTrade 0.4.4: buy ID QTY MAX upto (#506)" "lua5.1 tests/hellotrade_upto_test.lua"
 step harness "HelloTrade 0.4.6: hover, what the mouse is over" "lua5.1 tests/hellotrade_hover_test.lua"
+step harness "HelloTrade 0.4.7: price ITEM, a commodity's lowest price from fresh rows" "lua5.1 tests/hellotrade_price_test.lua"
 step harness "HelloTrade 0.4.5: mail with the Accept hook refused (secure environment)" "lua5.1 tests/hellotrade_mail3_test.lua"
 step harness "HelloTrade 0.4.0: search a commodity, bag (414 section 15)" "lua5.1 tests/hellotrade_040_test.lua"
 step harness "HelloTrade: the trade strip's bytes and squares against tests/vectors/trade (#414)" "lua5.1 tests/hellotrade_strip_test.lua"
