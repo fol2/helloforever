@@ -179,7 +179,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     SHA-256 equal (525462a8...); `Strip.lua` was already equal (0.4.17's). The old one is in
     `before-HelloTrade-0.4.19-lua-20261204T172407`. No reader change: kind 11 is known. The `.toc` (0.4.19) waits for
     a close. It is the one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. A `not done` with
-    why 26 shows that 0.4.19 runs. L25 (`plan/06`) is open: `bag ITEM 5`, then `bag ITEM 5 bind`, then `bags`.
+    why 26 shows that 0.4.19 runs. L25's reagent bag passed at 19:31 (seq 941 why 26, seq 948 `ok`, seq 949
+    `bags`: slot 5 holds it, 14 slots); the rest of L25 (`plan/06`) is open.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
