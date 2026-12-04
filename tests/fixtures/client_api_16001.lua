@@ -193,6 +193,12 @@ functions = {
     returns = { { "depositCost", "number", true } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
+  ["C_AuctionHouse.ConfirmPostItem"] = {
+    args = { { "item", "ItemLocation", false }, { "duration", "luaIndex", false }, { "quantity", "number", false },
+      { "bid", "BigUInteger", true }, { "buyout", "BigUInteger", true } },
+    returns = {  },
+    mayReturnNothing = false, restricted = true, secretArguments = "AllowedWhenUntainted",
+  },
   ["C_AuctionHouse.GetItemKeyFromItem"] = {
     args = { { "item", "ItemLocation", false } },
     returns = { { "itemKey", "ItemKey", false } },
