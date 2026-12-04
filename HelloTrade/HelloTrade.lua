@@ -937,11 +937,13 @@ local VERBS = {
         if not id or id < 1 then return "bad" end
         local AH = C_AuctionHouse
         local ok, list = pcall(function()
+            if not AH.HasFullOwnedAuctionResults() then return "the owned list is not loaded in full" end
             local list = {}
             for i = 1, AH.GetNumOwnedAuctions() do
                 local o = AH.GetOwnedAuctionInfo(i)
-                local k = o and o.itemKey
-                if o and k.itemID == id and k.battlePetSpeciesID == 0 then
+                if not o then return ("owned row %d of %d is missing"):format(i, AH.GetNumOwnedAuctions()) end
+                local k = o.itemKey
+                if k.itemID == id and k.battlePetSpeciesID == 0 then
                     list[#list + 1] = { o.auctionID, k.itemLevel, k.itemSuffix }
                 end
             end
@@ -951,6 +953,10 @@ local VERBS = {
         if not ok then
             log("ownkeys %d: a read raised: %s", seq, tostring(list))
             return "failed"
+        end
+        if type(list) == "string" then   -- an incomplete list: none of it goes; an `owned` loads it (14.3)
+            log("ownkeys %d: %s", seq, list)
+            return "noanswer"
         end
         local m = { kind = "ownkeys", seq = seq, item = id, total = #list, list = {} }
         for i = 1, math.min(#list, KEYS_MAX) do   -- the longest prefix whose message fits the reserve, as in `keys`
