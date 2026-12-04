@@ -282,7 +282,10 @@ scan on|off`, `HelloTradeDB.settings.scan`; off by default) and mode off:
   rounds push it back). HelloTrade cannot see the reader's state: a reader that started, or missed a chunk, after the
   rounds (its capture can be away 4.5 to 10 s after a start or a band resize, section 9) completes the scan at the next
   such round, when its capture holds for that round, with no typed command. A reader that holds the scan
-  already ignores these rounds: its time stays (section 8, "What a reader does with a chunk").
+  already ignores these rounds: its time stays (section 8, "What a reader does with a chunk"). After a load the
+  session is new, so the reader's identity (session, scan id, cut) is new: it assembles the saved scan again and, once it
+  holds every chunk of that resend, `/trade/scan` gets a new `at` (until then it serves the earlier one); the scan id
+  names the scan (seen 4 Dec 2026, L22).
 - The timing at the default geometry (bits 9, 4,000 squares) for 7,313 items (about 115,000 bytes), estimated, with a
   healthy capture stream (L22 measures it): the check, about 0.2 s; the build, 15 frames, about 1.5 s; one round, about 28 chunks at one a frame,
   about 2.8 s; so `/trade/scan` complete about 4.5 s after the scan's end, at the first round's end. The second round
