@@ -769,11 +769,12 @@ local VERBS = {
         log("gear %s (plan/06 L1 test switch)", a[1])
         return "ok"
     end,
-    -- the trade strip's settings (414-strip section 8): `strip bits 9|6`, `strip squares 1000..4000`
+    -- the trade strip's settings (414-strip section 8): `strip bits 9|6`, `strip squares 1000..4000`, `strip scan on|off` (0.4.9)
     strip = function(_, a)
         local n = uint(a[2])
         if #a == 2 and a[1] == "bits" and (n == 9 or n == 6) then db().settings.bits = n
         elseif #a == 2 and a[1] == "squares" and n and n >= 1000 and n <= 4000 then db().settings.squares = n
+        elseif #a == 2 and a[1] == "scan" and (a[2] == "on" or a[2] == "off") then db().settings.scan = a[2] == "on"
         else return "bad" end
         return "ok"
     end,
