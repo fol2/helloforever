@@ -76,8 +76,30 @@ end
 
 -- plan/06 L1: while the gear switch is on, an auction channel event goes to the log with GetTime() (the log line's
 -- prefix carries the wall clock), so one minute of L1 shows what the client sent and answered.
+-- 15.1 (0.4.11), the search probe log: a bare key's query (a one-number `search`, a `price`) opens a window of PROBE s
+-- in which the same events, and each COMMODITY_SEARCH_RESULTS_UPDATED, go to the log as "probe" with gear off. Facts
+-- only: results and channel events name no request, so the log's reader times them, never HelloTrade.
+local PROBE = 30
+local win   -- the window: { close = GetTime() it closes at, ended = its end line written }; nil before the first
+local function probing() return win ~= nil and not win.ended and GetTime() < win.close end
 local function trace(name, extra)
-    if H.GEAR then log("L1 %s t=%.3f%s", name, GetTime(), extra and (" " .. tostring(extra)) or "") end
+    if H.GEAR or probing() then
+        log("%s %s t=%.3f%s", H.GEAR and "L1" or "probe", name, GetTime(), extra and (" " .. tostring(extra)) or "")
+    end
+end
+-- Its end line, once a window: `at` is the cutoff (nothing after it was logged), `t` when the line was written.
+local function endWindow(w)
+    if w.ended or GetTime() < w.close then return end
+    w.ended = true
+    log("probe end at=%.3f t=%.3f", w.close, GetTime())
+end
+-- A bare key's query: an expired window's end first, then the window open (a new one, or the open one moved on).
+local function openWindow()
+    if win then endWindow(win) end
+    if not win or win.ended then win = { close = 0 } end
+    local w = win
+    w.close = GetTime() + PROBE
+    C_Timer.After(PROBE, function() endWindow(w) end)   -- a moved window's earlier timer finds it still open
 end
 
 local function post(m)
@@ -342,6 +364,14 @@ local function finish(result, m)
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
+    if result == "noanswer" and c.verb == "search" and c.item then   -- 15.1 (0.4.11): what the client held at the end
+        local ok, info, held = pcall(function()   -- a read that raises still lets it end
+            local k = C_AuctionHouse.MakeItemKey(c.item)
+            return C_AuctionHouse.GetItemKeyInfo(k) ~= nil, C_AuctionHouse.HasSearchResults(k)
+        end)
+        log("search %d noanswer: %s", c.item, ok and ("item info %s, results held %s"):format(tostring(info),
+            tostring(held)) or ("the reads failed: " .. tostring(info)))
+    end
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
         -- an error the client raises in the identity check leaves the cursor alone; the result still follows
@@ -592,6 +622,10 @@ local function query(key)   -- the running command's SendSearchQuery for one key
     local k = keyStr(key)
     q[k], at[k] = (q[k] or 0) + 1, GetTime()
     asked = { key = key, at = GetTime(), cmd = cmd }
+    if (key.itemLevel or 0) == 0 then   -- 15.1 (0.4.11): its marker before the call (a send inside the call comes after)
+        openWindow()
+        trace("query", ("item=%d seq=%d"):format(key.itemID, cmd and cmd.seq or 0))
+    end
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
     ours = false
@@ -602,7 +636,8 @@ end
 -- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
 local function listSearch(seq, key)
     if busyKey(key) then return "busy" end
-    cmd = { seq = seq, verb = "search", phase = "search" }
+    -- a bare key's item id kept for its noanswer line (15.1, 0.4.11); a gear key has an item level and none
+    cmd = { seq = seq, verb = "search", phase = "search", item = (key.itemLevel or 0) == 0 and key.itemID or nil }
     cmd.req = send("search", { key = key })
     query(key)
     trace("SendSearchQuery called (it returns nothing)", ("item=%s level=%s suffix=%s"):format(
@@ -1213,7 +1248,11 @@ ON = {
         if cmd and cmd.verb == "bag" and GetInventoryItemID("player", cmd.inv) == cmd.item then finish("ok") end
     end,
 
-    COMMODITY_SEARCH_RESULTS_UPDATED = function(id) rowsAt[id] = GetTime() end,   -- 15.7
+    COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
+        rowsAt[id] = GetTime()   -- 15.7
+        -- 15.1 (0.4.11): in a probe window only (`L1` with gear on), so it displaces no L1 line outside one
+        if probing() then trace("COMMODITY_SEARCH_RESULTS_UPDATED", "item=" .. tostring(id)) end
+    end,
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
 
     -- post, owned and unpost (section 14). The post events name no request (section 8): each result is maybe done.
@@ -1285,6 +1324,7 @@ ON = {
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
         chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
         if asked and not asked.sent then asked = nil end   -- a query it held may never be sent
+        trace("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")   -- with its GetTime(), as the channel's other events (0.4.11)
         log("auction channel ready")
     end,
 

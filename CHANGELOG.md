@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.11 — 2026-12-04 (a log to time a search's results)
+
+**Added: the search probe log (414 section 15.1).** A one-number search sent 2 to 3 s after a buy or a `price` often
+ended `noanswer`, and its retry ended `ok` at once; whether the first query's answer came late or the retry loaded the
+results is open. Each query of a bare key (a one-number `search`, a `price`) writes a marker line (item, seq) before
+its call and opens a 30 s window in which the auction channel's events and each `COMMODITY_SEARCH_RESULTS_UPDATED` go to
+the log as `probe` lines with their time, closed by a `probe end` line with its cutoff; a one-number search's `noanswer` logs whether
+the client had the item's info and its results. Facts only: the log's reader times them, as no event names a request. No behaviour change. Live check L24 (`plan/06`).
+
 ## HelloTrade 0.4.10 — 2026-12-04 (`bags`: the bag slots and their bags)
 
 **Added: `bags` (414 section 15.8, kind 16).** The trading session needs to know which bag is in each bag slot before
