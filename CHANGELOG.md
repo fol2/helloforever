@@ -4,10 +4,11 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 ## HelloTrade 0.4.13 — 2026-12-04 (`post` of a piece that is not a commodity)
 
-**Added: posting gear and other pieces (414 section 15.10).** `post ITEM QTY UNIT_PRICE DURATION` now lists a piece
-that is not a commodity with `PostItem`: one piece a command (QTY 1, else `bad`), the price as its buyout, no bid. It is
-refused (`not done` why 20) below the vendor's price or when the client does not know that price yet, and (why 21) when
-pieces of that id in the bags differ by level or suffix, so the app never sells a piece it did not price. The deposit,
+**Added: posting gear and other pieces (414 section 15.10).** `post ITEM 1 BUYOUT DURATION LEVEL SUFFIX` lists a piece
+that is not a commodity with `PostItem`: one piece a command, the price as its buyout, no bid. The app names the
+piece it priced by its level and suffix, as the gear `search` does, so it never sells another piece of the same id. It
+is refused (`not done` why 20) below the vendor's price or when the client does not know that price yet, and (why 21)
+when no unlocked piece of the id has that key. The deposit,
 `posted` message and answers are a commodity post's. Why 3 now means only that the client does not know what the piece
 is. A commodity posts as before. The reader needs no change. Live check L26 (`plan/06`).
 

@@ -1140,37 +1140,43 @@ local VERBS = {
     -- Section 14.3, in its order: the arguments, the needs, the slot, the deposit, the call.
     post = function(seq, a)
         local AH = C_AuctionHouse
-        local id, qty, unit, dur = nums(a, 4, 15)
+        if #a ~= 4 and #a ~= 6 then return "bad" end
+        local id, qty, unit, dur, lvl, sfx = nums(a, #a, 15)   -- 15.10: an item's level and suffix, as gear `search`
         if not id or id < 1 or qty < 1 or unit < 1 or dur < 1 or dur > 3 then return "bad" end
         if not AH.SupportsCopperValues() and unit % 100 ~= 0 then return "bad" end   -- never rounded (U4)
         local why = needAuction() or quiet(true)
         if why then return why end
-        local loc
-        for bag = 0, BAGS do
-            for slot = 1, C_Container.GetContainerNumSlots(bag) do
-                local info = not loc and C_Container.GetContainerItemInfo(bag, slot)
-                if info and info.itemID == id and not info.isLocked then loc = ItemLocation:CreateFromBagAndSlot(bag, slot) end
-            end
-        end
-        if not loc or AH.GetAvailablePostCount(loc) < qty then return notDone(seq, 1, id, 1) end
-        if not AH.IsSellItemValid(loc, false) then return notDone(seq, 1, id, 2) end
-        -- 15.10: a piece that is not a commodity (status 1) posts alone, at a buyout never below the vendor's price.
-        local status = AH.GetItemCommodityStatus(loc)
-        local deposit
-        if status == 1 then
-            if qty ~= 1 then return "bad" end
-            -- O5: pieces of one id can differ by level or suffix. Post only when every piece in the bags has one key.
-            local k = AH.GetItemKeyFromItem(loc)
+        -- the first unlocked slot of the id that `want` takes (nil: any)
+        local function first(want)
             for bag = 0, BAGS do
                 for slot = 1, C_Container.GetContainerNumSlots(bag) do
                     local info = C_Container.GetContainerItemInfo(bag, slot)
-                    if info and info.itemID == id
-                        and not sameKey(AH.GetItemKeyFromItem(ItemLocation:CreateFromBagAndSlot(bag, slot)), k) then
-                        return notDone(seq, 1, id, 21)
+                    if info and info.itemID == id and not info.isLocked then
+                        local l = ItemLocation:CreateFromBagAndSlot(bag, slot)
+                        if not want or want(l) then return l end
                     end
                 end
             end
-            log("post item %d level %d suffix %d", id, k.itemLevel, k.itemSuffix)
+        end
+        local loc = first()
+        if not loc then return notDone(seq, 1, id, 1) end
+        -- 15.10: a piece that is not a commodity (status 1) posts alone: the piece the app priced, by its key (O5)
+        local status = AH.GetItemCommodityStatus(loc)
+        if status == 1 then
+            if qty ~= 1 or not lvl then return "bad" end
+            loc = first(function(l)
+                local k = AH.GetItemKeyFromItem(l)
+                return k.itemLevel == lvl and k.itemSuffix == sfx and k.battlePetSpeciesID == 0
+            end)
+            if not loc then return notDone(seq, 1, id, 21) end
+        elseif status == 2 and lvl then
+            return "bad"
+        end
+        if AH.GetAvailablePostCount(loc) < qty then return notDone(seq, 1, id, 1) end
+        if not AH.IsSellItemValid(loc, false) then return notDone(seq, 1, id, 2) end
+        local deposit
+        if status == 1 then
+            log("post item %d level %d suffix %d", id, lvl, sfx)
             local sell = select(11, C_Item.GetItemInfo(id))
             if not sell or unit < sell then return notDone(seq, 1, id, 20) end
             deposit = AH.CalculateItemDeposit(loc, dur, 1)
