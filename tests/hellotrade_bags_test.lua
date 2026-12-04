@@ -82,6 +82,21 @@ fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
 advance(0.2)
 check("... and it still ends by its own rule", res(p) == "ok" and msg("price", p) ~= nil)
 
+-- A running buy (its request in flight): bags leaves the request and its age alone, the header shows bags' own seq
+-- and ok, and the buy still ends by its own events.
+fresh()
+fire("AUCTION_HOUSE_SHOW")
+local u = ht("buy 1 5 10")
+advance(1)
+s = ht("bags")
+check("bags while a buy runs: the request in flight and its age stay",
+  res(s) == "ok" and S().inflight == "start" and S().age >= 1 and #calls == 1)
+check("... the header shows bags' own seq and ok", S().seq == s and S().result == "ok")
+fire("COMMODITY_PRICE_UPDATED", 10, 50)
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+check("... and the buy ends ok by its own events, the header then its seq",
+  res(u) == "ok" and calls[2] == "confirm 1 5" and S().seq == u and S().result == "ok")
+
 -- The strip: kind 16, seq, the count of slots, then for each slot its number, item id and slots (414-strip section 8).
 local E = HelloTrade.strip
 local b = E.message({ n = 7, kind = "bags", seq = 5, list = { 1, 4500, 16, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0 } })
