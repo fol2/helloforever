@@ -82,6 +82,55 @@ advance(10.2)
 check("noanswer of an item with no info: its line gives both reads",
   res(s) == "noanswer" and since(n0):find("search 3 noanswer: item info false, results held true", 1, true) ~= nil)
 
+-- The review of #528, round 1. A query of another item inside the window keeps the first one's: its late results are
+-- still timed against its own query.
+open()
+tiers[2589], tiers[2590] = false, false
+n0 = #HelloTradeDB.log
+s = ht("search 2589")
+advance(10.2)
+local s2 = ht("search 2590")
+advance(2.3)
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+check("a query of another item in the window: the first item's results still timed against its own query",
+  since(n0):find("search delay: results for 2589 12.500 s after the query of seq " .. s .. "\n", 1, true) ~= nil
+  or since(n0):find("search delay: results for 2589 12.500 s after the query of seq " .. s .. "$") ~= nil)
+-- Two queries of one item in the window: both times, marked ambiguous (results name no query).
+advance(8)
+check("two queries of one item: the first ends noanswer", res(s2) == "noanswer")
+local s3 = ht("search 2590")
+advance(1)
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2590)
+check("... the second sends its query", res(s3) == "pending" and #calls == 3)
+check("... the results line names both seqs, marked ambiguous",
+  since(n0):find(("search delay: results for 2590 11.300 s after the query of seq %d, 1.000 s after the query of seq %d "
+    .. "(ambiguous: more than one query of it)"):format(s2, s3), 1, true) ~= nil)
+
+-- With gear on, a one-number search of a commodity holds a request; its noanswer (by the request's 10 s or the look's)
+-- still logs what the client held.
+open()
+ht("gear on")
+tiers[2589] = false
+n0 = #HelloTradeDB.log
+s = ht("search 2589")
+advance(10.2)
+check("gear on: a one-number search's noanswer logs its reads",
+  res(s) == "noanswer" and since(n0):find("search 2589 noanswer: item info true, results held false", 1, true) ~= nil)
+
+-- A read that raises at the deadline: the search still ends noanswer, and the line says the reads failed.
+open()
+tiers[2589] = false
+local has0 = C_AuctionHouse.HasSearchResults
+s = ht("search 2589")
+advance(10.05)   -- past the look at 10.0, which the clock's sums may put just under 10 s
+check("a search with its reads well: still pending just after 10 s, before the look at the deadline", res(s) == "pending")
+rawset(C_AuctionHouse, "HasSearchResults", function() error("the client raised") end)
+n0 = #HelloTradeDB.log
+advance(0.2)
+rawset(C_AuctionHouse, "HasSearchResults", has0)
+check("a read that raises at the deadline: still noanswer", res(s) == "noanswer")
+check("... and its line says the reads failed", since(n0):find("search 2589 noanswer: the reads failed", 1, true) ~= nil)
+
 -- A search that ends ok never logs a noanswer line.
 open()
 n0 = #HelloTradeDB.log

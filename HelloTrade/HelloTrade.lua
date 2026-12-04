@@ -78,12 +78,15 @@ end
 -- prefix carries the wall clock), so one minute of L1 shows what the client sent and answered.
 -- 15.1 (0.4.11), the search delay log: for PROBE s after the query of a bare key (a one-number `search`, a `price`), the
 -- same events go to the log as "probe" with gear off, and each of its item's COMMODITY_SEARCH_RESULTS_UPDATED gives its
--- time after the query. A search 2 to 3 s after a buy or a price often ended noanswer, and its retry ok at once.
+-- time after each query of that item in the window (more than one: marked ambiguous, as results name no query).
 local PROBE = 30
-local probe   -- { id, at, seq }: the newest bare key's query
+local probes = {}   -- { id, at, seq } of each bare key's query in the last PROBE s, oldest first
+local function probing()   -- drops the queries older than PROBE; true while one is left
+    while probes[1] and GetTime() - probes[1].at >= PROBE do table.remove(probes, 1) end
+    return probes[1] ~= nil
+end
 local function trace(name, extra)
-    local on = H.GEAR or (probe and GetTime() - probe.at < PROBE)
-    if on then
+    if H.GEAR or probing() then
         log("%s %s t=%.3f%s", H.GEAR and "L1" or "probe", name, GetTime(), extra and (" " .. tostring(extra)) or "")
     end
 end
@@ -350,6 +353,14 @@ local function finish(result, m)
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
+    if result == "noanswer" and c.verb == "search" and c.item then   -- 15.1 (0.4.11): what the client held at the end
+        local ok, info, held = pcall(function()   -- a read that raises still lets it end
+            local k = C_AuctionHouse.MakeItemKey(c.item)
+            return C_AuctionHouse.GetItemKeyInfo(k) ~= nil, C_AuctionHouse.HasSearchResults(k)
+        end)
+        log("search %d noanswer: %s", c.item, ok and ("item info %s, results held %s"):format(tostring(info),
+            tostring(held)) or ("the reads failed: " .. tostring(info)))
+    end
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
         -- an error the client raises in the identity check leaves the cursor alone; the result still follows
@@ -600,7 +611,7 @@ local function query(key)   -- the running command's SendSearchQuery for one key
     local k = keyStr(key)
     q[k], at[k] = (q[k] or 0) + 1, GetTime()
     asked = { key = key, at = GetTime(), cmd = cmd }
-    if (key.itemLevel or 0) == 0 then probe = { id = key.itemID, at = GetTime(), seq = cmd and cmd.seq or 0 } end
+    if (key.itemLevel or 0) == 0 then probes[#probes + 1] = { id = key.itemID, at = GetTime(), seq = cmd and cmd.seq or 0 } end
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
     ours = false
@@ -861,11 +872,7 @@ local VERBS = {
             elseif window then window.own = window.own + 1 end
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
-                if GetTime() - c.at >= WAIT then   -- the deadline first; what the client held then (0.4.11)
-                    log("search %d noanswer: item info %s, results held %s", id,
-                        tostring(C_AuctionHouse.GetItemKeyInfo(key) ~= nil), tostring(C_AuctionHouse.HasSearchResults(key)))
-                    return finish("noanswer")
-                end
+                if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
                 if c.dropped and gear then return end   -- its house closed: its listings never come; noanswer at 10 s
                 local r = itemKnown(c.seq, id, key, gear)
                 if r == "list" then   -- a non-commodity: its listings end it, or its request's 10 s
@@ -1228,8 +1235,14 @@ ON = {
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
         rowsAt[id] = GetTime()   -- 15.7
-        if probe and probe.id == id and GetTime() - probe.at < PROBE then   -- 15.1 (0.4.11): the answer's delay
-            log("search delay: results for %d %.3f s after the query of seq %d", id, GetTime() - probe.at, probe.seq)
+        if not probing() then return end   -- 15.1 (0.4.11): the time after each query of this item in the window
+        local after = {}
+        for _, p in ipairs(probes) do
+            if p.id == id then after[#after + 1] = ("%.3f s after the query of seq %d"):format(GetTime() - p.at, p.seq) end
+        end
+        if #after > 0 then
+            log("search delay: results for %d %s%s", id, table.concat(after, ", "),
+                #after > 1 and " (ambiguous: more than one query of it)" or "")
         end
     end,
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
