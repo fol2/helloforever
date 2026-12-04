@@ -1152,7 +1152,7 @@ local VERBS = {
             cmd = c
             C_Timer.After(BAG_WAIT, function()
                 if cmd ~= c then return end
-                c.read = equippedHere(c)
+                c.read = not c.stopped and equippedHere(c)   -- #544: a stopped move is never this command's
                 finish(c.read and "ok" or "failed")
             end)
             local ok, why = pcall(function()   -- the pickup moves nothing; PutItemInBag is the move
@@ -1161,7 +1161,6 @@ local VERBS = {
                 if GetInventoryItemID("player", to) then return "its slot filled" end   -- never a swap
                 c.putting = true   -- 15.15: a bind confirmation counts only while its own put runs
                 PutItemInBag(to)
-                c.putting = nil
                 if c.ask then   -- the client asks to bind it and holds it pending (EQUIP_BIND_CONFIRM)
                     if not c.bind then return "the client asks to bind it" end
                     EquipPendingItem(c.ask)   -- as the client's EQUIP_BIND dialog's Accept does
@@ -1175,6 +1174,7 @@ local VERBS = {
             end
             log("bag %d: item %d to bag slot %d; stopped: %s", seq, id, to, why)   -- plan/06 L25
             c.stop = stopCode(why)
+            c.putting, c.stopped = nil, why ~= "none"   -- #544: cleared on a raise too
             if why == "the cursor did not get it" then   -- 15.2: nothing moved; the cursor is not this pickup's
                 cmd = nil
                 return notDone(seq, 4, id, 14)
@@ -1544,7 +1544,7 @@ ON = {
         end
     end,
     BAG_UPDATE_DELAYED = function()
-        if cmd and cmd.verb == "bag" and equippedHere(cmd) then finish("ok") end   -- 15.9: this very bag, by its GUID
+        if cmd and cmd.verb == "bag" and not cmd.stopped and equippedHere(cmd) then finish("ok") end   -- 15.9: this very bag, by its GUID
         if cmd and cmd.verb == "empty" then   -- 15.9: ok once its thing is in its place
             local r = settled(cmd)
             if r[1] then cmd.read = r; finish("ok") end

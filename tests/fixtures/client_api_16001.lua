@@ -11,8 +11,9 @@
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
 -- Replace it with a jq run on a new in-game dump of those systems.
 -- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) one more bag global (0.4.12) and EquipPendingItem (0.4.19, from the EQUIP_BIND dialog) the generated documentation does not hold. Their
--- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
--- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
+-- names, arguments and returns are as the client's own UI (same mirror) calls them: Blizzard_MailFrame/MailFrame.lua
+-- for the mail globals, Blizzard_MainMenuBarBagButtons for the bag globals, Blizzard_StaticPopup_Game's EQUIP_BIND
+-- dialog for EquipPendingItem; the types and nilable flags are inferred from that use, not documented.
 return {
 build = { "1.60.1", "71139", "Nov 24 2026", 16001 },
 functions = {
