@@ -200,7 +200,7 @@ check("... and no noanswer line", since(n0):find("noanswer:", 1, true) == nil)
 -- The client fills a bare key's item level once it holds the item's info (live, 4 Dec 2026: a retry after a noanswer
 -- had no marker): each one-number search and price is marked all the same, and its lines give the key's real level.
 local make0 = C_AuctionHouse.MakeItemKey
-rawset(C_AuctionHouse, "MakeItemKey", function(id, level, suffix) return make0(id, level or 35, suffix) end)
+rawset(C_AuctionHouse, "MakeItemKey", function(id, level, suffix) return make0(id, level or 35, suffix or 7) end)
 open()
 tiers[2589] = false
 n0 = #HelloTradeDB.log
@@ -208,7 +208,7 @@ s = ht("search 2589")
 lines = since(n0)
 check("a cached item's bare key (level 35): its marker all the same",
   res(s) == "pending" and lines:find("probe query t=[%d.]+ item=2589 seq=" .. s .. "\n") ~= nil)
-check("... its call line gives the key's real level", lines:find("item=2589 level=35 suffix=0", 1, true) ~= nil)
+check("... its call line gives the key's real level", lines:find("item=2589 level=35 suffix=7", 1, true) ~= nil)
 advance(10.2)
 check("... and its noanswer line comes", res(s) == "noanswer"
   and since(n0):find("search 2589 noanswer: item info true", 1, true) ~= nil)
@@ -218,7 +218,17 @@ s = ht("price 2589")
 lines = since(n0)
 check("a price of a cached item: its marker, its call line with the real level",
   lines:find("probe query t=[%d.]+ item=2589 seq=" .. s .. "\n") ~= nil
-  and lines:find("item=2589 level=35 suffix=0 (price)", 1, true) ~= nil)
+  and lines:find("item=2589 level=35 suffix=7 (price)", 1, true) ~= nil)
+advance(30)
+ht("gear on")
+n0 = #HelloTradeDB.log
+s = ht("search 9")   -- a non-commodity, its bare key filled (level 35, suffix 7): its listings search
+advance(10.2)
+lines = since(n0)
+ht("gear off")
+check("gear on, a cached non-commodity's bare key: its L1 marker, its call line's level and suffix, its noanswer line",
+  lines:find("L1 query t=[%d.]+ item=9 seq=" .. s .. "\n") ~= nil and lines:find("item=9 level=35 suffix=7", 1, true) ~= nil
+  and res(s) == "noanswer" and lines:find("search 9 noanswer: item info true", 1, true) ~= nil)
 rawset(C_AuctionHouse, "MakeItemKey", make0)
 
 check("no addon error (search log)", #errors == 0 and #violations == 0)
