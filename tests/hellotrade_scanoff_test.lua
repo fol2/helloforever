@@ -106,6 +106,55 @@ fs = watch(2)
 check("strip scan off: nothing drawn", S().result == "ok" and HelloTradeDB.settings.scan == false
   and #chunksOf(fs, 1796003600) == 0 and not fs[#fs])
 
+-- Rounds drawn in trader mode count; a scan sent goes again one round each 300 s (a reader started after it).
+slash("strip scan on")
+fs = watch(2)
+HelloForeverDB = scanOf(1796004500, 300)
+ht("mode on")
+local seen = {}
+for _ = 1, 40 do
+  local x = frameNow()
+  if x and x.scanId == 1796004500 and x.stream == 0 and x.index ~= 65535 then seen[x.index] = table.concat(x.data, ",") end
+end
+check("mode on: the scan's 4 chunks drawn", seen[0] and seen[1] and seen[2] and seen[3] and seen[4] == nil)
+quiet()
+fs = watch(3)
+check("rounds drawn in trader mode count: nothing after mode off", #chunksOf(fs, 1796004500) == 0 and not fs[#fs])
+advance(290)
+fs = watch(10)
+idx, off = chunksOf(fs, 1796004500)
+local same = true
+for _, x in ipairs(fs) do
+  if x and x.scanId == 1796004500 and x.stream == 0 and x.index ~= 65535 then
+    same = same and seen[x.index] == table.concat(x.data, ",")
+  end
+end
+check("300 s after: one round again (0,1,2,3), the bytes of trader mode, flag 128, then hidden",
+  table.concat(idx, ",") == "0,1,2,3" and same and off and not fs[#fs])
+
+-- A new scan being built: no chunk of the old, finished scan meanwhile (its rounds are over).
+HelloForeverDB = scanOf(1796005400, 1500)   -- 3 frames to build
+fs = watch(3)
+check("a new scan built: no chunk of the finished scan during the build",
+  #chunksOf(fs, 1796004500) == 0 and #chunksOf(fs, 1796005400) > 0)
+fs = watch(10)
+check("... the new scan's rounds end, then hidden", not fs[#fs])
+
+-- A new geometry during a transfer: the new cut goes 2 whole rounds.
+HelloForeverDB = scanOf(1796006300, 300)
+fs = watch(0.5)
+slash("strip squares 2000")
+fs = watch(3)
+local newCut, n, got = 0, nil, {}
+for _, x in ipairs(fs) do if x and x.scanId == 1796006300 then newCut = math.max(newCut, x.cut) end end
+for _, x in ipairs(fs) do
+  if x and x.scanId == 1796006300 and x.cut == newCut and x.index ~= 65535 then n, got[#got + 1] = x.chunks, x.index end
+end
+local want = {}
+for k = 0, 2 * (n or 0) - 1 do want[#want + 1] = k % n end
+check("a new geometry during the transfer: the new cut, 2 whole rounds, then hidden",
+  n and n > 0 and table.concat(got, ",") == table.concat(want, ",") and not fs[#fs])
+
 -- Mode on is as before: whole frames (flag 1); the setting changes nothing there.
 slash("strip scan on")
 ht("mode on")
