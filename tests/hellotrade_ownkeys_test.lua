@@ -70,6 +70,25 @@ check("ownkeys: no id, 0, not a number, more words, 16 digits: bad, no message",
 ht("mode off")
 check("ownkeys with mode off: off", res(ht("ownkeys 9")) == "off")
 
+-- `cached ITEM` (15.13): whether the client holds the item's data now: `ok` yes, `none` no; a read only.
+local cachedNow = {}
+rawset(C_Item, "IsItemDataCachedByID", checked("C_Item.IsItemDataCachedByID", function(id) return cachedNow[id] == true end))
+reset()
+cachedNow[9] = true
+check("cached 9, the data held: ok, nothing called that acts", res(ht("cached 9")) == "ok" and #calls == 0)
+check("cached 8, the data not held: none", res(ht("cached 8")) == "none")
+rawset(C_Item, "IsItemDataCachedByID", checked("C_Item.IsItemDataCachedByID", function() error("raised") end))
+s = ht("cached 9")
+check("cached: a read raises: failed, a log line", res(s) == "failed"
+  and table.concat(HelloTradeDB.log, "\n"):find(("cached %d: a read raised"):format(s), 1, true) ~= nil)
+all = true
+for _, line in ipairs({ "cached", "cached 0", "cached x", "cached 9 1", "cached 1234567890123456" }) do
+  if res(ht(line)) ~= "bad" then all = false; out("  not bad: " .. line) end
+end
+check("cached: no id, 0, not a number, more words, 16 digits: bad", all)
+ht("mode off")
+check("cached with mode off: off", res(ht("cached 9")) == "off")
+
 -- The strip: kind 19, seq, item, total, the count listed, then auction id, level, suffix each.
 local E = HelloTrade.strip
 check("the strip carries ownkeys as kind 19",

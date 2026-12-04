@@ -94,6 +94,11 @@ functions = {
     returns = { { "itemID", "number", false }, { "itemType", "cstring", false }, { "itemSubType", "cstring", false }, { "itemEquipLoc", "cstring", false }, { "icon", "fileID", false }, { "classID", "number", false }, { "subClassID", "number", false } },
     mayReturnNothing = true, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
+  ["C_Item.IsItemDataCachedByID"] = {
+    args = { { "itemInfo", "ItemInfo", false } },
+    returns = { { "isCached", "bool", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
   ["InCombatLockdown"] = {
     args = {  },
     returns = { { "inCombatLockdown", "bool", false } },
