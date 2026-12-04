@@ -163,14 +163,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `install-hf-lua.sh mbp`: `mbp-free.sh` free at 15:24:55 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at
     15:24:57, SHA-256 equal (25f0253a..., 27e9e12b...). The old ones are in
     `before-HelloTrade-0.4.17-lua-20261204T152457`. No reader change: the reader shows kind 19 raw. This copy is history:
-    0.4.18's copy (below) replaced its `HelloTrade.lua`; its `.toc` (0.4.17) was never written. L24, L27, L28 and L29
+    0.4.18's copy (below) replaced its `HelloTrade.lua`, and 0.4.18's version line replaced its pending
+    `.toc` version line. L24, L27, L28 and L29
     (`plan/06`) are open.
-  - HelloTrade 0.4.18 (#542: a `bag` or `empty` that ends `failed` sends a `not done` first, 414 section 15.14) on the
+  - HelloTrade 0.4.18 (#542: a `bag` or `empty` that ends `failed` after its calls ran sends a `not done` first, 414 section 15.14) on the
     MacBook Pro on 4 Dec 2026 (9244778), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 15:47:52 and
     found the machine free at 16:24:03 for 2 min. `HelloTrade.lua` copied at 16:24:05, SHA-256 equal (05f1afaf...);
     `Strip.lua` was already equal (0.4.17's). The old one is in `before-HelloTrade-0.4.18-lua-20261204T162405`. No
     reader change: kind 11 is known. The `.toc` (0.4.18) waits for a close. It is the one HelloTrade `.toc` that waits.
-    The `.lua` loads at the next `/reload`. A `not done` with verb 4 or 7 at a `failed` end shows that 0.4.18 runs.
+    The `.lua` loads at the next `/reload`. A `not done` with verb 4 or 7 at a `failed` end after the calls ran shows that 0.4.18 runs.
     L25 (`plan/06`) is open: a reagent bag's `bag ITEM 5` again, with its `not done`.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
