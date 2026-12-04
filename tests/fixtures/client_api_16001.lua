@@ -83,6 +83,12 @@ functions = {
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
+  -- HelloTrade 0.4.12 (`empty SLOT`, 414 section 15.9): ContainerDocumentation at the mirror commit (d9c22e3).
+  ["C_Container.GetContainerNumFreeSlots"] = {
+    args = { { "bagIndex", "BagIndex", false } },
+    returns = { { "numFreeSlots", "number", false }, { "bagFamily", "number", true } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
   ["C_Item.GetItemInfoInstant"] = {
     args = { { "itemInfo", "ItemInfo", false } },
     returns = { { "itemID", "number", false }, { "itemType", "cstring", false }, { "itemSubType", "cstring", false }, { "itemEquipLoc", "cstring", false }, { "icon", "fileID", false }, { "classID", "number", false }, { "subClassID", "number", false } },
