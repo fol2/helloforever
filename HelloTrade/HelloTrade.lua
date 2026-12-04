@@ -76,17 +76,13 @@ end
 
 -- plan/06 L1: while the gear switch is on, an auction channel event goes to the log with GetTime() (the log line's
 -- prefix carries the wall clock), so one minute of L1 shows what the client sent and answered.
--- 15.1 (0.4.11), the search delay log: for PROBE s after the query of a bare key (a one-number `search`, a `price`), the
--- same events go to the log as "probe" with gear off, and each of its item's COMMODITY_SEARCH_RESULTS_UPDATED gives its
--- time after each query of that item in the window (more than one: marked ambiguous, as results name no query).
+-- 15.1 (0.4.11), the search probe log: a bare key's query (a one-number `search`, a `price`) opens a window of PROBE s
+-- in which the same events, and each COMMODITY_SEARCH_RESULTS_UPDATED, go to the log as "probe" with gear off. Facts
+-- only: results and channel events name no request, so the log's reader times them, never HelloTrade.
 local PROBE = 30
-local probes = {}   -- { id, at, seq } of each bare key's query in the last PROBE s, oldest first
-local function probing()   -- drops the queries older than PROBE; true while one is left
-    while probes[1] and GetTime() - probes[1].at >= PROBE do table.remove(probes, 1) end
-    return probes[1] ~= nil
-end
+local probeEnd = -math.huge   -- GetTime() at which the window of the newest bare key's query closes
 local function trace(name, extra)
-    if H.GEAR or probing() then
+    if H.GEAR or GetTime() < probeEnd then
         log("%s %s t=%.3f%s", H.GEAR and "L1" or "probe", name, GetTime(), extra and (" " .. tostring(extra)) or "")
     end
 end
@@ -611,7 +607,14 @@ local function query(key)   -- the running command's SendSearchQuery for one key
     local k = keyStr(key)
     q[k], at[k] = (q[k] or 0) + 1, GetTime()
     asked = { key = key, at = GetTime(), cmd = cmd }
-    if (key.itemLevel or 0) == 0 then probes[#probes + 1] = { id = key.itemID, at = GetTime(), seq = cmd and cmd.seq or 0 } end
+    if (key.itemLevel or 0) == 0 then   -- 15.1 (0.4.11): its marker before the call (a send inside the call comes after)
+        local close = GetTime() + PROBE
+        probeEnd = close
+        trace("query", ("item=%d seq=%d"):format(key.itemID, cmd and cmd.seq or 0))
+        C_Timer.After(PROBE, function()   -- the newest query's window alone writes its end
+            if probeEnd == close then log("probe end t=%.3f", GetTime()) end
+        end)
+    end
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
     ours = false
@@ -622,7 +625,8 @@ end
 -- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
 local function listSearch(seq, key)
     if busyKey(key) then return "busy" end
-    cmd = { seq = seq, verb = "search", phase = "search" }
+    -- a bare key's item id kept for its noanswer line (15.1, 0.4.11); a gear key has an item level and none
+    cmd = { seq = seq, verb = "search", phase = "search", item = (key.itemLevel or 0) == 0 and key.itemID or nil }
     cmd.req = send("search", { key = key })
     query(key)
     trace("SendSearchQuery called (it returns nothing)", ("item=%s level=%s suffix=%s"):format(
@@ -1235,15 +1239,7 @@ ON = {
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
         rowsAt[id] = GetTime()   -- 15.7
-        if not probing() then return end   -- 15.1 (0.4.11): the time after each query of this item in the window
-        local after = {}
-        for _, p in ipairs(probes) do
-            if p.id == id then after[#after + 1] = ("%.3f s after the query of seq %d"):format(GetTime() - p.at, p.seq) end
-        end
-        if #after > 0 then
-            log("search delay: results for %d %s%s", id, table.concat(after, ", "),
-                #after > 1 and " (ambiguous: more than one query of it)" or "")
-        end
+        trace("COMMODITY_SEARCH_RESULTS_UPDATED", "item=" .. tostring(id))   -- 15.1 (0.4.11): in a probe window
     end,
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
 

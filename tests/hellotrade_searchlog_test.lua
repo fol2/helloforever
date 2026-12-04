@@ -1,7 +1,7 @@
--- HelloTrade 0.4.11: the delay of a one-number search's answer, in the log (414 section 15.1, "The search delay log"),
--- on tests/hellotrade_test.lua's test double (its set-up part, up to its first case). For 30 s after the query of a
--- bare key, the auction channel's events go to the log as with `gear on`, and each COMMODITY_SEARCH_RESULTS_UPDATED of
--- its item gives its time after the query; a `noanswer` says whether the client had the item's info and its results.
+-- HelloTrade 0.4.11: the search probe log (414 section 15.1), on tests/hellotrade_test.lua's test double (its set-up
+-- part, up to its first case). Facts only: a bare key's query writes a marker before its call and opens a 30 s window
+-- in which the auction channel's events and each COMMODITY_SEARCH_RESULTS_UPDATED go to the log as `probe` lines; the
+-- window's close writes `probe end`; a one-number search's `noanswer` says what the client held (gear on or off).
 -- Run: lua5.1 tests/hellotrade_searchlog_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")
@@ -11,70 +11,99 @@ local cut = assert(src:find("\n-- 0. The test double refuses what the client doe
 
 local cases = [==[
 local function since(n) return table.concat(HelloTradeDB.log, "\n", n + 1) end
+local function count(text, pat) local n = 0; for _ in text:gmatch(pat) do n = n + 1 end; return n end
 local function open()   -- a fresh install, mode on, gear off, the house open
   reset()
   fire("AUCTION_HOUSE_SHOW")
 end
+local search0 = C_AuctionHouse.SendSearchQuery
 
--- A search whose results come late: noanswer at 10 s, then the results at 12.5 s, logged with their delay.
+-- A search whose query the client sends inside the call (a synchronous SENT): the marker comes first.
 open()
 tiers[2589] = false   -- the client holds no results for it: the search sends its query
+rawset(C_AuctionHouse, "SendSearchQuery", function(...)
+  fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+  return search0(...)
+end)
 local n0 = #HelloTradeDB.log
 local s = ht("search 2589")
-check("a one-number search of a commodity with no results held sends its query", res(s) == "pending" and #calls == 1)
-fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
-advance(1)
-fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+rawset(C_AuctionHouse, "SendSearchQuery", search0)
 local lines = since(n0)
-check("gear off, after a bare key's query: the channel's events are logged with their time",
-  lines:find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED t=[%d.]+") ~= nil
-  and lines:find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_SENT t=[%d.]+") ~= nil)
-check("... with the query itself", lines:find("probe SendSearchQuery called %(it returns nothing%) t=[%d.]+ item=2589") ~= nil)
-check("... and not as L1 (gear stays off)", lines:find("L1 ") == nil and HelloTrade.GEAR ~= true)
-advance(9.2)
-check("noanswer at 10 s", res(s) == "noanswer")
-check("... its log line says the client had the item's info and no results",
-  since(n0):find("search 2589 noanswer: item info true, results held false", 1, true) ~= nil)
+local mark = lines:find("probe query t=[%d.]+ item=2589 seq=" .. s .. "\n")
+local sent = lines:find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_SENT t=", 1, true)
+check("a bare key's query: its marker, with the item and the seq", res(s) == "pending" and #calls == 1 and mark ~= nil)
+check("... before a send inside the call", mark ~= nil and sent ~= nil and mark < sent)
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+check("gear off, in the window: the channel's events are logged with their time, not as L1",
+  since(n0):find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED t=[%d.]+") ~= nil and since(n0):find("L1 ") == nil
+  and HelloTrade.GEAR ~= true)
+advance(10.2)
+check("noanswer at 10 s, its line: the item's info and no results",
+  res(s) == "noanswer" and since(n0):find("search 2589 noanswer: item info true, results held false", 1, true) ~= nil)
 advance(2.3)
 tiers[2589] = { { 50, 3 } }
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-lines = since(n0)
-check("the late results are logged with their delay after the query and its seq",
-  lines:find("search delay: results for 2589 12.500 s after the query of seq " .. s, 1, true) ~= nil)
-check("... and the response with them", lines:find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED t=") ~= nil)
-local n1 = #HelloTradeDB.log
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2590)
-check("another item's results give no delay line", since(n1):find("search delay", 1, true) == nil)
+lines = since(n0)
+check("in the window: each results event with its time and item, whatever the item",
+  lines:find("probe COMMODITY_SEARCH_RESULTS_UPDATED t=[%d.]+ item=2589") ~= nil
+  and lines:find("probe COMMODITY_SEARCH_RESULTS_UPDATED t=[%d.]+ item=2590") ~= nil
+  and lines:find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED t=") ~= nil)
+check("no delay is computed by HelloTrade", lines:find("search delay", 1, true) == nil)
 local r = ht("search 2589")
-check("the retry ends ok at once, nothing sent", res(r) == "ok" and #calls == 1)
-
--- 30 s after the query the probe ends: the channel is not logged, and its item's results give no line.
-advance(18)
-n1 = #HelloTradeDB.log
+check("the retry ends ok at once: nothing sent, no new marker",
+  res(r) == "ok" and #calls == 1 and count(since(n0), "probe query ") == 1)
+advance(17.4)
+check("the window open just before 30 s: no end yet", since(n0):find("probe end", 1, true) == nil)
+advance(0.2)
+lines = since(n0)
+check("30 s after the query: one `probe end` line with its time", count(lines, "probe end t=[%d.]+") == 1)
+local n1 = #HelloTradeDB.log
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-check("30 s after the query: nothing is logged", #HelloTradeDB.log == n1)
+check("after the window: nothing is logged", #HelloTradeDB.log == n1)
 
--- A gear search (a key with an item level) starts no probe: gear off, its channel is not logged.
+-- A newer query moves the window: the older query's close writes nothing; one end, 30 s after the newer query.
+open()
+tiers[2589], tiers[2590] = false, false
+n0 = #HelloTradeDB.log
+s = ht("search 2589")
+advance(10.2)
+local s2 = ht("search 2590")
+advance(20)
+lines = since(n0)
+check("a newer query in the window: its own marker", lines:find("probe query t=[%d.]+ item=2590 seq=" .. s2) ~= nil)
+check("... the older query's close writes no end", lines:find("probe end", 1, true) == nil)
+n1 = #HelloTradeDB.log
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+check("... and the window is still open", since(n1):find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", 1, true) ~= nil)
+advance(10.2)
+check("... one end, 30 s after the newer query", count(since(n0), "probe end t=") == 1)
+
+-- A gear search (a key with an item level) opens no window, and its noanswer has no line.
 open()
 ht("gear on")
-ht("search 9 5 0")
+n0 = #HelloTradeDB.log
+s = ht("search 9 5 0")
 ht("gear off")
 n1 = #HelloTradeDB.log
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
-check("a gear search's key starts no probe", #HelloTradeDB.log == n1)
+check("a gear key's query opens no window", #HelloTradeDB.log == n1 and since(n0):find("query t=", 1, true) == nil)
+advance(10.2)
+check("... and its noanswer has no line", res(s) == "noanswer" and since(n0):find("noanswer:", 1, true) == nil)
 
--- `price` sends a bare key's query too: its results are timed the same way.
+-- `price` sends a bare key's query too: its marker and its window.
 open()
 n0 = #HelloTradeDB.log
 local p = ht("price 2589")
-advance(3)
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-check("price's query: its results logged with their delay",
-  since(n0):find("search delay: results for 2589 3.000 s after the query of seq " .. p, 1, true) ~= nil)
+lines = since(n0)
+check("price's query: its marker and the results in its window",
+  lines:find("probe query t=[%d.]+ item=2589 seq=" .. p) ~= nil
+  and lines:find("probe COMMODITY_SEARCH_RESULTS_UPDATED t=[%d.]+ item=2589") ~= nil)
 
--- An item the client has no info for (item 3 in the double, which gives results held for it): both read at 10 s.
+-- An item the client has no info for (item 3 in the double, which gives results held for it): both reads.
 open()
 n0 = #HelloTradeDB.log
 s = ht("search 3")
@@ -82,53 +111,37 @@ advance(10.2)
 check("noanswer of an item with no info: its line gives both reads",
   res(s) == "noanswer" and since(n0):find("search 3 noanswer: item info false, results held true", 1, true) ~= nil)
 
--- The review of #528, round 1. A query of another item inside the window keeps the first one's: its late results are
--- still timed against its own query.
-open()
-tiers[2589], tiers[2590] = false, false
-n0 = #HelloTradeDB.log
-s = ht("search 2589")
-advance(10.2)
-local s2 = ht("search 2590")
-advance(2.3)
-fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-check("a query of another item in the window: the first item's results still timed against its own query",
-  since(n0):find("search delay: results for 2589 12.500 s after the query of seq " .. s .. "\n", 1, true) ~= nil
-  or since(n0):find("search delay: results for 2589 12.500 s after the query of seq " .. s .. "$") ~= nil)
--- Two queries of one item in the window: both times, marked ambiguous (results name no query).
-advance(8)
-check("two queries of one item: the first ends noanswer", res(s2) == "noanswer")
-local s3 = ht("search 2590")
-advance(1)
-fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2590)
-check("... the second sends its query", res(s3) == "pending" and #calls == 3)
-check("... the results line names both seqs, marked ambiguous",
-  since(n0):find(("search delay: results for 2590 11.300 s after the query of seq %d, 1.000 s after the query of seq %d "
-    .. "(ambiguous: more than one query of it)"):format(s2, s3), 1, true) ~= nil)
-
--- With gear on, a one-number search of a commodity holds a request; its noanswer (by the request's 10 s or the look's)
--- still logs what the client held.
+-- Gear on: a one-number search of a commodity (its request's 10 s) and of a non-commodity (a listing search of its
+-- bare key, which no listing answers) both give the noanswer line.
 open()
 ht("gear on")
 tiers[2589] = false
 n0 = #HelloTradeDB.log
 s = ht("search 2589")
 advance(10.2)
-check("gear on: a one-number search's noanswer logs its reads",
+check("gear on, a commodity: noanswer logs its reads",
   res(s) == "noanswer" and since(n0):find("search 2589 noanswer: item info true, results held false", 1, true) ~= nil)
+check("... its marker is an L1 line", since(n0):find("L1 query t=[%d.]+ item=2589 seq=" .. s) ~= nil)
+n0 = #HelloTradeDB.log
+s = ht("search 9")
+advance(10.2)
+check("gear on, a non-commodity's bare key: noanswer logs its reads",
+  res(s) == "noanswer" and since(n0):find("search 9 noanswer: item info true, results held true", 1, true) ~= nil)
 
--- A read that raises at the deadline: the search still ends noanswer, and the line says the reads failed.
+-- Reads that raise from 10 s on (by the mock clock): the search still ends noanswer, and the line says so.
 open()
 tiers[2589] = false
 local has0 = C_AuctionHouse.HasSearchResults
-s = ht("search 2589")
-advance(10.05)   -- past the look at 10.0, which the clock's sums may put just under 10 s
-check("a search with its reads well: still pending just after 10 s, before the look at the deadline", res(s) == "pending")
-rawset(C_AuctionHouse, "HasSearchResults", function() error("the client raised") end)
+local t0 = GetTime()
+rawset(C_AuctionHouse, "HasSearchResults", function(...)
+  if GetTime() - t0 >= 10 then error("the client raised") end
+  return has0(...)
+end)
 n0 = #HelloTradeDB.log
-advance(0.2)
+s = ht("search 2589")
+advance(10.6)
 rawset(C_AuctionHouse, "HasSearchResults", has0)
-check("a read that raises at the deadline: still noanswer", res(s) == "noanswer")
+check("reads that raise at the deadline: still noanswer", res(s) == "noanswer")
 check("... and its line says the reads failed", since(n0):find("search 2589 noanswer: the reads failed", 1, true) ~= nil)
 
 -- A search that ends ok never logs a noanswer line.
