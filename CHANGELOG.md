@@ -8,9 +8,11 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 every bag slot already holds a bag, so `bag ITEM` had no empty slot to fill. A bag is now replaced in two commands.
 `empty SLOT` moves the items of the bag in that bag slot into empty slots of the other general bags (never a
 profession bag or the reagent bag), in the command's own hardware event, and answers an `emptied` message (the items
-moved, the items left) before its result: `ok` when the bag holds no item, else `failed`, which is safe to send again.
-`bag ITEM SLOT` puts a bag into that bag slot; when the bag there holds no item, the client swaps the two bags. A bag
-that still holds an item is never swapped (`not done` why 16). `bag ITEM` with no slot is unchanged. The reader needs
+moved, the items left) before its result: `ok` when the bag holds no item and the server has taken each move, else
+`failed`; it can be sent again once its moved items are no longer locked.
+`bag ITEM SLOT` puts a bag into that bag slot; when the bag there holds no item, the client is expected to swap the two
+bags, and the result is `ok` only when the slot holds the new bag itself and the cursor holds neither. A bag that
+still holds an item is never swapped (`not done` why 16). Both are pending live check L25. `bag ITEM` with no slot is unchanged. The reader needs
 no change: it shows kind 17 as raw values in this order. Live check L25 (`plan/06`).
 
 ## HelloTrade 0.4.11 — 2026-12-04 (a log to time a search's results)

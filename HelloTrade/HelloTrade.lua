@@ -183,11 +183,45 @@ local function itemsIn(bag)   -- the items one bag holds (15.9)
     end
     return n
 end
--- 15.9: an item `empty` picked up and did not put down goes back from the cursor; an error the client raises in the
--- identity check leaves the cursor alone.
+-- 15.9: the cursor holds the item with this GUID, from any place (a bag picked up from its bag slot is not a bag and
+-- slot place); an empty or nil GUID never matches.
+local function cursorIs(guid)
+    local loc = C_Cursor.GetCursorItem()
+    return guid ~= nil and guid ~= "" and loc ~= nil and C_Item.GetItemGUID(loc) == guid
+end
+local function slotGuid(inv) return C_Item.GetItemGUID(ItemLocation:CreateFromEquipmentSlot(inv)) end
+-- 15.9: an item `empty` picked up and not yet put down goes back from the cursor (it never left its place); a read or a
+-- ClearCursor that raises, or a cursor that still holds it after the clear, keeps it held for the next try.
 local function putBack(c)
-    if c.held and select(2, pcall(onCursor, c.guid)) == true then ClearCursor() end
-    c.held = false
+    if not c.held then return end
+    local ok, on = pcall(cursorIs, c.guid)
+    if ok and on then
+        pcall(ClearCursor)
+        ok, on = pcall(cursorIs, c.guid)
+    end
+    if ok and not on then c.held = false end
+end
+-- 15.9: `empty` is done when its bag holds no item and no item it put down is still locked (the server has taken the
+-- move); a read that raises is not done.
+local function emptyDone(c)
+    local ok, done = pcall(function()
+        if itemsIn(c.slot) > 0 then return false end
+        for _, d in ipairs(c.dest) do
+            local i = C_Container.GetContainerItemInfo(d[1], d[2])
+            if i and i.isLocked then return false end
+        end
+        return true
+    end)
+    return ok and done
+end
+-- 15.2 and 15.9: `bag` is done when its slot holds the bag; a swap (`old`, the bag that was there) when the slot holds
+-- the new bag's own GUID and the cursor holds neither bag. A read that raises is not done.
+local function bagDone(c)
+    local ok, done = pcall(function()
+        if not c.old then return GetInventoryItemID("player", c.inv) == c.item end
+        return slotGuid(c.inv) == c.guid and not cursorIs(c.guid) and not cursorIs(c.old)
+    end)
+    return ok and done
 end
 
 -- An owned row's band (D5: 0 Short, 1 Medium, 2 Long, 3 Very Long) from its seconds, by the bands' own bounds:
@@ -388,13 +422,19 @@ local function finish(result, m)
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = slotCount() })
         -- an error the client raises in the identity check leaves the cursor alone; the result still follows
-        if GetInventoryItemID("player", c.inv) ~= c.item and c.guid and select(2, pcall(onCursor, c.guid)) == true then
+        if c.old then   -- 15.9, a swap: either bag on the cursor goes back (neither left its place)
+            for _, g in ipairs({ c.guid, c.old }) do
+                if select(2, pcall(cursorIs, g)) == true then pcall(ClearCursor) end
+            end
+        elseif GetInventoryItemID("player", c.inv) ~= c.item and c.guid and select(2, pcall(onCursor, c.guid)) == true then
             ClearCursor()
         end
     end
-    if c.verb == "empty" then   -- 15.9: what it moved and what is left; its own item still on the cursor put back
+    if c.verb == "empty" then   -- 15.9: what it moved and what is left (255: the bag could not be read)
         putBack(c)
-        post({ kind = "emptied", seq = c.seq, slot = c.slot, moved = c.moved, left = itemsIn(c.slot) })
+        local ok, left = pcall(itemsIn, c.slot)
+        post({ kind = "emptied", seq = c.seq, slot = c.slot, moved = c.moved, left = ok and left or 255 })
+        if c.held then log("empty %d: its item is still on the cursor", c.seq) end
     end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
@@ -971,9 +1011,11 @@ local VERBS = {
         end
         if not from then return notDone(seq, 4, id, 1) end
         if select(4, C_Item.GetItemInfoInstant(id)) ~= "INVTYPE_BAG" then return notDone(seq, 4, id, 12) end
+        local old
         if slot then   -- 15.9: that bag slot; a bag in it that holds an item is never swapped
             to = C_Container.ContainerIDToInventoryID(slot)
-            if GetInventoryItemID("player", to) and itemsIn(slot) > 0 then return notDone(seq, 4, id, 16) end
+            old = GetInventoryItemID("player", to) and true
+            if old and itemsIn(slot) > 0 then return notDone(seq, 4, id, 16) end
         else
             for b = NUM_BAG_SLOTS, 1, -1 do
                 local inv = C_Container.ContainerIDToInventoryID(b)
@@ -987,10 +1029,11 @@ local VERBS = {
         local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, before = before }
         cmd = c
         C_Timer.After(BAG_WAIT, function()
-            if cmd == c then finish(GetInventoryItemID("player", c.inv) == c.item and "ok" or "failed") end
+            if cmd == c then finish(bagDone(c) and "ok" or "failed") end
         end)
         c.guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(from[1], from[2]))
-        if not c.guid or c.guid == "" then   -- no identity to prove the pickup by
+        if old then c.old = slotGuid(to) end   -- 15.9: the bag in the slot, to prove the swap by
+        if not c.guid or c.guid == "" or (old and (not c.old or c.old == "")) then   -- no identity to prove it by
             cmd = nil
             return notDone(seq, 4, id, 14)
         end
@@ -1020,7 +1063,7 @@ local VERBS = {
         end
         -- the room: bag 0 up, slot 1 up; general bags only (a profession bag takes only its own kind), never reagents
         for b = 0, NUM_BAG_SLOTS do
-            if b ~= slot and (select(2, C_Container.GetContainerNumFreeSlots(b)) or 0) == 0 then
+            if b ~= slot and select(2, C_Container.GetContainerNumFreeSlots(b)) == 0 then
                 for s = 1, C_Container.GetContainerNumSlots(b) do
                     if not C_Container.GetContainerItemInfo(b, s) then room[#room + 1] = { b, s } end
                 end
@@ -1032,21 +1075,31 @@ local VERBS = {
             return "ok"
         end
         -- its 1 s end armed before any call: an error the client raises in one still ends the command (rule 10)
-        local c = { seq = seq, verb = "empty", phase = "bag", slot = slot, moved = 0 }
+        local c = { seq = seq, verb = "empty", phase = "bag", slot = slot, moved = 0, dest = {} }
         cmd = c
         C_Timer.After(BAG_WAIT, function()
-            if cmd == c then finish(itemsIn(slot) == 0 and "ok" or "failed") end
+            if cmd == c then finish(emptyDone(c) and "ok" or "failed") end
         end)
-        for k, s in ipairs(items) do   -- a pickup moves nothing; the put-down onto the room's slot is the move
-            c.guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(slot, s))
+        -- a pickup moves nothing; the put-down onto the room's slot is the move. Each move reads its two places again
+        -- just before its calls, and counts only once the cursor is empty and the room's slot holds the item.
+        local why = "none"
+        for k, s in ipairs(items) do
+            local d, i = room[k], C_Container.GetContainerItemInfo(slot, s)
+            why = "its places changed"
+            if not i or i.isLocked or CursorHasItem() or C_Container.GetContainerItemInfo(d[1], d[2]) then break end
+            c.guid, why = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(slot, s)), "no GUID"
             if not c.guid or c.guid == "" then break end
+            c.held = true   -- before the call: a pickup that takes the item and then raises still has it put back
             C_Container.PickupContainerItem(slot, s)
-            c.held = true
+            why = "the cursor did not get the item"
             if not onCursor(c.guid) then break end
-            C_Container.PickupContainerItem(room[k][1], room[k][2])
-            if CursorHasItem() then break end
-            c.held, c.moved = false, c.moved + 1
+            C_Container.PickupContainerItem(d[1], d[2])
+            why = "the put-down did not take"
+            if CursorHasItem() or not C_Container.GetContainerItemInfo(d[1], d[2]) then break end
+            c.held, c.moved, c.dest[#c.dest + 1], why = false, c.moved + 1, d, "none"
         end
+        -- plan/06 L25: how far the moves went in this hardware event, and why they stopped
+        log("empty %d: %d of %d moved; stopped: %s", seq, c.moved, #items, why)
         putBack(c)
         return "pending"
     end,
@@ -1316,8 +1369,8 @@ ON = {
 
     -- 15.2: the bag verb ends at the first bag update after which its bag slot holds the bag
     BAG_UPDATE_DELAYED = function()
-        if cmd and cmd.verb == "bag" and GetInventoryItemID("player", cmd.inv) == cmd.item then finish("ok") end
-        if cmd and cmd.verb == "empty" and itemsIn(cmd.slot) == 0 then finish("ok") end   -- 15.9
+        if cmd and cmd.verb == "bag" and bagDone(cmd) then finish("ok") end
+        if cmd and cmd.verb == "empty" and emptyDone(cmd) then finish("ok") end   -- 15.9
     end,
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
