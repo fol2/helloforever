@@ -32,7 +32,7 @@ files["HelloTrade/*.lua"] = {
         "BINDING_HEADER_HELLOTRADE", "BINDING_NAME_HELLOTRADE_MODE" },
     read_globals = {
         "CreateFrame", "C_Timer", "C_AuctionHouse", "C_Item", "C_Container", "C_Mail", "C_Cursor", "C_SecureTransfer", "hooksecurefunc", "_G", "GetMoney", "GetTime", "GetFramerate", "date",
-        "GetInboxNumItems", "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "AutoLootMailItem", "ERR_VENDOR_DOESNT_BUY", "ERR_INV_FULL",
+        "GetInboxNumItems", "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "AutoLootMailItem", "ERR_VENDOR_DOESNT_BUY",
         "HelloForeverDB", "HelloLinkDB", "GetPhysicalScreenSize", "UIParent", "ItemLocation",
         "AUCTION_DURATION_ONE", "AUCTION_DURATION_TWO", "AUCTION_DURATION_THREE",
         "InCombatLockdown", "PutItemInBag", "PickupBagFromSlot", "GetInventoryItemID", "CursorHasItem", "ClearCursor", "NUM_BAG_SLOTS",
