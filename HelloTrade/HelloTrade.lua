@@ -660,12 +660,14 @@ end
 -- ended command's request goes only with its own answer; the house closing drops it (the client drops its queries).
 -- A DROPPED or THROTTLED_SYSTEM_READY before it is seen sent drops it too: it can be the message the client lost.
 local asked
-local function query(key)   -- the running command's SendSearchQuery for one key, by price; counted first
+local function query(key, bare)   -- the running command's SendSearchQuery for one key, by price; counted first
     local q, at = searches()
     local k = keyStr(key)
     q[k], at[k] = (q[k] or 0) + 1, GetTime()
     asked = { key = key, at = GetTime(), cmd = cmd }
-    if (key.itemLevel or 0) == 0 then   -- 15.1 (0.4.11): its marker before the call (a send inside the call comes after)
+    -- 15.1 (0.4.11): a bare key's marker before the call (a send inside the call comes after). Bare by the command,
+    -- not by the key: the client fills the key's item level once it holds the item's info (live, 4 Dec 2026)
+    if bare then
         openWindow()
         trace("query", ("item=%d seq=%d"):format(key.itemID, cmd and cmd.seq or 0))
     end
@@ -677,12 +679,12 @@ end
 
 -- The client's item search for one key, in the slash command: its own key's results end it with the listings
 -- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
-local function listSearch(seq, key)
+local function listSearch(seq, key, bare)
     if busyKey(key) then return "busy" end
     -- a bare key's item id kept for its noanswer line (15.1, 0.4.11); a gear key has an item level and none
-    cmd = { seq = seq, verb = "search", phase = "search", item = (key.itemLevel or 0) == 0 and key.itemID or nil }
+    cmd = { seq = seq, verb = "search", phase = "search", item = bare and key.itemID or nil }
     cmd.req = send("search", { key = key })
-    query(key)
+    query(key, bare)
     trace("SendSearchQuery called (it returns nothing)", ("item=%s level=%s suffix=%s"):format(
         tostring(key.itemID), tostring(key.itemLevel), tostring(key.itemSuffix)))
     return "pending"
@@ -985,7 +987,7 @@ local VERBS = {
             local key = C_AuctionHouse.MakeItemKey(id)
             local gear = H.GEAR == true   -- the switch as it starts: a later `gear` changes nothing for it
             local known = itemKnown(seq, id, key, gear)
-            if known == "list" then return listSearch(seq, key) end
+            if known == "list" then return listSearch(seq, key, true) end
             if known then return known end
             if gear and busyKey(key) then return "busy" end
             local c = { seq = seq, verb = "search", phase = "search", item = id, at = GetTime() }
@@ -1007,8 +1009,9 @@ local VERBS = {
                     finish(r)
                 end
             end)
-            query(key)   -- its deadline armed first
-            trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0")
+            query(key, true)   -- its deadline armed first
+            trace("SendSearchQuery called (it returns nothing)", ("item=%d level=%s suffix=%s"):format(id,
+                tostring(key.itemLevel), tostring(key.itemSuffix)))
             return "pending"
         end
         local id, level, suffix = nums(a, 3)
@@ -1042,8 +1045,9 @@ local VERBS = {
                 finish("ok")
             end
         end)
-        query(key)   -- its deadline armed first
-        trace("SendSearchQuery called (it returns nothing)", "item=" .. id .. " level=0 suffix=0 (price)")
+        query(key, true)   -- its deadline armed first
+        trace("SendSearchQuery called (it returns nothing)", ("item=%d level=%s suffix=%s (price)"):format(id,
+            tostring(key.itemLevel), tostring(key.itemSuffix)))
         return "pending"
     end,
     -- 15.2: the first bag of that item id in the bags into the first empty bag slot, as the client's own bag slot
