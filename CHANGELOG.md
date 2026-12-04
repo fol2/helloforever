@@ -10,6 +10,9 @@ of that id with its auction id, level and suffix. The suffix of mail taken is no
 field without breaking the reader, and `keys ITEM` after a `mail` gives the pieces in the bags by key. Live check L29
 (`plan/06`).
 
+**Added: `cached ITEM` (414 section 15.13).** It answers `ok` when the client holds the item's data and `none` when it
+does not, for L27's uncached trial: the trading session has no free chat line for a `/dump`.
+
 ## HelloTrade 0.4.16 — 2026-12-04 (the search probe log marks every bare query)
 
 **Fixed: a retry had no `probe query` marker (414 section 15.1).** Live on 4 Dec 2026 (L24) each retry after a

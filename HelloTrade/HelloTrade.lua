@@ -921,6 +921,17 @@ local VERBS = {
     end,
     -- 15.12 (0.4.17): a read only of the client's owned list as it holds it (an `owned` refreshes it): each own auction
     -- of the id, by auction id, with its item key's level and suffix; a caged pet's is left out, as in `keys`.
+    -- 15.13 (0.4.17): whether the client holds an item's data now (plan/06 L27's uncached trial): `ok` yes, `none` no
+    cached = function(seq, a)
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        local ok, held = pcall(C_Item.IsItemDataCachedByID, id)
+        if not ok then
+            log("cached %d: a read raised: %s", seq, tostring(held))
+            return "failed"
+        end
+        return held and "ok" or "none"
+    end,
     ownkeys = function(seq, a)
         local id = nums(a, 1, 15)
         if not id or id < 1 then return "bad" end
