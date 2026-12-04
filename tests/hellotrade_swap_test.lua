@@ -23,6 +23,10 @@ local function inSlash(name) if not hw then violations[#violations + 1] = name .
 -- downRaises, fillOnPick = { b, s } (that slot filled during the pickup), lockOnDown (a moved thing locked until the
 -- test clears it), clearFails (ClearCursor does nothing), readFails (GetContainerItemInfo raises), slotsFail
 -- (GetContainerNumSlots raises), guidBlank (every GUID ""), cursorBlank (the cursor's GUID ""), cursorRaises.
+-- For `bag`: putRefused (the client keeps the bag on the cursor, as for a bag a slot does not take), putOther (the
+-- slot gets another copy: another GUID), fillInvOnPick = inventory id (that bag slot filled during the pickup),
+-- invFails (GetInventoryItemID raises), invSeq = { inv = id, ... } (that slot's reads give these ids in turn),
+-- swapGuid (a put-down item gets another GUID), watchTimer (the first pickup records whether a 1 s end is armed).
 NUM_BAG_SLOTS = 4
 local equipped, eqG, family, cursor, picks, f = {}, {}, {}, nil, true, {}
 local gid = setmetatable({}, { __mode = "k" })
@@ -58,8 +62,13 @@ addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
       bags[b][s], bags[cursor.b][cursor.s] = cursor.t, nil
     end
     if f.lockOnDown then bags[b][s].isLocked = true end
+    if f.swapGuid then gid[bags[b][s]] = "copy" end
     cursor = nil
     return
+  end
+  if f.watchTimer and f.armed == nil then
+    f.armed = false
+    for _, t in ipairs(timers) do if not t.every and math.abs(t.at - (now + 1)) < 1e-9 then f.armed = true end end
   end
   if f.pickFails then error("the client raised") end
   if picks == "other" then cursor = { id = 2589, guid = "other", t = bags[0][1], b = 0, s = 1 }
@@ -68,6 +77,7 @@ addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
     cursor = { id = t.itemID, guid = guidOf(t), t = t, b = b, s = s }
   end
   if f.fillOnPick then bags[f.fillOnPick[1]][f.fillOnPick[2]] = item(999) end
+  if f.fillInvOnPick then equipped[f.fillInvOnPick], eqG[f.fillInvOnPick] = 4498, "filled" end
   if f.pickRaises then error("the client raised") end
 end)
 PickupBagFromSlot = checked("PickupBagFromSlot", function(inv)
@@ -96,12 +106,17 @@ end })
 InCombatLockdown = checked("InCombatLockdown", function() return combat end)
 CursorHasItem = checked("CursorHasItem", function() return cursor ~= nil end)
 ClearCursor = checked("ClearCursor", function() rec("clear"); if not f.clearFails then cursor = nil end end)
-GetInventoryItemID = checked("GetInventoryItemID", function(_, inv) return equipped[inv] end)
+GetInventoryItemID = checked("GetInventoryItemID", function(_, inv)
+  if f.invFails then error("the client raised") end
+  if f.invSeq and inv == f.invSeq.inv and #f.invSeq > 0 then return table.remove(f.invSeq, 1) end
+  return equipped[inv]
+end)
 PutItemInBag = checked("PutItemInBag", function(inv)   -- equips the cursor's bag into an empty bag slot
   inSlash("PutItemInBag")
   rec("put " .. inv)
-  if not cursor or equipped[inv] then return end
-  equipped[inv], eqG[inv], bags[inv - 30] = cursor.id, cursor.guid, {}
+  if equipped[inv] then violations[#violations + 1] = "PutItemInBag onto a bag slot that holds a bag (a swap)"; return end
+  if not cursor or f.putRefused then return end
+  equipped[inv], eqG[inv], bags[inv - 30] = cursor.id, f.putOther and "copy" or cursor.guid, {}
   bags[cursor.b][cursor.s], cursor = nil, nil
   return false
 end)
@@ -379,6 +394,134 @@ check("bag: the bags unreadable at its end: bagged with 255 after, then ok, once
 fresh()
 bags[0][2] = item(4501)
 check("bag ITEM with no slot and every slot full: why 10, unchanged", nd(ht("bag 4501")) == "4 4501 10 0")
+
+-- Round 1 of the redesign's review (#530). `bag ITEM SLOT` puts its own bag back only in its own hardware event: the
+-- client refuses a bag a slot does not take (a normal bag in slot 5) and keeps it on the cursor.
+local function refusedPut(how)
+  fresh()
+  bags[0][2] = item(4501)
+  f.putRefused = true
+  local q = ht("bag 4501 5")
+  local own = table.concat(calls, ",") == "pickup 0 2,put 35,clear" and cursor == nil
+    and logged(("bag %d: item 4501 to bag slot 35; stopped: the put-down did not take"):format(q))
+  calls = {}
+  cursor = { id = 4501, guid = guidOf(bags[0][2]), t = bags[0][2], b = 0, s = 2 }   -- a person picks it up again
+  bags[0][2].isLocked = true
+  if how then ht(how) else fire("BAG_UPDATE_DELAYED"); advance(1) end
+  return own and count("^clear") == 0 and cursor ~= nil and ends(q, "bagged") == "1 1" and before(q, "bagged")
+    and equipped[35] == nil and res(q) == (how and "cancelled" or "failed")
+    and logged(("bag %d: its bag is on the cursor at the end (left there)"):format(q))
+end
+check("bag ITEM 5, a normal bag the slot refuses: put back in its own event; failed at 1 s; a person's re-pick of it stays",
+  refusedPut())
+check("... the same at a cancel", refusedPut("cancel"))
+check("... the same at mode off; then mode is off", refusedPut("mode off") and res(ht("bags")) == "off")
+
+-- The bag slot read again just before PutItemInBag: filled during the pickup, no put (never a swap), its bag back.
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.fillInvOnPick = 33
+s = ht("bag 4501 3")
+check("bag ITEM SLOT: the slot filled during the pickup: no PutItemInBag, its bag back at once",
+  table.concat(calls, ",") == "pickup 0 2,clear" and cursor == nil and at(0, 2) == 4501
+  and logged(("bag %d: item 4501 to bag slot 33; stopped: its slot filled"):format(s)))
+f.fillInvOnPick = nil
+advance(1)
+check("... failed at 1 s (another bag holds the slot)", res(s) == "failed" and ends(s, "bagged") == "1 1")
+
+-- A read that raises before any call: one `failed`, nothing called, nothing running; the seq keeps that result.
+for _, line in ipairs({ "bag 4501 3", "empty 1" }) do
+  fresh()
+  bags[0][2] = item(4501)
+  bags[1] = { [1] = item(100) }
+  equipped[33], eqG[33], bags[3] = nil, nil, nil
+  f.readFails = true
+  s = ht(line)
+  f.readFails = false
+  check(line .. ": a read raises before any call: failed once, nothing called, a log line",
+    res(s) == "failed" and ends(s, "bagged") == "1 0" and #calls == 0
+    and logged(("%s %d: a read raised:"):format(line:match("^%a+"), s)))
+  check("... the next command is not busy; the same seq again answers failed",
+    res(ht("bags")) ~= "busy" and (function() slash(s .. " " .. line); return res(s) == "failed" end)())
+end
+
+-- The end's read raises: `bagged` and one `failed` at 1 s; the command ends.
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.putRefused = true
+s = ht("bag 4501 3")
+f.invFails = true
+fire("BAG_UPDATE_DELAYED")
+advance(1)
+f.invFails = false
+check("bag: the bag slot unreadable at the bag update and at 1 s: bagged, failed, once; the next is not busy",
+  res(s) == "failed" and ends(s, "bagged") == "1 1" and res(ht("bags")) ~= "busy" and #errors == 0)
+
+-- The proof is this very bag (its GUID in the slot): another copy there is not its end.
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.putOther = true
+s = ht("bag 4501 3")
+fire("BAG_UPDATE_DELAYED")
+advance(1)
+check("bag: the slot holds another copy of the bag (another GUID): failed, not ok", res(s) == "failed"
+  and equipped[33] == 4501)
+fresh()
+bags[1] = { [1] = item(100) }
+f.swapGuid = true
+s = ht("empty 1")
+fire("BAG_UPDATE_DELAYED")
+advance(1)
+check("empty: its place holds the same item id with another GUID: failed, emptied item 0", res(s) == "failed"
+  and emptied(s) == "1 0 0 4401")
+
+-- The 1 s end is armed before the first call.
+for _, line in ipairs({ "bag 4501 3", "empty 1" }) do
+  fresh()
+  bags[0][2] = item(4501)
+  bags[1] = { [1] = item(100) }
+  equipped[33], eqG[33], bags[3] = nil, nil, nil
+  f.watchTimer = true
+  ht(line)
+  check(line .. ": its 1 s end is armed before the pickup", f.armed == true)
+end
+
+-- The place: room only in the reagent bag is no room; no room comes before a blank GUID.
+fresh()
+bags[0] = { [1] = item(1), [2] = item(2), [3] = item(3), [4] = item(4) }
+bags[1] = { [1] = item(100) }
+for b = 2, 4 do bags[b] = { [1] = item(b), [2] = item(b), [3] = item(b), [4] = item(b) } end
+equipped[35], eqG[35], bags[5] = 4599, "bag5", {}
+check("empty: room only in the reagent bag: why 17", refusedWith("empty 1", 17))
+f.guidBlank = true
+check("empty: no room and a blank GUID: why 17 (room first)", refusedWith("empty 1", 17))
+
+-- `emptied` comes from the read that decided the end: a later read that differs changes nothing.
+fresh()
+bags[1] = { [1] = item(100) }
+s = ht("empty 1")
+f.invSeq = { inv = 31, 4401, 777 }
+fire("BAG_UPDATE_DELAYED")
+check("empty: emptied from the deciding read (bag 4401), not a second one", res(s) == "ok" and emptied(s) == "1 100 0 4401")
+
+-- Cancel and mode off with a person holding its thing again: nothing cleared; after mode off, trade commands are off.
+for _, how in ipairs({ "cancel", "mode off" }) do
+  fresh()
+  bags[1] = { [1] = item(100) }
+  f.downFails = true
+  s = ht("empty 1")
+  f.downFails = false
+  calls = {}
+  cursor = { id = 100, guid = guidOf(bags[1][1]), t = bags[1][1], b = 1, s = 1 }
+  bags[1][1].isLocked = true
+  ht(how)
+  check("empty, " .. how .. ", a person holding its item again: cancelled, nothing cleared",
+    res(s) == "cancelled" and count("^clear") == 0 and cursor ~= nil
+    and res(ht("bags")) == (how == "mode off" and "off" or "ok"))
+end
 
 -- The strip: kind 17 emptied, the body in the spec's order.
 local E = HelloTrade.strip
