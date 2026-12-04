@@ -35,7 +35,7 @@ files["HelloTrade/*.lua"] = {
         "GetInboxNumItems", "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "AutoLootMailItem", "ERR_VENDOR_DOESNT_BUY",
         "HelloForeverDB", "HelloLinkDB", "GetPhysicalScreenSize", "UIParent", "ItemLocation",
         "AUCTION_DURATION_ONE", "AUCTION_DURATION_TWO", "AUCTION_DURATION_THREE",
-        "InCombatLockdown", "PutItemInBag", "GetInventoryItemID", "CursorHasItem", "ClearCursor", "NUM_BAG_SLOTS",
+        "InCombatLockdown", "PutItemInBag", "PickupBagFromSlot", "GetInventoryItemID", "CursorHasItem", "ClearCursor", "NUM_BAG_SLOTS",
         "UnitExists", "issecretvalue", "GameTooltip", "GameTooltipTextLeft1",
     },
 }
