@@ -76,8 +76,16 @@ end
 
 -- plan/06 L1: while the gear switch is on, an auction channel event goes to the log with GetTime() (the log line's
 -- prefix carries the wall clock), so one minute of L1 shows what the client sent and answered.
+-- 15.1 (0.4.11), the search delay log: for PROBE s after the query of a bare key (a one-number `search`, a `price`), the
+-- same events go to the log as "probe" with gear off, and each of its item's COMMODITY_SEARCH_RESULTS_UPDATED gives its
+-- time after the query. A search 2 to 3 s after a buy or a price often ended noanswer, and its retry ok at once.
+local PROBE = 30
+local probe   -- { id, at, seq }: the newest bare key's query
 local function trace(name, extra)
-    if H.GEAR then log("L1 %s t=%.3f%s", name, GetTime(), extra and (" " .. tostring(extra)) or "") end
+    local on = H.GEAR or (probe and GetTime() - probe.at < PROBE)
+    if on then
+        log("%s %s t=%.3f%s", H.GEAR and "L1" or "probe", name, GetTime(), extra and (" " .. tostring(extra)) or "")
+    end
 end
 
 local function post(m)
@@ -592,6 +600,7 @@ local function query(key)   -- the running command's SendSearchQuery for one key
     local k = keyStr(key)
     q[k], at[k] = (q[k] or 0) + 1, GetTime()
     asked = { key = key, at = GetTime(), cmd = cmd }
+    if (key.itemLevel or 0) == 0 then probe = { id = key.itemID, at = GetTime(), seq = cmd and cmd.seq or 0 } end
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
     ours = false
@@ -852,7 +861,11 @@ local VERBS = {
             elseif window then window.own = window.own + 1 end
             c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
                 if cmd ~= c then return end
-                if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
+                if GetTime() - c.at >= WAIT then   -- the deadline first; what the client held then (0.4.11)
+                    log("search %d noanswer: item info %s, results held %s", id,
+                        tostring(C_AuctionHouse.GetItemKeyInfo(key) ~= nil), tostring(C_AuctionHouse.HasSearchResults(key)))
+                    return finish("noanswer")
+                end
                 if c.dropped and gear then return end   -- its house closed: its listings never come; noanswer at 10 s
                 local r = itemKnown(c.seq, id, key, gear)
                 if r == "list" then   -- a non-commodity: its listings end it, or its request's 10 s
@@ -1213,7 +1226,12 @@ ON = {
         if cmd and cmd.verb == "bag" and GetInventoryItemID("player", cmd.inv) == cmd.item then finish("ok") end
     end,
 
-    COMMODITY_SEARCH_RESULTS_UPDATED = function(id) rowsAt[id] = GetTime() end,   -- 15.7
+    COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
+        rowsAt[id] = GetTime()   -- 15.7
+        if probe and probe.id == id and GetTime() - probe.at < PROBE then   -- 15.1 (0.4.11): the answer's delay
+            log("search delay: results for %d %.3f s after the query of seq %d", id, GetTime() - probe.at, probe.seq)
+        end
+    end,
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
 
     -- post, owned and unpost (section 14). The post events name no request (section 8): each result is maybe done.

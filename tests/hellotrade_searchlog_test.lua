@@ -74,6 +74,14 @@ fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
 check("price's query: its results logged with their delay",
   since(n0):find("search delay: results for 2589 3.000 s after the query of seq " .. p, 1, true) ~= nil)
 
+-- An item the client has no info for (item 3 in the double, which gives results held for it): both read at 10 s.
+open()
+n0 = #HelloTradeDB.log
+s = ht("search 3")
+advance(10.2)
+check("noanswer of an item with no info: its line gives both reads",
+  res(s) == "noanswer" and since(n0):find("search 3 noanswer: item info false, results held true", 1, true) ~= nil)
+
 -- A search that ends ok never logs a noanswer line.
 open()
 n0 = #HelloTradeDB.log

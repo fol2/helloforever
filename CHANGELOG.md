@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.11 — 2026-12-04 (the delay of a search's answer, in the log)
+
+**Added: the search delay log (414 section 15.1).** A one-number search sent 2 to 3 s after a buy or a `price` often
+ended `noanswer`, and its retry ended `ok` at once: the answer came after the 10 s. For 30 s after each query of a bare
+key (a one-number `search`, a `price`), HelloTrade logs the auction channel's events as `probe` lines with gear off, and
+the time of the item's `COMMODITY_SEARCH_RESULTS_UPDATED` after the query; a `noanswer` logs whether the client had the
+item's info and its results. No behaviour change. Live check L24 (`plan/06`).
+
 ## HelloTrade 0.4.10 — 2026-12-04 (`bags`: the bag slots and their bags)
 
 **Added: `bags` (414 section 15.8, kind 16).** The trading session needs to know which bag is in each bag slot before
