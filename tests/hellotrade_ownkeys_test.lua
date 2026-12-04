@@ -51,6 +51,42 @@ s = ht("ownkeys 9")
 m = msg("ownkeys", s) or {}
 check("ownkeys: 14 narrow auctions: total 14, 12 listed", m.total == 14 and #m.list == 36)
 
+-- The owned list not loaded in full, or a row missing in its range: noanswer, no message (an `owned` loads it).
+reset()
+ah.owned, ah.full = {}, false
+s = ht("ownkeys 9")
+check("ownkeys: the list not loaded: noanswer, no message", res(s) == "noanswer" and msg("ownkeys", s) == nil)
+reset()
+ah.owned, ah.full = { own(901, 9, 610, 0) }, false
+s = ht("ownkeys 9")
+check("ownkeys: the list loaded in part: noanswer, no message", res(s) == "noanswer" and msg("ownkeys", s) == nil)
+reset()
+ah.owned, ah.num = { own(901, 9, 610, 0), own(902, 9, 610, 4) }, 3
+s = ht("ownkeys 9")
+ah.num = nil
+check("ownkeys: a row missing in the count's range: noanswer, no message", res(s) == "noanswer" and msg("ownkeys", s) == nil)
+reset()
+ah.owned, ah.full = {}, true
+check("ownkeys: a full list with none: ok, an empty list", rows(ht("ownkeys 9")) == "9 0: ")
+
+-- #533: two pieces of one id with two suffixes taken from mail: `keys` gives both keys after the `mail`.
+local lv = {}
+rawset(C_AuctionHouse, "GetItemKeyFromItem", checked("C_AuctionHouse.GetItemKeyFromItem", function(loc)
+  local l = lv[loc.bagID .. ":" .. loc.slotIndex] or {}
+  return { itemID = bags[loc.bagID][loc.slotIndex].itemID, itemLevel = l[1] or 0, itemSuffix = l[2] or 0,
+    battlePetSpeciesID = 0 }
+end))
+reset()
+fire("MAIL_SHOW")
+inbox = { { items = 1, count = 1, id = 9, invoice = true }, { items = 1, count = 1, id = 9, invoice = true } }
+s = ht("mail")
+advance(0.4 * 4)
+lv["4:1"], lv["4:2"] = { 610, 5 }, { 610, 3 }
+local k = ht("keys 9")
+local km = msg("keys", k) or {}
+check("#533: two pieces of id 9 with suffixes 5 and 3 from mail: keys lists both, one each",
+  res(s) == "ok" and res(k) == "ok" and km.total == 2 and table.concat(km.rows or {}, ",") == "610,3,1,0,610,5,1,0")
+
 -- A read that raises: failed, no message, a log line.
 reset()
 ah.owned = { own(901, 9, 610, 0) }
