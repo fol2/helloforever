@@ -120,9 +120,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - HelloTrade 0.4.7 (#519: `price ITEM`, a commodity's lowest price from fresh rows, 414 section 15.7) on the
     MacBook Pro on 4 Dec 2026 (681e74b), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 01:24:27.
     `HelloTrade.lua` and `Strip.lua` copied at 01:24:28, SHA-256 equal (8d6edf78..., 670700f1...). The old ones are in
-    `before-HelloTrade-0.4.7-lua-20261204T012428`. No reader change: the reader shows kind 15 raw. The `.toc` (0.4.7)
-    waits for a close. It is the one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. Which
-    revision the client runs is open: L20 (`plan/06`) shows it.
+    `before-HelloTrade-0.4.7-lua-20261204T012428`. No reader change: the reader shows kind 15 raw. This copy is
+    history: 0.4.9's copy (below) replaced its files. L20 (`plan/06`) is still open.
+  - HelloTrade 0.4.9 (#522: `strip scan on`, the scan's chunks with trader mode off, 414-strip section 8, "The scan
+    with mode off") on the MacBook Pro on 4 Dec 2026 (3a2f0b1), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh`
+    free at 02:09:47 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at 02:09:49, SHA-256 equal (1324ee83..., 76bbd751...).
+    The old ones are in `before-HelloTrade-0.4.9-lua-20261204T020949`. No reader change: the reader takes a scan chunk
+    in any frame. The setting is off by default: it acts only after `/ht strip scan on` (the trading session's, after
+    its `/reload`). The `.toc` (0.4.9) waits for a close. It is the one HelloTrade `.toc` that waits. The `.lua` loads
+    at the next `/reload`. Which revision the client runs is open: L22 (`plan/06`) shows it. 0.4.8 was never
+    released (#521, closed).
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
