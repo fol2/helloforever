@@ -260,7 +260,7 @@ header and the messages, with no chunk and flag 128, until no command runs, the 
 message has shown in 3 frames; then the area is hidden: nothing is drawn, so no presence marker and no square over the game's UI. Every result is a `result` message as well as the header's
 last `seq` and result. A result given while the area is hidden (no presence marker: `off`, `none`) is kept as a message, at most the 16
 newest; when mode is on again they are drawn first, each in 3 frames, before the `mode` command's own `ok`. So the
-header alone never has to carry a hidden answer. A buy that ends in the tail has its `result` message (units and
+header alone never has to carry a hidden answer. With `strip scan on`, a scan's transfer (below) can draw while the area would otherwise be hidden: its frames carry the kept messages too, so such an answer can be drawn there first. A buy that ends in the tail has its `result` message (units and
 total) drawn in the tail, so the app gets it before the area is hidden.
 
 **The scan with mode off** (HelloTrade 0.4.9; the trading session, 4 Dec 2026, from the owner: the market store takes
@@ -274,6 +274,8 @@ scan on|off`, `HelloTradeDB.settings.scan`; off by default) and mode off:
   frames with flag 128 (not trader mode), the header, the messages and the scan's chunks only (no owned-list chunk). A
   message over the 128-byte reserve leaves a frame with no chunk, as in trader mode. Then the area hides again, as
   after the tail. The reader takes a chunk in any frame (flag 1 or 128): it needs no change.
+- A new geometry (bits, squares, place) is read when the strip draws. One typed after the rounds, with the area hidden,
+  takes effect at the next transfer (a newer scan, the repeat round) or at mode on: the new cut's 2 rounds go then.
 - Rounds drawn in trader mode count too: a scan already sent twice is not sent again at mode off. A load (a `/reload`,
   a login) starts with no scan in the carousel, so the saved scan goes again the same way.
 - While the scan is the newest, it goes one more round 300 s after its last chunk drawn, in any mode (so trader mode's

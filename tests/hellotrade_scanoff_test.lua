@@ -122,16 +122,33 @@ slash("strip scan on")
 fs = watch(2)   -- the scan that came while the setting was off
 HelloForeverDB = scanOf(1796004500, 300)
 fs = watch(2)
-local offBytes = bytesOf(fs, 1796004500, {})
+local function rounds(frames, id, n)   -- the payloads of scan id's first two rounds of n chunks, each by index
+  local r, k = { {}, {} }, 0
+  for _, x in ipairs(frames) do
+    if x and x.scanId == id and x.stream == 0 and x.index ~= 65535 then
+      k = k + 1
+      local t = r[floor((k - 1) / n) + 1]
+      if t then t[x.index] = table.concat(x.data, ",") end
+    end
+  end
+  return r[1], r[2]
+end
+local off1, off2 = rounds(fs, 1796004500, 4)
 check("mode off: 2 rounds of the new scan", table.concat(chunksOf(fs, 1796004500), ",") == "0,1,2,3,0,1,2,3")
 ht("mode on")
 local seen = {}
 for _ = 1, 40 do bytesOf({ frameNow() or false }, 1796004500, seen) end
-check("... their bytes are trader mode's for the same cut, every chunk", sameBytes(offBytes, seen, 4))
+check("... each round's bytes are trader mode's for the same cut, every chunk",
+  sameBytes(off1, seen, 4) and sameBytes(off2, seen, 4))
 -- a scan sent in trader mode only, which then draws for 100 s
 HelloForeverDB = scanOf(1796004600, 300)
 seen = {}
-for _ = 1, 1000 do bytesOf({ frameNow() or false }, 1796004600, seen) end
+local lastAt
+for _ = 1, 1000 do
+  local x = frameNow()
+  bytesOf({ x or false }, 1796004600, seen)
+  if x and x.scanId == 1796004600 and x.stream == 0 and x.index ~= 65535 then lastAt = GetTime() end
+end
 ht("mode off")   -- watched from the mode off itself: the tail, then nothing
 fs = watch(3)
 check("rounds drawn in trader mode count: nothing after mode off", #chunksOf(fs, 1796004600) == 0 and not fs[#fs])
@@ -139,7 +156,15 @@ fs = watch(290)
 local any = false
 for _, x in ipairs(fs) do any = any or x ~= false end
 check("nothing drawn until 300 s after the scan's last chunk (trader mode's)", not any)
-fs = watch(10)
+fs = {}
+local firstAt
+for i = 1, 100 do
+  local x = frameNow()
+  fs[i] = x or false
+  if not firstAt and x and x.scanId == 1796004600 and x.stream == 0 and x.index ~= 65535 then firstAt = GetTime() end
+end
+check("the repeat round's first chunk 300 to 300.5 s after the scan's last chunk",
+  lastAt and firstAt and firstAt - lastAt >= 300 and firstAt - lastAt <= 300.5)
 idx, off = chunksOf(fs, 1796004600)
 check("then one round again (0,1,2,3), the bytes of trader mode, flag 128, then hidden",
   table.concat(idx, ",") == "0,1,2,3" and sameBytes(bytesOf(fs, 1796004600, {}), seen, 4) and off and not fs[#fs])
@@ -162,6 +187,8 @@ check("... the new scan's rounds end, then hidden", not fs[#fs])
 -- A new geometry during a transfer: the new cut goes 2 whole rounds.
 HelloForeverDB = scanOf(1796006300, 300)
 fs = watch(0.5)
+local oldCut = 0
+for _, x in ipairs(fs) do if x and x.scanId == 1796006300 then oldCut = math.max(oldCut, x.cut) end end
 slash("strip squares 2000")
 fs = watch(3)
 local newCut, n, got = 0, nil, {}
@@ -172,7 +199,7 @@ end
 local want = {}
 for k = 0, 2 * (n or 0) - 1 do want[#want + 1] = k % n end
 check("a new geometry during the transfer: the new cut, 2 whole rounds, then hidden",
-  n and n > 0 and table.concat(got, ",") == table.concat(want, ",") and not fs[#fs])
+  oldCut > 0 and newCut ~= oldCut and n and n > 0 and table.concat(got, ",") == table.concat(want, ",") and not fs[#fs])
 
 -- A new geometry for that finished cut and a newer scan at once: no chunk of the old scan.
 HelloForeverDB = scanOf(1796007200, 1500)
