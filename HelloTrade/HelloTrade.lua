@@ -763,10 +763,26 @@ local function mailTick()
     if c.took and c.took.busy then c.took.at, c.took.busy = now, nil end   -- the Accept or the pending call ended
     mailTaken(c)
     if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
+    if c.full then   -- 0.4.15: the client refused the last take, its bags full: that take is not counted
+        c.taken = c.taken - 1
+        log("mail %d: the client's inventory-full error: it stops", c.seq)
+        return finish("ok", { stop = "full" })
+    end
+    if c.first and c.taken >= c.first then return finish("ok") end
     c.i = math.min(c.i, (GetInboxNumItems()))
+    local from, subject, money, cod, items, canReply, link, _
+    while c.i >= 1 do   -- `mail item ID`: the mails whose first item is another id are passed, all in this tick
+        _, _, from, subject, money, cod, _, items, _, _, _, canReply, _, _, link = GetInboxHeaderInfo(c.i)
+        if not c.only or tonumber(tostring(link or ""):match("item:(%d+)")) == c.only then break end
+        c.i = c.i - 1
+    end
     if c.i < 1 then return finish("ok") end
-    local _, _, from, subject, money, cod, _, items, _, _, _, canReply = GetInboxHeaderInfo(c.i)
     if cod > 0 then return finish("ok", { stop = "cod" }) end
+    local free = C_Container.CalculateTotalNumberOfFreeBagSlots()
+    if (items or 0) > free then   -- 0.4.15: no take the bags cannot hold; the rest stay
+        log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
+        return finish("ok", { stop = "full" })
+    end
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
         log("mail %d: mail %d (a player's, money %d) left for a person: its Accept dialog cannot be followed", c.seq, c.i,
             money)
@@ -1140,7 +1156,10 @@ local VERBS = {
         end)
     end,
     mail = function(seq, a)
-        if #a > 0 then return "bad" end
+        local only, first
+        if #a == 2 and a[1] == "item" then only = uint(a[2], 15)
+        elseif #a == 2 and a[1] == "first" then first = uint(a[2], 15) end
+        if #a > 0 and not ((only or 0) > 0 or (first or 0) > 0) then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
         local err = hookMail()
@@ -1153,7 +1172,7 @@ local VERBS = {
                 hooks.acceptErr)
         end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), sender = 3 }
+            bags = bagCounts(), sender = 3, only = only, first = first }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
@@ -1551,6 +1570,7 @@ ON = {
     UI_ERROR_MESSAGE = function(_, message)   -- e.g. a vendor that refuses an item
         if not (cmd and cmd.phase == "ticker") then return end
         log("%s: %s", cmd.verb, message)
+        if cmd.verb == "mail" and message == ERR_INV_FULL then cmd.full = true end   -- 0.4.15: next tick stops
         -- the vendor's own refusal of the last sale: refused at once (another error, e.g. a repair, is not one)
         local p = cmd.verb == "sell" and cmd.sale
         if p and message == ERR_VENDOR_DOESNT_BUY then
