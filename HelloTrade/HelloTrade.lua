@@ -7,7 +7,7 @@
 --   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
 --   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
 --                        section 8 (result, quote, listing, bid, mail taken, sold, refused, deposit, posted,
---                        unposted, not done, expired, bagged, hover, price) with its fields
+--                        unposted, not done, expired, bagged, hover, price, auctionator) with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 -- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
 -- state.ownedCommand: the newest snapshot an `owned` command made (also state.owned until a newer one comes).
@@ -626,6 +626,25 @@ local function postPrice(seq, id)
         total = C_AuctionHouse.GetCommoditySearchResultsQuantity(id) })
 end
 
+-- 15.8 (0.4.8): Auctionator's own scan ends, from its event bus (Auctionator 358: EventBus:Register(listener, names),
+-- then listener:ReceiveEvent(name, rows)). An `auctionator` message (kind 16) for each: 1 its summary scan, 2 its full
+-- scan; the rows its event carries; the client's time(). Read only: HelloTrade starts no Auctionator scan.
+local function watchAuctionator()
+    if type(Auctionator) ~= "table" then return log("auctionator: not loaded") end
+    local ok, err = pcall(function()
+        local which = { [Auctionator.IncrementalScan.Events.ScanComplete] = 1, [Auctionator.FullScan.Events.ScanComplete] = 2 }
+        local names = {}
+        for n in pairs(which) do names[#names + 1] = n end
+        Auctionator.EventBus:Register({ ReceiveEvent = function(_, name, rows)
+            local n = type(rows) == "table" and #rows or 0
+            -- never an error into Auctionator's own callback
+            pcall(post, { kind = "auctionator", seq = 0, scan = which[name] or 0, rows = n, at = time() })
+            log("auctionator: scan %d complete, %d rows", which[name] or 0, n)
+        end }, names)
+    end)
+    if not ok then log("auctionator: its scan ends are not followed: %s", tostring(err)) end
+end
+
 local function failedWith(verb, id, err)   -- the server's error to a post or unpost (why 8)
     notDone(cmd.seq, verb, id, 8, err)
     finish("failed")
@@ -1082,6 +1101,7 @@ ON = {
         H.refresh()
         sampleFps(S.mode)
         watchHover(S.mode)
+        watchAuctionator()
         -- plan/06 L8: the hours behind durations 1, 2 and 3 are the client's own strings (14.1, U1)
         log("durations: 1 %s, 2 %s, 3 %s", tostring(AUCTION_DURATION_ONE), tostring(AUCTION_DURATION_TWO),
             tostring(AUCTION_DURATION_THREE))

@@ -37,6 +37,7 @@ local KINDS = {
     bagged = { 13, "seq", "item", "inv", "before", "after" },   -- 414 section 15.5
     hover = { 14, "seq", "what", "text" },   -- 414 section 15.3; the text: its byte count, then each byte
     price = { 15, "seq", "item", "unit", "qty", "own", "total" },   -- 414 section 15.7
+    auctionator = { 16, "seq", "scan", "rows", "at" },   -- 414 section 15.8
 }
 
 ----------------------------------------------------------------------

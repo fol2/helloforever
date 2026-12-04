@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.8 — 2026-12-04 (`auctionator`: Auctionator's scan ends, from its event bus)
+
+**Added: the `auctionator` message (414 section 15.8, kind 16).** The trading session wants to press `/reload` as soon
+as the scans are done. The header's `scan id` shows HelloForever's scan in memory; nothing showed Auctionator's. At
+load HelloTrade registers one listener on Auctionator's own event bus for its summary and full `ScanComplete` events,
+which come after its price database holds the scan. Each posts an `auctionator` message: seq 0, the scan (1 summary,
+2 full), the rows the event carries, the client's `time()`. No Auctionator, or a bus of another shape: one log line,
+no error, nothing registered. HelloTrade starts no Auctionator scan. `OptionalDeps` gains Auctionator, so it loads
+first. The reader needs no change: it shows kind 16 as raw values. Live check L21 (`plan/06`).
+
 ## HelloTrade 0.4.7 — 2026-12-04 (`price ITEM`: a commodity's lowest price from fresh rows)
 
 **Added: `price ITEM` (414 section 15.7, kind 15).** The trading session posts unattended at the lowest unit price
