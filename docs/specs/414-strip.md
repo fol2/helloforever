@@ -263,6 +263,24 @@ newest; when mode is on again they are drawn first, each in 3 frames, before the
 header alone never has to carry a hidden answer. A buy that ends in the tail has its `result` message (units and
 total) drawn in the tail, so the app gets it before the area is hidden.
 
+**The scan with mode off** (HelloTrade 0.4.9; the trading session, 4 Dec 2026, from the owner: the market store takes
+the scan from the strip, so `/trade/scan` must complete soon after the scan ends, with no typed command). With mode off
+the strip's ticker stops, so a new scan waited for the next `mode on`. With the saved setting `strip scan on` (`/ht strip
+scan on|off`, `HelloTradeDB.settings.scan`; off by default) and mode off:
+- A hidden strip looks every 0.2 s for HelloForever's complete scan (`HelloForeverDB.auction`, `done`) whose `at` is
+  not the carousel's scan id and is not being built. One is found: the strip draws again.
+- It draws while that scan is built (500 items a frame), and then until its chunks have been drawn twice (2 rounds):
+  frames with flag 128 (not trader mode), the header, the messages and the scan's chunks only (no owned-list chunk). A
+  message over the 128-byte reserve leaves a frame with no chunk, as in trader mode. Then the area hides again, as
+  after the tail. The reader takes a chunk in any frame (flag 1 or 128): it needs no change.
+- Rounds drawn in trader mode count too: a scan already sent twice is not sent again after mode off. A load (a
+  `/reload`, a login) starts with no scan in the carousel, so the saved scan goes again the same way.
+- The timing for 7,313 items (measured live: L22): the check, about 0.2 s; the build, 15 frames, about 1.5 s; one round,
+  about 27 chunks at one a frame, about 2.7 s. The reader completes the scan when it holds every chunk, normally at the
+  end of the first round; the second round only replaces a chunk it missed. HelloTrade cannot see the reader's state.
+- While it draws, its cost is trader mode's (one frame each 0.1 s), and its squares cover the game's UI there as in
+  trader mode. So it is a setting for the trading machine (the MacBook Pro), off on a machine a person plays (the mini).
+
 **The scan's chunks.** The scan's bytes are items sorted by id, each one: id, units, lowest price, units at the lowest,
 the count of further levels (0 to 4), each further level (price above the one before, units), the vendor price (0 when
 not known), the commodity flag (0 no, 1 yes, 2 not known): all varints, the id as a difference from the item before.
@@ -385,6 +403,6 @@ presence marker in the band, the 4,000-square 9-bit target and the tail, checked
   under 30 s; the game keeps at least 30 fps with the house open. The 0.2 s holds in the steady state. After a reader
   start or a band resize (a new capture stream: first frames have taken 4.5 to 10 s under load) the trade block is
   ready when its age in `/state` is under 0.5 s; the app sends no trade command before that.
-- Off trader mode, nothing is drawn (after the header-only tail of 414 section 4) and the reader spends nothing on the area beyond the presence marker.
+- Off trader mode, nothing is drawn (after the header-only tail of 414 section 4), except a scan's transfer with `strip scan on` (section 8, "The scan with mode off"), and the reader spends nothing on the area beyond the presence marker.
 - The owned list (format 2, section 8): at the default area, a new owned list of at most 2 chunks whole in the reader
   within 2 s of its first chunk with no capture missed, the scan's targets above still met; at smaller areas both measured and reported.
