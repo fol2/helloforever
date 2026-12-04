@@ -31,6 +31,8 @@ end)
 -- equips: PutItemInBag equips the cursor's bag; picks: PickupContainerItem takes the slot's item.
 NUM_BAG_SLOTS = 4
 local equipped, cursor, combat, equips, picks = {}, nil, false, true, true
+local eqG = {}   -- 0.4.12: inventory id -> the GUID of the bag in that bag slot (the end proves its own bag by it)
+rawset(ItemLocation, "CreateFromEquipmentSlot", function(_, inv) return { equipmentSlotIndex = inv } end)
 addTo("C_Container", C_Container, "ContainerIDToInventoryID", function(b) return 30 + b end)
 addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
   inSlash("PickupContainerItem")
@@ -47,6 +49,7 @@ addTo("C_Item", C_Item, "GetItemGUID", function(loc)
   if guidBlank then return "" end
   if guidFails and loc.guid then error("the client raised") end   -- the cursor's lookup
   if loc.guid then return loc.guid end
+  if loc.equipmentSlotIndex then return eqG[loc.equipmentSlotIndex] or "" end
   local i = bags[loc.bagID] and bags[loc.bagID][loc.slotIndex]
   return i and tostring(i) or ""
 end)
@@ -63,12 +66,14 @@ PutItemInBag = checked("PutItemInBag", function(inv)
   if putFails then error("the client raised") end
   if not (cursor and equips) then return end
   local id, b, s = cursor[1], cursor[2], cursor[3]
+  eqG[inv] = cursor[4]
   equipped[inv], bags[b][s], bags[inv - 30], cursor = id, nil, {}, nil
   return false
 end)
 local function fresh()
   reset()
   unknown, equipped, cursor, combat, equips, picks = {}, {}, nil, false, true, true
+  eqG = {}
   searchFails, putFails, guidBlank, pickFails, guidFails = false, false, false, false, false
 end
 local function nd(s)   -- a seq's `not done` as "verb id why error"
@@ -262,6 +267,7 @@ local function secondCopy(how, same)
   bags[0] = { [1] = item(4501), [2] = item(4501) }
   equips = false
   s = ht("bag 4501")
+  calls = {}   -- 0.4.12: its own bag went back in its own hardware event; the end clears nothing
   cursor = same and { 4501, 0, 1, "copy" } or { 4501, 0, 2, tostring(bags[0][2]) }
   if how then ht(how) else advance(1) end
   return res(s) ~= "pending" and before(s, "bagged") and count("^clear") == 0 and cursor ~= nil and cursor[4] ~= nil
@@ -274,7 +280,8 @@ check("bag: a second copy picked up from the same slot at the 1 s end stays ther
 check("bag: ... and at a cancel", secondCopy("cancel", true))
 check("bag: ... and at mode off", secondCopy("mode off", true))
 
--- Review of #498: PutItemInBag raises; the 1 s end was armed first, so the command ends and its own bag goes back.
+-- Review of #498: PutItemInBag raises; the 1 s end was armed first, so the command ends. 0.4.12: the error is caught
+-- and its own bag goes back at once, in the same hardware event.
 fresh()
 bags[0] = { [1] = item(4501) }
 putFails = true
@@ -283,8 +290,7 @@ local raisedBag = #errors
 advance(1)
 putFails = false
 check("bag whose PutItemInBag raises: failed at 1 s, its bag put back from the cursor; the next one is not busy",
-  raisedBag == 1 and res(s) == "failed" and count("^clear") == 1 and cursor == nil and res(ht("bag 4501")) ~= "busy")
-table.remove(errors)
+  raisedBag == 0 and res(s) == "failed" and count("^clear") == 1 and cursor == nil and res(ht("bag 4501")) ~= "busy")
 
 -- Review of #498: PickupContainerItem raises, or the cursor's GUID lookup at the end does; the command still ends.
 fresh()
@@ -295,12 +301,12 @@ local raisedPick = #errors
 advance(1)
 pickFails = false
 check("bag whose PickupContainerItem raises: failed at 1 s with bagged, no clear",
-  raisedPick == 1 and res(s) == "failed" and before(s, "bagged") and count("^clear") == 0)
-table.remove(errors)
+  raisedPick == 0 and res(s) == "failed" and before(s, "bagged") and count("^clear") == 0)
 fresh()
 bags[0] = { [1] = item(4501) }
 equips = false
 s = ht("bag 4501")
+calls, cursor = {}, { 4501, 0, 1, "copy" }   -- 0.4.12: a person picks a bag up after the command's event
 guidFails = true
 advance(1)
 guidFails = false
@@ -313,6 +319,7 @@ local function reused(how)
   bags[0] = { [1] = item(4501) }
   equips = false
   s = ht("bag 4501")
+  calls = {}
   cursor = { 2589, 0, 1 }   -- cloth from the same slot
   if how then ht(how) else advance(1) end
   return res(s) ~= "pending" and count("^clear") == 0 and cursor ~= nil and cursor[1] == 2589
@@ -375,7 +382,7 @@ check("bag: the client gives an empty GUID: why 14 before any pickup",
   res(s) == "refused" and nd(s) == "4 4501 14 0" and #calls == 0 and cursor == nil)
 guidBlank = false
 all = true
-for _, line in ipairs({ "bag", "bag x", "bag 0", "bag 1 2", "bag 1234567890123456" }) do
+for _, line in ipairs({ "bag", "bag x", "bag 0", "bag 1 2 3", "bag 1234567890123456" }) do
   local q = ht(line)
   if res(q) ~= "bad" then all = false; out("  not bad: " .. line .. " -> " .. tostring(res(q))) end
 end

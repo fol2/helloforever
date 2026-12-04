@@ -235,10 +235,11 @@ varints, in this order:
 | 10 | unposted | seq, auction id, result, cancel cost, purse fall, sends, own calls (414 section 14.4) |
 | 11 | not done | seq, verb, id, why, error (414 section 14.4) |
 | 12 | expired | seq (always 0), auction id (414 section 14.4) |
-| 13 | bagged | seq, item id, inventory id, bag slots before, bag slots after (414 section 15.5) |
+| 13 | bagged | seq, item id, inventory id, bag slots before, bag slots after (255: the bags could not be read; since HelloTrade 0.4.12) (414 section 15.5) |
 | 14 | hover | seq (always 0), what (0 nothing, 1 a unit, 2 a world object, 3 the interface), the text's byte count, then each byte of the text (UTF-8, at most 48) as one varint (414 section 15.3); a reader keeps the newest apart from the messages, as state |
 | 15 | price | seq, item id, the lowest unit price (copper; 0: no row), the units at that price, the character's own units at that price, every unit listed (414 section 15.7); a reader without its names passes the values on raw |
 | 16 | bags | seq, the count of bag slots (5), then for each bag slot (1 to 5, the reagent bag last): its number, the item id of its bag (0: empty), its slots (0: empty) (414 section 15.8); a reader without its names passes the values on raw |
+| 17 | emptied | seq, the bag slot, the item id moved (0: none), the items left in that bag (its slots that hold an item), the bag now in that slot (0: none); 255 in either of the last two: the read could not be made (414 section 15.9); a reader without its names passes the values on raw |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):

@@ -10,7 +10,7 @@
 -- PlayerScriptDocumentation, ScreenDocumentation, ItemDocumentation, RestrictedActionsDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
 -- Replace it with a jq run on a new in-game dump of those systems.
--- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), and four more mail globals (0.4.3) the generated documentation does not hold. Their
+-- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) and one more bag global (0.4.12) the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
 -- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
 return {
@@ -81,6 +81,12 @@ functions = {
   ["C_Container.PickupContainerItem"] = {
     args = { { "containerIndex", "BagIndex", false }, { "slotIndex", "luaIndex", false } },
     returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  -- HelloTrade 0.4.12 (`empty SLOT`, 414 section 15.9): ContainerDocumentation at the mirror commit (d9c22e3).
+  ["C_Container.GetContainerNumFreeSlots"] = {
+    args = { { "bagIndex", "BagIndex", false } },
+    returns = { { "numFreeSlots", "number", false }, { "bagFamily", "number", true } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
   ["C_Item.GetItemInfoInstant"] = {
@@ -198,6 +204,14 @@ functions = {
   ["PutItemInBag"] = {
     args = { { "inventoryID", "luaIndex", false } },
     returns = { { "hadItem", "bool", true } },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
+  -- HelloTrade 0.4.12 (`empty SLOT`, 414 section 15.9): a global the generated documentation does not hold, as the
+  -- client calls it (Blizzard_MainMenuBarBagButtons at the mirror commit: PickupBagFromSlot(self:GetID()) on a bag
+  -- slot button's drag). It returns nothing the UI uses.
+  ["PickupBagFromSlot"] = {
+    args = { { "inventoryID", "luaIndex", false } },
+    returns = {  },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
   ["GetInventoryItemID"] = {
