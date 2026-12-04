@@ -919,6 +919,41 @@ local VERBS = {
         post(m)
         return "ok"
     end,
+    -- 15.12 (0.4.17): a read only of the client's owned list as it holds it (an `owned` refreshes it): each own auction
+    -- of the id, by auction id, with its item key's level and suffix; a caged pet's is left out, as in `keys`.
+    ownkeys = function(seq, a)
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        local AH = C_AuctionHouse
+        local ok, list = pcall(function()
+            local list = {}
+            for i = 1, AH.GetNumOwnedAuctions() do
+                local o = AH.GetOwnedAuctionInfo(i)
+                local k = o and o.itemKey
+                if o and k.itemID == id and k.battlePetSpeciesID == 0 then
+                    list[#list + 1] = { o.auctionID, k.itemLevel, k.itemSuffix }
+                end
+            end
+            table.sort(list, function(x, y) return x[1] < y[1] end)
+            return list
+        end)
+        if not ok then
+            log("ownkeys %d: a read raised: %s", seq, tostring(list))
+            return "failed"
+        end
+        local m = { kind = "ownkeys", seq = seq, item = id, total = #list, list = {} }
+        for i = 1, math.min(#list, KEYS_MAX) do   -- the longest prefix whose message fits the reserve, as in `keys`
+            local n = #m.list
+            for j = 1, 3 do m.list[n + j] = list[i][j] end
+            m.n = 0
+            if H.strip and #H.strip.message(m) > RESERVE then
+                for j = 3, 1, -1 do m.list[n + j] = nil end
+                break
+            end
+        end
+        post(m)
+        return "ok"
+    end,
     -- plan/06 L1's test switch: gear search and bid for this session only (`gear on|off`; never saved, off again after
     -- a reload) while L1 is measured; while it is on, the auction channel's events go to HelloTradeDB.log (trace).
     gear = function(_, a)
