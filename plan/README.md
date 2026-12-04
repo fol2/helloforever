@@ -139,9 +139,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 13:12:26 for 2 min. `HelloTrade.lua` copied at 13:12:27,
     SHA-256 equal (f3c3075d...); `Strip.lua` was already equal (0.4.10's). The old one is in
     `before-HelloTrade-0.4.11-lua-20261204T131227`. Log lines only, no reader change. The `.toc` (0.4.11) waits for a
-    close. It is the one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. Which revision the
+    close. The `.lua` loads at the next `/reload`. Which revision the
     client runs is open: a `probe query` line in the log after a `/reload` shows 0.4.11 (L24, `plan/06`); a `bags`
     answer (L23) runs on 0.4.10 too, so it does not tell them apart.
+    Its `HelloTrade.lua` is history: 0.4.12's copy (below) replaced it.
+  - HelloTrade 0.4.12 (#530: `empty SLOT` and `bag ITEM SLOT`, kind 17, 414 sections 15.2 and 15.9) on the MacBook
+    Pro on 4 Dec 2026 (b444fdf), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 14:29:20 for 2 min.
+    `HelloTrade.lua` and `Strip.lua` copied at 14:29:24, SHA-256 equal (a266aea7..., d56bb751...). The old ones are in
+    `before-HelloTrade-0.4.12-lua-20261204T142924`. No reader change: the reader shows kind 17 raw. The `.toc`
+    (0.4.12) waits for a close. It is the one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`.
+    An `empty` answer that is not `bad` shows that 0.4.12 runs. L25 (`plan/06`) is open.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
