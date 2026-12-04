@@ -5,7 +5,9 @@
 // frames and does the rest. It keeps nothing: no file is written.
 //
 //   strip_capture [--colour srgb|display] [--window <application name>] list | stream ...
-//       `--window`: the largest window of that application (the game: "Wow"), not a display. It
+//       `--window`: the largest window of that application (the game: "Wow") at the normal window
+//       level (layer 0), not a display: a menu window of the game can be larger and is off the screen
+//       (4 Dec 2026, a layer-101 window of 2333 x 3057 points gave no frame). It
 //       is read as the game draws it, also while another window is over it (the owner, 23 Nov
 //       2026: the reader reads the game's window, not the screen). `list` then gives that window
 //       as display 0, and `stream 0 ...` takes the rectangle from the window's top-left corner.
@@ -345,7 +347,7 @@ Task {
         let displays = content.displays
         if let name = windowOf {
             if inDisplaySpace { fail("--window takes the sRGB stream only") }
-            let theirs = content.windows.filter { $0.owningApplication?.applicationName == name && $0.frame.width > 0 && $0.frame.height > 0 }
+            let theirs = content.windows.filter { $0.owningApplication?.applicationName == name && $0.windowLayer == 0 && $0.frame.width > 0 && $0.frame.height > 0 }
             guard let window = theirs.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
                 fail("no window of \(name) to capture", 3)
             }

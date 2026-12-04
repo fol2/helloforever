@@ -596,8 +596,11 @@ the search reads first: with the window first, a display's place (kept when the 
 row) is not taken, and the start looks at the window again (seen 23 Nov 2026: the first start after
 the install streamed a remembered display). `watch --display` takes the displays only (a remembered
 -1 is not taken then). The tool picks the
-largest window of "Wow" at each call (ACCEPTED limit, review of #316: the game has one main
-window; a stream that no longer shows the row sends the reader to search again). When
+largest window of "Wow" at the normal window level (layer 0) at each call (ACCEPTED limit, review
+of #316: the game has one main window; a stream that no longer shows the row sends the reader to
+search again). Windows at other levels are left out since #547: on 4 Dec 2026 the game held an
+off-screen menu window (layer 101, 2333 x 3057 points) larger than its own, which gave no frame
+and sent the reader to display 0. When
 the search finds the row on a display, not in the window, the reader says so on its error output
 ("the row is read from display N, not from the game's window"). A remembered place in the window
 is not used with `--colour display`. Also ACCEPTED (review of #316, round 2): a Ctrl-C while the
@@ -646,8 +649,8 @@ they were (the measurement is on #377). Three routes of the local API:
 - The reader gives the tool control lines on its standard input:
   `frames <fps> <scale> <until> <cap> <dir>` (`until` in Unix ms; the folder last: it may hold
   spaces) and `stop`. The end of that input (the reader left) ends the frames too.
-- ACCEPTED limit (review of #384): the tool takes the largest window of "Wow", as the strip's stream
-  does (#316), not the window of the process that the game check found.
+- ACCEPTED limit (review of #384): the tool takes the largest layer-0 window of "Wow", as the strip's
+  stream does (#316, #547), not the window of the process that the game check found.
 - The frames show other players' names: they are private. They stay in the caller's folder,
   never in a repository.
 
