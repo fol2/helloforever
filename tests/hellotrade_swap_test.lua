@@ -440,10 +440,10 @@ for _, line in ipairs({ "bag 4501 3", "empty 1" }) do
   s = ht(line)
   f.readFails = false
   check(line .. ": a read raises before any call: failed once, nothing called, a log line",
-    res(s) == "failed" and ends(s, "bagged") == "1 0" and #calls == 0
+    res(s) == "failed" and ends(s, "bagged") == "1 0" and ends(s, "emptied") == "1 0" and #calls == 0
     and logged(("%s %d: a read raised:"):format(line:match("^%a+"), s)))
   check("... the next command is not busy; the same seq again answers failed",
-    res(ht("bags")) ~= "busy" and (function() slash(s .. " " .. line); return res(s) == "failed" end)())
+    res(ht("bag 4509")) == "refused" and (function() slash(s .. " " .. line); return res(s) == "failed" end)())
 end
 
 -- The end's read raises: `bagged` and one `failed` at 1 s; the command ends.
@@ -457,7 +457,7 @@ fire("BAG_UPDATE_DELAYED")
 advance(1)
 f.invFails = false
 check("bag: the bag slot unreadable at the bag update and at 1 s: bagged, failed, once; the next is not busy",
-  res(s) == "failed" and ends(s, "bagged") == "1 1" and res(ht("bags")) ~= "busy" and #errors == 0)
+  res(s) == "failed" and ends(s, "bagged") == "1 1" and res(ht("bag 4509")) == "refused" and #errors == 0)
 
 -- The proof is this very bag (its GUID in the slot): another copy there is not its end.
 fresh()
