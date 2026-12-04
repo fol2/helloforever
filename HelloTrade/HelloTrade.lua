@@ -363,11 +363,12 @@ local function mailMoney(c, now, final)
     elseif not final then
         return false
     else
-        why = t.cancelled and "its Accept dialog was cancelled" or "it still showed its money when the command ended"
+        why = t.cancelled and "its Accept dialog was cancelled" or t.refused and "the client refused the take (bags full)"
+            or "it still showed its money when the command ended"
     end
     log("mail %d: mail %d, no money message: %s", c.seq, t.i, why)
     -- a declined mail pays only after a new take; else (or with an earlier take's key alike) it can still pay
-    unsettled()[t.key] = (not t.cancelled or t.ambiguous) and now or nil
+    unsettled()[t.key] = (not (t.cancelled or t.refused) or t.ambiguous) and now or nil
     c.took = nil
     return true
 end
@@ -426,7 +427,7 @@ local function finish(result, m)
         c.ticker:Cancel()
         -- ponytail: the purse change over the command; a purchase the player makes meanwhile counts against
         -- it (rare: the app sends nothing else while mail or sell runs)
-        m.taken, m.sold, m.money = c.taken, c.sold, GetMoney() - c.money0
+        m.taken, m.sold, m.money = c.taken and c.taken - (c.full and 1 or 0), c.sold, GetMoney() - c.money0
     end
     if c.called then   -- every post or unpost whose call was made ends with its message (14.4)
         local w, fall = c.window, math.max(0, c.purse - GetMoney())
@@ -746,6 +747,11 @@ end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
+    if c.full then   -- 0.4.15: the client refused this command's last take, its bags full: stop now (finish counts it out)
+        log("mail %d: the client's inventory-full error after its take of mail %d: it stops", c.seq, c.taking)
+        if c.took then c.took.refused = true end
+        return finish("ok", { stop = "full" })
+    end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
         if c.took then c.took.busy = true end   -- MAIL_SETTLE counts from the first tick that sees the client free
@@ -763,11 +769,9 @@ local function mailTick()
     if c.took and c.took.busy then c.took.at, c.took.busy = now, nil end   -- the Accept or the pending call ended
     mailTaken(c)
     if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
-    if c.full then   -- 0.4.15: the client refused the last take, its bags full: that take is not counted
-        c.taken = c.taken - 1
-        log("mail %d: the client's inventory-full error: it stops", c.seq)
-        return finish("ok", { stop = "full" })
-    end
+    -- ponytail: an inventory-full error is this command's from its take until here (the waits over); a person's own
+    -- refused take in that time counts as this one's (rare: the app sends nothing else while `mail` runs)
+    c.taking = nil
     if c.first and c.taken >= c.first then return finish("ok") end
     c.i = math.min(c.i, (GetInboxNumItems()))
     local from, subject, money, cod, items, canReply, link, _
@@ -778,15 +782,15 @@ local function mailTick()
     end
     if c.i < 1 then return finish("ok") end
     if cod > 0 then return finish("ok", { stop = "cod" }) end
-    local free = C_Container.CalculateTotalNumberOfFreeBagSlots()
-    if (items or 0) > free then   -- 0.4.15: no take the bags cannot hold; the rest stay
-        log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
-        return finish("ok", { stop = "full" })
-    end
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
         log("mail %d: mail %d (a player's, money %d) left for a person: its Accept dialog cannot be followed", c.seq, c.i,
             money)
     elseif money > 0 or (items or 0) > 0 then
+        local free = C_Container.CalculateTotalNumberOfFreeBagSlots()
+        if (items or 0) > free then   -- 0.4.15: no take the bags cannot hold; the rest stay
+            log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
+            return finish("ok", { stop = "full" })
+        end
         c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
         if money > 0 then
             local key = mailKey(from, subject, money)
@@ -798,6 +802,7 @@ local function mailTick()
             u[key] = now   -- before the client's call: a /reload before it settles keeps it
         end
         log("mail %d: takes mail %d (money %d, sender kind %d)", c.seq, c.i, money, c.sender)   -- plan/06 L16's times
+        c.taking = c.i   -- 0.4.15: an inventory-full error from now on is this take's
         hooks.ours = true
         local ok, err = pcall(AutoLootMailItem, c.i)
         hooks.ours = false
@@ -1570,7 +1575,7 @@ ON = {
     UI_ERROR_MESSAGE = function(_, message)   -- e.g. a vendor that refuses an item
         if not (cmd and cmd.phase == "ticker") then return end
         log("%s: %s", cmd.verb, message)
-        if cmd.verb == "mail" and message == ERR_INV_FULL then cmd.full = true end   -- 0.4.15: next tick stops
+        if cmd.verb == "mail" and cmd.taking and message == ERR_INV_FULL then cmd.full = true end   -- 0.4.15
         -- the vendor's own refusal of the last sale: refused at once (another error, e.g. a repair, is not one)
         local p = cmd.verb == "sell" and cmd.sale
         if p and message == ERR_VENDOR_DOESNT_BUY then
