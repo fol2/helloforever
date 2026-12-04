@@ -1161,12 +1161,14 @@ local VERBS = {
                 if GetInventoryItemID("player", to) then return "its slot filled" end   -- never a swap
                 c.putting = true   -- 15.15: a bind confirmation counts only while its own put runs
                 PutItemInBag(to)
+                c.putting = nil   -- closed as the put returns: not open through the accept or a clear
                 if c.ask then   -- the client asks to bind it and holds it pending (EQUIP_BIND_CONFIRM)
                     if not c.bind then return "the client asks to bind it" end
                     EquipPendingItem(c.ask)   -- as the client's EQUIP_BIND dialog's Accept does
                 end
                 return "none"
             end)
+            c.putting = nil   -- #544: closed on a raise too, before the clear
             if not ok then why = "the client raised: " .. tostring(why) end
             if cursorGuid() == guid then   -- still on the cursor: back now, in this hardware event, by its GUID only
                 if why == "none" then why = "the put-down did not take" end
@@ -1174,7 +1176,7 @@ local VERBS = {
             end
             log("bag %d: item %d to bag slot %d; stopped: %s", seq, id, to, why)   -- plan/06 L25
             c.stop = stopCode(why)
-            c.putting, c.stopped = nil, why ~= "none"   -- #544: cleared on a raise too
+            c.stopped = why ~= "none"   -- #544: a stopped move is never this command's
             if why == "the cursor did not get it" then   -- 15.2: nothing moved; the cursor is not this pickup's
                 cmd = nil
                 return notDone(seq, 4, id, 14)
