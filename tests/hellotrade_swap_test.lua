@@ -29,7 +29,8 @@ local function inSlash(name) if not hw then violations[#violations + 1] = name .
 -- swapGuid (a put-down item gets another GUID), watchTimer (the first pickup records whether a 1 s end is armed).
 -- putError = { type, text } (0.4.18: the client says an error during PutItemInBag, as UI_ERROR_MESSAGE).
 -- bindAsk (0.4.19: the bag binds when equipped: PutItemInBag fires EQUIP_BIND_CONFIRM and keeps it on the cursor, pending;
--- EquipPendingItem(slot) equips it), equipRaises, putRaises (PutItemInBag raises).
+-- EquipPendingItem(slot) equips it), equipRaises, putRaises (PutItemInBag raises), askOnClear (ClearCursor and
+-- EquipPendingItem fire a bind confirmation for slot 35 first).
 NUM_BAG_SLOTS = 4
 local equipped, eqG, family, cursor, picks, f = {}, {}, {}, nil, true, {}
 local pend   -- 0.4.19: the bag slot of a put that waits for the bind confirmation
@@ -109,7 +110,7 @@ C_Cursor = api("C_Cursor", { GetCursorItem = function()
 end })
 InCombatLockdown = checked("InCombatLockdown", function() return combat end)
 CursorHasItem = checked("CursorHasItem", function() return cursor ~= nil end)
-ClearCursor = checked("ClearCursor", function() rec("clear"); if not f.clearFails then cursor = nil end end)
+ClearCursor = checked("ClearCursor", function() rec("clear"); if f.askOnClear then fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2)) end; if not f.clearFails then cursor = nil end end)
 GetInventoryItemID = checked("GetInventoryItemID", function(_, inv)
   if f.invFails then error("the client raised") end
   if f.invSeq and inv == f.invSeq.inv and #f.invSeq > 0 then return table.remove(f.invSeq, 1) end
@@ -134,6 +135,7 @@ end)
 EquipPendingItem = checked("EquipPendingItem", function(inv)   -- the EQUIP_BIND dialog's Accept
   inSlash("EquipPendingItem")
   rec("equip " .. inv)
+  if f.askOnClear then fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2)) end
   if f.equipRaises then error("the client raised") end
   if pend ~= inv or not cursor then return end
   equipped[inv], eqG[inv], bags[inv - 30] = cursor.id, cursor.guid, {}
@@ -742,6 +744,22 @@ check("0.4.19 round 1: the put raises; a later confirmation is not its own", res
   and not logged(("bag %d: the client asks to bind it"):format(s)))
 advance(1)
 check("0.4.19 round 1: ... failed, why 23", res(s) == "failed" and nd(s) == "4 4501 23 0")
+
+
+-- Round 2 of #544: the gate is open only through PutItemInBag, not through the accept or the clear.
+for _, line in ipairs({ "bag 4501 3", "bag 4501 3 bind" }) do
+  fresh()
+  bags[0][2] = item(4501)
+  equipped[33], eqG[33], bags[3] = nil, nil, nil
+  f.putRefused, f.askOnClear = line == "bag 4501 3", true
+  if line ~= "bag 4501 3" then f.bindAsk, f.askOnClear = true, true end
+  s = ht(line)
+  f.askOnClear = false
+  local n = 0
+  for _, l in ipairs(HelloTradeDB.log) do if l:find(("bag %d: the client asks to bind it (slot 35)"):format(s), 1, true) then n = n + 1 end end
+  check(("0.4.19 round 2, %s: a confirmation during the clear or the accept is not its own"):format(line), n == 0)
+  advance(1)
+end
 
 
 check("no addon error", #errors == 0)
