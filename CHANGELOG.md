@@ -11,7 +11,7 @@ the item in a later frame than the command's, with the client holding its result
 the lowest unit price over the rows held (0 when none), the units at it, the character's own units at it, and every
 unit listed (`GetCommoditySearchResultsQuantity`). A non-commodity the client knows: `refused` with `not done` verb 6,
 why 3, nothing sent. `noanswer` at 10 s; `cancel` and mode off: `cancelled` with no `price` message. The rows stay
-with the client, so `buy ... upto` next counts them. The reader needs no change: it shows kind 15 as raw values in
+with the client, so `buy ... upto` next counts them once the client also knows the item (else why 9, as before). The reader needs no change: it shows kind 15 as raw values in
 this order. `search ITEM` is unchanged. Live check L20 (`plan/06`).
 
 ## HelloTrade 0.4.6 — 2026-12-03 (`hover`: what the mouse is over; the reader keeps it as state)

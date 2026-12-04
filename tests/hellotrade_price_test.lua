@@ -24,28 +24,47 @@ local function before(s, kind)   -- a seq's message of a kind comes before its r
   end
   return k ~= nil and r ~= nil and k < r
 end
+-- the sort of each SendSearchQuery, and a query that raises
+local sorted, raises
+local search0 = C_AuctionHouse.SendSearchQuery
+rawset(C_AuctionHouse, "SendSearchQuery", function(k, sorts, separate)
+  sorted = tostring(sorts[1].sortOrder) .. " " .. tostring(sorts[1].reverseSort)
+  if raises then error("the client raised") end
+  return search0(k, sorts, separate)
+end)
+-- known[id]: what GetItemKeyInfo gives for an item the main double does not know (3): nil until set
+local known = {}
+local keyInfo0 = C_AuctionHouse.GetItemKeyInfo
+rawset(C_AuctionHouse, "GetItemKeyInfo", checked("C_AuctionHouse.GetItemKeyInfo", function(k)
+  if k.itemID == 3 then return known[3] end
+  return keyInfo0(k)
+end))
 local s, m
 
 -- The case: rows held before the command are not the answer; the first update after it is.
 open()
-tiers[1] = { { 120, 10 }, { 90, 3, 1 }, { 95, 6 }, { 90, 4 } }
+tiers[1] = { { 70, 5 } }   -- rows held before the command: never its answer
 s = ht("price 1")
 check("price ITEM: SendSearchQuery for the bare key, by price; it runs",
   res(s) == "pending" and calls[1] == "search 1 0 0 false" and #calls == 1)
+check("... by price, ascending", sorted == "0 false")
+check("... its query counted for its key", HelloTradeDB.searches["1:0:0"] == 1)
 check("... another command while it runs is busy", res(ht("price 2")) == "busy")
 advance(0.4)
 check("... rows the client held before it do not end it", res(s) == "pending" and msg("price", s) == nil)
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2)
 advance(0.2)
 check("... another item's update does not end it", res(s) == "pending")
+tiers[1], totals[1] = { { 120, 10 }, { 90, 3, 1 }, { 95, 6 }, { 90, 4, 2 } }, 500   -- the update's rows
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
 advance(0.2)
 m = mm("price", s)
 check("... its item's update after it started: ok", res(s) == "ok")
-check("... the price message: the lowest unit, its units, own units at it, all units",
-  m.item == 1 and m.unit == 90 and m.qty == 7 and m.own == 1 and m.total == 23)
+check("... the price message from the rows at the end: the lowest unit, its units, own units at it, the client's total",
+  m.item == 1 and m.unit == 90 and m.qty == 7 and m.own == 3 and m.total == 500)
 check("... the price message comes before the result", before(s, "price"))
-check("... then buy ... upto runs on the same rows", res(ht("buy 1 5 100 upto")) == "pending" and calls[#calls] == "start 1 5")
+check("... then buy ... upto counts the same rows, less own units", res(ht("buy 1 20 100 upto")) == "pending"
+  and calls[#calls] == "start 1 10")
 
 -- An update in the command's own frame (the same GetTime) may answer an earlier query: not counted.
 open()
@@ -80,14 +99,55 @@ advance(0.4)
 check("... noanswer at 10 s, no price message", res(s) == "noanswer" and msg("price", s) == nil)
 check("... the next command is not busy", res(ht("price 1")) == "pending")
 
--- The deadline comes first: an update at 10 s is too late.
+-- The deadline comes first: an update just before the 10 s look is too late.
 open()
 tiers[1] = { { 90, 3 } }
 s = ht("price 1")
-advance(10)
+advance(9.9)
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+advance(0.1)
+check("an update between the 9.8 s and the 10 s looks: noanswer, no price message",
+  res(s) == "noanswer" and msg("price", s) == nil)
+
+-- A query that raises: its deadline was armed first, so it still ends.
+open()
+raises = true
+s = ht("price 1")
+local raised = #errors
+raises = false
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+advance(10.2)
+check("a query that raises: noanswer at 10 s, no price message; the next command is not busy",
+  raised == 1 and res(s) == "noanswer" and msg("price", s) == nil and res(ht("price 1")) == "pending")
+table.remove(errors)
+
+-- An item the client did not know yet turns out a non-commodity: refused at that look.
+open()
+s = ht("price 3")
+advance(0.2)
+check("an unknown item: still running", res(s) == "pending")
+known[3] = { itemID = 3, battlePetSpeciesID = 0, itemName = "Item3", quality = 1, iconFileID = 134400, isPet = false,
+  isCommodity = false, isEquipment = false }
+advance(0.2)
+m = mm("not done", s)
+check("... known as a non-commodity: refused, not done verb 6 why 3", res(s) == "refused" and m.verb == 6 and m.why == 3)
+known[3] = nil
+
+-- Two prices of one key: each counted, each ended by an update after its own start.
+open()
+tiers[1] = { { 90, 3 } }
+local p1 = ht("price 1")
+advance(0.2)
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
 advance(0.2)
-check("an update at 10 s: noanswer, no price message", res(s) == "noanswer" and msg("price", s) == nil)
+local p2 = ht("price 1")
+advance(0.4)
+check("a second price of the key: the first update does not end it", res(p1) == "ok" and res(p2) == "pending")
+check("... both queries counted", HelloTradeDB.searches["1:0:0"] == 2 and count("^search 1 0 0") == 2)
+tiers[1] = { { 85, 1 } }
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+advance(0.2)
+check("... its own later update ends it with the new rows", res(p2) == "ok" and mm("price", p2).unit == 85)
 
 -- A non-commodity the client knows: refused, not done verb 6 why 3, nothing sent.
 open()
