@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.16 — 2026-12-04 (the search probe log marks every bare query)
+
+**Fixed: a retry had no `probe query` marker (414 section 15.1).** Live on 4 Dec 2026 (L24) each retry after a
+`noanswer` sent its query with no marker: the client fills a bare key's item level once it holds the item's info, and
+HelloTrade took a key with a level for a gear key. A one-number `search` and a `price` now mark their query by the
+command. The `SendSearchQuery called` line gives the key's real level and suffix in place of a written 0.
+
 ## HelloTrade 0.4.15 — 2026-12-04 (`mail` stops when the bags fill; `mail item ITEM`, `mail first N`)
 
 **Changed: `mail` stops cleanly when the bags fill (#531).** Before each take of a mail with items it reads the free
