@@ -29,7 +29,7 @@ local function inSlash(name) if not hw then violations[#violations + 1] = name .
 -- swapGuid (a put-down item gets another GUID), watchTimer (the first pickup records whether a 1 s end is armed).
 -- putError = { type, text } (0.4.18: the client says an error during PutItemInBag, as UI_ERROR_MESSAGE).
 -- bindAsk (0.4.19: the bag binds when equipped: PutItemInBag fires EQUIP_BIND_CONFIRM and keeps it on the cursor, pending;
--- EquipPendingItem(slot) equips it), equipRaises.
+-- EquipPendingItem(slot) equips it), equipRaises, putRaises (PutItemInBag raises).
 NUM_BAG_SLOTS = 4
 local equipped, eqG, family, cursor, picks, f = {}, {}, {}, nil, true, {}
 local pend   -- 0.4.19: the bag slot of a put that waits for the bind confirmation
@@ -118,6 +118,7 @@ end)
 PutItemInBag = checked("PutItemInBag", function(inv)   -- equips the cursor's bag into an empty bag slot
   inSlash("PutItemInBag")
   rec("put " .. inv)
+  if f.putRaises then error("the client raised") end
   if f.putError then fire("UI_ERROR_MESSAGE", f.putError[1], f.putError[2]) end
   if f.bindAsk and cursor and not equipped[inv] then
     pend = inv
@@ -715,6 +716,32 @@ advance(1)
 fresh()
 fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2))
 check("0.4.19 a bind confirmation with no command: nothing called, nothing posted", #calls == 0 and #errors == 0)
+
+
+-- Round 1 of #544: a stopped move is not made by the command, whoever puts the bag in during the wait.
+for _, how in ipairs({ "update", "timer" }) do
+  fresh()
+  bags[0][2] = item(4501)
+  f.bindAsk = true
+  s = ht("bag 4501 5")
+  f.bindAsk = false
+  local t = bags[0][2]   -- a person equips the returned bag by hand before the end
+  equipped[35], eqG[35], bags[5], bags[0][2] = 4501, guidOf(t), {}, nil
+  if how == "update" then fire("BAG_UPDATE_DELAYED") end
+  advance(1)
+  check("0.4.19 round 1: no bind, a person equips it before the end (" .. how .. "): failed, why 26, not ok",
+    res(s) == "failed" and nd(s) == "4 4501 26 0" and ends(s, "bagged") == "1 1")
+end
+fresh()
+bags[0][2] = item(4501)
+f.putRaises = true
+s = ht("bag 4501 5")
+f.putRaises = false
+fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2))
+check("0.4.19 round 1: the put raises; a later confirmation is not its own", res(s) == "pending"
+  and not logged(("bag %d: the client asks to bind it"):format(s)))
+advance(1)
+check("0.4.19 round 1: ... failed, why 23", res(s) == "failed" and nd(s) == "4 4501 23 0")
 
 
 check("no addon error", #errors == 0)
