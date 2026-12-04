@@ -186,6 +186,30 @@ functions = {
     returns = { { "totalQuantity", "number", false } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
+  -- HelloTrade 0.4.13 (`post` of an item, 414 section 15.10): AuctionHouseDocumentation at the mirror commit
+  -- (d9c22e3); the in-game dump of 30 Nov names them (names) but their entries were not taken.
+  ["C_AuctionHouse.CalculateItemDeposit"] = {
+    args = { { "item", "ItemLocation", false }, { "duration", "luaIndex", false }, { "quantity", "number", false } },
+    returns = { { "depositCost", "number", true } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_AuctionHouse.ConfirmPostItem"] = {
+    args = { { "item", "ItemLocation", false }, { "duration", "luaIndex", false }, { "quantity", "number", false },
+      { "bid", "BigUInteger", true }, { "buyout", "BigUInteger", true } },
+    returns = {  },
+    mayReturnNothing = false, restricted = true, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_AuctionHouse.GetItemKeyFromItem"] = {
+    args = { { "item", "ItemLocation", false } },
+    returns = { { "itemKey", "ItemKey", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_AuctionHouse.PostItem"] = {
+    args = { { "item", "ItemLocation", false }, { "duration", "luaIndex", false }, { "quantity", "number", false },
+      { "bid", "BigUInteger", true }, { "buyout", "BigUInteger", true } },
+    returns = { { "needsConfirmation", "bool", false } },
+    mayReturnNothing = false, restricted = true, secretArguments = "AllowedWhenUntainted",
+  },
   -- HelloTrade 0.4.0: two globals the generated documentation does not hold, as the client's own UI calls them
   -- (Blizzard_MainMenuBarBagButtons: PutItemInBag(self:GetID()) on a bag slot button; PaperDollFrame:
   -- GetInventoryItemID("player", slot)). PutItemInBag's return (BankFrame: hadItem) is not used.

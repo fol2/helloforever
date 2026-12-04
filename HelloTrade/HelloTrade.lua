@@ -591,7 +591,7 @@ local function quiet(posting)
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty; why 1 to 19 (15); error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty; why 1 to 21 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -1140,22 +1140,51 @@ local VERBS = {
     -- Section 14.3, in its order: the arguments, the needs, the slot, the deposit, the call.
     post = function(seq, a)
         local AH = C_AuctionHouse
-        local id, qty, unit, dur = nums(a, 4, 15)
+        if #a ~= 4 and #a ~= 6 then return "bad" end
+        local id, qty, unit, dur, lvl, sfx = nums(a, #a, 15)   -- 15.10: an item's level and suffix, as gear `search`
         if not id or id < 1 or qty < 1 or unit < 1 or dur < 1 or dur > 3 then return "bad" end
         if not AH.SupportsCopperValues() and unit % 100 ~= 0 then return "bad" end   -- never rounded (U4)
         local why = needAuction() or quiet(true)
         if why then return why end
-        local loc
-        for bag = 0, BAGS do
-            for slot = 1, C_Container.GetContainerNumSlots(bag) do
-                local info = not loc and C_Container.GetContainerItemInfo(bag, slot)
-                if info and info.itemID == id and not info.isLocked then loc = ItemLocation:CreateFromBagAndSlot(bag, slot) end
+        -- the first unlocked slot of the id that `want` takes (nil: any)
+        local function first(want)
+            for bag = 0, BAGS do
+                for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                    local info = C_Container.GetContainerItemInfo(bag, slot)
+                    if info and info.itemID == id and not info.isLocked then
+                        local l = ItemLocation:CreateFromBagAndSlot(bag, slot)
+                        if not want or want(l) then return l end
+                    end
+                end
             end
         end
-        if not loc or AH.GetAvailablePostCount(loc) < qty then return notDone(seq, 1, id, 1) end
+        local loc = first()
+        if not loc then return notDone(seq, 1, id, 1) end
+        -- 15.10: a piece that is not a commodity (status 1) posts alone: the piece the app priced, by its key (O5)
+        local status = AH.GetItemCommodityStatus(loc)
+        if status == 1 then
+            if qty ~= 1 or not lvl then return "bad" end
+            loc = first(function(l)
+                local k = AH.GetItemKeyFromItem(l)
+                return k.itemLevel == lvl and k.itemSuffix == sfx and k.battlePetSpeciesID == 0
+            end)
+            if not loc then return notDone(seq, 1, id, 21) end
+        elseif status == 2 and lvl then
+            return "bad"
+        end
+        if AH.GetAvailablePostCount(loc) < qty then return notDone(seq, 1, id, 1) end
         if not AH.IsSellItemValid(loc, false) then return notDone(seq, 1, id, 2) end
-        if AH.GetItemCommodityStatus(loc) ~= 2 then return notDone(seq, 1, id, 3) end
-        local deposit = AH.CalculateCommodityDeposit(id, dur, qty)
+        local deposit
+        if status == 1 then
+            log("post item %d level %d suffix %d", id, lvl, sfx)
+            local sell = select(11, C_Item.GetItemInfo(id))
+            if not sell or unit < sell then return notDone(seq, 1, id, 20) end
+            deposit = AH.CalculateItemDeposit(loc, dur, 1)
+        elseif status == 2 then
+            deposit = AH.CalculateCommodityDeposit(id, dur, qty)
+        else
+            return notDone(seq, 1, id, 3)
+        end
         if not deposit then return notDone(seq, 1, id, 5) end
         if not AH.SupportsCopperValues() then deposit = math.ceil(deposit / 100) * 100 end
         local bags = bagCount(id)
@@ -1164,6 +1193,7 @@ local VERBS = {
         if deposit > GetMoney() then return "money" end
         cmd = { seq = seq, verb = "post", phase = "money", item = id, qty = qty, unit = unit, duration = dur, bags = bags }
         log("post %d x%d at %d a unit, duration %d, deposit %d", id, qty, unit, dur, deposit)
+        if status == 1 then return call("post", nil, function() return AH.PostItem(loc, dur, 1, nil, unit) end) end
         return call("post", nil, function() return AH.PostCommodity(loc, dur, qty, unit) end)
     end,
     owned = function(seq, a)

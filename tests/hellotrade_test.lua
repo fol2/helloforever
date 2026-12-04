@@ -1679,7 +1679,7 @@ posting()
 do
   bags[0] = { [1] = item(7, 5), [2] = item(2589, 20) }
   bags[0][2].isLocked = true
-  ah.postCount, ah.valid, ah.status, ah.deposit = 1, false, 1, nil
+  ah.postCount, ah.valid, ah.status, ah.deposit = 1, false, 0, nil
   local s = ht("post 2589 2 1500 3")
   check("why 1: the only slot of the item is locked (no slot)", res(s) == "refused" and why(s) == 1
     and msg("not done", s).verb == 1 and msg("not done", s).id == 2589 and msg("not done", s).error == 0)
@@ -1692,7 +1692,7 @@ do
     res(s) == "refused" and why(s) == 2)
   ah.valid = true
   s = ht("post 2589 2 1500 3")
-  check("why 3: not a commodity", res(s) == "refused" and why(s) == 3)
+  check("why 3: neither a commodity nor an item (status 0; an item posts, 15.10)", res(s) == "refused" and why(s) == 3)
   ah.status = 2
   s = ht("post 2589 2 1500 3")
   check("why 5: no deposit figure; no deposit message", res(s) == "refused" and why(s) == 5 and msg("deposit", s) == nil)
