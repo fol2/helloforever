@@ -22,7 +22,7 @@
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_KEPT = 0.4, 10, 60, 5, 600 -- s
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
-local KEYS_MAX = 12   -- 15.11: the keys a `keys` message lists (its body stays within the 128-byte message reserve)
+local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
@@ -881,11 +881,17 @@ local VERBS = {
             log("keys %d: a read raised: %s", seq, tostring(list))
             return "failed"
         end
-        local rows = {}
-        for i = 1, math.min(#list, KEYS_MAX) do
-            for j = 1, 4 do rows[#rows + 1] = list[i][j] end
+        local m = { kind = "keys", seq = seq, item = id, total = #list, rows = {} }
+        for i = 1, math.min(#list, KEYS_MAX) do   -- the longest prefix whose message fits the reserve (wide numbers)
+            local n = #m.rows
+            for j = 1, 4 do m.rows[n + j] = list[i][j] end
+            m.n = 0
+            if H.strip and #H.strip.message(m) > RESERVE then
+                for j = 4, 1, -1 do m.rows[n + j] = nil end
+                break
+            end
         end
-        post({ kind = "keys", seq = seq, item = id, total = #list, rows = rows })
+        post(m)
         return "ok"
     end,
     -- plan/06 L1's test switch: gear search and bid for this session only (`gear on|off`; never saved, off again after

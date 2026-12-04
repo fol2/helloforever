@@ -7,7 +7,7 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Added: `keys ITEM` (414 section 15.11, kind 18).** A `post` of a piece that is not a commodity names the piece's
 level and suffix (15.10), and the trading session has no other source for a piece's suffix. `keys ITEM` reads the bags
 and answers a `keys` message: each distinct level and suffix of that id's pieces with its count and its locked count,
-by level then suffix, at most 12 of them, and how many there are. It is a read only: no house needed, and a running
+by level then suffix, at most 12 of them (fewer when they would not fit the strip's message reserve), and how many there are. It is a read only: no house needed, and a running
 command does not stop it. The reader needs no change: it shows kind 18 as raw values in this order. Live check L27
 (`plan/06`).
 
