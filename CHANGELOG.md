@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.7 — 2026-12-04 (`price ITEM`: a commodity's lowest price from fresh rows)
+
+**Added: `price ITEM` (414 section 15.7, kind 15).** The trading session posts unattended at the lowest unit price
+less 1 copper; `search ITEM` answers only `ok`. `price ITEM` always sends the commodity search (rows the client
+already holds may be old) and ends `ok` at the first look (each 0.2 s) after a `COMMODITY_SEARCH_RESULTS_UPDATED` for
+the item in a later frame than the command's, with the client holding its results. A `price` message comes first:
+the lowest unit price over the rows held (0 when none), the units at it, the character's own units at it, and every
+unit listed (`GetCommoditySearchResultsQuantity`). A non-commodity the client knows: `refused` with `not done` verb 6,
+why 3, nothing sent. `noanswer` at 10 s; `cancel` and mode off: `cancelled` with no `price` message. The rows stay
+with the client, so `buy ... upto` next counts them. The reader needs no change: it shows kind 15 as raw values in
+this order. `search ITEM` is unchanged. Live check L20 (`plan/06`).
+
 ## HelloTrade 0.4.6 — 2026-12-03 (`hover`: what the mouse is over; the reader keeps it as state)
 
 **Added: `hover` (414 section 15.3, kind 14).** While trader mode is on, HelloTrade looks at what the mouse is over
