@@ -76,6 +76,39 @@ check("keys: 13 keys: total 13, the first 12 listed (lowest levels)", res(s) == 
   and #m.rows == 48 and m.rows[1] == 601 and m.rows[45] == 612)
 check("... its strip message fits the message reserve (128 bytes)", #HelloTrade.strip.message(m) <= 128)
 
+-- Wide numbers (a 5-byte suffix, stacks of 200): 12 keys do not fit 128 bytes; the longest prefix that fits goes.
+reset()
+bags[0], bags[1], bags[2] = {}, {}, {}
+for i = 1, 12 do
+  local b, sl = math.floor((i - 1) / 4), (i - 1) % 4 + 1
+  bags[b][sl] = item(9, 200)
+  bags[b][sl].isLocked = true
+  levels[b .. ":" .. sl] = { 600 + i, 4294967295 }
+end
+s = ht("keys 9")
+m = msg("keys", s) or {}
+check("keys: 12 wide keys: total 12, the first 10 listed (11 would pass 128 bytes), lowest levels first",
+  res(s) == "ok" and m.total == 12 and #m.rows == 40 and m.rows[1] == 601 and m.rows[37] == 610
+  and #HelloTrade.strip.message(m) <= 128)
+
+-- The reagent bag (bag 5) counts, and a locked stack counts its size in both counts.
+reset()
+bags[0], bags[5] = { [1] = item(9) }, { [1] = item(9, 20) }
+bags[5][1].isLocked = true
+levels["0:1"], levels["5:1"] = { 610, 0 }, { 610, 0 }
+s = ht("keys 9")
+check("keys: a locked stack of 20 in the reagent bag: count 21, locked 20", rows(s) == "9 1: 610:0:21:20")
+
+-- The item's info not yet cached (GetItemInfo gives nothing): the key comes from the bag piece all the same.
+reset()
+bags[0] = { [1] = item(9) }
+levels["0:1"] = { 610, 3 }
+local info0 = C_Item.GetItemInfo
+rawset(C_Item, "GetItemInfo", checked("C_Item.GetItemInfo", function() end))
+s = ht("keys 9")
+rawset(C_Item, "GetItemInfo", info0)
+check("keys: the item's info not cached: its key listed all the same", res(s) == "ok" and rows(s) == "9 1: 610:3:1:0")
+
 -- A read that raises: failed, no message, a log line.
 reset()
 bags[0] = { [1] = item(9) }
