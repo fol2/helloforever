@@ -293,6 +293,7 @@ local function item(id, count, noValue)   -- a bag slot as the client describes 
 end
 C_Container = api("C_Container", {
   CalculateTotalNumberOfFreeBagSlots = function() return free end,
+  GetContainerNumFreeSlots = function(bag) if bag == 0 then return free, 0 end return 0, 0 end,   -- `free`: the backpack's
   GetContainerNumSlots = function(bag) return bags[bag] and 4 or 0 end,
   GetContainerItemInfo = function(bag, slot)   -- nothing for an empty slot
     local i = bags[bag] and bags[bag][slot]

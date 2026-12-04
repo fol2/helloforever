@@ -44,18 +44,34 @@ advance(5.4)
 check("... then it stops at the item mail: stop full, taken 1", res(s) == "ok" and (msg("result", s) or {}).stop == "full"
   and (msg("result", s) or {}).taken == 1 and ids() == "100")
 
--- The client's inventory-full error after a take returns: it stops; that take is not counted.
+-- The room is the general bags' (bags 0 to 4, family 0): a profession bag's or the reagent bag's free slots hold no
+-- mail's item, so they do not count.
+local freeIn = {}   -- bag -> { free slots, family } beside the backpack's `free`
+rawset(C_Container, "GetContainerNumFreeSlots", checked("C_Container.GetContainerNumFreeSlots", function(bag)
+  if bag == 0 then return free, 0 end
+  local x = freeIn[bag] or { 0, 0 }
+  return x[1], x[2]
+end))
+s = start({ gear(100), { items = 2, count = 1, id = 101, invoice = true } })
+free, freeIn = 0, { [1] = { 6, 8 }, [5] = { 6, 0 } }
+advance(0.4)
+check("mail: free slots in a profession bag and the reagent bag only: stop full before the take",
+  res(s) == "ok" and (msg("result", s) or {}).stop == "full" and #calls == 0)
+s = start({ gear(100), { items = 2, count = 1, id = 101, invoice = true } })
+free, freeIn = 1, { [2] = { 1, 0 } }
+advance(0.4)
+check("mail: one free slot in the backpack and one in a general bag: two items taken", calls[1] == "loot 2")
+freeIn = {}
+
+-- The client's own inventory-full error stops nothing: the room check keeps this command's takes within the room, so
+-- the error is a person's take; it is logged, and the command goes on as before.
 local m2 = gear(101)
 m2.fullLate = true
 s = start({ gear(100), m2, gear(102) })
-advance(0.4)
-check("mail: the first take empties its mail", calls[1] == "loot 3")
-advance(0.4)
-check("mail: the client's inventory-full error after the next take", calls[2] == "loot 2")
-advance(0.4)
+advance(0.4 * 6)
 r = msg("result", s) or {}
-check("... it stops: ok, stop full, taken 1 (the refused take is not counted); mails 1 and 2 stay",
-  res(s) == "ok" and r.stop == "full" and r.taken == 1 and ids() == "100 101" and #calls == 2)
+check("mail: the client's inventory-full error at a take: logged; no stop; the next mail taken",
+  res(s) == "ok" and r.stop == nil and calls[3] == "loot 1" and logged("mail: " .. ERR_INV_FULL))
 
 -- #532: `mail item ID`: only the mails whose item is that id (its money too); the others stay.
 s = start({ gear(200), gear(100), { money = 50, invoice = true }, gear(200), gear(100) }, "mail item 200")
@@ -98,57 +114,6 @@ s = start({ gear(100), { items = 1, count = 1, id = 200, money = 500, invoice = 
 advance(0.4 * 3)
 local mt = msg("mail taken", s) or {}
 check("mail item 200: its money with it: a money message of 500", res(s) == "ok" and mt.money == 500 and ids() == "100")
-
--- An inventory-full error with no take of this command in flight is not this command's.
-s = start({ gear(100), gear(101) })
-fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL)
-advance(0.4 * 4)
-r = msg("result", s) or {}
-check("mail: an inventory-full error before its first take: no stop, both taken", res(s) == "ok" and r.stop == nil
-  and r.taken == 2)
-
--- A refused take of a mail with money: it stops at the next tick (no settle wait); a retry's money is reported.
-local paid = { items = 1, count = 1, id = 100, money = 300, invoice = true, full = true }
-s = start({ paid })
-advance(0.4)
-check("mail: a refused take of a mail with money: its call", calls[1] == "loot 1")
-advance(0.4)
-r = msg("result", s) or {}
-check("... the next tick stops: stop full, taken 0, no money message", res(s) == "ok" and r.stop == "full" and r.taken == 0
-  and msg("mail taken", s) == nil)
-paid.full = nil
-local s2 = ht("mail")
-advance(0.4 * 3)
-check("... a retry once there is room: its money message comes", res(s2) == "ok"
-  and ((msg("mail taken", s2) or {}).money == 300))
-
--- A refused take with money ended by a cancel, mode off or a close before the next tick: not counted, and a retry of
--- the same mail reports its money (its key is not kept unsettled).
-for _, ending in ipairs({ "cancel", "mode off", "close" }) do
-  paid = { items = 1, count = 1, id = 100, money = 300, invoice = true, full = true }
-  s = start({ paid })
-  advance(0.4)
-  if ending == "cancel" then ht("cancel")
-  elseif ending == "mode off" then ht("mode off"); ht("mode on")
-  else fire("MAIL_CLOSED"); fire("MAIL_SHOW") end
-  advance(0.4)   -- a close ends the command at its next tick
-  local first = (msg("result", s) or {}).taken
-  paid.full = nil
-  s2 = ht("mail")
-  advance(0.4 * 3)
-  check("mail: a refused take ended by " .. ending .. ": taken 0; a retry's money message comes",
-    first == 0 and res(s2) == "ok" and ((msg("mail taken", s2) or {}).money == 300))
-end
-
--- A refusal that comes after the call, then a cancel before the next tick: the refused take is not counted.
-local late = gear(100)
-late.fullLate = true
-s = start({ late })
-advance(0.4)
-advance(0.15)
-ht("cancel")
-r = msg("result", s) or {}
-check("mail: refused, then cancelled before the next tick: cancelled, taken 0", res(s) == "cancelled" and r.taken == 0)
 
 -- The room check comes after the mail is found one to take: a player's mail left for a person does not stop it.
 refuseHook.TakeMailMoney = true
