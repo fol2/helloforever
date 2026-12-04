@@ -31,16 +31,18 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
   - **4 Dec 2026, 20:33: the MacBook Pro's reader of main a59cf68 (supersedes that Mac's 3dae604 line below)** (#547:
-    the capture tool's `--window` takes only the game's layer-0 windows). The cause: from 18:19:22 that Mac's earlier reader
-    (3dae604) read display 0, with no trade area, because the game held an off-screen menu window (layer 101, 2333 x 3057 points)
-    larger than its own, which the tool took and which gave no frame. Built with `build-reader-mbp.sh` at the
+    the capture tool's `--window` takes only the game's layer-0 windows). Before it, apart: the earlier reader
+    (3dae604) read display 0 from 18:19:22 (`/state`'s `trade.why`), cause not measured; the game's window again at
+    19:26:37 (the reader log); display 0 again from 19:49:39. At 19:51:09 the tool's window filter held a 2333 x 3057
+    rectangle at 162,965 (macOS log); at 19:54:58 the game's window list held window 9340, layer 101, off the screen,
+    with that size, larger than the game's own (layer 0, 1920 x 1080). Built with `build-reader-mbp.sh` at the
     companion's request ("Go on with the layer-0 fix"), done 20:32:47. "app closed (mbp)" 20:32:57; `mbp-free.sh` free
     at 20:33:02; `install-reader.sh mbp --prebuilt` at 20:33:03 (the old one kept as `reader-previous-11`); `VERSION`
-    read back a59cf68ba3b72b574898857e3fa01c1238bf1aa6. Its process 49837 from 22:24:23 (`ps`; started by the companion's
-    app). The game came back at 23:02 (the companion's report). At 23:03:07: the new tool `strip_capture-4b1dd9bfec124bea`
-    streams `--window Wow stream 0 0 0 1920 18 60`, `/state` `live`, `trade.age` 0.01 s, `trade.why` null. The game
-    then had no menu window above layer 0, so the case of #547 is not yet seen live with the fix. The mini's reader is
-    unchanged (3dae604).
+    read back a59cf68ba3b72b574898857e3fa01c1238bf1aa6. At 23:03:07 (`ps`, `/state`, the window list): the reader
+    process 49837, started 22:24:23; the new tool `strip_capture-4b1dd9bfec124bea` streams `--window Wow stream 0 0 0
+    1920 18 60`; `/state` `live`, `trade.age` 0.01 s, `trade.why` null; all the game's windows at layer 0. Open: what
+    opens that menu window, whether one caused the 18:19:22 fall-back, and the fix against a live menu window. The
+    mini's reader is unchanged (3dae604).
   - **3 Dec 2026, 22:28: the reader of main 3dae604 (supersedes the f39ba34 reader line below)** (#516: `/state`'s
     `trade.hover`, the newest `hover` kept apart from the 64 messages, its `age` on the monotonic clock) on both Macs,
     by the handshake; on the MacBook Pro before HelloTrade 0.4.6 (414 section 15.5). The companion chose the written procedure (route b,
