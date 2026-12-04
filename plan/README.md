@@ -140,7 +140,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     SHA-256 equal (f3c3075d...); `Strip.lua` was already equal (0.4.10's). The old one is in
     `before-HelloTrade-0.4.11-lua-20261204T131227`. Log lines only, no reader change. The `.toc` (0.4.11) waits for a
     close. It is the one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. Which revision the
-    client runs is open: L23 or L24 (`plan/06`) shows it.
+    client runs is open: a `probe query` line in the log after a `/reload` shows 0.4.11 (L24, `plan/06`); a `bags`
+    answer (L23) runs on 0.4.10 too, so it does not tell them apart.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
