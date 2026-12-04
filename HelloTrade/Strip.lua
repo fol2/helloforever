@@ -40,6 +40,7 @@ local KINDS = {
     bags = { 16, "seq", "list" },   -- 414 section 15.8; the list: the count of slots, then slot, item, slots each
     emptied = { 17, "seq", "slot", "item", "left", "bag" },   -- 414 section 15.9
     keys = { 18, "seq", "item", "total", "rows" },   -- 414 section 15.11; the rows: their count, then level, suffix, count, locked each
+    ownkeys = { 19, "seq", "item", "total", "list" },   -- 414 section 15.12; the list: its count, then auction id, level, suffix each
 }
 
 ----------------------------------------------------------------------

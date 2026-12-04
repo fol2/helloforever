@@ -919,6 +919,58 @@ local VERBS = {
         post(m)
         return "ok"
     end,
+    -- 15.12 (0.4.17): a read only of the client's owned list as it holds it (an `owned` refreshes it): each own auction
+    -- of the id, by auction id, with its item key's level and suffix; a caged pet's is left out, as in `keys`.
+    -- 15.13 (0.4.17): whether the client holds an item's data now (plan/06 L27's uncached trial): `ok` yes, `none` no
+    cached = function(seq, a)
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        local ok, held = pcall(C_Item.IsItemDataCachedByID, id)
+        if not ok then
+            log("cached %d: a read raised: %s", seq, tostring(held))
+            return "failed"
+        end
+        return held and "ok" or "none"
+    end,
+    ownkeys = function(seq, a)
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        local AH = C_AuctionHouse
+        local ok, list = pcall(function()
+            if not AH.HasFullOwnedAuctionResults() then return "the owned list is not loaded in full" end
+            local list = {}
+            for i = 1, AH.GetNumOwnedAuctions() do
+                local o = AH.GetOwnedAuctionInfo(i)
+                if not o then return ("owned row %d of %d is missing"):format(i, AH.GetNumOwnedAuctions()) end
+                local k = o.itemKey
+                if k.itemID == id and k.battlePetSpeciesID == 0 then
+                    list[#list + 1] = { o.auctionID, k.itemLevel, k.itemSuffix }
+                end
+            end
+            table.sort(list, function(x, y) return x[1] < y[1] end)
+            return list
+        end)
+        if not ok then
+            log("ownkeys %d: a read raised: %s", seq, tostring(list))
+            return "failed"
+        end
+        if type(list) == "string" then   -- an incomplete list: none of it goes; an `owned` loads it (14.3)
+            log("ownkeys %d: %s", seq, list)
+            return "noanswer"
+        end
+        local m = { kind = "ownkeys", seq = seq, item = id, total = #list, list = {} }
+        for i = 1, math.min(#list, KEYS_MAX) do   -- the longest prefix whose message fits the reserve, as in `keys`
+            local n = #m.list
+            for j = 1, 3 do m.list[n + j] = list[i][j] end
+            m.n = 0
+            if H.strip and #H.strip.message(m) > RESERVE then
+                for j = 3, 1, -1 do m.list[n + j] = nil end
+                break
+            end
+        end
+        post(m)
+        return "ok"
+    end,
     -- plan/06 L1's test switch: gear search and bid for this session only (`gear on|off`; never saved, off again after
     -- a reload) while L1 is measured; while it is on, the auction channel's events go to HelloTradeDB.log (trace).
     gear = function(_, a)
