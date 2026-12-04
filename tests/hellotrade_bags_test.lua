@@ -75,7 +75,12 @@ equipped[31], sizes[1] = 4500, 16
 local p = ht("price 2589")
 s = ht("bags")
 check("bags while a command runs: ok, with its message", res(s) == "ok" and list(s) == "1:4500:16 2:0:0 3:0:0 4:0:0 5:0:0")
-check("... and the running command still runs", res(p) == "pending" and S().inflight == "search")
+check("... and the running command still runs, its one query sent", res(p) == "pending" and #calls == 1)
+advance(0.2)
+tiers[2589] = { { 50, 3 } }
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+advance(0.2)
+check("... and it still ends by its own rule", res(p) == "ok" and msg("price", p) ~= nil)
 
 -- The strip: kind 16, seq, the count of slots, then for each slot its number, item id and slots (414-strip section 8).
 local E = HelloTrade.strip
