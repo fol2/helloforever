@@ -704,6 +704,15 @@ for _, line in ipairs({ "bag 4501 5 bound", "bag 4501 bind 5", "bag bind", "bag 
   check(("0.4.19 %q: bad"):format(line), res(ht(line)) == "bad" and #calls == 0)
 end
 fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.putRefused = true
+s = ht("bag 4501 3")
+fire("EQUIP_BIND_CONFIRM", 31, ItemLocation:CreateFromBagAndSlot(0, 1))
+check("0.4.19 a bind confirmation while a bag waits, after its put: not its own (no log line)",
+  not logged(("bag %d: the client asks to bind it"):format(s)))
+advance(1)
+fresh()
 fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2))
 check("0.4.19 a bind confirmation with no command: nothing called, nothing posted", #calls == 0 and #errors == 0)
 

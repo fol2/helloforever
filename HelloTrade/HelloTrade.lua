@@ -394,7 +394,7 @@ end
 
 -- 15.2, 15.9 (0.4.18): why a move's calls stopped, as the `not done` why of a `failed` end (the client raised: 23)
 local STOP = { ["the cursor did not get it"] = 14, ["its slot filled"] = 22, ["its place filled"] = 22,
-    ["the put-down did not take"] = 24, none = 25 }
+    ["the put-down did not take"] = 24, none = 25, ["the client asks to bind it"] = 26 }
 local function stopCode(why) return why:find("^the client raised") and 23 or STOP[why] end
 local function stopped(c, verb, id)   -- `not done` as notDone writes it (defined below)
     post({ kind = "not done", seq = c.seq, verb = verb, id = id, why = c.stop, error = c.err or 0 })
@@ -1116,6 +1116,8 @@ local VERBS = {
     -- 15.2: the first bag of that item id in the bags into the first empty bag slot, as the client's own bag slot
     -- button does (PutItemInBag with the cursor holding the bag). Ends ok when the slot holds it, else failed at 1 s.
     bag = function(seq, a)
+        local bind = a[#a] == "bind"   -- 15.15 (0.4.19): accept the client's bind confirmation, by this word only
+        if bind then a = { unpack(a, 1, #a - 1) } end
         if #a ~= 1 and #a ~= 2 then return "bad" end
         local id, slot = nums(a, #a, 15)   -- 15.9: an optional bag slot, 1 to 5 (5: the reagent bag)
         if not id or id < 1 or (slot and (slot < 1 or slot > BAGS)) then return "bad" end
@@ -1146,7 +1148,7 @@ local VERBS = {
             if not guid or guid == "" then return notDone(seq, 4, id, 14) end   -- no identity to prove the pickup by
             local before = slotCount()
             -- its 1 s end armed before any call (rule 10); the end reads, and never touches the cursor
-            local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, before = before, guid = guid }
+            local c = { seq = seq, verb = "bag", phase = "bag", item = id, inv = to, before = before, guid = guid, bind = bind }
             cmd = c
             C_Timer.After(BAG_WAIT, function()
                 if cmd ~= c then return end
@@ -1157,7 +1159,13 @@ local VERBS = {
                 C_Container.PickupContainerItem(from[1], from[2])
                 if cursorGuid() ~= guid then return "the cursor did not get it" end
                 if GetInventoryItemID("player", to) then return "its slot filled" end   -- never a swap
+                c.putting = true   -- 15.15: a bind confirmation counts only while its own put runs
                 PutItemInBag(to)
+                c.putting = nil
+                if c.ask then   -- the client asks to bind it and holds it pending (EQUIP_BIND_CONFIRM)
+                    if not c.bind then return "the client asks to bind it" end
+                    EquipPendingItem(c.ask)   -- as the client's EQUIP_BIND dialog's Accept does
+                end
                 return "none"
             end)
             if not ok then why = "the client raised: " .. tostring(why) end
@@ -1529,6 +1537,12 @@ ON = {
     end,
 
     -- 15.2: the bag verb ends at the first bag update after which its bag slot holds the bag
+    EQUIP_BIND_CONFIRM = function(slot)   -- 15.15 (0.4.19): only during a `bag`'s own PutItemInBag (synchronous)
+        if cmd and cmd.verb == "bag" and cmd.putting then
+            cmd.ask = slot
+            log("bag %d: the client asks to bind it (slot %s)", cmd.seq, tostring(slot))
+        end
+    end,
     BAG_UPDATE_DELAYED = function()
         if cmd and cmd.verb == "bag" and equippedHere(cmd) then finish("ok") end   -- 15.9: this very bag, by its GUID
         if cmd and cmd.verb == "empty" then   -- 15.9: ok once its thing is in its place
