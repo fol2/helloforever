@@ -27,6 +27,7 @@ local function inSlash(name) if not hw then violations[#violations + 1] = name .
 -- slot gets another copy: another GUID), fillInvOnPick = inventory id (that bag slot filled during the pickup),
 -- invFails (GetInventoryItemID raises), invSeq = { inv = id, ... } (that slot's reads give these ids in turn),
 -- swapGuid (a put-down item gets another GUID), watchTimer (the first pickup records whether a 1 s end is armed).
+-- putError = { type, text } (0.4.18: the client says an error during PutItemInBag, as UI_ERROR_MESSAGE).
 NUM_BAG_SLOTS = 4
 local equipped, eqG, family, cursor, picks, f = {}, {}, {}, nil, true, {}
 local gid = setmetatable({}, { __mode = "k" })
@@ -114,6 +115,7 @@ end)
 PutItemInBag = checked("PutItemInBag", function(inv)   -- equips the cursor's bag into an empty bag slot
   inSlash("PutItemInBag")
   rec("put " .. inv)
+  if f.putError then fire("UI_ERROR_MESSAGE", f.putError[1], f.putError[2]) end
   if equipped[inv] then violations[#violations + 1] = "PutItemInBag onto a bag slot that holds a bag (a swap)"; return end
   if not cursor or f.putRefused then return end
   equipped[inv], eqG[inv], bags[inv - 30] = cursor.id, f.putOther and "copy" or cursor.guid, {}
@@ -537,6 +539,75 @@ end
 check("the strip: emptied is kind 17: seq, slot, item, left, bag",
   E.message({ kind = "emptied", n = 302, seq = 9, slot = 2, item = 100, left = 3, bag = 4402 })
     == bytes(302, 17, { 9, 2, 100, 3, 4402 }))
+
+-- HelloTrade 0.4.18: a `bag` or `empty` that ends `failed` at its 1 s end says why in the strip: `not done` (verb 4 or
+-- 7) before `bagged` or `emptied`, why 22 its place filled, 23 the client raised, 24 the put-down did not take, 25 the
+-- calls ran and the end did not see the move; error: the last client error (UI_ERROR_MESSAGE's errorType) while it ran.
+fresh()
+bags[0][2] = item(4501)
+f.putRefused, f.putError = true, { 641, "That item does not go in that container." }
+s = ht("bag 4501 5")
+f.putError = nil
+check("0.4.18 bag: the client's error during the put is logged as information",
+  logged(("bag %d: the client said (%d): That item does not go in that container."):format(s, 641)))
+check("0.4.18 bag: no not done while it runs", nd(s) == nil)
+advance(1)
+check("0.4.18 bag ITEM 5, the put-down not taken, the client's error 641: failed with not done 4 4501 24 641 first",
+  res(s) == "failed" and nd(s) == "4 4501 24 641" and before(s, "not done") and ends(s, "not done") == "1 1")
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.fillInvOnPick = 33
+s = ht("bag 4501 3")
+f.fillInvOnPick = nil
+advance(1)
+check("0.4.18 bag: its slot filled during the pickup: not done why 22, error 0", res(s) == "failed"
+  and nd(s) == "4 4501 22 0")
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.putOther = true
+s = ht("bag 4501 3")
+advance(1)
+check("0.4.18 bag: the calls ran, another copy in the slot: not done why 25", res(s) == "failed"
+  and nd(s) == "4 4501 25 0")
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+s = ht("bag 4501 3")
+fire("BAG_UPDATE_DELAYED")
+advance(1)
+check("0.4.18 bag: ok: no not done", res(s) == "ok" and nd(s) == nil)
+fresh()
+bags[0][2] = item(4501)
+f.putRefused = true
+s = ht("bag 4501 5")
+ht("cancel")
+check("0.4.18 bag: cancelled: no not done", res(s) == "cancelled" and nd(s) == nil)
+for _, c in ipairs({ { "downFails", 24 }, { "pickRaises", 23 }, { "downRaises", 23 }, { "cursorBlank", 14 } }) do
+  fresh()
+  bags[1] = { [1] = item(100) }
+  f[c[1]] = true
+  s = ht("empty 1")
+  f = {}
+  advance(1)
+  check(("0.4.18 empty, %s: not done 7 1 %d 0 before emptied"):format(c[1], c[2]),
+    res(s) == "failed" and nd(s) == ("7 1 %d 0"):format(c[2]) and before(s, "not done"))
+end
+fresh()
+bags[1] = { [1] = item(100) }
+f.fillOnPick = { 0, 2 }
+s = ht("empty 1")
+f = {}
+advance(1)
+check("0.4.18 empty: its place filled: why 22", res(s) == "failed" and nd(s) == "7 1 22 0")
+fresh()
+bags[1] = { [1] = item(100) }
+fire("UI_ERROR_MESSAGE", 50, "The merchant doesn't want that item.")
+s = ht("empty 1")
+fire("BAG_UPDATE_DELAYED")
+check("0.4.18 empty: an error before the command is not its error; ok, no not done", res(s) == "ok" and nd(s) == nil)
+
 
 check("no addon error", #errors == 0)
 check("no restricted call outside the slash command", #violations == 0)
