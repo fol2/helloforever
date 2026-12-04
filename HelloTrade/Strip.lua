@@ -223,11 +223,13 @@ end
 ----------------------------------------------------------------------
 -- The scan (414 section 5.1): HelloForever's, read only, with the vendor price and commodity flag.
 ----------------------------------------------------------------------
-local scan = { id = 0, cut = 0, chunks = {}, next = 0, sent = 0 }   -- what the carousel sends; sent: its chunks drawn
+local scan = { id = 0, cut = 0, chunks = {}, next = 0, sent = 0, quota = 0 }   -- what the carousel sends; sent: its
+-- chunks drawn; quota: the count the transfer with mode off draws to; again: the time of its next round (repeat)
 local build                                               -- a scan being prepared over frames
 -- 0.4.9 (414-strip section 8, "The scan with mode off"): with `strip scan on` and mode off, a new scan is drawn for
--- ROUNDS rounds of its chunks, then the area hides; WATCH: how often a hidden strip looks for one.
-local ROUNDS, WATCH = 2, 0.2
+-- ROUNDS rounds of its chunks, then the area hides; WATCH: how often a hidden strip looks for one; REPEAT: then one
+-- more round each REPEAT seconds, for a reader that started after the rounds (the reader keeps a scan it has: no change).
+local ROUNDS, WATCH, REPEAT = 2, 0.2, 300
 -- The owned list (414 section 14.3) in the carousel (414-strip section 8, "The owned list"). `list` is the active
 -- snapshot, the one the header names in every frame: its list id counts from 1 within this session (a UI load); a
 -- new active snapshot, or a new geometry (the bits, the squares, the place), is a new list id, cut anew. `sent`: its
@@ -274,7 +276,7 @@ end
 -- is even carries the scan and one whose count is odd may carry the list: the list takes its odd frames for the
 -- active snapshot's first three rounds, then one odd frame in five. One stream alone takes every frame with a chunk.
 local function nextChunk(scanOnly)   -- scanOnly: the transfer with mode off carries the scan alone
-    local l, hasScan = list, #scan.chunks > 0
+    local l, hasScan = list, #scan.chunks > 0 and (not scanOnly or scan.sent < scan.quota)
     local useList = not scanOnly and #l.chunks > 0
         and (not hasScan or (slot % 2 == 1 and (l.sent < 3 * #l.chunks or (slot - 1) / 2 % 5 == 0)))
     local chunk
@@ -306,11 +308,21 @@ local function newScan()   -- HelloForever's complete scan when the carousel doe
         and a.at ~= scan.id and not (build and build.at == a.at) then return a end
 end
 
--- 0.4.9: `strip scan on` with mode off: true while a scan waits, is built, or has gone round fewer than ROUNDS times
+-- 0.4.9: `strip scan on` with mode off: true while a scan waits or is built, or its chunks drawn are under the quota
+-- (ROUNDS rounds after a cut, one more round each REPEAT seconds after that); rounds drawn in trader mode count
 local function transfer()
     local s = type(HelloTradeDB) == "table" and HelloTradeDB.settings
-    return type(s) == "table" and s.scan == true
-        and (build ~= nil or newScan() ~= nil or scan.id ~= 0 and scan.sent < ROUNDS * #scan.chunks)
+    if not (type(s) == "table" and s.scan == true) then return false end
+    if build or newScan() then return true end
+    if #scan.chunks == 0 then return false end
+    if scan.sent < scan.quota then return true end
+    local now = GetTime()
+    if not scan.again then scan.again = now + REPEAT
+    elseif now >= scan.again then
+        scan.quota, scan.again = scan.sent + #scan.chunks, now + REPEAT
+        return true
+    end
+    return false
 end
 
 local function scanStep(size, geometry)
@@ -332,13 +344,14 @@ local function scanStep(size, geometry)
             if b then build.done[#build.done + 1] = { id, b } end
         end
         if build.i > #build.ids then
-            scan = { id = build.at, cut = 0, items = build.done, next = 0, sent = 0, chunks = {} }
+            scan = { id = build.at, cut = 0, items = build.done, next = 0, sent = 0, quota = 0, chunks = {} }
             build = nil
         end
     end
     if scan.id ~= 0 and scan.geometry ~= geometry then   -- a new cut for a new scan or a new geometry
         scan.chunks, scan.cut, scan.next, scan.sent, scan.geometry = E.cut(scan.items, size), scan.cut % 255 + 1, 0, 0,
             geometry
+        scan.quota, scan.again = ROUNDS * #scan.chunks, nil
     end
 end
 
@@ -476,7 +489,7 @@ loader:SetScript("OnEvent", function(_, _, name)
     area:SetSize(1, 1)
     area:Hide()
     H.wake()
-    -- 0.4.9: a hidden strip looks for a new scan to send (`strip scan on`, mode off); one number compared
+    -- 0.4.9: a hidden strip looks for a scan to send (`strip scan on`, mode off): a few table reads, 5 times a second
     C_Timer.NewTicker(WATCH, function()
         if not ticker and not (H.state and H.state.mode) and transfer() then H.wake() end
     end)

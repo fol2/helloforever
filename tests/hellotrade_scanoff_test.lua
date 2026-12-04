@@ -117,7 +117,7 @@ for _ = 1, 40 do
   if x and x.scanId == 1796004500 and x.stream == 0 and x.index ~= 65535 then seen[x.index] = table.concat(x.data, ",") end
 end
 check("mode on: the scan's 4 chunks drawn", seen[0] and seen[1] and seen[2] and seen[3] and seen[4] == nil)
-quiet()
+ht("mode off")   -- watched from the mode off itself: the tail, then nothing
 fs = watch(3)
 check("rounds drawn in trader mode count: nothing after mode off", #chunksOf(fs, 1796004500) == 0 and not fs[#fs])
 advance(290)
