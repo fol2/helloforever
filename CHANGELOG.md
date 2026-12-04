@@ -9,7 +9,8 @@ from the strip (`/trade/scan`), so the scan must reach the reader soon after it 
 off the strip's ticker stopped, so a new scan waited for the next `mode on`. With the saved setting `strip scan on`
 (off by default) and mode off, a hidden strip looks for a new HelloForever scan every 0.2 s, then draws only to send
 it: frames with flag 128, the header, the messages and the scan's chunks only, 2 rounds; then it hides again, and the
-scan goes one more round each 300 s for a reader that started after it. After a load the saved scan goes again the
+scan goes one more round 300 s after its last chunk, for a reader that started after it. While a newer
+scan builds, no chunk of the older one is drawn. After a load the saved scan goes again the
 same way. The reader needs no change. Meant for the trading machine: its squares
 cover the game's UI while it draws, as in trader mode. Live check L22 (`plan/06`). HelloTrade 0.4.8 was never released
 (#521, closed: its consumer was cancelled).

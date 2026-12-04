@@ -269,23 +269,25 @@ the strip's ticker stops, so a new scan waited for the next `mode on`. With the 
 scan on|off`, `HelloTradeDB.settings.scan`; off by default) and mode off:
 - A hidden strip looks every 0.2 s for HelloForever's complete scan (`HelloForeverDB.auction`, `done`) whose `at` is
   not the carousel's scan id and is not being built. One is found: the strip draws again.
-- It draws while that scan is built (500 items a frame; no chunk of an older scan meanwhile), and then until the new
+- It draws while that scan is built (500 items a frame; frames with no scan chunk meanwhile: an older scan's chunks would publish the older scan), and then until the new
   cut's chunks have been drawn twice (2 rounds; a new geometry is a new cut, 2 rounds again):
   frames with flag 128 (not trader mode), the header, the messages and the scan's chunks only (no owned-list chunk). A
   message over the 128-byte reserve leaves a frame with no chunk, as in trader mode. Then the area hides again, as
   after the tail. The reader takes a chunk in any frame (flag 1 or 128): it needs no change.
 - Rounds drawn in trader mode count too: a scan already sent twice is not sent again at mode off. A load (a `/reload`,
   a login) starts with no scan in the carousel, so the saved scan goes again the same way.
-- After its rounds, the scan goes one more round each 300 s while it is the newest. HelloTrade cannot see the reader's
-  state: a reader that started, or missed a chunk, after the rounds (its capture can be away 4.5 to 10 s after a start
-  or a band resize, section 9) completes the scan within about 300 s with no typed command. A reader that holds the scan
+- While the scan is the newest, it goes one more round 300 s after its last chunk drawn, in any mode (so trader mode's
+  rounds push it back). HelloTrade cannot see the reader's state: a reader that started, or missed a chunk, after the
+  rounds (its capture can be away 4.5 to 10 s after a start or a band resize, section 9) completes the scan at the next
+  such round, when its capture holds for that round, with no typed command. A reader that holds the scan
   already ignores these rounds: its time stays (section 8, "What a reader does with a chunk").
-- The timing at the default geometry (bits 9, 2,000 squares) for 7,313 items, estimated, a healthy capture stream (L22
-  measures it): the check, about 0.2 s; the build, 15 frames, about 1.5 s; one round, about 28 chunks at one a frame,
+- The timing at the default geometry (bits 9, 4,000 squares) for 7,313 items (about 115,000 bytes), estimated, with a
+  healthy capture stream (L22 measures it): the check, about 0.2 s; the build, 15 frames, about 1.5 s; one round, about 28 chunks at one a frame,
   about 2.8 s; so `/trade/scan` complete about 4.5 s after the scan's end, at the first round's end. The second round
-  fills a chunk the reader missed. A smaller area is slower: at bits 6 and 1,000 squares the same scan needs at least 222
-  chunks, about 22 s a round.
-- The watch costs a timer call 5 times a second for the session, a few table reads each, the setting off too.
+  fills a chunk the reader missed. A smaller area is slower: at 2,000 squares the same scan needs at least 57 chunks,
+  about 5.7 s a round; at bits 6 and 1,000 squares at least 222 chunks, about 22 s a round.
+- The watch costs a timer call 5 times a second for the session, the setting off too: while the strip draws it tests
+  one value; idle, it reads a few table fields.
 - While it draws, its cost is trader mode's (one frame each 0.1 s), and its squares cover the game's UI there as in
   trader mode. So it is a setting for the trading machine (the MacBook Pro), off on a machine a person plays (the mini).
 
