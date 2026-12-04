@@ -7,7 +7,7 @@
 --   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
 --   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
 --                        section 8 (result, quote, listing, bid, mail taken, sold, refused, deposit, posted,
---                        unposted, not done, expired, bagged, hover, price) with its fields
+--                        unposted, not done, expired, bagged, hover, price, bags) with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 -- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
 -- state.ownedCommand: the newest snapshot an `owned` command made (also state.owned until a newer one comes).
@@ -761,6 +761,18 @@ local VERBS = {
         return stop()
     end,
     ping = function(_, a) return #a == 0 and "ok" or "bad" end,
+    -- 15.8 (0.4.10): the bag slots 1 to BAGS (the bag slots, then the reagent bag) as a `bags` message: each slot's
+    -- number, the item id of its bag and that bag's slots (0 and 0: empty). A read only, so a running command goes on.
+    bags = function(seq, a)
+        if #a > 0 then return "bad" end
+        local list = {}
+        for b = 1, BAGS do
+            local id = GetInventoryItemID("player", C_Container.ContainerIDToInventoryID(b)) or 0
+            list[#list + 1], list[#list + 2], list[#list + 3] = b, id, C_Container.GetContainerNumSlots(b)
+        end
+        post({ kind = "bags", seq = seq, list = list })
+        return "ok"
+    end,
     -- plan/06 L1's test switch: gear search and bid for this session only (`gear on|off`; never saved, off again after
     -- a reload) while L1 is measured; while it is on, the auction channel's events go to HelloTradeDB.log (trace).
     gear = function(_, a)

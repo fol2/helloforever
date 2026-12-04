@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.10 — 2026-12-04 (`bags`: the bag slots and their bags)
+
+**Added: `bags` (414 section 15.8, kind 16).** The trading session needs to know which bag is in each bag slot before
+it buys or equips a bag; the header gives only the free bag slots. `bags` reads the bag slots 1 to 5 (the reagent bag
+last) and answers a `bags` message, then `ok`: each slot's number, the item id of its bag (0: empty) and its slots. A
+read only: it needs no open house or mailbox, and a running command goes on. The reader needs no change: it shows
+kind 16 as raw values in this order. Live check L23 (`plan/06`).
+
 ## HelloTrade 0.4.9 — 2026-12-04 (`strip scan on`: the scan's chunks with trader mode off)
 
 **Added: the scan with mode off (414-strip section 8, "The scan with mode off").** The market store takes the scan

@@ -37,6 +37,7 @@ local KINDS = {
     bagged = { 13, "seq", "item", "inv", "before", "after" },   -- 414 section 15.5
     hover = { 14, "seq", "what", "text" },   -- 414 section 15.3; the text: its byte count, then each byte
     price = { 15, "seq", "item", "unit", "qty", "own", "total" },   -- 414 section 15.7
+    bags = { 16, "seq", "list" },   -- 414 section 15.8; the list: the count of slots, then slot, item, slots each
 }
 
 ----------------------------------------------------------------------
@@ -79,7 +80,10 @@ function E.message(m)
     for i = 2, #k do
         local v = m[k[i]]
         if k[i] == "result" then v = RESULT[v] or 0 end
-        if k[i] == "text" then
+        if k[i] == "list" then
+            E.varint(body, #v / 3)
+            for j = 1, #v do E.varint(body, v[j]) end
+        elseif k[i] == "text" then
             v = tostring(v or "")
             E.varint(body, #v)
             for j = 1, #v do E.varint(body, v:byte(j)) end
