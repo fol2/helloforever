@@ -152,6 +152,16 @@ local function ends(s, kind)   -- a seq's results other than `pending`, and its 
   end
   return r .. " " .. e
 end
+local function order(s, ...)   -- 0.4.18: a seq's messages of these kinds, in this order, each once
+  local want, n = { ... }, 0
+  for _, m in ipairs(HelloTrade.messages) do
+    if m.seq == s and not (m.kind == "result" and m.result == "pending") then
+      n = n + 1
+      if m.kind ~= want[n] then return false end
+    end
+  end
+  return n == #want
+end
 local function at(b, sl) return bags[b] and bags[b][sl] and bags[b][sl].itemID end
 local function logged(text)   -- the log holds a line that holds this text
   for _, l in ipairs(HelloTradeDB.log) do if l:find(text, 1, true) then return true end end
@@ -553,7 +563,7 @@ check("0.4.18 bag: the client's error during the put is logged as information",
 check("0.4.18 bag: no not done while it runs", nd(s) == nil)
 advance(1)
 check("0.4.18 bag ITEM 5, the put-down not taken, the client's error 641: failed with not done 4 4501 24 641 first",
-  res(s) == "failed" and nd(s) == "4 4501 24 641" and before(s, "not done") and ends(s, "not done") == "1 1")
+  res(s) == "failed" and nd(s) == "4 4501 24 641" and order(s, "not done", "bagged", "result"))
 fresh()
 bags[0][2] = item(4501)
 equipped[33], eqG[33], bags[3] = nil, nil, nil
@@ -592,7 +602,7 @@ for _, c in ipairs({ { "downFails", 24 }, { "pickRaises", 23 }, { "downRaises", 
   f = {}
   advance(1)
   check(("0.4.18 empty, %s: not done 7 1 %d 0 before emptied"):format(c[1], c[2]),
-    res(s) == "failed" and nd(s) == ("7 1 %d 0"):format(c[2]) and before(s, "not done"))
+    res(s) == "failed" and nd(s) == ("7 1 %d 0"):format(c[2]) and order(s, "not done", "emptied", "result"))
 end
 fresh()
 bags[1] = { [1] = item(100) }
@@ -608,6 +618,22 @@ s = ht("empty 1")
 fire("BAG_UPDATE_DELAYED")
 check("0.4.18 empty: an error before the command is not its error; ok, no not done", res(s) == "ok" and nd(s) == nil)
 
+
+fresh()
+bags[0][2] = item(4501)
+f.putRefused, f.putError = true, { 641, "first" }
+s = ht("bag 4501 5")
+f.putError = nil
+fire("UI_ERROR_MESSAGE", 700, "second")
+advance(1)
+check("0.4.18 bag: two client errors while it runs: the last one (700)", nd(s) == "4 4501 24 700")
+fire("UI_ERROR_MESSAGE", 50, "after its end")
+bags[0][2] = item(4501)
+f.putRefused = true
+s = ht("bag 4501 5")
+advance(1)
+check("0.4.18 bag: an error after an earlier command's end is not the next one's: failed, error 0",
+  res(s) == "failed" and nd(s) == "4 4501 24 0")
 
 check("no addon error", #errors == 0)
 check("no restricted call outside the slash command", #violations == 0)
