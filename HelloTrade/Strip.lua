@@ -38,6 +38,7 @@ local KINDS = {
     hover = { 14, "seq", "what", "text" },   -- 414 section 15.3; the text: its byte count, then each byte
     price = { 15, "seq", "item", "unit", "qty", "own", "total" },   -- 414 section 15.7
     bags = { 16, "seq", "list" },   -- 414 section 15.8; the list: the count of slots, then slot, item, slots each
+    emptied = { 17, "seq", "slot", "moved", "left" },   -- 414 section 15.9
 }
 
 ----------------------------------------------------------------------

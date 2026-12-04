@@ -375,7 +375,7 @@ check("bag: the client gives an empty GUID: why 14 before any pickup",
   res(s) == "refused" and nd(s) == "4 4501 14 0" and #calls == 0 and cursor == nil)
 guidBlank = false
 all = true
-for _, line in ipairs({ "bag", "bag x", "bag 0", "bag 1 2", "bag 1234567890123456" }) do
+for _, line in ipairs({ "bag", "bag x", "bag 0", "bag 1 2 3", "bag 1234567890123456" }) do
   local q = ht(line)
   if res(q) ~= "bad" then all = false; out("  not bad: " .. line .. " -> " .. tostring(res(q))) end
 end

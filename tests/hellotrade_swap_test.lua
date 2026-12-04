@@ -18,6 +18,7 @@ local function inSlash(name) if not hw then violations[#violations + 1] = name .
 -- cursor full onto an empty slot it puts the item down there (the move). downFails: the client refuses the put-down.
 NUM_BAG_SLOTS = 4
 local equipped, family, cursor, picks, downFails, pickFails, guidBlank = {}, {}, nil, true, false, false, false
+local downRaises = false   -- the client raises at the put-down
 addTo("C_Container", C_Container, "ContainerIDToInventoryID", function(b) return 30 + b end)
 addTo("C_Container", C_Container, "GetContainerNumFreeSlots", function(b)
   local n = 0
@@ -29,6 +30,7 @@ addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
   rec("pickup " .. b .. " " .. s)
   if pickFails then error("the client raised") end
   if cursor then
+    if downRaises then error("the client raised") end
     if downFails or bags[b][s] then return end
     bags[b][s], bags[cursor[2]][cursor[3]], cursor = cursor[5], nil, nil
   elseif picks == "other" then cursor = { 2589, 0, 4, "other" }
@@ -66,6 +68,7 @@ end)
 local function fresh()
   reset()
   equipped, family, cursor, picks, downFails, pickFails, guidBlank = {}, {}, nil, true, false, false, false
+  downRaises = false
   -- four general bags of 4 slots, equipped; the backpack's slot 1 holds 2589
   for b = 1, 4 do equipped[30 + b], bags[b] = 4400 + b, {} end
   bags[0] = { [1] = item(2589, 5) }
@@ -106,6 +109,7 @@ check("empty: no second result after it ended", #HelloTrade.messages > 0 and res
 -- The room: not the bag itself, not a profession bag (bagFamily not 0), never the reagent bag (5).
 fresh()
 bags[0] = { [1] = item(1), [2] = item(2), [3] = item(3), [4] = item(4) }
+bags[1] = { [1] = item(21), [2] = item(22), [3] = item(23), [4] = item(24) }
 bags[2] = { [1] = item(100) }
 equipped[35], bags[5] = 4599, {}   -- the reagent bag, empty
 family[3] = 8                      -- bag 3 a profession bag, empty
@@ -140,6 +144,7 @@ bags[2] = { [1] = item(5), [2] = item(6), [3] = item(7), [4] = item(8) }
 bags[3] = { [1] = item(9), [2] = item(10), [3] = item(11), [4] = item(12) }
 bags[4] = { [1] = item(13), [2] = item(14), [3] = item(15) }
 bags[1][2] = item(101)
+equipped[35], bags[5] = 4599, {}   -- the reagent bag's 4 empty slots are no room
 check("empty: two items, one empty slot in the room: why 17, nothing moved", refusedWith("empty 1", 17)
   and at(1, 1) == 100 and at(1, 2) == 101)
 local all = true
@@ -193,6 +198,17 @@ local raised = #errors
 advance(1)
 check("empty whose PickupContainerItem raises: failed at 1 s with emptied; the next one is not busy",
   raised == 1 and res(s) == "failed" and emptied(s) == "1 0 1" and res(ht("empty 2")) ~= "busy")
+table.remove(errors)
+
+fresh()
+bags[1] = { [1] = item(100) }
+downRaises = true
+s = ht("empty 1")
+raised = #errors
+check("empty whose put-down raises: its item stays on the cursor until the end", raised == 1 and cursor ~= nil)
+advance(1)
+check("empty: ... failed at 1 s with emptied 1 0 1, its item put back (ClearCursor)",
+  res(s) == "failed" and emptied(s) == "1 0 1" and count("^clear") == 1 and cursor == nil)
 table.remove(errors)
 
 for _, how in ipairs({ "cancel", "mode off" }) do

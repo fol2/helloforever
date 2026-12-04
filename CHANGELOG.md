@@ -2,6 +2,17 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.12 — 2026-12-04 (`empty SLOT` and `bag ITEM SLOT`: replacing a bag)
+
+**Added: replacing a bag (414 section 15.9, kind 17).** The trading session replaces small bags with larger ones, but
+every bag slot already holds a bag, so `bag ITEM` had no empty slot to fill. A bag is now replaced in two commands.
+`empty SLOT` moves the items of the bag in that bag slot into empty slots of the other general bags (never a
+profession bag or the reagent bag), in the command's own hardware event, and answers an `emptied` message (the items
+moved, the items left) before its result: `ok` when the bag holds no item, else `failed`, which is safe to send again.
+`bag ITEM SLOT` puts a bag into that bag slot; when the bag there holds no item, the client swaps the two bags. A bag
+that still holds an item is never swapped (`not done` why 16). `bag ITEM` with no slot is unchanged. The reader needs
+no change: it shows kind 17 as raw values in this order. Live check L25 (`plan/06`).
+
 ## HelloTrade 0.4.11 — 2026-12-04 (a log to time a search's results)
 
 **Added: the search probe log (414 section 15.1).** A one-number search sent 2 to 3 s after a buy or a `price` often

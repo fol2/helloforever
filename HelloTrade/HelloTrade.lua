@@ -176,6 +176,19 @@ local function slotCount()   -- the bag slots over bags 0 to BAGS (15.2)
     for bag = 0, BAGS do n = n + C_Container.GetContainerNumSlots(bag) end
     return n
 end
+local function itemsIn(bag)   -- the items one bag holds (15.9)
+    local n = 0
+    for s = 1, C_Container.GetContainerNumSlots(bag) do
+        if C_Container.GetContainerItemInfo(bag, s) then n = n + 1 end
+    end
+    return n
+end
+-- 15.9: an item `empty` picked up and did not put down goes back from the cursor; an error the client raises in the
+-- identity check leaves the cursor alone.
+local function putBack(c)
+    if c.held and select(2, pcall(onCursor, c.guid)) == true then ClearCursor() end
+    c.held = false
+end
 
 -- An owned row's band (D5: 0 Short, 1 Medium, 2 Long, 3 Very Long) from its seconds, by the bands' own bounds:
 -- under 30 min, to 2 h, to 12 h, over 12 h. This client gives the seconds and no band (L10, #485); 255 for neither.
@@ -379,6 +392,10 @@ local function finish(result, m)
             ClearCursor()
         end
     end
+    if c.verb == "empty" then   -- 15.9: what it moved and what is left; its own item still on the cursor put back
+        putBack(c)
+        post({ kind = "emptied", seq = c.seq, slot = c.slot, moved = c.moved, left = itemsIn(c.slot) })
+    end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
         -- ponytail: the purse change over the command; a purchase the player makes meanwhile counts against
@@ -549,7 +566,7 @@ local function quiet(posting)
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search; why 1 to 14 (15); error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty; why 1 to 19 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -940,8 +957,9 @@ local VERBS = {
     -- 15.2: the first bag of that item id in the bags into the first empty bag slot, as the client's own bag slot
     -- button does (PutItemInBag with the cursor holding the bag). Ends ok when the slot holds it, else failed at 1 s.
     bag = function(seq, a)
-        local id = nums(a, 1, 15)
-        if not id or id < 1 then return "bad" end
+        if #a ~= 1 and #a ~= 2 then return "bad" end
+        local id, slot = nums(a, #a, 15)   -- 15.9: an optional bag slot, 1 to NUM_BAG_SLOTS
+        if not id or id < 1 or (slot and (slot < 1 or slot > NUM_BAG_SLOTS)) then return "bad" end
         if cmd then return "busy" end
         if InCombatLockdown() then return notDone(seq, 4, id, 11) end
         local from, to
@@ -953,11 +971,16 @@ local VERBS = {
         end
         if not from then return notDone(seq, 4, id, 1) end
         if select(4, C_Item.GetItemInfoInstant(id)) ~= "INVTYPE_BAG" then return notDone(seq, 4, id, 12) end
-        for b = NUM_BAG_SLOTS, 1, -1 do
-            local inv = C_Container.ContainerIDToInventoryID(b)
-            if inv and not GetInventoryItemID("player", inv) then to = inv end
+        if slot then   -- 15.9: that bag slot; a bag in it that holds an item is never swapped
+            to = C_Container.ContainerIDToInventoryID(slot)
+            if GetInventoryItemID("player", to) and itemsIn(slot) > 0 then return notDone(seq, 4, id, 16) end
+        else
+            for b = NUM_BAG_SLOTS, 1, -1 do
+                local inv = C_Container.ContainerIDToInventoryID(b)
+                if inv and not GetInventoryItemID("player", inv) then to = inv end
+            end
+            if not to then return notDone(seq, 4, id, 10) end
         end
-        if not to then return notDone(seq, 4, id, 10) end
         if CursorHasItem() then return notDone(seq, 4, id, 13) end   -- never move what the player holds
         local before = slotCount()
         -- its 1 s end armed before any call: an error the client raises in one still ends the command (rule 10)
@@ -977,6 +1000,54 @@ local VERBS = {
             return notDone(seq, 4, id, 14)
         end
         PutItemInBag(to)
+        return "pending"
+    end,
+    -- 15.9: the items of the bag in a bag slot into empty slots of the other general bags, in this hardware event
+    empty = function(seq, a)
+        local slot = nums(a, 1, 1)
+        if not slot or slot < 1 or slot > NUM_BAG_SLOTS then return "bad" end
+        if cmd then return "busy" end
+        if InCombatLockdown() then return notDone(seq, 7, slot, 11) end
+        if CursorHasItem() then return notDone(seq, 7, slot, 13) end   -- never move what the player holds
+        if not GetInventoryItemID("player", C_Container.ContainerIDToInventoryID(slot)) then
+            return notDone(seq, 7, slot, 19)
+        end
+        local items, room = {}, {}
+        for s = 1, C_Container.GetContainerNumSlots(slot) do
+            local i = C_Container.GetContainerItemInfo(slot, s)
+            if i and i.isLocked then return notDone(seq, 7, slot, 18) end
+            if i then items[#items + 1] = s end
+        end
+        -- the room: bag 0 up, slot 1 up; general bags only (a profession bag takes only its own kind), never reagents
+        for b = 0, NUM_BAG_SLOTS do
+            if b ~= slot and (select(2, C_Container.GetContainerNumFreeSlots(b)) or 0) == 0 then
+                for s = 1, C_Container.GetContainerNumSlots(b) do
+                    if not C_Container.GetContainerItemInfo(b, s) then room[#room + 1] = { b, s } end
+                end
+            end
+        end
+        if #room < #items then return notDone(seq, 7, slot, 17) end
+        if #items == 0 then
+            post({ kind = "emptied", seq = seq, slot = slot, moved = 0, left = 0 })
+            return "ok"
+        end
+        -- its 1 s end armed before any call: an error the client raises in one still ends the command (rule 10)
+        local c = { seq = seq, verb = "empty", phase = "bag", slot = slot, moved = 0 }
+        cmd = c
+        C_Timer.After(BAG_WAIT, function()
+            if cmd == c then finish(itemsIn(slot) == 0 and "ok" or "failed") end
+        end)
+        for k, s in ipairs(items) do   -- a pickup moves nothing; the put-down onto the room's slot is the move
+            c.guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(slot, s))
+            if not c.guid or c.guid == "" then break end
+            C_Container.PickupContainerItem(slot, s)
+            c.held = true
+            if not onCursor(c.guid) then break end
+            C_Container.PickupContainerItem(room[k][1], room[k][2])
+            if CursorHasItem() then break end
+            c.held, c.moved = false, c.moved + 1
+        end
+        putBack(c)
         return "pending"
     end,
     mail = function(seq, a)
@@ -1246,6 +1317,7 @@ ON = {
     -- 15.2: the bag verb ends at the first bag update after which its bag slot holds the bag
     BAG_UPDATE_DELAYED = function()
         if cmd and cmd.verb == "bag" and GetInventoryItemID("player", cmd.inv) == cmd.item then finish("ok") end
+        if cmd and cmd.verb == "empty" and itemsIn(cmd.slot) == 0 then finish("ok") end   -- 15.9
     end,
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
