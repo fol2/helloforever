@@ -392,6 +392,15 @@ local function settle(c, force)
     return true
 end
 
+-- 15.2, 15.9 (0.4.18): why a move's calls stopped, as the `not done` why of a `failed` end (the client raised: 23)
+local STOP = { ["the cursor did not get it"] = 14, ["its slot filled"] = 22, ["its place filled"] = 22,
+    ["the put-down did not take"] = 24, none = 25 }
+local function stopCode(why) return why:find("^the client raised") and 23 or STOP[why] end
+local function stopped(c, verb, id)   -- `not done` as notDone writes it (defined below)
+    post({ kind = "not done", seq = c.seq, verb = verb, id = id, why = c.stop, error = c.err or 0 })
+    log("%d not done: verb %d, id %s, why %d, error %d", c.seq, verb, tostring(id), c.stop, c.err or 0)
+end
+
 local function finish(result, m)
     local c = cmd
     cmd = nil
@@ -413,11 +422,13 @@ local function finish(result, m)
             tostring(held)) or ("the reads failed: " .. tostring(info)))
     end
     if c.verb == "bag" then   -- 15.2: what it did; its own bag still on the cursor (not equipped) put back
+        if result == "failed" and c.stop then stopped(c, 4, c.item) end   -- 0.4.18: why, first
         local ok, after = pcall(slotCount)   -- 15.9: 255 when the bags cannot be read
         post({ kind = "bagged", seq = c.seq, item = c.item, inv = c.inv, before = c.before, after = ok and after or 255 })
         if cursorGuid() == c.guid then log("bag %d: its bag is on the cursor at the end (left there)", c.seq) end
     end
     if c.verb == "empty" then   -- 15.9: from the read that decided its end (a cancel: one read now); never the cursor
+        if result == "failed" and c.stop then stopped(c, 7, c.slot) end   -- 0.4.18: why, first
         local r = c.read or settled(c)
         post({ kind = "emptied", seq = c.seq, slot = c.slot, item = r[1] and c.item or 0, left = r[2], bag = r[3] })
         if cursorGuid() == c.guid then log("empty %d: its item is on the cursor at the end (left there)", c.seq) end
@@ -1155,6 +1166,7 @@ local VERBS = {
                 pcall(ClearCursor)
             end
             log("bag %d: item %d to bag slot %d; stopped: %s", seq, id, to, why)   -- plan/06 L25
+            c.stop = stopCode(why)
             if why == "the cursor did not get it" then   -- 15.2: nothing moved; the cursor is not this pickup's
                 cmd = nil
                 return notDone(seq, 4, id, 14)
@@ -1215,6 +1227,7 @@ local VERBS = {
                 pcall(ClearCursor)
             end
             log("empty %d: item %d to bag %d slot %d; stopped: %s", seq, c.item, to[1], to[2], why)   -- plan/06 L25
+            c.stop = stopCode(why)
             return "pending"
         end)
     end,
@@ -1630,7 +1643,11 @@ ON = {
     end,
     -- The dialog ends by its Accept (onAccept, the post-hook on its button's call) or SECURE_TRANSFER_CANCEL only: money
     -- arriving names no mail, so PLAYER_MONEY is not followed (0.4.3).
-    UI_ERROR_MESSAGE = function(_, message)   -- e.g. a vendor that refuses an item
+    UI_ERROR_MESSAGE = function(errorType, message)   -- e.g. a vendor that refuses an item
+        if cmd and cmd.phase == "bag" then   -- 15.2, 15.9 (0.4.18): information only; nothing ties it to this move
+            cmd.err = tonumber(errorType) or 0
+            return log("%s %d: the client said (%d): %s", cmd.verb, cmd.seq, cmd.err, tostring(message))
+        end
         if not (cmd and cmd.phase == "ticker") then return end
         log("%s: %s", cmd.verb, message)
         -- the vendor's own refusal of the last sale: refused at once (another error, e.g. a repair, is not one)

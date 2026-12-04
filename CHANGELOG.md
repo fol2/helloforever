@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.18 — 2026-12-04 (a failed `bag` or `empty` says why in the strip)
+
+**Changed: a `bag` or `empty` that ends `failed` sends a `not done` message first (414 section 15.14).** Its why
+names the step where the calls stopped (22 the place filled, 23 the client raised, 24 the put-down did not take, 25 the
+calls ran and the end did not see the move; 14 the cursor did not get it) and its error is the last client error
+(`UI_ERROR_MESSAGE`'s error type) seen while it ran, as information only. Before, the why was only in the log, which
+reaches the disk only at a `/reload`; the app needs no `/reload` now.
+
 ## HelloTrade 0.4.17 — 2026-12-04 (`ownkeys ITEM`: the item keys of the own auctions)
 
 **Added: `ownkeys ITEM` (414 section 15.12, kind 19; #533).** The owned list gives each auction's item id only, and
