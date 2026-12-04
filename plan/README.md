@@ -79,7 +79,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     window, 16:24 to 16:38); SHA-256 read back equal; the old file in `before-HelloTrade-0.3.3-lua-20261203T162423`. The
     trading session reported its `/reload` (its action log: 16:28). At 16:29:35 `/state` showed the trade block's
     session 88 (87 before the copy) with `trade.age` 138.8 s (a frame of about 16:27:17). Which revision the client runs is still open: only its behaviour shows it (`plan/06` L12). At 18:13 on 3 Dec 2026 the `.toc` there read 0.3.0
-    (this entry first said 0.3.2, unread). Its update waits for the game's close.
+    (this entry first said 0.3.2, unread). Its update waited for the game's close (history: 0.4.2's whole install wrote the `.toc` at 19:54:31).
   - HelloTrade 0.4.0 `.lua` (#498: `search ITEM`, `bag ITEM`) on the MacBook Pro at 18:08:02 on 3 Dec 2026 (9818b26), by
     `install-hf-lua.sh mbp` after `mbp-free.sh` found the machine free at 18:08:01 (no go asked, `docs/handoff.md`);
     at 18:13 the installed `HelloTrade.lua` matched `9818b26:HelloTrade/HelloTrade.lua` by SHA-256 (7575c334...), and at
@@ -97,8 +97,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - HelloTrade 0.4.3 (#508: each mail's money by its own header) on the MacBook Pro at 19:58:22 on 3 Dec 2026
     (f961f43), the whole folder by `install-hellotrade-mbp.sh` after `mbp-free.sh` found the machine free at 19:58:21,
     the game check reading `closed` (`state.sh mbp`, 19:58:15): `Bindings.xml`, `HelloTrade.lua` (0ac0092f...),
-    `HelloTrade.toc` (0.4.3) and `Strip.lua` each equal to the commit's by SHA-256. This folder replaces the 0.3.3 and
-    0.4.0 entries' `.toc` waits. Which revision the client runs is open: only its behaviour shows it (`plan/06` L16,
+    `HelloTrade.toc` (0.4.3) and `Strip.lua` each equal to the commit's by SHA-256. The 0.3.3 and 0.4.0 entries'
+    `.toc` waits had already ended at 0.4.2's whole install (19:54:31, above). Which revision the client runs is open: only its behaviour shows it (`plan/06` L16,
     L17).
   - HelloTrade 0.4.4 (#510: `buy ID QTY MAX upto`; `search ITEM` requests a known commodity's missing rows) on the MacBook Pro on
     3 Dec 2026 (f23dd14), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 20:18:19 and found the
