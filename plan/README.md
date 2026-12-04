@@ -104,13 +104,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     3 Dec 2026 (f23dd14), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 20:18:19 and found the
     machine free at 20:24:20; `HelloTrade.lua` copied at 20:24:23, SHA-256 equal (bdc4cf94...); the old one in
     `before-HelloTrade-0.4.4-lua-20261203T202423`. The game ran (started 20:15:53, `state.sh mbp` at 20:24:36), so the
-    `.toc` (0.4.4) waits for a close. Which revision the client
+    `.toc` (0.4.4) was to wait for a close; later copies replace that wait (the one `.toc` that waits is 0.4.17's, below). Which revision the client
     runs is open: only its behaviour shows it (`plan/06` L18).
   - HelloTrade 0.4.5 (#513: `mail` runs when the client refuses the Accept button's hook) on the MacBook Pro on 3 Dec 2026
     (3abd371), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 20:46:51 and found the machine free at
     20:54:07; `HelloTrade.lua` copied at 20:54:09, SHA-256 equal (351b4a18...); the old one in
     `before-HelloTrade-0.4.5-lua-20261203T205409`. The game ran (started 20:15:53, `state.sh mbp` at 20:54:13), so the
-    `.toc` (0.4.5) waits for a close. Which revision the client runs is open: only its behaviour shows it (`plan/06` L19).
+    `.toc` (0.4.5) was to wait for a close; later copies replace that wait (the one `.toc` that waits is 0.4.17's, below). Which revision the client runs is open: only its behaviour shows it (`plan/06` L19).
   - HelloTrade 0.4.6 (#516: `hover`, what the mouse is over, 414 section 15.3) on the MacBook Pro on 3 Dec 2026
     (3dae604), its `.lua` by `install-hf-lua.sh mbp`, after that Mac's reader: `mbp-free.sh` free at 22:24:26;
     `HelloTrade.lua` and `Strip.lua` copied at 22:24:28, SHA-256 equal (7ade083d..., ffb14f23...); the old ones in
@@ -158,8 +158,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     copied at 14:58:48, SHA-256 equal (dbad4f09..., 8f70374c...). The old ones are in
     `before-HelloTrade-0.4.14-lua-20261204T145847`. No reader change: the reader shows kind 18 raw. This copy is history:
     0.4.17's copy (below) replaced both files; its `.toc` (0.4.14) was never written. L27 (`plan/06`) is open.
-  - HelloTrade 0.4.17 (#537 0.4.15: `mail` stops when the general bags are full, `mail item ITEM`, `mail first N`;
-    #538 0.4.16: the `probe query` line for every bare search and price; #539 0.4.17: `ownkeys ITEM`, kind 19, 414
+  - HelloTrade 0.4.17 (#537 0.4.15: `mail` stops when a mail's items do not fit the general bags' free slots, `mail item ITEM`, `mail first N`;
+    #538 0.4.16: the `probe query` line, `L1 query` with gear on, before each bare search or price query sent; #539 0.4.17: `ownkeys ITEM`, kind 19, 414
     section 15.12, and `cached ITEM`, 15.13) on the MacBook Pro on 4 Dec 2026 (21aa985), its `.lua` by
     `install-hf-lua.sh mbp`: `mbp-free.sh` free at 15:24:55 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at
     15:24:57, SHA-256 equal (25f0253a..., 27e9e12b...). The old ones are in
