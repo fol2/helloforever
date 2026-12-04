@@ -52,8 +52,9 @@ Entry format (newest first):
 ### Order the times before naming a cause; a capture reminder from macOS is information
 - Cause: on 1 Dec 2026 this lane named the macOS prompt "... is requesting to bypass the system private window picker ..." (21:49:32) as what stopped the MacBook Pro's reader and missed its 21:48 slot, and asked the owner to click Allow. The slot had failed at 21:48:10 on a game disconnect, before the prompt, and the prompt is a reminder only: capture stays granted (the owner, 2 Dec).
 - Fix: #443 (the handoff; #424's comment edited the same way)
-- Done right: before naming a cause, put the times in order (the failure, the event offered as its cause) and read what the game and the reader say at the failure's time. Treat that macOS reminder as information, never as a blocker.
-- Seen: 1× (2026-12-02)
+- Again on 4 Dec 2026: the MacBook Pro's earlier reader (3dae604) fell back to display 0 at 18:19:22. It read the game's window again at 19:26:37. An off-screen menu window of the game was then measured at 19:51:09 (macOS log) and 19:54:58 (the window list), and the fixed reader a59cf68 was installed at 20:33:03. The first record of that install (#548) put the 18:19:22 fall-back down to the menu window, which no measurement at 18:19 showed. Two review rounds asked for changes, then a redesign note: an install record by the facts' own times, each with its source, the 18:19:22 cause left open.
+- Done right: before naming a cause, put the times in order (the failure, the event offered as its cause) and read what the game and the reader say at the failure's time. Treat that macOS reminder as information, never as a blocker. A cause measured at one time is not proven for an earlier event: write each observation apart, with its time and source, and the earlier event's cause as not measured.
+- Seen: 2× (2026-12-02, 2026-12-04)
 
 ### Check the game again after any wait that comes between the game check and a capture
 - Cause: in #438 (round 2 of its review) a new call that lists the game's window, which may wait up to 3 s, was put between the loop's game check and the start of a window stream. A game that ended during the list would still have got a stream: the gate of #348 went stale, as in the search of #349.
