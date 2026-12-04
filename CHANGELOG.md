@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.14 — 2026-12-04 (`keys ITEM`: the item keys of the pieces in the bags)
+
+**Added: `keys ITEM` (414 section 15.11, kind 18).** A `post` of a piece that is not a commodity names the piece's
+level and suffix (15.10), and the trading session has no other source for a piece's suffix. `keys ITEM` reads the bags
+and answers a `keys` message: each distinct level and suffix of that id's pieces with its count and its locked count,
+by level then suffix, at most 12 of them, and how many there are. It is a read only: no house needed, and a running
+command does not stop it. The reader needs no change: it shows kind 18 as raw values in this order. Live check L27
+(`plan/06`).
+
 ## HelloTrade 0.4.13 — 2026-12-04 (`post` of a piece that is not a commodity)
 
 **Added: posting gear and other pieces (414 section 15.10).** `post ITEM 1 BUYOUT DURATION LEVEL SUFFIX` lists a piece
