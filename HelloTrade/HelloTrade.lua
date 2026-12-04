@@ -22,6 +22,7 @@
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_KEPT = 0.4, 10, 60, 5, 600 -- s
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
+local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
@@ -848,6 +849,49 @@ local VERBS = {
             list[#list + 1], list[#list + 2], list[#list + 3] = b, id, C_Container.GetContainerNumSlots(b)
         end
         post({ kind = "bags", seq = seq, list = list })
+        return "ok"
+    end,
+    -- 15.11: the item keys (level, suffix) of the pieces of an id in the bags, for `post`'s key (15.10). A read only.
+    keys = function(seq, a)
+        local id = nums(a, 1, 15)
+        if not id or id < 1 then return "bad" end
+        local ok, list = pcall(function()
+            local by, list = {}, {}
+            for bag = 0, BAGS do
+                for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                    local info = C_Container.GetContainerItemInfo(bag, slot)
+                    local k = info and info.itemID == id
+                        and C_AuctionHouse.GetItemKeyFromItem(ItemLocation:CreateFromBagAndSlot(bag, slot))
+                    if k and k.battlePetSpeciesID == 0 then   -- a caged pet's key is not one `post` names
+                        local name = k.itemLevel .. ":" .. k.itemSuffix
+                        local r = by[name]
+                        if not r then
+                            r = { k.itemLevel, k.itemSuffix, 0, 0 }
+                            by[name], list[#list + 1] = r, r
+                        end
+                        r[3] = r[3] + info.stackCount
+                        if info.isLocked then r[4] = r[4] + info.stackCount end
+                    end
+                end
+            end
+            table.sort(list, function(x, y) return x[1] < y[1] or (x[1] == y[1] and x[2] < y[2]) end)
+            return list
+        end)
+        if not ok then
+            log("keys %d: a read raised: %s", seq, tostring(list))
+            return "failed"
+        end
+        local m = { kind = "keys", seq = seq, item = id, total = #list, rows = {} }
+        for i = 1, math.min(#list, KEYS_MAX) do   -- the longest prefix whose message fits the reserve (wide numbers)
+            local n = #m.rows
+            for j = 1, 4 do m.rows[n + j] = list[i][j] end
+            m.n = 0
+            if H.strip and #H.strip.message(m) > RESERVE then
+                for j = 4, 1, -1 do m.rows[n + j] = nil end
+                break
+            end
+        end
+        post(m)
         return "ok"
     end,
     -- plan/06 L1's test switch: gear search and bid for this session only (`gear on|off`; never saved, off again after

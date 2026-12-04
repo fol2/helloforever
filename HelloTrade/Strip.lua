@@ -39,6 +39,7 @@ local KINDS = {
     price = { 15, "seq", "item", "unit", "qty", "own", "total" },   -- 414 section 15.7
     bags = { 16, "seq", "list" },   -- 414 section 15.8; the list: the count of slots, then slot, item, slots each
     emptied = { 17, "seq", "slot", "item", "left", "bag" },   -- 414 section 15.9
+    keys = { 18, "seq", "item", "total", "rows" },   -- 414 section 15.11; the rows: their count, then level, suffix, count, locked each
 }
 
 ----------------------------------------------------------------------
@@ -81,8 +82,8 @@ function E.message(m)
     for i = 2, #k do
         local v = m[k[i]]
         if k[i] == "result" then v = RESULT[v] or 0 end
-        if k[i] == "list" then
-            E.varint(body, #v / 3)
+        if k[i] == "list" or k[i] == "rows" then   -- groups of 3 (bags) or 4 (keys)
+            E.varint(body, #v / (k[i] == "list" and 3 or 4))
             for j = 1, #v do E.varint(body, v[j]) end
         elseif k[i] == "text" then
             v = tostring(v or "")

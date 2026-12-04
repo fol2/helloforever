@@ -240,6 +240,7 @@ varints, in this order:
 | 15 | price | seq, item id, the lowest unit price (copper; 0: no row), the units at that price, the character's own units at that price, every unit listed (414 section 15.7); a reader without its names passes the values on raw |
 | 16 | bags | seq, the count of bag slots (5), then for each bag slot (1 to 5, the reagent bag last): its number, the item id of its bag (0: empty), its slots (0: empty) (414 section 15.8); a reader without its names passes the values on raw |
 | 17 | emptied | seq, the bag slot, the item id moved (0: none), the items left in that bag (its slots that hold an item), the bag now in that slot (0: none); 255 in either of the last two: the read could not be made (414 section 15.9); a reader without its names passes the values on raw |
+| 18 | keys | seq, the item id, the count of its distinct keys, the count of keys listed (at most 12; fewer when wide numbers would pass the 128-byte message reserve), then for each: level, suffix, count, locked count (414 section 15.11); a reader without its names passes the values on raw |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
