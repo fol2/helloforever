@@ -58,7 +58,7 @@ advance(17.4)
 check("the window open just before 30 s: no end yet", since(n0):find("probe end", 1, true) == nil)
 advance(0.2)
 lines = since(n0)
-check("30 s after the query: one `probe end` line with its time", count(lines, "probe end t=[%d.]+") == 1)
+check("30 s after the query: one `probe end` line with its cutoff and its time", count(lines, "probe end at=[%d.]+ t=[%d.]+") == 1)
 local n1 = #HelloTradeDB.log
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
@@ -79,7 +79,54 @@ n1 = #HelloTradeDB.log
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
 check("... and the window is still open", since(n1):find("probe AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", 1, true) ~= nil)
 advance(10.2)
-check("... one end, 30 s after the newer query", count(since(n0), "probe end t=") == 1)
+check("... one end, 30 s after the newer query", count(since(n0), "probe end at=") == 1)
+
+-- The review of the redesign, round 1. A new query after the window closed, before its timer ran: the closed window's
+-- end comes first, with its cutoff (an update after the cutoff and before the new query is not logged).
+open()
+n0 = #HelloTradeDB.log
+local t0 = GetTime()
+ht("price 2589")
+ht("cancel")
+-- the clock past the cutoff (t0 + 30) with the window's timer not yet run: the double runs timers only in advance()
+local clock0 = GetTime
+GetTime = function() return t0 + 30.05 end
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+local s2 = ht("price 2590")
+GetTime = clock0
+lines = since(n0)
+local e1 = lines:find(("probe end at=%.3f t=%.3f"):format(t0 + 30, t0 + 30.05), 1, true)
+local m2 = lines:find("probe query t=[%d.]+ item=2590 seq=" .. s2)
+check("a new query after the cutoff: the closed window's end first, with its cutoff", e1 ~= nil and m2 ~= nil and e1 < m2)
+check("... the update after the cutoff is not logged", lines:find("item=2589\n", 1, true) == nil
+  and lines:find("COMMODITY_SEARCH_RESULTS_UPDATED t=[%d.]+ item=2589") == nil)
+
+-- Two bare-key queries in one frame: one window, one end.
+open()
+n0 = #HelloTradeDB.log
+p = ht("price 2589")
+ht("cancel")
+local p2 = ht("price 2590")
+advance(30.2)
+lines = since(n0)
+check("two queries in one frame: both markers, one end", count(lines, "probe query ") == 2
+  and count(lines, "probe end at=") == 1 and res(p2) ~= nil)
+
+-- The channel's restart (THROTTLED_SYSTEM_READY) is a channel event: in the window, with its time.
+open()
+n0 = #HelloTradeDB.log
+ht("price 2589")
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+check("THROTTLED_SYSTEM_READY in the window: a probe line with its time",
+  since(n0):find("probe AUCTION_HOUSE_THROTTLED_SYSTEM_READY t=[%d.]+") ~= nil)
+
+-- With gear on and no window: a commodity update gives no L1 line (only the window adds results lines).
+open()
+ht("gear on")
+n0 = #HelloTradeDB.log
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+check("gear on, no window: a commodity update adds no line", #HelloTradeDB.log == n0)
+ht("gear off")
 
 -- A gear search (a key with an item level) opens no window, and its noanswer has no line.
 open()

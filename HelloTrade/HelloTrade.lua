@@ -80,11 +80,26 @@ end
 -- in which the same events, and each COMMODITY_SEARCH_RESULTS_UPDATED, go to the log as "probe" with gear off. Facts
 -- only: results and channel events name no request, so the log's reader times them, never HelloTrade.
 local PROBE = 30
-local probeEnd = -math.huge   -- GetTime() at which the window of the newest bare key's query closes
+local win   -- the window: { close = GetTime() it closes at, ended = its end line written }; nil before the first
+local function probing() return win ~= nil and not win.ended and GetTime() < win.close end
 local function trace(name, extra)
-    if H.GEAR or GetTime() < probeEnd then
+    if H.GEAR or probing() then
         log("%s %s t=%.3f%s", H.GEAR and "L1" or "probe", name, GetTime(), extra and (" " .. tostring(extra)) or "")
     end
+end
+-- Its end line, once a window: `at` is the cutoff (nothing after it was logged), `t` when the line was written.
+local function endWindow(w)
+    if w.ended or GetTime() < w.close then return end
+    w.ended = true
+    log("probe end at=%.3f t=%.3f", w.close, GetTime())
+end
+-- A bare key's query: an expired window's end first, then the window open (a new one, or the open one moved on).
+local function openWindow()
+    if win then endWindow(win) end
+    if not win or win.ended then win = { close = 0 } end
+    local w = win
+    w.close = GetTime() + PROBE
+    C_Timer.After(PROBE, function() endWindow(w) end)   -- a moved window's earlier timer finds it still open
 end
 
 local function post(m)
@@ -608,12 +623,8 @@ local function query(key)   -- the running command's SendSearchQuery for one key
     q[k], at[k] = (q[k] or 0) + 1, GetTime()
     asked = { key = key, at = GetTime(), cmd = cmd }
     if (key.itemLevel or 0) == 0 then   -- 15.1 (0.4.11): its marker before the call (a send inside the call comes after)
-        local close = GetTime() + PROBE
-        probeEnd = close
+        openWindow()
         trace("query", ("item=%d seq=%d"):format(key.itemID, cmd and cmd.seq or 0))
-        C_Timer.After(PROBE, function()   -- the newest query's window alone writes its end
-            if probeEnd == close then log("probe end t=%.3f", GetTime()) end
-        end)
     end
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
@@ -1239,7 +1250,8 @@ ON = {
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
         rowsAt[id] = GetTime()   -- 15.7
-        trace("COMMODITY_SEARCH_RESULTS_UPDATED", "item=" .. tostring(id))   -- 15.1 (0.4.11): in a probe window
+        -- 15.1 (0.4.11): in a probe window only (`L1` with gear on), so it displaces no L1 line outside one
+        if probing() then trace("COMMODITY_SEARCH_RESULTS_UPDATED", "item=" .. tostring(id)) end
     end,
     ITEM_SEARCH_RESULTS_ADDED = function(key) trace("ITEM_SEARCH_RESULTS_ADDED", "item=" .. tostring(key.itemID)) end,
 
@@ -1312,6 +1324,7 @@ ON = {
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
         chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
         if asked and not asked.sent then asked = nil end   -- a query it held may never be sent
+        trace("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")   -- with its GetTime(), as the channel's other events (0.4.11)
         log("auction channel ready")
     end,
 

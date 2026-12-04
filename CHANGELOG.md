@@ -8,7 +8,7 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 ended `noanswer`, and its retry ended `ok` at once; whether the first query's answer came late or the retry loaded the
 results is open. Each query of a bare key (a one-number `search`, a `price`) writes a marker line (item, seq) before
 its call and opens a 30 s window in which the auction channel's events and each `COMMODITY_SEARCH_RESULTS_UPDATED` go to
-the log as `probe` lines with their time, closed by a `probe end` line; a one-number search's `noanswer` logs whether
+the log as `probe` lines with their time, closed by a `probe end` line with its cutoff; a one-number search's `noanswer` logs whether
 the client had the item's info and its results. Facts only: the log's reader times them, as no event names a request. No behaviour change. Live check L24 (`plan/06`).
 
 ## HelloTrade 0.4.10 — 2026-12-04 (`bags`: the bag slots and their bags)
