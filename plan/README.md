@@ -140,7 +140,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     SHA-256 equal (f3c3075d...); `Strip.lua` was already equal (0.4.10's). The old one is in
     `before-HelloTrade-0.4.11-lua-20261204T131227`. Log lines only, no reader change. This copy is history: 0.4.12's copy
     (below) replaced its `HelloTrade.lua`, and its `.toc` (0.4.11) was never written; the `.toc` that waits is
-    0.4.12's. A `probe query` line in the log (L24, `plan/06`) shows that the search probe log ran; 0.4.12 keeps it, so
+    0.4.14's (below). A `probe query` line in the log (L24, `plan/06`) shows that the search probe log ran; 0.4.12 keeps it, so
     it does not name the revision.
   - HelloTrade 0.4.12 (#530: `empty SLOT` and `bag ITEM SLOT`, kind 17, 414 sections 15.2 and 15.9) on the MacBook
     Pro on 4 Dec 2026 (b444fdf), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 14:29:20 for 2 min.
