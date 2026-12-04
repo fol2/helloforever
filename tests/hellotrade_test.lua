@@ -318,12 +318,16 @@ GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
 end)
 -- inbox[i] = { money, cod, items, count, id, player, late, keeps }: late: its money reaches GetMoney() that many s
 -- after the take (live, 3 Dec 2026); keeps: the client takes the items but leaves the money in the mail. full: the
--- client refuses the take with its inventory-full error (0.4.15).
+-- client refuses the take with its inventory-full error (0.4.15); fullLate: the same, the error 0.1 s after the call.
 local prompted   -- the player's mail whose gold waits for the Accept dialog: the last one a take left so
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
   local m = inbox[i]
   if m.full then return fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end   -- 0.4.15: the client refuses: bags full
+  if m.fullLate then   -- the same refusal, its error 0.1 s after the call returns
+    timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end }
+    return
+  end
   if m.id then   -- its item lands in bag 4
     bags[4] = bags[4] or {}
     bags[4][#bags[4] + 1] = item(m.id, m.count)

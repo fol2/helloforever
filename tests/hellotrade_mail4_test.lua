@@ -44,14 +44,14 @@ advance(5.4)
 check("... then it stops at the item mail: stop full, taken 1", res(s) == "ok" and (msg("result", s) or {}).stop == "full"
   and (msg("result", s) or {}).taken == 1 and ids() == "100")
 
--- The client's inventory-full error during a take: it stops; that take is not counted.
+-- The client's inventory-full error after a take returns: it stops; that take is not counted.
 local m2 = gear(101)
-m2.full = true
+m2.fullLate = true
 s = start({ gear(100), m2, gear(102) })
 advance(0.4)
 check("mail: the first take empties its mail", calls[1] == "loot 3")
 advance(0.4)
-check("mail: the client's inventory-full error at the next take", calls[2] == "loot 2")
+check("mail: the client's inventory-full error after the next take", calls[2] == "loot 2")
 advance(0.4)
 r = msg("result", s) or {}
 check("... it stops: ok, stop full, taken 1 (the refused take is not counted); mails 1 and 2 stay",
@@ -59,7 +59,9 @@ check("... it stops: ok, stop full, taken 1 (the refused take is not counted); m
 
 -- #532: `mail item ID`: only the mails whose item is that id (its money too); the others stay.
 s = start({ gear(200), gear(100), { money = 50, invoice = true }, gear(200), gear(100) }, "mail item 200")
-advance(0.4 * 6)
+advance(0.4)
+check("mail item 200: the first tick passes the last mail and takes mail 4 at once", calls[1] == "loot 4")
+advance(0.4 * 5)
 r = msg("result", s) or {}
 check("mail item 200: only the mails of item 200 taken; the gear, the money mail stay",
   res(s) == "ok" and r.taken == 2 and ids() == "100 0 100" and table.concat(calls, ",") == "loot 4,loot 1")
@@ -83,6 +85,62 @@ check("mail item 200: a COD mail of another item is passed, not a stop", res(s) 
 s = start({ gear(100), { items = 1, count = 1, id = 200, cod = 500 } }, "mail item 200")
 advance(0.4)
 check("mail item 200: a COD mail of that item stops it (stop cod)", res(s) == "ok" and (msg("result", s) or {}).stop == "cod")
+
+-- Two items with one free slot: it stops before the take.
+s = start({ gear(100), { items = 2, count = 1, id = 101, invoice = true } })
+free = 1
+advance(0.4)
+check("mail: two items, one free slot: stop full before the take", res(s) == "ok" and (msg("result", s) or {}).stop == "full"
+  and #calls == 0)
+
+-- `mail item ID`: a mail of that item with money: its money message comes.
+s = start({ gear(100), { items = 1, count = 1, id = 200, money = 500, invoice = true } }, "mail item 200")
+advance(0.4 * 3)
+local mt = msg("mail taken", s) or {}
+check("mail item 200: its money with it: a money message of 500", res(s) == "ok" and mt.money == 500 and ids() == "100")
+
+-- An inventory-full error with no take of this command in flight is not this command's.
+s = start({ gear(100), gear(101) })
+fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL)
+advance(0.4 * 4)
+r = msg("result", s) or {}
+check("mail: an inventory-full error before its first take: no stop, both taken", res(s) == "ok" and r.stop == nil
+  and r.taken == 2)
+
+-- A refused take of a mail with money: it stops at the next tick (no settle wait); a retry's money is reported.
+local paid = { items = 1, count = 1, id = 100, money = 300, invoice = true, full = true }
+s = start({ paid })
+advance(0.4)
+check("mail: a refused take of a mail with money: its call", calls[1] == "loot 1")
+advance(0.4)
+r = msg("result", s) or {}
+check("... the next tick stops: stop full, taken 0, no money message", res(s) == "ok" and r.stop == "full" and r.taken == 0
+  and msg("mail taken", s) == nil)
+paid.full = nil
+local s2 = ht("mail")
+advance(0.4 * 3)
+check("... a retry once there is room: its money message comes", res(s2) == "ok"
+  and ((msg("mail taken", s2) or {}).money == 300))
+
+-- A refusal that comes after the call, then a cancel before the next tick: the refused take is not counted.
+local late = gear(100)
+late.fullLate = true
+s = start({ late })
+advance(0.4)
+advance(0.15)
+ht("cancel")
+r = msg("result", s) or {}
+check("mail: refused, then cancelled before the next tick: cancelled, taken 0", res(s) == "cancelled" and r.taken == 0)
+
+-- The room check comes after the mail is found one to take: a player's mail left for a person does not stop it.
+refuseHook.TakeMailMoney = true
+s = start({ gear(100), { items = 2, count = 1, id = 101, money = 200, player = true } })
+free = 1
+advance(0.4 * 3)
+refuseHook.TakeMailMoney = nil
+r = msg("result", s) or {}
+check("mail: the Accept's hook refused, a player's two-item mail is passed; the one-item mail is taken",
+  res(s) == "ok" and r.stop == nil and calls[1] == "loot 1")
 
 -- The arguments.
 reset()
