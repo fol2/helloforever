@@ -11,8 +11,13 @@ slot of another general bag (never a profession bag or the reagent bag), in the 
 an `emptied` message (the item id moved, the items left, the bag now in the slot) before its result: `ok` once the
 thing is in its place and the server has taken the move, else `failed`. The app sends it again until the slot is
 empty. `bag ITEM SLOT` puts a bag into that empty bag slot; slot 5 takes a reagent bag. A bag in the slot gives
-`not done` why 16. `bag ITEM` with no slot is unchanged. Each command touches the cursor only in its own hardware
-event, and only to put back its own thing. The reader needs no change: it shows kind 17 as raw values in this order.
+`not done` why 16.
+
+**Changed: `bag ITEM` (414 section 15.2) runs as `empty` does.** Both forms of `bag` read the bag slot again just before
+`PutItemInBag` (a bag there: no put, never a swap), put their own bag back from the cursor only in their own hardware
+event, and end `ok` only when that slot holds this very bag (its GUID). A read that raises before any call gives one
+`failed` with nothing called. Each command touches the cursor only in its own hardware event, and only to put back
+its own thing. The reader needs no change: it shows kind 17 as raw values in this order.
 Live check L25 (`plan/06`).
 
 ## HelloTrade 0.4.11 — 2026-12-04 (a log to time a search's results)
