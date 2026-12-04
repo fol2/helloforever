@@ -122,6 +122,24 @@ advance(0.4 * 3)
 check("... a retry once there is room: its money message comes", res(s2) == "ok"
   and ((msg("mail taken", s2) or {}).money == 300))
 
+-- A refused take with money ended by a cancel, mode off or a close before the next tick: not counted, and a retry of
+-- the same mail reports its money (its key is not kept unsettled).
+for _, ending in ipairs({ "cancel", "mode off", "close" }) do
+  paid = { items = 1, count = 1, id = 100, money = 300, invoice = true, full = true }
+  s = start({ paid })
+  advance(0.4)
+  if ending == "cancel" then ht("cancel")
+  elseif ending == "mode off" then ht("mode off"); ht("mode on")
+  else fire("MAIL_CLOSED"); fire("MAIL_SHOW") end
+  advance(0.4)   -- a close ends the command at its next tick
+  local first = (msg("result", s) or {}).taken
+  paid.full = nil
+  s2 = ht("mail")
+  advance(0.4 * 3)
+  check("mail: a refused take ended by " .. ending .. ": taken 0; a retry's money message comes",
+    first == 0 and res(s2) == "ok" and ((msg("mail taken", s2) or {}).money == 300))
+end
+
 -- A refusal that comes after the call, then a cancel before the next tick: the refused take is not counted.
 local late = gear(100)
 late.fullLate = true
