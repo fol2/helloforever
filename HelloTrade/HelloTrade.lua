@@ -400,6 +400,7 @@ local function finish(result, m)
     if c.verb == "mail" and c.closed then result = "closed" end   -- a close comes before a cancel or a mode off
     if c.verb == "mail" then
         mailTaken(c)
+        if c.full and c.took then c.took.refused = true end   -- 0.4.15: a refused take, whatever ends the command
         mailMoney(c, GetTime(), true)
     end
     if c.verb == "sell" then settle(c, true) end
@@ -747,9 +748,8 @@ end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
-    if c.full then   -- 0.4.15: the client refused this command's last take, its bags full: stop now (finish counts it out)
+    if c.full then   -- 0.4.15: the client refused this command's last take, its bags full: stop now (finish settles it)
         log("mail %d: the client's inventory-full error after its take of mail %d: it stops", c.seq, c.taking)
-        if c.took then c.took.refused = true end
         return finish("ok", { stop = "full" })
     end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
