@@ -28,8 +28,12 @@ local function inSlash(name) if not hw then violations[#violations + 1] = name .
 -- invFails (GetInventoryItemID raises), invSeq = { inv = id, ... } (that slot's reads give these ids in turn),
 -- swapGuid (a put-down item gets another GUID), watchTimer (the first pickup records whether a 1 s end is armed).
 -- putError = { type, text } (0.4.18: the client says an error during PutItemInBag, as UI_ERROR_MESSAGE).
+-- bindAsk (0.4.19: the bag binds when equipped: PutItemInBag fires EQUIP_BIND_CONFIRM and keeps it on the cursor, pending;
+-- EquipPendingItem(slot) equips it), equipRaises, putRaises (PutItemInBag raises), askOnClear (ClearCursor and
+-- EquipPendingItem fire a bind confirmation for slot 35 first).
 NUM_BAG_SLOTS = 4
 local equipped, eqG, family, cursor, picks, f = {}, {}, {}, nil, true, {}
+local pend   -- 0.4.19: the bag slot of a put that waits for the bind confirmation
 local gid = setmetatable({}, { __mode = "k" })
 local function guidOf(t) return t and (gid[t] or tostring(t)) or "" end
 rawset(ItemLocation, "CreateFromEquipmentSlot", function(_, inv) return { equipmentSlotIndex = inv } end)
@@ -106,7 +110,7 @@ C_Cursor = api("C_Cursor", { GetCursorItem = function()
 end })
 InCombatLockdown = checked("InCombatLockdown", function() return combat end)
 CursorHasItem = checked("CursorHasItem", function() return cursor ~= nil end)
-ClearCursor = checked("ClearCursor", function() rec("clear"); if not f.clearFails then cursor = nil end end)
+ClearCursor = checked("ClearCursor", function() rec("clear"); if f.askOnClear then fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2)) end; if not f.clearFails then cursor = nil end end)
 GetInventoryItemID = checked("GetInventoryItemID", function(_, inv)
   if f.invFails then error("the client raised") end
   if f.invSeq and inv == f.invSeq.inv and #f.invSeq > 0 then return table.remove(f.invSeq, 1) end
@@ -115,16 +119,32 @@ end)
 PutItemInBag = checked("PutItemInBag", function(inv)   -- equips the cursor's bag into an empty bag slot
   inSlash("PutItemInBag")
   rec("put " .. inv)
+  if f.putRaises then error("the client raised") end
   if f.putError then fire("UI_ERROR_MESSAGE", f.putError[1], f.putError[2]) end
+  if f.bindAsk and cursor and not equipped[inv] then
+    pend = inv
+    fire("EQUIP_BIND_CONFIRM", inv, ItemLocation:CreateFromBagAndSlot(cursor.b, cursor.s))
+    return
+  end
   if equipped[inv] then violations[#violations + 1] = "PutItemInBag onto a bag slot that holds a bag (a swap)"; return end
   if not cursor or f.putRefused then return end
   equipped[inv], eqG[inv], bags[inv - 30] = cursor.id, f.putOther and "copy" or cursor.guid, {}
   bags[cursor.b][cursor.s], cursor = nil, nil
   return false
 end)
+EquipPendingItem = checked("EquipPendingItem", function(inv)   -- the EQUIP_BIND dialog's Accept
+  inSlash("EquipPendingItem")
+  rec("equip " .. inv)
+  if f.askOnClear then fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2)) end
+  if f.equipRaises then error("the client raised") end
+  if pend ~= inv or not cursor then return end
+  equipped[inv], eqG[inv], bags[inv - 30] = cursor.id, cursor.guid, {}
+  bags[cursor.b][cursor.s], cursor, pend = nil, nil, nil
+end)
 local function fresh()
   reset()
   equipped, eqG, family, cursor, picks, f = {}, {}, {}, nil, true, {}
+  pend = nil
   for b = 1, 4 do equipped[30 + b], eqG[30 + b], bags[b] = 4400 + b, "bag" .. b, {} end
   bags[0] = { [1] = item(2589, 5) }   -- the backpack: slot 1 full, 2 to 4 empty
 end
@@ -634,6 +654,113 @@ s = ht("bag 4501 5")
 advance(1)
 check("0.4.18 bag: an error after an earlier command's end is not the next one's: failed, error 0",
   res(s) == "failed" and nd(s) == "4 4501 24 0")
+
+-- HelloTrade 0.4.19: a bag that binds when equipped. The client asks first (EQUIP_BIND_CONFIRM) and keeps it on the
+-- cursor; with no `bind` word the bag goes back and the end says why 26; with `bind` the command accepts at once
+-- (EquipPendingItem, as the dialog's Accept does) in its own hardware event.
+fresh()
+bags[0][2] = item(4501)
+f.bindAsk = true
+s = ht("bag 4501 5")
+check("0.4.19 bag ITEM 5, a bag that binds, no bind word: no equip, put back at once",
+  table.concat(calls, ",") == "pickup 0 2,put 35,clear" and cursor == nil and at(0, 2) == 4501
+  and logged(("bag %d: item 4501 to bag slot 35; stopped: the client asks to bind it"):format(s)))
+advance(1)
+check("0.4.19 ... failed with not done 4 4501 26 0, then bagged", res(s) == "failed" and nd(s) == "4 4501 26 0"
+  and order(s, "not done", "bagged", "result") and equipped[35] == nil)
+fresh()
+bags[0][2] = item(4501)
+f.bindAsk = true
+s = ht("bag 4501 5 bind")
+check("0.4.19 bag ITEM 5 bind: the bind accepted in its own event; the bag in slot 5, nothing on the cursor",
+  table.concat(calls, ",") == "pickup 0 2,put 35,equip 35" and cursor == nil and equipped[35] == 4501
+  and res(s) == "pending")
+fire("BAG_UPDATE_DELAYED")
+check("0.4.19 ... ok at the bag update, no not done", res(s) == "ok" and nd(s) == nil)
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.bindAsk = true
+s = ht("bag 4501 bind")
+fire("BAG_UPDATE_DELAYED")
+check("0.4.19 bag ITEM bind (no slot): the first empty bag slot (33)", res(s) == "ok" and equipped[33] == 4501
+  and table.concat(calls, ",") == "pickup 0 2,put 33,equip 33")
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+s = ht("bag 4501 3 bind")
+fire("BAG_UPDATE_DELAYED")
+check("0.4.19 bag ITEM SLOT bind, a bag that does not bind: no confirmation, no equip call, ok",
+  res(s) == "ok" and table.concat(calls, ",") == "pickup 0 2,put 33")
+fresh()
+bags[0][2] = item(4501)
+f.bindAsk, f.equipRaises = true, true
+s = ht("bag 4501 5 bind")
+f.equipRaises = false
+check("0.4.19 bag ... bind, the accept raises: put back at once", cursor == nil and at(0, 2) == 4501
+  and logged(("bag %d: item 4501 to bag slot 35; stopped: the client raised:"):format(s)))
+advance(1)
+check("0.4.19 ... failed, not done why 23", res(s) == "failed" and nd(s) == "4 4501 23 0")
+for _, line in ipairs({ "bag 4501 5 bound", "bag 4501 bind 5", "bag bind", "bag 4501 5 bind bind" }) do
+  fresh()
+  bags[0][2] = item(4501)
+  check(("0.4.19 %q: bad"):format(line), res(ht(line)) == "bad" and #calls == 0)
+end
+fresh()
+bags[0][2] = item(4501)
+equipped[33], eqG[33], bags[3] = nil, nil, nil
+f.putRefused = true
+s = ht("bag 4501 3")
+fire("EQUIP_BIND_CONFIRM", 31, ItemLocation:CreateFromBagAndSlot(0, 1))
+check("0.4.19 a bind confirmation while a bag waits, after its put: not its own (no log line)",
+  not logged(("bag %d: the client asks to bind it"):format(s)))
+advance(1)
+fresh()
+fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2))
+check("0.4.19 a bind confirmation with no command: nothing called, nothing posted", #calls == 0 and #errors == 0)
+
+
+-- Round 1 of #544: a stopped move is not made by the command, whoever puts the bag in during the wait.
+for _, how in ipairs({ "update", "timer" }) do
+  fresh()
+  bags[0][2] = item(4501)
+  f.bindAsk = true
+  s = ht("bag 4501 5")
+  f.bindAsk = false
+  local t = bags[0][2]   -- a person equips the returned bag by hand before the end
+  equipped[35], eqG[35], bags[5], bags[0][2] = 4501, guidOf(t), {}, nil
+  if how == "update" then fire("BAG_UPDATE_DELAYED") end
+  advance(1)
+  check("0.4.19 round 1: no bind, a person equips it before the end (" .. how .. "): failed, why 26, not ok",
+    res(s) == "failed" and nd(s) == "4 4501 26 0" and ends(s, "bagged") == "1 1")
+end
+fresh()
+bags[0][2] = item(4501)
+f.putRaises = true
+s = ht("bag 4501 5")
+f.putRaises = false
+fire("EQUIP_BIND_CONFIRM", 35, ItemLocation:CreateFromBagAndSlot(0, 2))
+check("0.4.19 round 1: the put raises; a later confirmation is not its own", res(s) == "pending"
+  and not logged(("bag %d: the client asks to bind it"):format(s)))
+advance(1)
+check("0.4.19 round 1: ... failed, why 23", res(s) == "failed" and nd(s) == "4 4501 23 0")
+
+
+-- Round 2 of #544: the gate is open only through PutItemInBag, not through the accept or the clear.
+for _, line in ipairs({ "bag 4501 3", "bag 4501 3 bind" }) do
+  fresh()
+  bags[0][2] = item(4501)
+  equipped[33], eqG[33], bags[3] = nil, nil, nil
+  f.putRefused, f.askOnClear = line == "bag 4501 3", true
+  if line ~= "bag 4501 3" then f.bindAsk, f.askOnClear = true, true end
+  s = ht(line)
+  f.askOnClear = false
+  local n = 0
+  for _, l in ipairs(HelloTradeDB.log) do if l:find(("bag %d: the client asks to bind it (slot 35)"):format(s), 1, true) then n = n + 1 end end
+  check(("0.4.19 round 2, %s: a confirmation during the clear or the accept is not its own"):format(line), n == 0)
+  advance(1)
+end
+
 
 check("no addon error", #errors == 0)
 check("no restricted call outside the slash command", #violations == 0)

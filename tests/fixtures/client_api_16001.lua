@@ -10,9 +10,10 @@
 -- PlayerScriptDocumentation, ScreenDocumentation, ItemDocumentation, RestrictedActionsDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
 -- Replace it with a jq run on a new in-game dump of those systems.
--- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) and one more bag global (0.4.12) the generated documentation does not hold. Their
--- names, arguments and returns are as the client's own Blizzard_MailFrame/MailFrame.lua (same
--- mirror) calls them; the types and nilable flags are inferred from that use, not documented.
+-- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) one more bag global (0.4.12) and EquipPendingItem (0.4.19, from the EQUIP_BIND dialog) the generated documentation does not hold. Their
+-- names, arguments and returns are as the client's own UI (same mirror) calls them: Blizzard_MailFrame/MailFrame.lua
+-- for the mail globals, Blizzard_MainMenuBarBagButtons for the bag globals, Blizzard_StaticPopup_Game's EQUIP_BIND
+-- dialog for EquipPendingItem; the types and nilable flags are inferred from that use, not documented.
 return {
 build = { "1.60.1", "71139", "Nov 24 2026", 16001 },
 functions = {
@@ -243,6 +244,14 @@ functions = {
     returns = {  },
     mayReturnNothing = true, restricted = false, secretArguments = nil,
   },
+  -- HelloTrade 0.4.19 (`bag ... bind`, 414 section 15.15): a global the generated documentation does not hold, as the
+  -- client calls it (Blizzard_StaticPopup_Game/Mainline/GameDialogDefs.lua at the mirror commit: the EQUIP_BIND
+  -- dialog's OnAccept, EquipPendingItem(data.slot)). It returns nothing the UI uses.
+  ["EquipPendingItem"] = {
+    args = { { "slot", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
   ["GetInventoryItemID"] = {
     args = { { "unit", "UnitToken", false }, { "invSlot", "luaIndex", false } },
     returns = { { "itemID", "number", true } },
@@ -285,6 +294,8 @@ events = {
   COMMODITY_SEARCH_RESULTS_UPDATED = { { "itemID", "number", false } },   -- HelloTrade 0.4.7 (`price`)
   -- ContainerDocumentation at the same mirror commit (HelloTrade 0.4.0, `bag`)
   BAG_UPDATE_DELAYED = {  },
+  -- PaperDollInfoDocumentation at the same mirror commit (HelloTrade 0.4.19): equipping an item that binds asks first
+  EQUIP_BIND_CONFIRM = { { "slot", "number", false }, { "itemLocation", "ItemLocation", false } },
 },
 tables = {
   ContainerItemInfo = { { "iconFileID", "fileID", false }, { "stackCount", "number", false }, { "isLocked", "bool", false }, { "quality", "ItemQuality", true }, { "isReadable", "bool", false }, { "hasLoot", "bool", false }, { "hyperlink", "string", false }, { "isFiltered", "bool", false }, { "hasNoValue", "bool", false }, { "itemID", "number", false }, { "isBound", "bool", false }, { "itemName", "string", false } },

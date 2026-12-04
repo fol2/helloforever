@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.19 — 2026-12-04 (`bag ... bind`: a bag that binds when equipped)
+
+**Added: `bag ITEM [SLOT] bind` (414 section 15.15).** A bag that binds when equipped does not go in at once: the
+client asks first (`EQUIP_BIND_CONFIRM`) and holds it on the cursor, and HelloTrade's put-back cancelled that. Live on
+4 Dec 2026 a reagent bag gave `failed` with why 24 and no client error. Now, with no `bind` word, the end says why 26
+(the client asks to bind it). With `bind`, HelloTrade accepts in the same hardware event, as the client's own
+`EQUIP_BIND` dialog does (`EquipPendingItem`); the bag is then bound to the character.
+
 ## HelloTrade 0.4.18 — 2026-12-04 (a failed `bag` or `empty` says why in the strip)
 
 **Changed: a `bag` or `empty` that ends `failed` sends a `not done` message first (414 section 15.14).** Its why
