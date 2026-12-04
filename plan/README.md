@@ -36,10 +36,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     19:26:37 (the reader log); display 0 again from 19:49:39. At 19:51:09 the tool's window filter held a 2333 x 3057
     rectangle at 162,965 (macOS log); at 19:54:58 the game's window list held window 9340, layer 101, off the screen,
     with that size, larger than the game's own (layer 0, 1920 x 1080). Built with `build-reader-mbp.sh` at the
-    companion's request ("Go on with the layer-0 fix"), done 20:32:47. "app closed (mbp)" 20:32:57; `mbp-free.sh` free
-    at 20:33:02; `install-reader.sh mbp --prebuilt` at 20:33:03 (the old one kept as `reader-previous-11`); `VERSION`
-    read back a59cf68ba3b72b574898857e3fa01c1238bf1aa6. At 23:03:07 (`ps`, `/state`, the window list): the reader
-    process 49837, started 22:24:23; the new tool `strip_capture-4b1dd9bfec124bea` streams `--window Wow stream 0 0 0
+    companion's request ("Go on with the layer-0 fix"), done by 20:32:47 (`date` right after the script's end).
+    "app closed (mbp)" 20:32:57 (the companion's message); `mbp-free.sh` free at 20:33:02; `install-reader.sh mbp
+    <a59cf68, the full SHA> --prebuilt` at 20:33:03 (the old one kept as `reader-previous-11`); `VERSION` read back
+    a59cf68ba3b72b574898857e3fa01c1238bf1aa6. At 23:03:07 (`ps`, `/state`, the window list): the reader process 49837, started 22:24:23; the new tool `strip_capture-4b1dd9bfec124bea` streams `--window Wow stream 0 0 0
     1920 18 60`; `/state` `live`, `trade.age` 0.01 s, `trade.why` null; all the game's windows at layer 0. Open: what
     opens that menu window, whether one caused the 18:19:22 fall-back, and the fix against a live menu window. The
     mini's reader is unchanged (3dae604).
