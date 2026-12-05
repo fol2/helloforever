@@ -4039,8 +4039,10 @@ end
 function ns.StripSet(word, a, b)
     if not db then return false end
     if word == "on" or word == "off" then
+        local was = db.on
         db.on = word == "on"
-        if db.on then ns.Strip2.unknownOpens() row:Show(); repaint() else row:Hide() end
+        if db.on and not was then ns.Strip2.unknownOpens() end   -- only off to on (review of #572, round 2)
+        if db.on then row:Show(); repaint() else row:Hide() end
         if ns.AssistStrip then ns.AssistStrip(db.on) end
     elseif word == "at" and tonumber(a) and tonumber(b) then
         db.x, db.y = max(0, floor(tonumber(a))), max(0, floor(tonumber(b)))

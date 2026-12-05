@@ -276,6 +276,7 @@ form; only the game says that the events come and that `UnitGUID("npc")` names t
 - [ ] A flight master's map: `taxi` with its creature id; a gossip before it may close at the map's open.
 - [ ] `at` is not after the time section of the first frame that carries this version of object 28 (a sanity
       check only: the strip dates its frames, not the open event, so "within one update of the event" is shown
-      by the mock client's test, not here).
+      by the mock client's test, not here). Compare `at` × 1000 modulo 65536 with the time section, which wraps
+      every 65.536 s, and allow 1 ms for the rounding of each.
 - [ ] The probe's `hunter` line (`HelloLinkDB.probe`, read only, after the next logout): `GetBindingKey("INTERACTTARGET")`
       and `GetCVar("SoftTargetInteract")`; post both on #571 and send them to the walker session.
