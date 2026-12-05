@@ -262,3 +262,18 @@ says which values this client gives, keeps secret, or lacks.
       `eventsSessions` of the session between the two reloads, the counts of `UNIT_AURA` and the stat
       events by unit, with the session's length.
 - [ ] No other change: the strip, HelloForever's saved data and the fight records are as before.
+
+## 17. Object 28's gossip, bank and flight map; the interact key (HelloLink 0.23.1.2, #571)
+
+With HelloLink 0.23.1.2's `.lua` loaded (the game's next start, or a `/reload` the owner or a lane makes for its own
+reason; never a step made for this check). Read the reader's `/state` objects while the walker's walks, the trading
+session's cycles or the owner's play open these windows; no step here makes one open. The mock client checked the
+form; only the game says that the events come and that `UnitGUID("npc")` names the NPC.
+
+- [ ] A gossip window (an innkeeper, a guard): object 28's `gossip` gives that NPC's creature id and an `at`; it is
+      `null` again when the window closes.
+- [ ] The bank: `bank` with the banker's creature id; `null` when it closes. The bank objects 16 and 22 as before.
+- [ ] A flight master's map: `taxi` with its creature id; a gossip before it may close at the map's open.
+- [ ] `at` is at most one frame after the window shows (compare with the frame's time section).
+- [ ] The probe's `hunter` line (`HelloLinkDB.probe`, read only, after the next logout): `GetBindingKey("INTERACTTARGET")`
+      and `GetCVar("SoftTargetInteract")`; post both on #571 and send them to the walker session.

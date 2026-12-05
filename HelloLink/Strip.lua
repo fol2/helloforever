@@ -2088,10 +2088,33 @@ end
 -- slot is [type, id, quantity, quality]: type 1 an item (its id from the link), 2 money (its amount
 -- is only text: id and quantity null), 3 a currency (its id the currency's). A failed or secret
 -- read: nil. Not a main-chunk local: that chunk is at Lua's 200 locals.
-ns.Strip2.windows = { merchant = false, loot = false, quest = false }
+-- #571: `gossip`, `bank` and `taxi` are { npc, at } while open: the npc's creature id (a string,
+-- nil when the client gives none), read at the open event, and `at`, the clock of the first update
+-- after it (stampWindows): an event asks no GetTime (rule 4), as the event ring.
+ns.Strip2.windows = { merchant = false, loot = false, quest = false, gossip = false, bank = false, taxi = false }
+ns.Strip2.NPC_WINDOWS = { "gossip", "bank", "taxi" }
+-- A window opens: a show again by the same npc (a gossip's next page) is the same open and keeps its time.
+ns.Strip2.npcOpen = function(key)
+    local ok, guid = read("UnitGUID", "npc")
+    local id = ok and creatureId(guid) or nil
+    local w = ns.Strip2.windows
+    if not (w[key] and w[key].npc == id) then w[key] = { npc = id } end
+end
+-- At each update, before anything is built: a window opened since the last one gets this update's
+-- clock. Its open event marked object 28, so the object is built after this, with the time.
+ns.Strip2.stampWindows = function(now)
+    local w = ns.Strip2.windows
+    for _, key in ipairs(ns.Strip2.NPC_WINDOWS) do
+        if w[key] and not w[key].at then w[key].at = now end
+    end
+end
 ns.Strip2.windowText = function()
     local w = ns.Strip2.windows
-    if not (w.merchant or w.loot or w.quest) then return "null" end
+    if not (w.merchant or w.loot or w.quest or w.gossip or w.bank or w.taxi) then return "null" end
+    local function npcWindow(v)
+        if not v then return "null" end
+        return ('{"npc": %s, "at": %s}'):format(v.npc or "null", v.at and ("%.3f"):format(v.at) or "null")
+    end
     local function n(v) return v ~= nil and jsonNumber(v) or "null" end
     local function link(path, i)   -- ok, and the item id of a link (nil when there is none)
         local ok, l = read(path, i)
@@ -2154,7 +2177,8 @@ ns.Strip2.windowText = function()
         quest = ('{"page": "%s", "id": %s, "title": %s, "xp": %s, "money": %s, "rewards": %s, "choices": %s}'):format(w.quest, jsonNumber(id),
             guideText(title, 200) and jsonString(title) or "null", jsonNumber(xp), jsonNumber(money), jsonNumber(rewards), jsonNumber(choices))
     end
-    return ('{"merchant": %s, "loot": %s, "quest": %s}'):format(merchant, lootText, quest)
+    return ('{"merchant": %s, "loot": %s, "quest": %s, "gossip": %s, "bank": %s, "taxi": %s}'):format(merchant, lootText, quest,
+        npcWindow(w.gossip), npcWindow(w.bank), npcWindow(w.taxi))
 end
 
 -- Object 29: the open merchant's whole list as HelloForever read it (#481). HelloForever states it,
@@ -3679,6 +3703,7 @@ local sinceGuide, sinceRoute = 0, 0
 local function onUpdate(_, elapsed)
     if not db or not db.on then return end
     local now = clock()
+    ns.Strip2.stampWindows(now)   -- #571: a window's open time
     elapsed = elapsed or 0
     sinceLevels, sinceSlow = sinceLevels + elapsed, sinceSlow + elapsed
     if sinceLevels >= 0.05 or lastBody == nil then
@@ -3797,8 +3822,12 @@ local EVENTS = {
     PLAYER_EQUIPMENT_CHANGED = function() mark(14) mark(22) end,
     UPDATE_INVENTORY_DURABILITY = function() mark(14) end,
     UNIT_INVENTORY_CHANGED = function() mark(14) end,   -- an enchant put on worn gear; any unit: a cheap read
-    BANKFRAME_OPENED = function() bankOpen = true mark(16) mark(22) end,
-    BANKFRAME_CLOSED = function() bankOpen = false mark(16) mark(22) end,
+    BANKFRAME_OPENED = function() bankOpen = true mark(16) mark(22) ns.Strip2.npcOpen("bank") mark(28) end,
+    BANKFRAME_CLOSED = function() bankOpen = false mark(16) mark(22) ns.Strip2.windows.bank = false mark(28) end,
+    GOSSIP_SHOW = function() ns.Strip2.npcOpen("gossip") mark(28) end,   -- #571
+    GOSSIP_CLOSED = function() ns.Strip2.windows.gossip = false mark(28) end,
+    TAXIMAP_OPENED = function() ns.Strip2.npcOpen("taxi") mark(28) end,
+    TAXIMAP_CLOSED = function() ns.Strip2.windows.taxi = false mark(28) end,
     TRAINER_SHOW = function() trainerOpen = true mark(17) end,
     TRAINER_UPDATE = function() mark(17) end,
     TRAINER_SERVICE_INFO_NAME_UPDATE = function() mark(17) end,   -- a name the client had not yet

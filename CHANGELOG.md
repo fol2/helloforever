@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.2 — 2026-12-05 (object 28 tells a gossip, the bank and a flight map; the probe asks the interact key)
+
+**Added to object 28 (`window`)** (#571, `docs/STRIP.md` section 6): `gossip`, `bank` and `taxi`, each `{"npc",
+"at"}` while its window is open: the NPC's creature id, and the client's clock of the first frame update after the
+open event. A walk that ends at an NPC can now see that the NPC's window opened. The other keys do not change.
+
+**Added to `/hlink probe api`** (the format-2 line `hunter`): the keys bound to "interact with target" and the
+`SoftTargetInteract` setting, to learn whether this client can interact with an NPC that is not targeted.
+
 ## HelloTrade 0.4.25 — 2026-12-05 (a commodity in the gear form refused)
 
 **Fixed: a gear-form `search` of a commodity waited 10 s for results that never come (414 section 15.1).** Live on 5
