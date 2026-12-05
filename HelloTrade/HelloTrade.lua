@@ -627,6 +627,12 @@ local function itemKnown(seq, id, key, gear)
     return notDone(seq, 5, id, 3)
 end
 
+-- 0.4.25: the client knows the item as a commodity (its bare key's info; nil info: not known)
+local function commodity(id)
+    local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(id))
+    return info ~= nil and info.isCommodity == true
+end
+
 -- 15.1: each key's item-search queries whose answer is not proven, HelloTrade's own and the client's (its house frame,
 -- seen by post-hooks on the client's search calls), kept in HelloTradeDB.searches so a /reload keeps them. Results name
 -- a key, never a query: an update is a running search's answer only when its query is that key's one unproven query, in
@@ -699,7 +705,7 @@ end
 local function listSearch(seq, key, bare)
     if busyKey(key) then return "busy" end
     -- a bare key's item id kept for its noanswer line (15.1, 0.4.11); a gear key has an item level and none
-    cmd = { seq = seq, verb = "search", phase = "search", item = bare and key.itemID or nil }
+    cmd = { seq = seq, verb = "search", phase = "search", item = bare and key.itemID or nil, gear = not bare and key or nil }
     cmd.req = send("search", { key = key })
     query(key, bare)
     trace("SendSearchQuery called (it returns nothing)", ("item=%s level=%s suffix=%s"):format(
@@ -1143,6 +1149,8 @@ local VERBS = {
         if not H.GEAR then return "unsupported" end
         local why = needAuction() or searchHooks()
         if why then return why end
+        -- 0.4.25: a commodity's key takes no item level; its query gets only commodity results, never this key's
+        if commodity(id) then return notDone(seq, 5, id, 27) end
         return listSearch(seq, C_AuctionHouse.MakeItemKey(id, level, suffix))
     end,
     -- 15.7 (0.4.7): a commodity's lowest price from rows the client updated after the command started. The query
@@ -1617,6 +1625,14 @@ ON = {
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
         rowsAt[id] = GetTime()   -- 15.7
+        -- 0.4.25: a gear-form search of this item ends `refused` once the client knows the item as a commodity (the
+        -- item's state, not this update, decides: the update names no query)
+        local c = cmd
+        if c and c.verb == "search" and c.gear and c.gear.itemID == id and commodity(id) then
+            if req and req == c.req then req = nil end
+            notDone(c.seq, 5, id, 27)
+            finish("refused")
+        end
         -- 15.1 (0.4.11): in a probe window only (`L1` with gear on), so it displaces no L1 line outside one
         if probing() then trace("COMMODITY_SEARCH_RESULTS_UPDATED", "item=" .. tostring(id)) end
     end,
