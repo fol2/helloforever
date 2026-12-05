@@ -798,6 +798,7 @@ end
 -- show a taken item in the bags later than the next tick (live, 5 Dec 2026: a last mail's item got no row). ATTACHMENTS:
 -- the client's ATTACHMENTS_MAX_RECEIVE (Blizzard_MailFrame), the attachment slots a mail can hold.
 local ATTACHMENTS = 16
+local inboxSeen = false   -- 0.4.23: a MAIL_INBOX_UPDATE since the mailbox last opened (414 section 15.18)
 local function mailDone(c, now)
     if next(c.expect) and now - c.last < MAIL_SETTLE then
         if not c.waits then   -- once: plan/06 L31 reads it
@@ -812,6 +813,11 @@ end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
+    if not c.counted then   -- 0.4.23: count the inbox only once the client has sent it since the mailbox opened
+        if not inboxSeen and now - c.start < MAIL_SETTLE then return end
+        if not inboxSeen then log("mail %d: no inbox update since the mailbox opened: goes on with what it shows", c.seq) end
+        c.i, c.counted = GetInboxNumItems(), true
+    end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
         if c.took then c.took.busy = true end   -- MAIL_SETTLE counts from the first tick that sees the client free
@@ -1305,7 +1311,7 @@ local VERBS = {
             log("mail: the Accept dialog's Accept cannot be followed (a player's mail with money is left): %s",
                 hooks.acceptErr)
         end
-        cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
+        cmd = { seq = seq, verb = "mail", phase = "ticker", i = 0, start = GetTime(), taken = 0, money0 = GetMoney(),
             bags = bagCounts(), sender = 3, only = only, first = first, expect = {}, last = 0 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
@@ -1488,7 +1494,8 @@ ON = {
         asked = nil   -- no update of a later visit answers it
         if cmd and cmd.verb == "search" then cmd.dropped = true end
     end,
-    MAIL_SHOW = function() S.mailbox = true end,
+    MAIL_SHOW = function() S.mailbox, inboxSeen = true, false end,
+    MAIL_INBOX_UPDATE = function() if S.mailbox then inboxSeen = true end end,   -- 0.4.23: the client sent the inbox
     MAIL_CLOSED = function()   -- kept on a running mail: it ends closed even if the mailbox opens before its tick
         S.mailbox = false
         if cmd and cmd.verb == "mail" then cmd.closed = true end
