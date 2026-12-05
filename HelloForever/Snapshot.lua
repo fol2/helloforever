@@ -2001,13 +2001,15 @@ local AH_BATCH, AH_LEVELS = 2000, 5 -- listings read a frame; price levels saved
 -- 2 s after the open, and AH_FAST listings read a frame. The 15-minute gate is the same.
 local AH_FAST = 10000
 -- 0.23.3: on unless set off when HelloTrade's `strip scan on` (HelloTradeDB.settings.scan) marks the trading machine: its
--- app cannot type a `/hello` line. `/hello scan fast on|off` sets it either way.
+-- app cannot type a `/hello` line. `/hello scan fast on|off` sets it either way. HelloTrade's save is read by rawget only.
 local function scanFast()
     local s = ns.settings and ns.settings.scanFast
     if s ~= nil then return s end
-    local t = type(_G.HelloTradeDB) == "table" and _G.HelloTradeDB.settings
-    return type(t) == "table" and t.scan == true
+    local db = rawget(_G, "HelloTradeDB")
+    local t = type(db) == "table" and rawget(db, "settings")
+    return type(t) == "table" and rawget(t, "scan") == true
 end
+ns.ScanFast = scanFast   -- the value in effect, for `/hello scan fast` (Commands.lua)
 local concat = table.concat
 local AH_VISITS = 8                 -- visits kept in HelloForeverDB.auctionVisits (#424)
 local ah                            -- this visit: { opened, lastBrowse, npc, asked, reading, log }
