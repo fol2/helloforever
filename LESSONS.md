@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never state what the server does from the client's UI source; it shows what is sent, not what is sold
+- Cause: on 5 Dec 2026 #580 wrote in 414 D2 that an item auction's `buyoutAmount` is the whole auction's price, all its `quantity`. The evidence was Blizzard's UI source: its Buyout button sends `buyoutAmount` to `PlaceBid` unchanged. That shows what the client sends, not what the server sells for it. Live at 18:48 the same day, a row of item 10051 with `quantity` 2 and `buyoutAmount` 19,394 was bought at that amount: the purse fell 19,394 and one unit came. The trading session had kept its batch to single units until then, so no money was lost.
+- Fix: #582 (D2 and section 6 `bid` corrected; L38's result recorded)
+- Done right: from client source, state only what the client does (which call, which arguments). State what the server does in return only from a live result, and until then write it as open, with the live check that settles it. When a peer asks a money question, answer what is proven and what is inferred apart.
+- Seen: 1× (2026-12-05)
+
 ### Stage every edit of a file taken from another ref before the red commit
 - Cause: on 5 Dec 2026 #566 took its test file from #565's branch (`git checkout <branch> -- <file>`, which stages that version), then edited it, and committed without staging the edit. The red commit held #565's test, the edit went into the code commit, and the test-first lock failed after the review had approved; the PR body's red run (19 checks) was of the working tree, not of the commit (14).
 - Fix: #567 (the full test file committed first again, `git show --stat` read before the code)
@@ -90,18 +96,6 @@ Entry format (newest first):
 - Cause: on 30 Nov 2026 this lane built reader 8b69962 on the MacBook Pro while its reader ran (to save time in a short install window), and with that machine's default Rust. `docs/code-standards.md` forbids this lane a build there while the reader runs. The procedure it names (`tools/diagnostics/README.md`) sets `RUSTUP_TOOLCHAIN=1.98.1`. The first build failed on Rust 1.88. The companion's session had agreed to the early build and set its times, but the rule was not read first; the review of #413 found it.
 - Fix: #413 (the install record states the departure and the failed build)
 - Done right: before any build, install or suite on another machine, read its section in `docs/code-standards.md` and run the procedure it names step by step. On the MacBook Pro a reader install is the written procedure of `docs/handoff.md` (`build-reader-mbp.sh`, then `install-reader.sh mbp --prebuilt`), never the diagnostics install build. When a window is short, wait for the next one (on the MacBook Pro the scripts wait by themselves: `docs/handoff.md`, Game or AddOns changes), never a build while the reader runs, and record any agreed departure in the install record.
-- Seen: 1× (2026-11-30)
-
-### Strip local paths from a reviewer's text before posting it
-- Cause: on 30 Nov 2026 two codex reviews of #408 were posted as PR comments with their links as the reviewer wrote them: absolute paths under the local home folder, which name the user. The repository is public. The next review found it.
-- Fix: #408 (both comments edited to paths relative to the repository; the edit history keeps the old text)
-- Done right: before `gh pr comment` with a reviewer's output, replace the repository's absolute path with nothing (`perl -pi -e 's~/Users/[^/]+/[^ )]*?helloforever/~~g'`) and check `grep -c "/Users/"` is 0. Ask the reviewer for paths relative to the repository too.
-- Seen: 1× (2026-11-30)
-
-### Keep a handover to what the next work needs; a tool states only what its input proves
-- Cause: on 30 Nov 2026 the handover PR #397 set out to keep every past measurement as a reusable tool. It took four redesigns under the owner's rule (two `REQUEST CHANGES` rounds mean a design issue): first, tools that stated success or RED with no positive evidence; second, unattended shell tools on live systems (races, timeouts, quoting); third, a span-health tool whose claims a record cannot prove (send boundaries, time anchors, stale spans past the captures, `secret` objects); fourth, one-off measurements of a closed issue kept as tools. Each fix opened a new corner.
-- Fix: #397 (tools print facts; live actions are procedures by hand; past measurements stay on their issue; the span-health tool removed). Its requirements are recorded for a design of its own in #398 (open).
-- Done right: a handover documents; a tool joins the repository in its own PR when a task needs it. A tool prints what its input shows (a decoded seq, a dropped chunk with the decoder's reason) and leaves judgements to the program that owns them (the reader's own replayed events). Anything that acts on a live system is a procedure a session runs step by step, reading each answer.
 - Seen: 1× (2026-11-30)
 
 ### Never run a heavy build or test on a machine whose reader is live; check the evidence's timing first
