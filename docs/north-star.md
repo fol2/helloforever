@@ -12,9 +12,9 @@ playing better: "全方位嘅私人助理". It may connect to AI ("我亦都唔�
 入邊"), as an assistant with its own UI, not a chat bot ("我唔係諗住喺入面開個 chat bot").
 
 The addons' role, owner, 5 Dec 2026: the layer between the app and the game ("App 同 Game 之間嗰個 layer 嘅
-communicator 同 smoother"). They give the app live information over the strip, with SavedVariables only a backup.
-They give the buttons that automation presses: every feature is a button (compliance). The largest aim is to read
-all that the game gives. `docs/owner-decisions.md`, 5 Dec 2026.
+communicator 同 smoother"). Paraphrased: the addons give the app live information over the strip. SavedVariables are a backup
+only. By compliance, every feature is a button that is pressed ("develop 個掣出嚟俾人撳"), and the addon gives
+the button. The largest aim is to read all that the game gives. `docs/owner-decisions.md`, 5 Dec 2026.
 
 ## Who pays, for what
 
