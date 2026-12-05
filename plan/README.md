@@ -34,7 +34,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `bank` and `taxi`, each `{npc, at}`; the probe's `hunter` line asks `GetBindingKey("INTERACTTARGET")` and
     `GetCVar("SoftTargetInteract")`). `install-hf-lua.sh` with `HF_ADDON=HelloLink` copied `Probe.lua` and
     `Strip.lua`: the mini at 12:09:22 (its game closed); the MacBook Pro at 12:09:29 (`mbp-free.sh` free at
-    12:09:28). Each file's SHA-256 read back equal to the commit's. The old files are kept under each Mac's
+    12:09:28). On each Mac, the SHA-256 hashes of both files matched those at `3a58b3f`. The old files are kept under each Mac's
     HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. The `.toc` version line (0.23.1.2) waits for each
     game's close; the `.lua` loads at the game's next start or `/reload`. Not yet seen running: `plan/01`
     section 17.
