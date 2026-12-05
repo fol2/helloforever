@@ -57,6 +57,7 @@ step harness "HelloTrade 0.4.22: a taken item's row before the mail command ends
 step harness "HelloTrade 0.4.23: the mail command counts the inbox once the client has sent it" "lua5.1 tests/hellotrade_inbox_test.lua"
 step harness "HelloTrade 0.4.25: a gear-form search of a commodity is refused" "lua5.1 tests/hellotrade_gearcommodity_test.lua"
 step harness "HelloTrade 0.4.26: send, vendor and sell by item key" "lua5.1 tests/hellotrade_send_test.lua"
+step harness "HelloTrade 0.4.29: search and price send their query once the client holds the item's data" "lua5.1 tests/hellotrade_searchkey_test.lua"
 step harness "HelloTrade 0.4.9: the scan's chunks with trader mode off" "lua5.1 tests/hellotrade_scanoff_test.lua"
 step harness "HelloTrade 0.4.5: mail with the Accept hook refused (secure environment)" "lua5.1 tests/hellotrade_mail3_test.lua"
 step harness "HelloTrade 0.4.0: search a commodity, bag (414 section 15)" "lua5.1 tests/hellotrade_040_test.lua"
