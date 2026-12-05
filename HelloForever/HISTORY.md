@@ -818,7 +818,7 @@ section 8).
   object 29 only while `visit` is the open visit (`docs/STRIP.md`). Why: HelloLink had to infer the visit and the
   read from the saved data's times, which the review of #482 found unsound twice.
 
-## v0.23.2 — the auction scan asked at the open on a trading machine (current)
+## v0.23.2 — the auction scan asked at the open on a trading machine
 
 - `Snapshot.lua`, `Commands.lua`: the setting `/hello scan fast on|off` (`HelloForeverDB.settings.scanFast`, off by
   default). On: the replicate request goes at the first look, 2 s after `AUCTION_HOUSE_SHOW`, with no wait for the
@@ -828,3 +828,10 @@ section 8).
   Auctionator's summary browse (#368), which the trading machine does not need (the trading session, 5 Dec 2026).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
+
+## v0.23.3 — scan fast on the trading machine without a typed line (current)
+
+- `Snapshot.lua`, `Commands.lua`: with `settings.scanFast` not set (nil), scan fast is on when HelloTrade's
+  `strip scan on` is (`HelloTradeDB.settings.scan`, the trading machine's setting). `/hello scan fast on|off` sets it
+  either way. Why: the trading session's app sends only HelloTrade's commands and cannot type a `/hello` line (5 Dec
+  2026). The mini keeps HelloTrade's `strip scan` off, so nothing changes there.

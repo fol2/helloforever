@@ -530,7 +530,7 @@ has come for 10 s, 20 s after the open at the soonest and 150 s at the latest, a
 the last request at the soonest. A visit with no request, or one that ends while the list is
 read, leaves the stored scan as it is. A house with no listings saves a complete scan with
 `listings = 0` and no items. HelloForever reads the list on the first
-`REPLICATE_ITEM_LIST_UPDATE` after its own request, 2,000 listings a frame. With `settings.scanFast` true (0.23.2, `/hello scan fast on`, off by default), the request goes 2 s after the open with no wait for the browse to stop, and the list is read 10,000 listings a frame; the 15-minute gate is the same.
+`REPLICATE_ITEM_LIST_UPDATE` after its own request, 2,000 listings a frame. With `settings.scanFast` true (0.23.2, `/hello scan fast on`; 0.23.3: when not set, true while HelloTrade's `strip scan on`, `HelloTradeDB.settings.scan`), the request goes 2 s after the open with no wait for the browse to stop, and the list is read 10,000 listings a frame; the 15-minute gate is the same.
 
 ### Each visit's steps (0.21.1, #424)
 
