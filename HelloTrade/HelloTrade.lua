@@ -770,15 +770,17 @@ end
 
 -- Mail: one mail a tick from the last down (section 6, `mail`).
 -- 0.4.20: an auction-house mail's invoice (414 section 15.16), read in the tick that takes the mail, from the same row
--- as its header: type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), the item id (the header's link, else by the
--- name in the client's item cache, else 0), count, bid, buyout, deposit, cut and the item name (at most INVOICE_TEXT
+-- as its header: type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), the item id (the header's link, else the
+-- first attachment's id (0.4.21: live, a purchase's header gave no item id and its name none), else by the name in
+-- the client's item cache, else 0), count, bid, buyout, deposit, cut and the item name (at most INVOICE_TEXT
 -- bytes, cut further at a whole character until the message fits the strip's 128-byte message reserve). nil: none.
 local INVOICE, INVOICE_TEXT = { buyer = 1, seller = 2, seller_temp_invoice = 3 }, 48
-local function invoiceOf(c, i, link)
+local function invoiceOf(c, i, link, items)
     local kind, name, _, bid, buyout, deposit, cut, _, _, _, count = GetInboxInvoiceInfo(i)
     if not kind then return end
     name = (type(name) == "string" and not issecretvalue(name)) and name or ""
     local id = tonumber(tostring(link or ""):match("item:(%d+)"))   -- by the whole name: the cache knows no cut one
+        or ((items or 0) > 0 and select(2, GetInboxItem(i, 1)))
         or (name ~= "" and C_Item.GetItemInfoInstant(name)) or 0
     name = cutText(name, INVOICE_TEXT)
     local m = { kind = "invoice", seq = c.seq, type = INVOICE[kind] or 0, item = id, count = count or 0, bid = bid or 0,
@@ -826,7 +828,7 @@ local function mailTick()
             log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
             return finish("ok", { stop = "full" })
         end
-        local invoice = not canReply and invoiceOf(c, c.i, link)
+        local invoice = not canReply and invoiceOf(c, c.i, link, items)
         c.sender = canReply and 2 or invoice and 1 or 3
         if money > 0 then
             local key = mailKey(from, subject, money)

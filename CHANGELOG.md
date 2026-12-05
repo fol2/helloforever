@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.21 — 2026-12-05 (an invoice's item id from the mail's attachment)
+
+**Fixed: a purchase invoice gave item id 0 (414 section 15.16).** Live on 5 Dec 2026 (seq 1045) a purchase's header
+gave no first-item link and its name gave no id, so its `invoice` message gave item 0. The
+item id now comes from the header's link, else the mail's first attachment (`GetInboxItem`), else the name, else 0.
+For a purchase, bid is the amount paid; the client's mail frame shows no buyout for it (live: buyout equalled the count).
+
 ## HelloTrade 0.4.20 — 2026-12-05 (the invoice of an auction-house mail)
 
 **Added: an `invoice` message for each auction-house mail `mail` takes (414 section 15.16, kind 20).** A sale mail's
