@@ -31,13 +31,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
   - **5 Dec 2026, 13:32: HelloTrade 0.4.26's `.lua` on the MacBook Pro** (main 248af7a, #575 and #576: `send`,
-    `vendor` and `sell ITEM LEVEL SUFFIX`, 414 section 15.19). `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
-    `HelloTrade.lua` and `Strip.lua` at 13:32:13 (`mbp-free.sh` free at 13:32:11), after the trading session's
-    "trade done" for its 13:18 slot. The SHA-256 hashes of both files matched those at `248af7a`. The old files are
-    kept as `before-HelloTrade-0.4.26-lua-20261205T133213` in the MacBook Pro's HelloLink backups. A first try at
-    13:25:03 stopped with nothing written: #575's `.toc` also changed its Notes line; #576 put it back. The `.toc`
-    version line (0.4.26) waits for the game's close; the `.lua` loads at the trading session's next `/reload`. Not
-    yet seen running: `plan/06` L34 to L36.
+    `vendor` and `sell ITEM LEVEL SUFFIX`, 414 section 15.19). The trading session said "trade done" for its 13:18
+    slot. `mbp-free.sh` found the machine free at 13:32:11. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
+    `HelloTrade.lua` and `Strip.lua` at 13:32:13. The SHA-256 hashes of both files matched those at `248af7a`. The old
+    files are in the MacBook Pro's HelloLink backups, as `before-HelloTrade-0.4.26-lua-20261205T133213`. A first try
+    at 13:25:03 stopped with nothing written, because #575's `.toc` also changed its Notes line. #576 put that line
+    back. The `.toc` version line (0.4.26) waits for the game's close. The `.lua` loads at the trading session's next
+    `/reload`. Not yet seen running: `plan/06` L34 to L36.
   - **5 Dec 2026, 12:09: HelloLink 0.23.1.2's `.lua` on both Macs** (main 3a58b3f, #572, #571: object 28's `gossip`,
     `bank` and `taxi`, each `{npc, at}`; the probe's `hunter` line asks `GetBindingKey("INTERACTTARGET")` and
     `GetCVar("SoftTargetInteract")`). `install-hf-lua.sh` with `HF_ADDON=HelloLink` copied `Probe.lua` and
@@ -253,13 +253,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `Strip.lua` was already equal (0.4.20's). The old one is in `before-HelloTrade-0.4.24-lua-20261205T070930`. No
     reader change. The `.toc` (0.4.24) was to wait for a close; 0.4.25's pending version line superseded it, and 0.4.25's copy (below)
     replaced its `HelloTrade.lua`: this copy is history. 0.4.24 was not seen running in the game. L32 is not run by hand (the trading session's decision): its batch sends `mail` about 3.9 s after its right click on the mailbox, every run (02:23's run too, 3.86 s); when the update comes is not measured. A run whose log shows "waits for an inbox update (the inbox shows 0)" is an L32 run, and the rest of L32's rule decides whether it passed (`plan/06`); 0.4.25 keeps these lines.
-  - HelloTrade 0.4.25 (#567: a gear-form `search ITEM LEVEL SUFFIX` of a commodity is `refused`, `not done` verb 5,
+  - Historical (replaced by 0.4.26 at 13:32 on 5 Dec 2026, above): HelloTrade 0.4.25 (#567: a gear-form `search ITEM LEVEL SUFFIX` of a commodity is `refused`, `not done` verb 5,
     why 27; 414 section 15.1) on the MacBook Pro on 5 Dec 2026 (a61d9e4), its `.lua` by `install-hf-lua.sh mbp`:
     `mbp-free.sh` found the machine free at 09:45:26 for 2 min. `HelloTrade.lua` copied at 09:45:28, SHA-256 equal
     (03cabafb...); `Strip.lua` was already equal (0.4.20's). The old one is in
-    `before-HelloTrade-0.4.25-lua-20261205T094528`. No reader change. The `.toc` (0.4.25) waits for a close; it is the
-    one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. 0.4.25 is not yet seen running in the
-    game. Next: L33 (`plan/06`), at the trading session's next gear-form search of a commodity.
+    `before-HelloTrade-0.4.25-lua-20261205T094528`. No reader change. The `.toc` (0.4.25) waited for a close; 0.4.26's version line replaces it.
+    0.4.26 includes its code. L33 stays open (`plan/06`), at the trading session's next gear-form search of a commodity.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
