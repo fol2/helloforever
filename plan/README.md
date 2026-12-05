@@ -30,6 +30,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **5 Dec 2026, 13:32: HelloTrade 0.4.26's `.lua` on the MacBook Pro** (main 248af7a, #575 and #576: `send`,
+    `vendor` and `sell ITEM LEVEL SUFFIX`, 414 section 15.19). `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
+    `HelloTrade.lua` and `Strip.lua` at 13:32:13 (`mbp-free.sh` free at 13:32:11), after the trading session's
+    "trade done" for its 13:18 slot. The SHA-256 hashes of both files matched those at `248af7a`. The old files are
+    kept as `before-HelloTrade-0.4.26-lua-20261205T133213` in the MacBook Pro's HelloLink backups. A first try at
+    13:25:03 stopped with nothing written: #575's `.toc` also changed its Notes line; #576 put it back. The `.toc`
+    version line (0.4.26) waits for the game's close; the `.lua` loads at the trading session's next `/reload`. Not
+    yet seen running: `plan/06` L34 to L36.
   - **5 Dec 2026, 12:09: HelloLink 0.23.1.2's `.lua` on both Macs** (main 3a58b3f, #572, #571: object 28's `gossip`,
     `bank` and `taxi`, each `{npc, at}`; the probe's `hunter` line asks `GetBindingKey("INTERACTTARGET")` and
     `GetCVar("SoftTargetInteract")`). `install-hf-lua.sh` with `HF_ADDON=HelloLink` copied `Probe.lua` and
