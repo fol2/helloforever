@@ -308,5 +308,30 @@ check("... scan fast off: no request with the browse running", asks == asked1 + 
 fire("AUCTION_HOUSE_CLOSED")
 ns.settings.scanFast, HelloTradeDB = nil, nil
 
+-- 14. #589's review: HelloTrade's save is read by rawget only; a value behind a metatable does not count, and its
+-- __index does not run.
+local ran = false
+HelloTradeDB = setmetatable({}, { __index = function() ran = true; return { scan = true } end })
+check("HelloTradeDB.settings behind __index: not read, scan fast off", ns.ScanFast() == false and not ran)
+HelloTradeDB = { settings = setmetatable({}, { __index = function() ran = true; return true end }) }
+check("settings.scan behind __index: not read, scan fast off", ns.ScanFast() == false and not ran)
+HelloTradeDB = nil
+
+-- 15. #589's review: `/hello scan fast` (a toggle) turns the value in effect: with HelloTrade's strip scan on and the
+-- setting not set, it turns scan fast off.
+SLASH_HELLOFOREVER1, SlashCmdList = nil, {}
+assert(loadfile("./HelloForever/Commands.lua"))("HelloForever", ns)
+local print0 = print
+print = function() end
+HelloTradeDB = { settings = { scan = true } }
+SlashCmdList.HELLOFOREVER("scan fast")
+check("toggle with strip scan on, not set: off", ns.settings.scanFast == false and ns.ScanFast() == false)
+SlashCmdList.HELLOFOREVER("scan fast toggle")
+check("... toggle again: on", ns.settings.scanFast == true)
+SlashCmdList.HELLOFOREVER("scan fast off")
+check("... off: off", ns.settings.scanFast == false)
+print = print0
+ns.settings.scanFast, HelloTradeDB = nil, nil
+
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
