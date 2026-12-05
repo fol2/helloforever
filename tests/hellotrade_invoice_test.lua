@@ -63,6 +63,18 @@ advance(0.4)   -- the item's mail taken comes at the next tick, by the bag chang
 t = seen("mail taken", s)
 check("... before the item's mail taken", #t == 1 and t[1].m.item == 2592 and t[1].at > ((seen("invoice", s)[1] or {}).at or math.huge))
 
+-- 0.4.21: a purchase whose header gives no item link (live, 5 Dec 2026, seq 1045: item 0): the id by the mail's
+-- first attachment (GetInboxItem), before the name; a name the cache does not know does not matter then.
+s = start({ { items = 1, count = 138, id = 15420, noLink = true, invoice = inv("buyer", "Ironfeather", 16406, 138, 0, 0, 138) } })
+advance(0.4)
+v = ((seen("invoice", s)[1] or {}).m) or {}
+check("mail: a purchase with no header link, an uncached name: the id by the first attachment",
+  v.type == 1 and v.item == 15420 and v.count == 138 and v.bid == 16406)
+s = start({ { items = 1, count = 1, id = 2592, noLink = true, invoice = inv("buyer", "Purchase", 800, 800, 0, 0, 1) } })
+advance(0.4)
+v = ((seen("invoice", s)[1] or {}).m) or {}
+check("... the attachment's id before the name's (the cache says 4000)", v.item == 2592)
+
 -- A sale whose money waits (seller_temp_invoice): type 3; a name the cache does not know: item 0, the name kept.
 s = start({ { items = 0, money = 1, invoice = inv("seller_temp_invoice", "Rare Thing", 900, 0, 50, 45, 1) } })
 advance(0.4)
