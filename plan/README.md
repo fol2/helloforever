@@ -30,6 +30,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **5 Dec 2026, 23:08: HelloForever 0.23.2's `.lua` on the MacBook Pro** (main e07769f, #585, `docs/SCHEMA.md`,
+    "Auction-house depth"). `/hello scan fast on|off`, off by default: the auction scan asked 2 s after the open and read
+    10,000 listings a frame. `mbp-free.sh` found the machine free at 23:08:26. `install-hf-lua.sh` then copied
+    `Commands.lua`, `Core.lua` and `Snapshot.lua` at 23:08:29. Each file's SHA-256 matched that at `e07769f`. The old
+    files are in the MacBook Pro's HelloLink backups, as `before-HelloForever-0.23.2-lua-20261205T230829`. The `.toc`
+    version line (0.23.2) waits for the game's close. The `.lua` loads at the trading session's next `/reload`; the
+    trading session types `/hello scan fast on` once. Not yet seen running: `plan/01` section 18.
   - **5 Dec 2026, 22:40: HelloTrade 0.4.28's `.lua` on the MacBook Pro** (main 088a87a, #583, 414 section 6, `mail`).
     `mail money` takes only the mails with money and no item; every mail with an item stays in the inbox.
     `mbp-free.sh` found the machine free at 22:40:05. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
