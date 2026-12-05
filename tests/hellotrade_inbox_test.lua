@@ -78,6 +78,39 @@ s = ht("mail")
 advance(0.4 * 2)
 check("mail: an update of an earlier visit does not count", done(s) == nil)
 
+-- 0.4.27: live on 5 Dec 2026 (14:20, 14:51) a `mail` sent soon after a mailbox opened after a long idle ended ok at
+-- 5.5 s with nothing taken; the inbox held mails. No update and an empty inbox at 5 s: it waits on, up to 15 s after
+-- the command, then `noanswer` (taken 0) with a log line, so the app can try again.
+open(true, {})
+s = ht("mail")
+advance(0.4 * 13)
+check("mail: no update and an empty inbox at 5.2 s: no end yet", done(s) == nil
+  and not logged("no inbox update since the mailbox opened"))
+advance(0.4 * 24)
+check("... nor at 14.8 s", done(s) == nil)
+advance(0.4)
+r = done(s)
+check("... noanswer at 15.2 s, the first tick 15 s after the command, nothing taken",
+  r ~= nil and r.result == "noanswer" and #calls == 0)
+check("... the log says why", logged(("mail %d: no inbox update in 15 s and the inbox shows 0: noanswer"):format(s)))
+local nd   -- the app tells this `noanswer` from a pending call's (MAIL_PENDING) by its `not done`: verb 10, why 35
+for _, m in ipairs(HelloTrade.messages) do if m.kind == "not done" and m.seq == s then nd = m end end
+check("... a `not done` before it: verb 10 `mail`, id 0, why 35, error 0", nd ~= nil and nd.verb == 10 and nd.id == 0
+  and nd.why == 35 and nd.error == 0)
+
+-- The update comes between 5 and 15 s: the command counts and takes as usual.
+open(true, {})
+s = ht("mail")
+advance(0.4 * 20)
+inbox = { { items = 1, count = 1, id = 2589 } }
+fire("MAIL_INBOX_UPDATE")
+advance(0.4)
+check("mail: an update at 8 s: the take at the next tick", calls[1] == "loot 1"
+  and logged(("mail %d: counts the inbox: 1 mails, 8.4 s after the command"):format(s)))
+advance(0.4 * 2)
+r = done(s)
+check("... then ok, one taken", r ~= nil and r.result == "ok" and r.taken == 1)
+
 check("no addon error (inbox 0.4.23)", #errors == 0 and #violations == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
