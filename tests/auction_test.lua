@@ -289,5 +289,24 @@ check("scan fast: no request within 15 min of the last", asks == asked0 + 1)
 fire("AUCTION_HOUSE_CLOSED")
 ns.settings.scanFast = nil
 
+-- 13. 0.23.3: no `/hello scan fast` typed (nil), and HelloTrade's `strip scan on` (the trading machine's setting): fast.
+-- `/hello scan fast off` (false) keeps the old wait there.
+advance(1000)
+HelloTradeDB = { settings = { scan = true } }
+local asked1 = asks
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+advance(2)
+check("the trading machine's strip scan on, scan fast not set: the request 2 s after the open", asks == asked1 + 1)
+fire("AUCTION_HOUSE_CLOSED")
+advance(1000)
+ns.settings.scanFast = false
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+advance(4)
+check("... scan fast off: no request with the browse running", asks == asked1 + 1)
+fire("AUCTION_HOUSE_CLOSED")
+ns.settings.scanFast, HelloTradeDB = nil, nil
+
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
