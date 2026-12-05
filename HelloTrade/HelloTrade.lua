@@ -814,9 +814,16 @@ local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
     if not c.counted then   -- 0.4.23: count the inbox only once the client has sent it since the mailbox opened
-        if not inboxSeen and now - c.start < MAIL_SETTLE then return end
+        if not inboxSeen and now - c.start < MAIL_SETTLE then
+            if not c.waitsInbox then   -- 0.4.24: once, with what the inbox shows then (L32 reads it)
+                c.waitsInbox = true
+                log("mail %d: waits for an inbox update (the inbox shows %d)", c.seq, GetInboxNumItems())
+            end
+            return
+        end
         if not inboxSeen then log("mail %d: no inbox update since the mailbox opened: goes on with what it shows", c.seq) end
         c.i, c.counted = GetInboxNumItems(), true
+        log("mail %d: counts the inbox: %d mails, %.1f s after the command", c.seq, c.i, now - c.start)   -- 0.4.24
     end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now

@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.24 — 2026-12-05 (the inbox wait in the log)
+
+**Changed: `mail` logs its wait for a mailbox update and its count (414 section 15.18).** Live on 5 Dec 2026
+`mail` seq 1084 went `pending` at 06:21:39 and took its mail at 06:21:40 with no fall-back line, but 0.4.23 logged
+no wait, so its log could not tell live check L32 whether the inbox was empty at the first tick. `mail` now logs
+once "waits for an inbox update (the inbox shows N)" and, when it counts, "counts the inbox: N mails, T s after the
+command".
+
 ## HelloTrade 0.4.23 — 2026-12-05 (the inbox counted after a mailbox update)
 
 **Fixed: `mail` could end `ok` before a mailbox update (414 section 15.18).** Live on 5 Dec 2026 a `mail` ended `ok`
