@@ -653,7 +653,7 @@ local function refuse(seq, id, count, why)
     return "refused"
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty, 8 send, 9 vendor; why 1 to 27, 32, 34 (15); error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty, 8 send, 9 vendor, 10 mail; why 1 to 27, 32, 34, 35 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -889,8 +889,9 @@ local function mailTick()
             end
             return
         end
-        -- 0.4.27: live on 5 Dec 2026 a `mail` soon after a mailbox opened after a long idle saw no update and 0 mails
-        -- at 5 s, and ended ok with mails in the inbox. Waits on; then `noanswer` with why 35, nothing taken.
+        -- 0.4.27: live on 5 Dec 2026 a `mail` soon after a mailbox opened after a long idle ended ok at 5.5 s with nothing
+        -- taken; mails were in the inbox. No update and 0 mails at 5 s is inferred, not measured (15.18). Waits on; then
+        -- `noanswer` with why 35, nothing taken.
         if not inboxSeen and (GetInboxNumItems()) == 0 then
             if now - c.start < MAIL_INBOX_WAIT then return end
             log("mail %d: no inbox update in %d s and the inbox shows 0: noanswer", c.seq, MAIL_INBOX_WAIT)
@@ -923,7 +924,9 @@ local function mailTick()
     local from, subject, money, cod, items, canReply, link, _
     while c.i >= 1 do   -- `mail item ID`: the mails whose first item is another id are passed, all in this tick
         _, _, from, subject, money, cod, _, items, _, _, _, canReply, _, _, link = GetInboxHeaderInfo(c.i)
-        if not c.only or tonumber(tostring(link or ""):match("item:(%d+)")) == c.only then break end
+        if c.moneyOnly then   -- 0.4.28 `mail money`: only a mail with money and no item; the others are passed
+            if money > 0 and (items or 0) == 0 then break end
+        elseif not c.only or tonumber(tostring(link or ""):match("item:(%d+)")) == c.only then break end
         c.i = c.i - 1
     end
     if c.i < 1 then return mailDone(c, now) end
@@ -1386,10 +1389,11 @@ local VERBS = {
         end)
     end,
     mail = function(seq, a)
-        local only, first
+        local only, first, moneyOnly
         if #a == 2 and a[1] == "item" then only = uint(a[2], 15)
-        elseif #a == 2 and a[1] == "first" then first = uint(a[2], 15) end
-        if #a > 0 and not ((only or 0) > 0 or (first or 0) > 0) then return "bad" end
+        elseif #a == 2 and a[1] == "first" then first = uint(a[2], 15)
+        elseif #a == 1 and a[1] == "money" then moneyOnly = true end   -- 0.4.28
+        if #a > 0 and not (moneyOnly or (only or 0) > 0 or (first or 0) > 0) then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
         local err = hookMail()
@@ -1402,7 +1406,7 @@ local VERBS = {
                 hooks.acceptErr)
         end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = 0, start = GetTime(), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), sender = 3, only = only, first = first, expect = {}, last = 0 }
+            bags = bagCounts(), sender = 3, only = only, first = first, moneyOnly = moneyOnly, expect = {}, last = 0 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
