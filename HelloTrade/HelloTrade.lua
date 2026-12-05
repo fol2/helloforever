@@ -7,7 +7,7 @@
 --   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
 --   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
 --                        section 8 (result, quote, listing, bid, mail taken, sold, refused, deposit, posted,
---                        unposted, not done, expired, bagged, hover, price, bags, emptied, keys, ownkeys, invoice)
+--                        unposted, not done, expired, bagged, hover, price, bags, emptied, keys, ownkeys, invoice, sent)
 --                        with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 -- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
@@ -25,6 +25,11 @@ local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_KEPT = 0.4, 10, 60,
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
+-- 15.19 (0.4.26): `send`: at most SEND_MAX pieces; POSTAGE copper a piece, at least one (a guess: plan/06 L34); the proof's
+-- end (s); the fixed subject. `vendor`: the vendor option's icon (a guess: plan/06 L35); the merchant's end (s).
+local SEND_MAX, POSTAGE, SEND_WAIT, SUBJECT = 12, 30, 5, "HelloTrade"
+local SEND_SLOTS = 12   -- the client's ATTACHMENTS_MAX_SEND (Blizzard_MailFrame): the send form's attachment slots
+local VENDOR_ICON, VENDOR_WAIT = 132060, 3
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
 -- The answers a post or unpost can get during its own call (14.3, step 5): held until the call returns.
@@ -37,7 +42,7 @@ BINDING_NAME_HELLOTRADE_MODE = "Trader mode on or off"
 HelloTrade = {
     GEAR = false,   -- search and bid answer `unsupported` until plan task L1 passes (spec section 3)
     messages = {},
-    state = { mode = false, tail = false, house = false, mailbox = false, merchant = false, money = 0,
+    state = { mode = false, tail = false, house = false, mailbox = false, merchant = false, gossip = false, money = 0,
         free = 0, seq = 0, age = 0, channel = "ok", mailMoney = false, mailSeq = 0 },
 }
 local H, S = HelloTrade, HelloTrade.state
@@ -399,7 +404,8 @@ end
 
 -- 15.2, 15.9 (0.4.18): why a move's calls stopped, as the `not done` why of a `failed` end (the client raised: 23)
 local STOP = { ["the cursor did not get it"] = 14, ["its slot filled"] = 22, ["its place filled"] = 22,
-    ["the put-down did not take"] = 24, none = 25, ["the client asks to bind it"] = 26 }
+    ["the put-down did not take"] = 24, none = 25, ["the client asks to bind it"] = 26,
+    ["an attachment is not its piece"] = 34 }   -- 15.19
 local function stopCode(why) return why:find("^the client raised") and 23 or STOP[why] end
 local function stopped(c, verb, id)   -- `not done` as notDone writes it (defined below)
     post({ kind = "not done", seq = c.seq, verb = verb, id = id, why = c.stop, error = c.err or 0 })
@@ -438,6 +444,14 @@ local function finish(result, m)
         local r = c.read or settled(c)
         post({ kind = "emptied", seq = c.seq, slot = c.slot, item = r[1] and c.item or 0, left = r[2], bag = r[3] })
         if cursorGuid() == c.guid then log("empty %d: its item is on the cursor at the end (left there)", c.seq) end
+    end
+    if c.verb == "send" or c.verb == "vendor" then   -- 15.19: why it ended without its proof (verb 8 or 9), as 15.14
+        if (result == "failed" or result == "noanswer") and c.stop then stopped(c, c.verb == "send" and 8 or 9, 0) end
+        if c.verb == "send" and (result == "failed" or result == "refused") then
+            pcall(ClearSendMail)   -- SendMail was never called: what it attached goes back
+        elseif c.verb == "send" and result ~= "ok" then   -- SendMail ran: the mail may have gone
+            log("send %d: no proof: the draft is left as it is (its state is not known)", c.seq)
+        end
     end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
@@ -507,6 +521,27 @@ local function stop()
     end
     finish("cancelled")
     return "cancelled"
+end
+
+-- 15.19: a `send` is `sent` once the purse fell by exactly its money and the postage the client asked after the
+-- attaches (GetSendMailPrice), and no piece's slot holds that piece (its GUID) any more. Read at the send's return and at each BAG_UPDATE_DELAYED and PLAYER_MONEY after
+-- it; neither event, nor MAIL_SEND_SUCCESS, names a mail, so each is only a time to read. A read that raises: not yet.
+local function sendProof(c)
+    local drop
+    local ok, gone = pcall(function()   -- a read that raises (the purse too): not yet; never `failed` after SendMail
+        drop = c.purse - GetMoney()
+        if drop ~= c.copper + c.price then return false end
+        for _, p in ipairs(c.pieces) do
+            if C_Container.GetContainerItemInfo(p.bag, p.slot)
+                and C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(p.bag, p.slot)) == p.guid then return false end
+        end
+        return true
+    end)
+    if not (ok and gone) then return end
+    local items = {}
+    for _, p in ipairs(c.pieces) do items[#items + 1], items[#items + 2] = p.id, p.count end
+    post({ kind = "sent", seq = c.seq, copper = c.copper, postage = drop - c.copper, items = items })
+    finish("ok")
 end
 
 -- 414-strip.md section 9's frame-rate target (at least 30 fps with the house open, the trade area drawn): while mode is on,
@@ -609,7 +644,15 @@ local function quiet(posting)
     if posting and not C_AuctionHouse.IsThrottledMessageSystemReady() then return "busy" end
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty; why 1 to 21 (15); error 0 unless the server's.
+-- 15.19: a `refused` message (kind 7) for a `send` or `vendor` that a check refused before any call: why 28 no piece
+-- of that key, 29 a bound piece, 30 the money and postage above the purse, 31 no vendor option, 33 a draft in the send form.
+local function refuse(seq, id, count, why)
+    post({ kind = "refused", seq = seq, item = id, count = count, why = why })
+    log("%d refused: item %d, why %d", seq, id, why)
+    return "refused"
+end
+
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty, 8 send, 9 vendor; why 1 to 27, 32, 34 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -767,6 +810,24 @@ local function sameKey(a, b)
         and a.itemSuffix == b.itemSuffix and a.battlePetSpeciesID == b.battlePetSpeciesID
 end
 
+-- 15.10, 15.19: whether the piece at a location has that item key (level, suffix, no pet species)
+local function hasKey(loc, lvl, sfx)
+    local k = C_AuctionHouse.GetItemKeyFromItem(loc)
+    return k.itemLevel == lvl and k.itemSuffix == sfx and k.battlePetSpeciesID == 0
+end
+-- 15.10, 15.19: the first unlocked slot of an id that `want` takes (nil: any), past the slots in `taken` ("bag:slot")
+local function firstSlot(id, want, taken)
+    for bag = 0, BAGS do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == id and not info.isLocked and not (taken and taken[bag .. ":" .. slot]) then
+                local l = ItemLocation:CreateFromBagAndSlot(bag, slot)
+                if not want or want(l) then return l end
+            end
+        end
+    end
+end
+
 -- 0.4.15: the free slots of the general bags (0 to 4, family 0), the room a mail's items can take: a profession bag
 -- holds only its own kind, the reagent bag (5) only reagents. A take within it is never refused for room, so the
 -- client's inventory-full error (UI_ERROR_MESSAGE) is never this command's: it is only logged.
@@ -909,7 +970,12 @@ local function sellTick()
     local s = table.remove(c.q, 1)
     if not s then return finish("ok") end
     local info = C_Container.GetContainerItemInfo(s.bag, s.slot)
-    if not info or info.itemID ~= s.id then   -- the slot changed before the sale
+    local same = info and info.itemID == s.id
+    if same and s.lvl then   -- 15.19: `sell ITEM LEVEL SUFFIX`: the key too (a read that raises: changed)
+        local ok, k = pcall(hasKey, ItemLocation:CreateFromBagAndSlot(s.bag, s.slot), s.lvl, s.sfx)
+        same = ok and k
+    end
+    if not same then   -- the slot changed before the sale
         return post({ kind = "refused", seq = c.seq, item = s.id, count = s.count, why = 3 })
     end
     if info.hasNoValue then   -- the vendor pays nothing: never used (it could be used, not sold)
@@ -1332,11 +1398,12 @@ local VERBS = {
         return "pending"
     end,
     sell = function(seq, a)
-        local want
+        local want, lvl, sfx
         if #a == 1 and a[1] == "list" then
             want = db().settings.sellList
         else
-            local id = nums(a, 1)
+            local id
+            if #a == 3 then id, lvl, sfx = nums(a, 3, 15) else id = nums(a, 1) end   -- 15.19: or by item key
             if not id then return "bad" end
             want = { [id] = true }
         end
@@ -1346,13 +1413,136 @@ local VERBS = {
         for bag = 0, BAGS do
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
-                if info and want[info.itemID] then
-                    q[#q + 1] = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount }
+                local take = info and want[info.itemID]
+                if take and lvl then   -- 15.19: unlocked, of that key; a key read that raises skips the slot
+                    local ok, k = true, false
+                    if not info.isLocked then ok, k = pcall(hasKey, ItemLocation:CreateFromBagAndSlot(bag, slot), lvl, sfx) end
+                    if not ok then log("sell %d: bag %d slot %d: its key read raised: %s", seq, bag, slot, tostring(k)) end
+                    take = ok and k
+                end
+                if take then
+                    q[#q + 1] = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount, lvl = lvl, sfx = sfx }
                 end
             end
         end
         cmd = { seq = seq, verb = "sell", phase = "ticker", q = q, sold = 0, money0 = GetMoney() }
         cmd.ticker = C_Timer.NewTicker(SELL_TICK, sellTick)
+        return "pending"
+    end,
+    -- 15.19 (0.4.26): `send NAME COPPER [ITEM LEVEL SUFFIX]...`: whole stacks found by item key, attached and sent with
+    -- the money, all in this hardware event. NAME is used for the call only: never logged or kept.
+    send = function(seq, a)
+        local name, copper, n = a[1], uint(a[2], 15), (#a - 2) / 3
+        if not copper or n ~= math.floor(n) or n > SEND_MAX or (n == 0 and copper == 0) then return "bad" end
+        local want = {}
+        for i = 1, n do
+            local id, lvl, sfx = nums({ a[3 * i], a[3 * i + 1], a[3 * i + 2] }, 3, 15)
+            if not id or id < 1 then return "bad" end
+            want[i] = { id = id, lvl = lvl, sfx = sfx }
+        end
+        if not S.mailbox then return "closed" end
+        if cmd then return "busy" end
+        return guarded("send", seq, function()   -- a read that raises before the act: `failed`, nothing called
+            if InCombatLockdown() then return notDone(seq, 8, 0, 11) end
+            if CursorHasItem() then return notDone(seq, 8, 0, 13) end   -- never move what the player holds
+            -- a draft the player made (an attachment, money or a COD) is never sent or cleared: why 33
+            local draft = GetSendMailMoney() > 0 or GetSendMailCOD() > 0
+            for i = 1, SEND_SLOTS do draft = draft or select(2, GetSendMailItem(i)) ~= nil end
+            if draft then return refuse(seq, 0, 0, 33) end
+            local taken, pieces = {}, {}
+            for i, w in ipairs(want) do   -- two pieces of one key take two slots
+                local loc = firstSlot(w.id, function(l) return hasKey(l, w.lvl, w.sfx) end, taken)
+                if not loc then return refuse(seq, w.id, 0, 28) end
+                local info = C_Container.GetContainerItemInfo(loc.bagID, loc.slotIndex)
+                if C_Item.IsBound(loc) then return refuse(seq, w.id, info.stackCount, 29) end
+                local guid = C_Item.GetItemGUID(loc)
+                if not guid or guid == "" then return notDone(seq, 8, w.id, 14) end   -- no identity to guard the cursor by
+                taken[loc.bagID .. ":" .. loc.slotIndex] = true
+                pieces[i] = { bag = loc.bagID, slot = loc.slotIndex, id = w.id, count = info.stackCount, guid = guid }
+            end
+            if copper + POSTAGE * math.max(1, n) > GetMoney() then return refuse(seq, 0, 0, 30) end
+            -- `money`: money may move from the send on, so a cancel answers `late` (section 8)
+            local c = { seq = seq, verb = "send", phase = "money", copper = copper, pieces = pieces, purse = GetMoney(),
+                errs = true }
+            cmd = c
+            C_Timer.After(SEND_WAIT, function()   -- its end armed before any call (rule 10)
+                if cmd ~= c then return end
+                c.stop = c.ask and 32 or 25
+                finish("noanswer")   -- SendMail ran: the mail may have gone, so never `failed`
+            end)
+            local ok, why = pcall(function()
+                for i, p in ipairs(pieces) do
+                    C_Container.PickupContainerItem(p.bag, p.slot)
+                    if cursorGuid() ~= p.guid then return "the cursor did not get it" end
+                    ClickSendMailItemButton(i)
+                    if cursorGuid() == p.guid then return "the put-down did not take" end
+                end
+                for i, p in ipairs(pieces) do   -- each attachment slot holds its piece's item
+                    if select(2, GetSendMailItem(i)) ~= p.id then return "an attachment is not its piece" end
+                end
+                c.price = GetSendMailPrice()   -- the postage the proof needs
+                log("send %d: postage the client asks: %d", seq, c.price)   -- plan/06 L34 reads it
+                if copper + c.price > GetMoney() then return "postage" end
+                SetSendMailCOD(0)   -- as the client's own send button does
+                SetSendMailMoney(copper)
+                c.sending, c.mailed = true, true   -- a send-mail confirmation counts only inside its own SendMail
+                SendMail(name, SUBJECT, "")
+                return "none"
+            end)
+            c.sending = nil
+            if not ok then why = "the client raised: " .. tostring(why) end
+            local g = cursorGuid()
+            for _, p in ipairs(pieces) do   -- still on the cursor: back now, in this hardware event, by its GUID only
+                if g == p.guid then pcall(ClearCursor) end
+            end
+            log("send %d: %d piece(s), copper %d; stopped: %s", seq, n, copper, why)
+            if cmd ~= c then return end
+            if why == "postage" then return finish(refuse(seq, 0, 0, 30)) end   -- before SendMail: the draft cleared
+            if why ~= "none" then   -- a raise inside SendMail can follow a send: `noanswer`; before it, `failed`
+                c.stop = stopCode(why)
+                return finish(c.mailed and "noanswer" or "failed")
+            end
+            c.sent = true
+            sendProof(c)
+            if cmd == c then return "pending" end
+        end)
+    end,
+    -- 15.19 (0.4.26): the open gossip's vendor option, selected in this hardware event; ok once the merchant shows.
+    vendor = function(seq, a)
+        if #a > 0 then return "bad" end
+        if not S.gossip then return "closed" end
+        if cmd then return "busy" end
+        if S.merchant then return "ok" end
+        local ok, id = pcall(function()   -- each option to the log (plan/06 L35's probe), then the first vendor one
+            local found
+            for i, o in ipairs(C_GossipInfo.GetOptions()) do
+                local t = o.name
+                t = (type(t) ~= "string" or issecretvalue(t)) and "(not readable)"
+                    or (t:find("[^%w%s%p]") or t:find("|", 1, true)) and ("(%d bytes)"):format(#t) or t
+                log("vendor %d: option %d: icon %s, id %s, name %s", seq, i, tostring(o.icon), tostring(o.gossipOptionID), t)
+                if not found and o.icon == VENDOR_ICON then found = o.gossipOptionID end
+            end
+            return found
+        end)
+        if not ok then
+            log("vendor %d: a read raised: %s", seq, tostring(id))
+            return "failed"
+        end
+        if not id then return refuse(seq, 0, 0, 31) end
+        local c = { seq = seq, verb = "vendor", phase = "vendor", errs = true }
+        cmd = c
+        C_Timer.After(VENDOR_WAIT, function()
+            if cmd ~= c then return end
+            c.stop = 25
+            finish("failed")
+        end)
+        local okSel, err = pcall(C_GossipInfo.SelectOption, id)
+        if not okSel then
+            log("vendor %d: SelectOption raised: %s", seq, tostring(err))
+            c.stop = 23
+            return finish("failed")
+        end
+        if cmd ~= c then return end   -- the merchant showed inside the call: its result is given
         return "pending"
     end,
     -- Section 14.3, in its order: the arguments, the needs, the slot, the deposit, the call.
@@ -1364,28 +1554,13 @@ local VERBS = {
         if not AH.SupportsCopperValues() and unit % 100 ~= 0 then return "bad" end   -- never rounded (U4)
         local why = needAuction() or quiet(true)
         if why then return why end
-        -- the first unlocked slot of the id that `want` takes (nil: any)
-        local function first(want)
-            for bag = 0, BAGS do
-                for slot = 1, C_Container.GetContainerNumSlots(bag) do
-                    local info = C_Container.GetContainerItemInfo(bag, slot)
-                    if info and info.itemID == id and not info.isLocked then
-                        local l = ItemLocation:CreateFromBagAndSlot(bag, slot)
-                        if not want or want(l) then return l end
-                    end
-                end
-            end
-        end
-        local loc = first()
+        local loc = firstSlot(id)
         if not loc then return notDone(seq, 1, id, 1) end
         -- 15.10: a piece that is not a commodity (status 1) posts alone: the piece the app priced, by its key (O5)
         local status = AH.GetItemCommodityStatus(loc)
         if status == 1 then
             if qty ~= 1 or not lvl then return "bad" end
-            loc = first(function(l)
-                local k = AH.GetItemKeyFromItem(l)
-                return k.itemLevel == lvl and k.itemSuffix == sfx and k.battlePetSpeciesID == 0
-            end)
+            loc = firstSlot(id, function(l) return hasKey(l, lvl, sfx) end)
             if not loc then return notDone(seq, 1, id, 21) end
         elseif status == 2 and lvl then
             return "bad"
@@ -1514,8 +1689,21 @@ ON = {
     MAIL_CLOSED = function()   -- kept on a running mail: it ends closed even if the mailbox opens before its tick
         S.mailbox = false
         if cmd and cmd.verb == "mail" then cmd.closed = true end
+        -- 15.19: a `send` reads its proof once more; none: `noanswer` (the mail may have gone; the app reads money and bags)
+        local c = cmd
+        if c and c.verb == "send" then
+            if c.sent then sendProof(c) end
+            if cmd == c then
+                c.stop = c.ask and 32 or 25
+                finish("noanswer")
+            end
+        end
     end,
-    MERCHANT_SHOW = function() S.merchant = true end,
+    -- 15.19: a `vendor` ends `ok` once the merchant shows (its gate: no merchant open before its select)
+    MERCHANT_SHOW = function()
+        S.merchant = true
+        if cmd and cmd.verb == "vendor" then finish("ok") end
+    end,
     MERCHANT_CLOSED = function()
         S.merchant = false
         if cmd and cmd.verb == "sell" then cmd.closed = true end
@@ -1621,6 +1809,21 @@ ON = {
             local r = settled(cmd)
             if r[1] then cmd.read = r; finish("ok") end
         end
+        if cmd and cmd.verb == "send" and cmd.sent then sendProof(cmd) end   -- 15.19: a time to read, nothing more
+    end,
+    PLAYER_MONEY = function() if cmd and cmd.verb == "send" and cmd.sent then sendProof(cmd) end end,   -- 15.19, as above
+    GOSSIP_SHOW = function() S.gossip = true end,   -- 15.19: `vendor` needs it open
+    GOSSIP_CLOSED = function() S.gossip = false end,   -- the vendor's select closes it: a running `vendor` goes on
+    -- 15.19: they name no mail: information only
+    MAIL_SEND_SUCCESS = function() log("MAIL_SEND_SUCCESS (names no mail)") end,
+    MAIL_FAILED = function(id) log("MAIL_FAILED, item %s (names no mail)", tostring(id)) end,
+    -- 15.19: a confirmation the client asks inside a `send`'s own SendMail (synchronous): a person's click only
+    SECURE_TRANSFER_CONFIRM_SEND_MAIL = function()
+        if cmd and cmd.verb == "send" and cmd.sending then
+            cmd.ask = true
+            return log("send %d: the client asks a person to confirm the send: nothing confirms it", cmd.seq)
+        end
+        log("a send-mail confirmation outside a send's call (not followed)")
     end,
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
@@ -1737,9 +1940,9 @@ ON = {
         hooks.dialog = false
     end,
     -- The dialog ends by its Accept (onAccept, the post-hook on its button's call) or SECURE_TRANSFER_CANCEL only: money
-    -- arriving names no mail, so PLAYER_MONEY is not followed (0.4.3).
+    -- arriving names no mail, so PLAYER_MONEY is not followed for it (0.4.3; a `send` reads at it, 15.19).
     UI_ERROR_MESSAGE = function(errorType, message)   -- e.g. a vendor that refuses an item
-        if cmd and cmd.phase == "bag" then   -- 15.2, 15.9 (0.4.18): information only; nothing ties it to this move
+        if cmd and (cmd.phase == "bag" or cmd.errs) then   -- 15.2, 15.9 (0.4.18), 15.19: information only; nothing ties it to this move
             cmd.err = tonumber(errorType) or 0
             return log("%s %d: the client said (%d): %s", cmd.verb, cmd.seq, cmd.err, tostring(message))
         end
