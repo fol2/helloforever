@@ -1214,8 +1214,8 @@ local VERBS = {
             -- request waits for them (send counts it, 14.6). Else it counts here, at its call.
             if gear then c.req = send("search", { key = key })
             elseif window then window.own = window.own + 1 end
-            c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
-                if cmd ~= c then return end
+            c.look = function()   -- every 0.2 s, and at its item's results update (0.4.30)
+                if cmd ~= c or not c.poll then return end
                 if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
                 if c.dropped and gear then return end   -- its house closed: its listings never come; noanswer at 10 s
                 local r = itemKnown(c.seq, id, key, gear)
@@ -1226,7 +1226,8 @@ local VERBS = {
                     if req and req == c.req then req = nil end   -- a commodity: its request ends with it
                     finish(r)
                 end
-            end)
+            end
+            c.poll = C_Timer.NewTicker(SEARCH_POLL, c.look)
             query(key, true)   -- its deadline armed first
             trace("SendSearchQuery called (it returns nothing)", ("item=%d level=%s suffix=%s"):format(id,
                 tostring(key.itemLevel), tostring(key.itemSuffix)))
@@ -1256,7 +1257,7 @@ local VERBS = {
         local c = { seq = seq, verb = "price", phase = "search", item = id, at = GetTime() }
         cmd = c
         if window then window.own = window.own + 1 end   -- 14.6: it counts at its call
-        c.poll = C_Timer.NewTicker(SEARCH_POLL, function()
+        c.look = function()   -- every 0.2 s, and at its item's results update (0.4.30)
             if cmd ~= c then return end
             if GetTime() - c.at >= WAIT then return finish("noanswer") end   -- the deadline first
             local i = C_AuctionHouse.GetItemKeyInfo(key)
@@ -1265,7 +1266,8 @@ local VERBS = {
                 postPrice(c.seq, id)
                 finish("ok")
             end
-        end)
+        end
+        c.poll = C_Timer.NewTicker(SEARCH_POLL, c.look)
         query(key, true)   -- its deadline armed first
         trace("SendSearchQuery called (it returns nothing)", ("item=%d level=%s suffix=%s (price)"):format(id,
             tostring(key.itemLevel), tostring(key.itemSuffix)))
@@ -1852,6 +1854,9 @@ ON = {
 
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
         rowsAt[id] = GetTime()   -- 15.7
+        -- 0.4.30: a `search ITEM` or `price ITEM` of this item looks now, not at its next 0.2 s look; its look reads the
+        -- client's state, as every 0.2 s (the update only wakes it)
+        if cmd and cmd.look and cmd.item == id then cmd.look() end
         -- 0.4.25: a gear-form search of this item ends `refused` once the client knows the item as a commodity (the
         -- item's state, not this update, decides: the update names no query)
         local c = cmd
