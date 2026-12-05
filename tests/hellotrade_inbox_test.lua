@@ -21,6 +21,11 @@ local function done(s)   -- the command's final result (not "pending"), or nil
   end
 end
 local function logged(text) return table.concat(HelloTradeDB.log, "\n"):find(text, 1, true) ~= nil end
+local function times(text)   -- how many log lines hold the text
+  local n = 0
+  for _, l in ipairs(HelloTradeDB.log) do if l:find(text, 1, true) then n = n + 1 end end
+  return n
+end
 local s, r
 
 -- Live on 5 Dec 2026 a `mail` ended ok 0.63 s after it was sent, with no mail taken; a sale mail came later. The inbox
@@ -36,6 +41,10 @@ check("... once it is sent, the mail in it is taken", calls[1] == "loot 1")
 advance(0.4 * 2)
 r = done(s)
 check("... then ok, one taken", r ~= nil and r.result == "ok" and r.taken == 1)
+-- 0.4.24: the log shows the wait and the count (L32 reads them).
+check("... the log says once that it waits for an inbox update, and what the inbox showed then",
+  times(("mail %d: waits for an inbox update (the inbox shows 0)"):format(s)) == 1)
+check("... and the count after the update", logged(("mail %d: counts the inbox: 1 mails"):format(s)))
 
 -- The client never sends it: the command goes on with what the inbox shows at the first tick 5 s or more after the
 -- command (5.2 s), with a log line.
@@ -46,12 +55,16 @@ check("mail: no inbox update: no take at 4.8 s", #calls == 0 and done(s) == nil)
 advance(0.4)
 check("... the take at 5.2 s, the first tick 5 s after the command", calls[1] == "loot 1")
 check("... the log says it went on without an inbox update", logged("no inbox update since the mailbox opened"))
+check("... the wait line before it shows 1 mail; the count after it", times(("mail %d: waits for an inbox update (the inbox shows 1)"):format(s)) == 1
+  and logged(("mail %d: counts the inbox: 1 mails"):format(s)))
 
 -- The client sent it before the command (the usual case): no wait.
 open(false, { { items = 1, count = 1, id = 2589 } })
 s = ht("mail")
 advance(0.4)
 check("mail: the inbox already sent: the take at the first tick", calls[1] == "loot 1")
+check("... no wait line; the count logged", times("waits for an inbox update") == 0
+  and logged(("mail %d: counts the inbox: 1 mails"):format(s)))
 
 -- A mailbox that opens again needs a new update: the one of the earlier visit does not count.
 open(false, {})
