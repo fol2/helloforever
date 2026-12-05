@@ -252,7 +252,7 @@ are not these):
   another source, or miss a receipt that a removal offset. And  one for the mail's money (item id 0, count 0, the money in the mail's header; HelloTrade 0.4.3), each with the mail's
   sender kind (an item row: the sender kind stored at the last take before the bag read that saw it, which can be a
   later mail's; 414 section 15.16, Order): 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
-  answered), 3 another. Each is posted when the command sees it: an item row at the first bag read that shows the rise (the reads wait while the Accept dialog or a pending mail call is open), the money once one fewer mail
+  answered), 3 another. Each is posted when the command sees it: an item row at the first bag read that shows the rise (the ticker's reads wait while the Accept dialog or a pending mail call is open; the read at the command's end, a cancel or a close among them, runs at once), the money once one fewer mail
   with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
   can come seconds later), and only when nothing else can explain that drop (the conditions are in 414 section 6, the
   `mail` row). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
