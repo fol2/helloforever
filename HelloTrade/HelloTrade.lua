@@ -777,9 +777,10 @@ local INVOICE, INVOICE_TEXT = { buyer = 1, seller = 2, seller_temp_invoice = 3 }
 local function invoiceOf(c, i, link)
     local kind, name, _, bid, buyout, deposit, cut, _, _, _, count = GetInboxInvoiceInfo(i)
     if not kind then return end
-    name = (type(name) == "string" and not issecretvalue(name)) and cutText(name, INVOICE_TEXT) or ""
-    local id = tonumber(tostring(link or ""):match("item:(%d+)"))
+    name = (type(name) == "string" and not issecretvalue(name)) and name or ""
+    local id = tonumber(tostring(link or ""):match("item:(%d+)"))   -- by the whole name: the cache knows no cut one
         or (name ~= "" and C_Item.GetItemInfoInstant(name)) or 0
+    name = cutText(name, INVOICE_TEXT)
     local m = { kind = "invoice", seq = c.seq, type = INVOICE[kind] or 0, item = id, count = count or 0, bid = bid or 0,
         buyout = buyout or 0, deposit = deposit or 0, cut = cut or 0, text = name, n = 0 }
     while #m.text > 0 and #H.strip.message(m) > 128 do m.text = cutText(m.text, #m.text - 1) end

@@ -15,7 +15,8 @@ rawset(_G, "GetInboxInvoiceInfo", checked("GetInboxInvoiceInfo", function(i)
   if type(v) == "table" then return unpack(v, 1, 12) end
   if v then return "seller", "Item", "Someone", 0, 0, 0, 0, 0, 0, 0, 1, false end
 end))
-local NAMES = { ["Linen Cloth"] = 2589, ["Wool Cloth"] = 2592 }   -- the names the client's item cache knows
+local LONG = ("é"):rep(25) .. "x"   -- 51 bytes: the cache knows it by its whole name
+local NAMES = { ["Linen Cloth"] = 2589, ["Wool Cloth"] = 2592, ["Purchase"] = 4000, [LONG] = 2600 }   -- the names the client's item cache knows
 rawset(C_Item, "GetItemInfoInstant", checked("C_Item.GetItemInfoInstant", function(v)
   local id = type(v) == "number" and v or NAMES[v]
   if id then return id, "Tradeskill", "Cloth", "", 1, 7, 5 end
@@ -53,7 +54,7 @@ check("... the mail's money comes after its invoice", #t == 1 and t[1].m.money =
   and t[1].at > ((seen("invoice", s)[1] or {}).at or math.huge))
 
 -- A purchase: the item id by the header's link (the mail holds the item); type 1.
-s = start({ { items = 1, count = 1, id = 2592, invoice = inv("buyer", "Wool Cloth", 800, 800, 0, 0, 1) } })
+s = start({ { items = 1, count = 1, id = 2592, invoice = inv("buyer", "Purchase", 800, 800, 0, 0, 1) } })   -- the cache says 4000
 advance(0.4)
 v = ((seen("invoice", s)[1] or {}).m) or {}
 check("mail: a purchase's invoice: type 1 (buyer), the header's item id, bid 800",
@@ -68,6 +69,13 @@ advance(0.4)
 v = ((seen("invoice", s)[1] or {}).m) or {}
 check("mail: a temporary sale invoice: type 3; an unknown name: item 0, text kept",
   v.type == 3 and v.item == 0 and v.text == "Rare Thing" and v.bid == 900 and v.deposit == 50 and v.cut == 45)
+
+-- A cached name over 48 bytes: the id by the whole name; the text cut to 48 bytes.
+s = start({ { money = 10, invoice = inv("seller", LONG, 1, 1, 0, 0, 1) } })
+advance(0.4)
+v = ((seen("invoice", s)[1] or {}).m) or {}
+check("mail: a cached name over 48 bytes: the id by the whole name, the text cut",
+  v.item == 2600 and v.text == ("é"):rep(24))
 
 -- An invoice type this addon does not know: type 0, the rest as given.
 s = start({ { money = 10, invoice = inv("other", "Linen Cloth", 1, 2, 3, 4, 5) } })
