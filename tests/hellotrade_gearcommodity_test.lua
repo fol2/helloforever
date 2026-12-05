@@ -27,6 +27,13 @@ rawset(C_AuctionHouse, "GetItemKeyInfo", function(k)
   end
   return info0(k)
 end)
+local function finals(s)   -- the seq's results other than `pending`
+  local o = {}
+  for _, x in ipairs(HelloTrade.messages) do
+    if x.kind == "result" and x.seq == s and x.result ~= "pending" then o[#o + 1] = x.result end
+  end
+  return o
+end
 local s, m
 
 -- Live on 5 Dec 2026 a gear-form search of a commodity (item 10308, level 60) got only the item's commodity results,
@@ -53,9 +60,33 @@ m = notDone(s)
 check("... its own item's commodity results, the client knowing it as a commodity: refused",
   res(s) == "refused" and m ~= nil and m.verb == 5 and m.id == 3 and m.why == 27)
 check("... its request no longer in flight", S().inflight == nil)
+advance(10.5)
+check("... past its 10 s: one end only, refused", #finals(s) == 1 and finals(s)[1] == "refused")
 local n = #calls
 local r = ht("search 3 60 0")
 check("... the retry: refused at once, not busy, nothing sent", res(r) == "refused" and #calls == n)
+
+-- Its own item's commodity results after its 10 s (before the deadline's timer runs), or after its house closed and
+-- opened again: `noanswer` at its 10 s, as before, never `refused`.
+open()
+known3 = nil
+s = ht("search 3 60 0")
+now = now + 10.1   -- the clock past the deadline, no timer run yet
+known3 = true
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 3)
+check("search ITEM LEVEL SUFFIX: its item's commodity results after its 10 s: not refused", notDone(s) == nil)
+advance(0.5)
+check("... noanswer, one end only", #finals(s) == 1 and finals(s)[1] == "noanswer")
+open()
+known3 = nil
+s = ht("search 3 60 0")
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+known3 = true
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 3)
+check("... after its house closed and opened again: not refused", notDone(s) == nil)
+advance(10.2)
+check("... noanswer at 10 s, one end only", #finals(s) == 1 and finals(s)[1] == "noanswer")
 
 -- The item's commodity results with the client knowing it as gear (or not at all) change nothing.
 open()

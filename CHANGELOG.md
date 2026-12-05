@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.25 — 2026-12-05 (a commodity in the gear form refused)
+
+**Fixed: a gear-form `search` of a commodity waited 10 s for results that never come (414 section 15.1).** Live on 5
+Dec 2026 `search 10308 60 0` (a commodity) got only the item's commodity results, ended `noanswer` at 10 s, and its
+retry was `busy`. A gear-form search of an item the client knows as a commodity is now `refused` at once (`not done`,
+verb 5, why 27), nothing sent; one whose item the client learns is a commodity while it waits ends `refused` at that
+item's commodity results.
+
 ## HelloTrade 0.4.24 — 2026-12-05 (the inbox wait in the log)
 
 **Changed: `mail` logs its wait for a mailbox update and its count (414 section 15.18).** Live on 5 Dec 2026
