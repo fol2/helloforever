@@ -11,6 +11,18 @@ open event. A walk that ends at an NPC can now see that the NPC's window opened.
 **Added to `/hlink probe api`** (the format-2 line `hunter`): the keys bound to "interact with target" and the
 `SoftTargetInteract` setting, to learn whether this client can interact with an NPC that is not targeted.
 
+## HelloTrade 0.4.27 — 2026-12-05 (`mail` with no inbox: `noanswer`, why 35)
+
+**Changed** (414 section 15.18). The trading session's records, 5 Dec 2026: two `mail` commands sent soon after the
+mailbox opened after a long idle (14:20:58, 14:51:05) ended `ok` at 5.5 s with nothing taken. The inbox held mails
+(the analysis lane's ledger). 0.4.26 waited at most 5 s for an inbox update, then went on with what the inbox showed.
+Now, when no update came by 5 s and the inbox shows 0 mails, `mail` waits on. An update by 15 s after the command:
+it counts and takes as before. No update by then: a `not done` message (verb 10 `mail`, id 0, why 35), then
+`noanswer`; nothing is taken. The app can tell this `noanswer` from a pending call's (10 s), where a take can be in
+flight. An inbox that shows 1 mail or more at 5 s goes on as before.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
 ## HelloTrade 0.4.26 — 2026-12-05 (send, vendor and sell by item key)
 
 **Install: the `.toc`'s Notes line stays as in 0.4.25.** The version line is then the `.toc`'s only change. So the
