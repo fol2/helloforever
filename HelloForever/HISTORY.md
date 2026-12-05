@@ -826,5 +826,5 @@ section 8).
   change. Why: on the MacBook Pro (5 Dec 2026, the last 4 visits in `auctionVisits`) the request came 64 to 71 s after
   the open, the server's list 53 to 95 s after the request, and the read took 8 to 10 s. The quiet wait protects
   Auctionator's summary browse (#368), which the trading machine does not need (the trading session, 5 Dec 2026).
-  Off, nothing changes. A person's machine keeps it off: Auctionator's browse may get fewer results while the request
-  is in flight, and a frame of 10,000 reads takes longer.
+  Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
+  time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.

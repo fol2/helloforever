@@ -298,7 +298,7 @@ commands.announce = function(rest)
 end
 
 commands.scan = function(rest)   -- 0.23.2: the auction depth scan (Snapshot.lua)
-    local v = rest:match("^fast%s*(.*)$")
+    local v = rest == "fast" and "" or rest:match("^fast%s+(.+)$")   -- "fast" a word of its own
     v = v and onOff(v, ns.settings.scanFast)
     if v == nil then
         say("scan fast = " .. (ns.settings.scanFast and "on" or "off") .. " (use /hello scan fast on|off)")

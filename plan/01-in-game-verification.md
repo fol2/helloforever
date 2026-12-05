@@ -280,3 +280,22 @@ form; only the game says that the events come and that `UnitGUID("npc")` names t
       every 65.536 s, and allow 1 ms for the rounding of each.
 - [ ] The probe's `hunter` line (`HelloLinkDB.probe`, read only, after the next logout): `GetBindingKey("INTERACTTARGET")`
       and `GetCVar("SoftTargetInteract")`; post both on #571 and send them to the walker session.
+
+## 18. The auction scan asked at the open (HelloForever 0.23.2, `/hello scan fast`)
+
+On the MacBook Pro only, with 0.23.2's `.lua` loaded (the trading session's slot `/reload`) and `/hello scan fast on`
+typed once (it is saved). One slot, the trading session's batch as usual. Read `HelloForeverDB.auctionVisits` after
+the slot's `/reload`; the trading session sends its F8 time, its scan time, the strip's place row time and any search
+`noanswer` or `busy` of that slot. The mock client checked the logic; only the game shows the times and the costs.
+
+- [ ] The visit with a request: `asked` 2 to 4 s after `opened` (server time).
+- [ ] `listed` − `asked` (the server's time) against the 53 to 95 s of the 4 visits before it, `saved` − `read`
+      against their 8 to 10 s, and `n`.
+- [ ] The scan is saved whole (`HelloForeverDB.auction.done`, its `at` = `saved`), and the strip's place row comes
+      a few seconds after `saved`.
+- [ ] The cost of a frame of 10,000 reads: not measured by these steps. Before the setting goes on a machine a person
+      plays, measure the game's frame time during the read (the client's own frame rate; the reader's captures are
+      not it).
+- [ ] Auctionator's browse in that slot: `TimeOfLastBrowseScan` (its save) still moves or not. The trading session
+      accepts a smaller or missing browse row.
+- [ ] No search of the batch ends `noanswer` or `busy` where the slots before it had none.
