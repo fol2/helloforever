@@ -737,6 +737,9 @@ local function query(key, bare)   -- the running command's SendSearchQuery for o
     if bare then
         openWindow()
         trace("query", ("item=%d seq=%d"):format(key.itemID, cmd and cmd.seq or 0))
+        if key.itemLevel == 0 then   -- 0.4.29: L40 reads whether such a query, its item's data held, gets results
+            log("%d: query of item %d with item level 0; its data held", cmd and cmd.seq or 0, key.itemID)
+        end
     end
     ours = true
     local ok, err = pcall(C_AuctionHouse.SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, false)
@@ -745,15 +748,10 @@ local function query(key, bare)   -- the running command's SendSearchQuery for o
 end
 
 -- 0.4.29 (15.1): a bare key whose item level is 0 while the client does not hold the item's data is not sent: live on
--- 5 Dec 2026 (seq 1508) such a query sent no message and the search ended noanswer at 10 s; the retry with item level
--- 1 was answered in 0.16 s. C_Item.GetItemInfo asks the client for the data. The query stays in the slash command's own
+-- 5 Dec 2026 (seq 1508) no throttled message was recorded after such a query and the search ended noanswer at 10 s;
+-- the retry with item level 1 had one, and the item's results update 0.16 s after its call. C_Item.GetItemInfo asks the client for the data. The query stays in the slash command's own
 -- hardware event (P5), so the command ends at once (a `not done`, why 36) and the app tries again. True: not held.
-local function notHeld(seq, verb, id, key)
-    if key.itemLevel ~= 0 then return false end
-    if not C_Item.GetItemInfo(id) then return true end
-    log("%s %d: item %d's key has item level 0; its data held: the query goes", verb == 6 and "price" or "search", seq, id)
-    return false
-end
+local function notHeld(id, key) return key.itemLevel == 0 and not C_Item.GetItemInfo(id) end
 
 -- The client's item search for one key, in the slash command: its own key's results end it with the listings
 -- (ITEM_SEARCH_RESULTS_UPDATED). A gear item's key (the gear form), or a non-commodity's bare key (15.1).
@@ -1204,7 +1202,7 @@ local VERBS = {
             local why = needAuction() or searchHooks()
             if why then return why end
             local key = C_AuctionHouse.MakeItemKey(id)
-            if notHeld(seq, 5, id, key) then return notDone(seq, 5, id, 36) end
+            if notHeld(id, key) then return notDone(seq, 5, id, 36) end
             local gear = H.GEAR == true   -- the switch as it starts: a later `gear` changes nothing for it
             local known = itemKnown(seq, id, key, gear)
             if known == "list" then return listSearch(seq, key, true) end
@@ -1252,7 +1250,7 @@ local VERBS = {
         local why = needAuction() or searchHooks()
         if why then return why end
         local key = C_AuctionHouse.MakeItemKey(id)
-        if notHeld(seq, 6, id, key) then return notDone(seq, 6, id, 36) end
+        if notHeld(id, key) then return notDone(seq, 6, id, 36) end
         local info = C_AuctionHouse.GetItemKeyInfo(key)
         if info and not info.isCommodity then return notDone(seq, 6, id, 3) end
         local c = { seq = seq, verb = "price", phase = "search", item = id, at = GetTime() }

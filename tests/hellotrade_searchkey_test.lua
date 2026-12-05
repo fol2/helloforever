@@ -1,9 +1,9 @@
 -- HelloTrade 0.4.29: `search ITEM` and `price ITEM` send no query while the client does not hold the item's data: a
 -- `not done` (why 36) at once, so the app can try again (414 section 15.1); on tests/hellotrade_test.lua's test double
 -- (its set-up part, up to its first case).
--- Live on 5 Dec 2026 (seq 1508) a `search 11186` called SendSearchQuery with the key's item level 0: the client sent no
--- message (no AUCTION_HOUSE_THROTTLED_MESSAGE_SENT), and the search ended `noanswer` at 10 s. Its retry 14 s later
--- (seq 1509) had item level 1, was sent, and ended `ok` 0.16 s after its call.
+-- Live on 5 Dec 2026 (seq 1508) a `search 11186` called SendSearchQuery with the key's item level 0: no
+-- AUCTION_HOUSE_THROTTLED_MESSAGE_SENT was recorded after it, and it ended `noanswer` at 10 s. Its retry 14 s later
+-- (seq 1509) had item level 1; a throttled message and the item's results update came 0.16 s after its call; `ok`.
 -- Run: lua5.1 tests/hellotrade_searchkey_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")
@@ -97,7 +97,16 @@ open()
 tiers[1] = false
 s = ht("search 1")
 check("search ITEM, the data held: the query at once", res(s) == "pending" and sent(1)[1] == "search 1 0 0 false")
-check("... a log line names the item level 0", logged(("search %d: item 1's key has item level 0; its data held: the query goes"):format(s)))
+check("... a log line names the item level 0", logged(("%d: query of item 1 with item level 0; its data held"):format(s)))
+
+-- #587's review: the line comes only with a query. A search that ends at once on results the client holds, and a
+-- price of a non-commodity (why 3), send none and log none.
+open()
+s = ht("search 2")
+local p = ht("price 9")
+check("search ITEM ended at once on held results, price of a non-commodity: no query, no log line",
+  res(s) == "ok" and res(p) == "refused" and #sent(2) == 0 and #sent(9) == 0 and not logged("query of item 2")
+  and not logged("query of item 9"))
 
 check("no addon error (search key 0.4.29)", #errors == 0 and #violations == 0)
 out(("== %d checks, %d failed"):format(results, failed))
