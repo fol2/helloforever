@@ -8,9 +8,9 @@
 -- (Ketho/wow-ui-source-forever at d9c22e3, "1.60.1 (71139)", the same build as the dump):
 -- ContainerDocumentation, MailInfoDocumentation, UITimerDocumentation, SystemTimeDocumentation,
 -- PlayerScriptDocumentation, ScreenDocumentation, ItemDocumentation, RestrictedActionsDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
--- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate).
+-- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate), GossipInfoDocumentation (0.4.26).
 -- Replace it with a jq run on a new in-game dump of those systems.
--- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) one more bag global (0.4.12) and EquipPendingItem (0.4.19, from the EQUIP_BIND dialog) and GetInboxItem (0.4.21) the generated documentation does not hold. Their
+-- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) one more bag global (0.4.12) and EquipPendingItem (0.4.19, from the EQUIP_BIND dialog) GetInboxItem (0.4.21) and five send-mail globals (0.4.26) the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own UI (same mirror) calls them: Blizzard_MailFrame/MailFrame.lua
 -- for the mail globals, Blizzard_MainMenuBarBagButtons for the bag globals, Blizzard_StaticPopup_Game's EQUIP_BIND
 -- dialog for EquipPendingItem; the types and nilable flags are inferred from that use, not documented.
@@ -283,6 +283,53 @@ functions = {
     returns = { { "itemGUID", "WOWGUID", false } },
     mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
   },
+  -- HelloTrade 0.4.26 (`send`, `vendor`, 414 section 15.19): ItemDocumentation (IsBound) and GossipInfoDocumentation
+  -- (GetOptions, SelectOption) at the mirror commit (d9c22e3).
+  ["C_Item.IsBound"] = {
+    args = { { "itemLocation", "ItemLocation", false } },
+    returns = { { "isBound", "bool", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  ["C_GossipInfo.GetOptions"] = {
+    args = {  },
+    returns = { { "info", "table", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["C_GossipInfo.SelectOption"] = {
+    args = { { "optionID", "number", false }, { "text", "cstring", true }, { "confirmed", "bool", true } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = "AllowedWhenUntainted",
+  },
+  -- HelloTrade 0.4.26: five send-mail globals the generated documentation does not hold, as the client's own
+  -- Blizzard_MailFrame/MailFrame.lua calls them at the mirror commit (SetSendMailMoney(copper),
+  -- SendMail(name, subject, body, replyMailID), ClickSendMailItemButton(self:GetID(), button == "RightButton"),
+  -- GetSendMailPrice() against GetMoney()); ClearSendMail() as its name says. Their returns are not used there.
+  ["SendMail"] = {
+    args = { { "recipient", "string", false }, { "subject", "string", false }, { "body", "string", false },
+      { "replyMailID", "number", true } },
+    returns = {  },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
+  ["ClickSendMailItemButton"] = {
+    args = { { "itemIndex", "luaIndex", true }, { "clearItem", "bool", true } },
+    returns = {  },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
+  ["SetSendMailMoney"] = {
+    args = { { "copper", "number", false } },
+    returns = {  },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
+  ["ClearSendMail"] = {
+    args = {  },
+    returns = {  },
+    mayReturnNothing = true, restricted = false, secretArguments = nil,
+  },
+  ["GetSendMailPrice"] = {
+    args = {  },
+    returns = { { "price", "number", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
 },
 events = {
   ADDON_LOADED = { { "addOnName", "cstring", false }, { "containsBindings", "bool", false } },
@@ -302,6 +349,13 @@ events = {
   BAG_UPDATE_DELAYED = {  },
   -- PaperDollInfoDocumentation at the same mirror commit (HelloTrade 0.4.19): equipping an item that binds asks first
   EQUIP_BIND_CONFIRM = { { "slot", "number", false }, { "itemLocation", "ItemLocation", false } },
+  -- HelloTrade 0.4.26 (414 section 15.19): MailInfoDocumentation, SecureTransferDocumentation (all three synchronous)
+  -- and GossipInfoDocumentation (both synchronous) at the same mirror commit
+  MAIL_SEND_SUCCESS = {  },
+  MAIL_FAILED = { { "itemID", "number", true } },
+  SECURE_TRANSFER_CONFIRM_SEND_MAIL = {  },
+  GOSSIP_SHOW = { { "uiTextureKit", "textureKit", true } },
+  GOSSIP_CLOSED = { { "interactionIsContinuing", "bool", false } },
 },
 tables = {
   ContainerItemInfo = { { "iconFileID", "fileID", false }, { "stackCount", "number", false }, { "isLocked", "bool", false }, { "quality", "ItemQuality", true }, { "isReadable", "bool", false }, { "hasLoot", "bool", false }, { "hyperlink", "string", false }, { "isFiltered", "bool", false }, { "hasNoValue", "bool", false }, { "itemID", "number", false }, { "isBound", "bool", false }, { "itemName", "string", false } },
