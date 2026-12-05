@@ -17,8 +17,9 @@ open event. A walk that ends at an NPC can now see that the NPC's window opened.
 `.lua` files can go in while the game runs (`docs/code-standards.md`, This machine).
 
 **The owner's correction (5 Dec 2026).** Items sent to another account's character go with no confirmation. Money
-gets the client's confirmation. A send with money then waits for a person: `sent` and `ok` when a person accepts
-within the 5 s, else `noanswer`, why 32, with the draft left.
+gets the client's confirmation. A send with money then waits for a person. The 5 s limit is for the proof too. When a person
+accepts and the proof comes before the 5 s end, the result is `sent`, then `ok`. When the 5 s end comes first, the send
+ends `noanswer`, why 32. The draft stays as it is.
 
 **Added: `send NAME COPPER [ITEM LEVEL SUFFIX]...` (414 section 15.19).** Mails up to 12 whole stacks, each found by
 its item key, and money to another character, all in the slash command. A draft the player made in the send form
