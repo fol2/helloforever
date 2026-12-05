@@ -283,8 +283,8 @@ form; only the game says that the events come and that `UnitGUID("npc")` names t
 
 ## 18. The auction scan asked at the open (HelloForever 0.23.2, `/hello scan fast`)
 
-On the MacBook Pro only, with 0.23.2's `.lua` loaded (the trading session's slot `/reload`) with scan fast on: HelloForever 0.23.3
-turns it on there by HelloTrade's `strip scan on` (no line to type). One slot, the trading session's batch as usual. Read `HelloForeverDB.auctionVisits` after
+On the MacBook Pro only, with 0.23.3's `.lua` loaded (the trading session's slot `/reload`): scan fast is on there by
+HelloTrade's `strip scan on` (no line to type). One slot, the trading session's batch as usual. Read `HelloForeverDB.auctionVisits` after
 the slot's `/reload`; the trading session sends its F8 time, its scan time, the strip's place row time and any search
 `noanswer` or `busy` of that slot. The mock client checked the logic; only the game shows the times and the costs.
 
