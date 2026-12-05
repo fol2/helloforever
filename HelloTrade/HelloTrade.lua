@@ -22,6 +22,7 @@
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_KEPT = 0.4, 10, 60, 5, 600 -- s
+local MAIL_INBOX_WAIT = 15   -- s: 0.4.27, no inbox update and an empty inbox: the latest wait (414 section 15.18)
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
@@ -887,6 +888,14 @@ local function mailTick()
                 log("mail %d: waits for an inbox update (the inbox shows %d)", c.seq, GetInboxNumItems())
             end
             return
+        end
+        -- 0.4.27: live on 5 Dec 2026 a `mail` soon after a mailbox opened after a long idle saw no update and 0 mails
+        -- at 5 s, and ended ok with mails in the inbox. Waits on; then `noanswer` with why 35, nothing taken.
+        if not inboxSeen and (GetInboxNumItems()) == 0 then
+            if now - c.start < MAIL_INBOX_WAIT then return end
+            log("mail %d: no inbox update in %d s and the inbox shows 0: noanswer", c.seq, MAIL_INBOX_WAIT)
+            notDone(c.seq, 10, 0, 35)
+            return finish("noanswer")
         end
         if not inboxSeen then log("mail %d: no inbox update since the mailbox opened: goes on with what it shows", c.seq) end
         c.i, c.counted = GetInboxNumItems(), true
