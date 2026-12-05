@@ -263,5 +263,31 @@ check("a logout with the house open: ended, the count, no close", v11.asked and 
 fire("AUCTION_HOUSE_CLOSED")
 check("a close after the logout changes nothing", v11.closed == nil)
 
+-- 12. 0.23.2: `/hello scan fast on` (the trading machine): the request at the first look, 2 s after the open, while
+-- the browse runs; the list read 10,000 listings a frame. The 15-minute gate still holds.
+advance(1000)
+ns.settings.scanFast = true
+local asked0 = asks
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+advance(2)
+check("scan fast: the request 2 s after the open, with the browse running", asks == asked0 + 1)
+listings = {}
+for i = 1, 25000 do listings[i] = { 2589, 1, 100 } end
+local reads, get = 0, C_AuctionHouse.GetReplicateItemInfo
+C_AuctionHouse.GetReplicateItemInfo = function(i) reads = reads + 1; return get(i) end
+fire("REPLICATE_ITEM_LIST_UPDATE")
+check("scan fast: 10,000 listings in the first frame", reads == 10000)
+advance(1)
+local fastScan = HelloForeverDB.auction
+check("scan fast: the whole list saved", reads == 25000 and fastScan.done == true and fastScan.listings == 25000)
+C_AuctionHouse.GetReplicateItemInfo = get
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+advance(4)
+check("scan fast: no request within 15 min of the last", asks == asked0 + 1)
+fire("AUCTION_HOUSE_CLOSED")
+ns.settings.scanFast = nil
+
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
