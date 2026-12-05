@@ -321,12 +321,15 @@ GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
   return nil, 1, m.player and "Someone" or "Auction House", "subject", m.money or 0, m.cod or 0, 30, m.items,
     false, false, false, m.player or false, false, m.count, m.id and not m.noLink and ("|Hitem:" .. m.id .. ":0|h") or nil
 end)
+-- inbox[i].bagLate: the bags show its item that many s after the take (live, 5 Dec 2026: a row came after later
+-- mails' invoices, and a last mail's item got no row).
 -- inbox[i] = { money, cod, items, count, id, player, late, keeps, noLink, attach }: attach: the id GetInboxItem
 -- gives for the first attachment (default: id). noLink: the header gives no first-item link (live,
 -- 5 Dec 2026, a purchase: its invoice's item id was 0; GetInboxItem's id for such a mail is not measured yet).
 -- inbox[i] = { money, cod, items, count, id, player, late, keeps }: late: its money reaches GetMoney() that many s
 -- after the take (live, 3 Dec 2026); keeps: the client takes the items but leaves the money in the mail. full: the
 -- client refuses the take with its inventory-full error (0.4.15); fullLate: the same, the error 0.1 s after the call.
+-- otherFull: the take succeeds, and the client's inventory-full error (a person's take) comes 0.1 s after the call.
 local prompted   -- the player's mail whose gold waits for the Accept dialog: the last one a take left so
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
@@ -336,9 +339,11 @@ AutoLootMailItem = checked("AutoLootMailItem", function(i)
     timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end }
     return
   end
-  if m.id then   -- its item lands in bag 4
-    bags[4] = bags[4] or {}
-    bags[4][#bags[4] + 1] = item(m.id, m.count)
+  if m.otherFull then timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end } end
+  if m.id then   -- its item lands in bag 4 (bagLate: that many s after the call)
+    local id, n = m.id, m.count
+    local function land() bags[4] = bags[4] or {}; bags[4][#bags[4] + 1] = item(id, n) end
+    if m.bagLate then timers[#timers + 1] = { at = now + m.bagLate, fn = land } else land() end
     m.id, m.items = nil, 0
   end
   if m.player and (m.money or 0) > 0 then   -- a player's gold waits for its dialog (acceptGold)
@@ -415,7 +420,6 @@ GetInboxInvoiceInfo = checked("GetInboxInvoiceInfo", function(i)   -- an invoice
   if inbox[i].invoice then return "seller", "Item", "Someone", 0, 0, 0, 0, 0, 0, 0, 1, false end
 end)
 GetInboxItem = checked("GetInboxItem", function(i, a)   -- an attachment: as the client's mail frame reads it
-  rec("item " .. i .. " " .. a)
   local m = inbox[i]
   if a == 1 and (m.attach or m.id) then return nil, m.attach or m.id, nil, m.count or 1, nil, true, false end
 end)

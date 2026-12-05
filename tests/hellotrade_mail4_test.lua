@@ -64,9 +64,10 @@ check("mail: one free slot in the backpack and one in a general bag: two items t
 freeIn = {}
 
 -- The client's own inventory-full error stops nothing: the room check keeps this command's takes within the room, so
--- the error is a person's take; it is logged, and the command goes on as before.
+-- the error is a person's take; it is logged, and the command goes on as before. 0.4.22: the take itself succeeds here
+-- (otherFull); a take whose item never reaches the bags is tests/hellotrade_mail_rows_test.lua's case.
 local m2 = gear(101)
-m2.fullLate = true
+m2.otherFull = true
 s = start({ gear(100), m2, gear(102) })
 advance(0.4 * 6)
 r = msg("result", s) or {}
