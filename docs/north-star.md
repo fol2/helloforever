@@ -11,6 +11,11 @@ shared with others if it proves good ("如果佢真係好好、我自己都覺�
 playing better: "全方位嘅私人助理". It may connect to AI ("我亦都唔介意佢可以 connect 到 AI 喺個 game
 入邊"), as an assistant with its own UI, not a chat bot ("我唔係諗住喺入面開個 chat bot").
 
+The addons' role, owner, 5 Dec 2026: the layer between the app and the game ("App 同 Game 之間嗰個 layer 嘅
+communicator 同 smoother"). Paraphrased: the addons give the app live information over the strip. SavedVariables are a backup
+only. By compliance, every feature is a button for someone to press, a key press ("develop 個掣出嚟俾人撳"), and the addon gives
+the button. The largest aim is to read all that the game gives. `docs/owner-decisions.md`, 5 Dec 2026.
+
 ## Who pays, for what
 
 Nobody. The addons are free and MIT-licensed, and the owner has stated no revenue for this repo. Intents carry "Revenue impact: none" until he says otherwise.
@@ -37,6 +42,7 @@ Paraphrased from `README.md` and `HelloAim/PLAN.md`; not the owner's own words.
 
 ## History
 
+- `2026-12-05`: the owner set the addons' role: the layer between the app and the game (Goal).
 - `2026-11-12`: both channels work in the game without a reload (`plan/05`). The live-state strip gets a public format that other projects may read; this repo stays an adviser.
 - `2026-11-12`: the owner's direction for an assistant added, quoted; priority 3 is new.
 - `2026-11-12`: first draft at AI-SDLC adoption. Only the Goal line is quoted.
