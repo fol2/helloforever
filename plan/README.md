@@ -30,6 +30,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **5 Dec 2026, 22:40: HelloTrade 0.4.28's `.lua` on the MacBook Pro** (main 088a87a, #583, 414 section 6, `mail`).
+    `mail money` takes only the mails with money and no item; every mail with an item stays in the inbox.
+    `mbp-free.sh` found the machine free at 22:40:05. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
+    `HelloTrade.lua` at 22:40:07. The SHA-256 of `HelloTrade.lua` matched that at `088a87a`. `Strip.lua` is unchanged
+    since 0.4.26. The old file is in the MacBook Pro's HelloLink backups, as
+    `before-HelloTrade-0.4.28-lua-20261205T224007`. The `.toc` version line (0.4.28) waits for the game's close. The
+    `.lua` loads at the trading session's next `/reload`. Not yet seen running: `plan/06` L39.
   - **5 Dec 2026, 15:55: HelloTrade 0.4.27's `.lua` on the MacBook Pro** (main 109dd31, #578, 414 section 15.18). A `mail`
     with no inbox update and 0 mails shown at 5 s waits up to 15 s. An update in that time lets it go on. With none,
     and 0 mails shown at 15 s, it gives `not done` why 35 and `noanswer`. The trading session said "trade done" for its 15:48 slot (15:54:23).
