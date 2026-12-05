@@ -639,7 +639,10 @@ for _, p in ipairs({
             { "GetUnitSpeed", "player" }, { "PetHasActionBar" },
             -- (2.7.0, #359) for the per-pull record: falling, and the keys bound to action buttons
             { "IsFalling" }, { "GetBindingKey", "ACTIONBUTTON1" }, { "GetBindingKey", "MULTIACTIONBAR1BUTTON1" },
-            { "GetBindingKey", "BONUSACTIONBUTTON1" } }), "pet actions " .. table.concat(pet, " ")
+            { "GetBindingKey", "BONUSACTIONBUTTON1" },
+            -- (0.23.1.2, #571) for a walk that ends at an NPC: the interact key, and whether this client
+            -- has a soft-target interact (a setting it does not know answers nil)
+            { "GetBindingKey", "INTERACTTARGET" }, { "GetCVar", "SoftTargetInteract" } }), "pet actions " .. table.concat(pet, " ")
     end },
     { "timers", function()
         return each({ { "GetMirrorTimerInfo", 1 }, { "GetMirrorTimerInfo", 2 }, { "GetMirrorTimerInfo", 3 },

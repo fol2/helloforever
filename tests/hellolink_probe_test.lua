@@ -173,6 +173,7 @@ _G.IsFalling = function() return false end
 _G.GetBindingKey = function(action)
     if action == "ACTIONBUTTON1" then return "1", "SHIFT-1" end
     if action == "MULTIACTIONBAR1BUTTON1" then return "F1" end
+    if action == "INTERACTTARGET" then return "F12" end   -- 0.23.1.2 (#571)
 end
 -- 2.9.0 (#375): range, the nameplate's frame and the camera; each answer is a value, nil, <secret>,
 -- absent (the globals IsItemInRange and GetPlayerFacing) or refused (a call that raises)
@@ -220,6 +221,7 @@ _G.GetCameraZoom = function() return 15.5 end
 _G.GetCVar = function(name)
     if name == "cameraDistanceMaxZoomFactor" then return "2.6" end
     if name == "cameraPivot" then return SECRET end
+    if name == "SoftTargetInteract" then return "1" end   -- 0.23.1.2 (#571)
     if name == "test_cameraDynamicPitch" then error("no cvar") end
     return nil
 end
@@ -530,6 +532,8 @@ do
         "2.7.0: a nameplate's threat is asked for the nameplate: " .. np)
     check(hu:find("IsFalling=(false)", 1, true) ~= nil and hu:find('GetBindingKey=("1", "SHIFT-1")', 1, true) ~= nil
         and hu:find('GetBindingKey=("F1")', 1, true) ~= nil and hu:find("GetBindingKey=()", 1, true) ~= nil, "2.7.0: falling and the action buttons' keys are asked: " .. hu)
+    check(hu:find('GetBindingKey=("F12") GetCVar=("1")', 1, true) ~= nil,
+        "0.23.1.2 (#571): the interact key and the soft-target interact setting are asked: " .. hu)
     table.remove(db.probe, 1)
     table.remove(db.probe, 1)
     updates = memoryUpdates   -- that command run updated the memory: the format-2 runs below must not
