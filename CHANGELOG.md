@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.3 — 2026-12-05 (scan fast on the trading machine without a typed line)
+
+**Changed** (`docs/SCHEMA.md`, "Auction-house depth"). With `/hello scan fast` never typed, scan fast is on while
+HelloTrade's `strip scan on` is, the trading machine's setting. The trading session's app sends only HelloTrade's
+commands, so it cannot type a `/hello` line. `/hello scan fast on|off` still sets it either way.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` files can go in while the game runs.
+
 ## HelloTrade 0.4.29 — 2026-12-05 (`search` and `price`: no query while the item's data is not held)
 
 **Changed** (414 section 15.1). The trading session's records: 59 of 158 searches since 3 Dec ended `noanswer` at
