@@ -42,6 +42,7 @@ local KINDS = {
     keys = { 18, "seq", "item", "total", "rows" },   -- 414 section 15.11; the rows: their count, then level, suffix, count, locked each
     ownkeys = { 19, "seq", "item", "total", "list" },   -- 414 section 15.12; the list: its count, then auction id, level, suffix each
     invoice = { 20, "seq", "type", "item", "count", "bid", "buyout", "deposit", "cut", "text" },   -- 414 section 15.16
+    sent = { 21, "seq", "copper", "postage", "items" },   -- 414 section 15.19; the items: their count, then item id, count each
 }
 
 ----------------------------------------------------------------------
@@ -75,6 +76,7 @@ end
 local function add(out, s) for i = 1, #s do out[#out + 1] = s:byte(i) end end
 local function str(t) local p = {} for i, b in ipairs(t) do p[i] = string.char(b) end return table.concat(p) end
 
+local GROUP = { list = 3, rows = 4, items = 2 }   -- a list field: the values a group holds
 -- A message as its bytes: number (2), kind (1), length (1), body (varints); nil for a kind the strip
 -- does not carry (raw events stay in HelloTrade's log only).
 function E.message(m)
@@ -84,8 +86,8 @@ function E.message(m)
     for i = 2, #k do
         local v = m[k[i]]
         if k[i] == "result" then v = RESULT[v] or 0 end
-        if k[i] == "list" or k[i] == "rows" then   -- groups of 3 (bags) or 4 (keys)
-            E.varint(body, #v / (k[i] == "list" and 3 or 4))
+        if GROUP[k[i]] then   -- groups of 3 (bags, ownkeys), 4 (keys) or 2 (sent)
+            E.varint(body, #v / GROUP[k[i]])
             for j = 1, #v do E.varint(body, v[j]) end
         elseif k[i] == "text" then
             v = tostring(v or "")

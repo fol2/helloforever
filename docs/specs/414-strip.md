@@ -229,7 +229,7 @@ varints, in this order:
 | 4 | bid | seq, auction id, result |
 | 5 | mail taken | seq, sender kind, item id (0: the mail's money), count, money |
 | 6 | sold | seq, item id, count, money |
-| 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale) |
+| 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale; for `send` and `vendor`, 28 to 31: 414 section 15.19) |
 | 8 | deposit | seq, item id, quantity, unit price, duration, deposit, bag count (414 section 14.4) |
 | 9 | posted | seq, item id, quantity, unit price, duration, result, auction id, bag count at the call, bag count at the end, purse fall, sends, own calls (414 section 14.4) |
 | 10 | unposted | seq, auction id, result, cancel cost, purse fall, sends, own calls (414 section 14.4) |
@@ -243,6 +243,7 @@ varints, in this order:
 | 18 | keys | seq, the item id, the count of its distinct keys, the count of keys listed (at most 12; fewer when wide numbers would pass the 128-byte message reserve), then for each: level, suffix, count, locked count (414 section 15.11); a reader without its names passes the values on raw |
 | 19 | ownkeys | seq, the item id, the count of its own auctions, the count listed (at most 12; fewer when wide numbers would pass the 128-byte message reserve), then for each: auction id, level, suffix (414 section 15.12); a reader without its names passes the values on raw |
 | 20 | invoice | seq, type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), item id (0: not known), count, bid, buyout, deposit, cut, the item name's byte count, then each byte (UTF-8, at most 48, fewer when the message would pass the 128-byte reserve) as one varint (414 section 15.16); a reader without its names passes the values on raw |
+| 21 | sent | seq, copper, postage (the purse's fall less the copper, as seen), the count of pieces, then for each: item id, count (at most 12; 414 section 15.19); a reader without its names passes the values on raw |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
