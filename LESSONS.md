@@ -19,8 +19,8 @@ Entry format (newest first):
 ## Entries
 
 ### Never state what the server does from the client's UI source; it shows what is sent, not what is sold
-- Cause: on 5 Dec 2026 #580 wrote in 414 D2 that an item auction's `buyoutAmount` is the whole auction's price, all its `quantity`. The evidence was Blizzard's UI source: its Buyout button sends `buyoutAmount` to `PlaceBid` unchanged. That shows what the client sends, not what the server sells for it. Live at 18:48 the same day, a row of item 10051 with `quantity` 2 and `buyoutAmount` 19,394 was bought at that amount: the purse fell 19,394, and one unit came by mail at 19:21, with no invoice.
-- Fix: #582 (D2 and section 6 `bid` corrected; L38's result recorded)
+- Cause: on 5 Dec 2026 #580 wrote in 414 D2 that an item auction's `buyoutAmount` is the whole auction's price, all its `quantity`. The evidence was Blizzard's UI source: its Buyout button sends `buyoutAmount` to `PlaceBid` unchanged. That shows what the client sends, not what the server sells for it. Live at 18:48 the same day, a row of item 10051 with `quantity` 2 and `buyoutAmount` 19,394 was bought at that amount, and the purse fell 19,394. One unit came by mail at 19:21, with no invoice; the trading session ties it to the purchase by its item id. No second unit came. The claim was withdrawn.
+- Fix: #582 (the claim withdrawn from D2 and section 6 `bid`; L38's result recorded, its meaning open)
 - Done right: from client source, state only what the client does (which call, which arguments). State what the server does in return only from a live result, and until then write it as open, with the live check that settles it. When a peer asks a money question, answer what is proven and what is inferred apart.
 - Seen: 1× (2026-12-05)
 
