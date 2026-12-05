@@ -208,6 +208,10 @@ C_Item = api("C_Item", {
     return "Item" .. id, "|Hitem:" .. id .. "|h", 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 134400,
       7, 7, 0, 0, 0, nil, false, ""
   end,
+  -- by id; a name is not in the item cache here (0.4.20's invoice reads an item id by name)
+  GetItemInfoInstant = function(v)
+    if type(v) == "number" then return v, "Trade Goods", "Trade Goods", "", 134400, 7, 0 end
+  end,
 })
 C_AuctionHouse = api("C_AuctionHouse", {
   -- 9 is gear (a single listing); 3 is not cached yet
@@ -924,8 +928,10 @@ do
   local m = msg("mail taken", s)
   check("then the mail's money by its header, item 0, sender kind 2 (a player), once the mail is gone",
     m.item == 0 and m.count == 0 and m.money == 300 and m.sender == 2 and calls[2] == "loot 2")
+  local it   -- 0.4.20: the next take's invoice can follow it, so it is found by its item, not its place
+  for _, x in ipairs(HelloTrade.messages) do if x.kind == "mail taken" and x.item == 17 then it = x end end
   check("mail taken: the item by the bag change, with the sender kind (2 a player)",
-    HelloTrade.messages[#HelloTrade.messages - 1].item == 17 and HelloTrade.messages[#HelloTrade.messages - 1].count == 4)
+    it and it.count == 4 and it.sender == 2)
   advance(0.4)
   check("mail taken: an invoice's money by its header, sender kind 1", moneyMsgs(s) == "300/2 200/1" and calls[3] == "loot 1")
   advance(0.4)

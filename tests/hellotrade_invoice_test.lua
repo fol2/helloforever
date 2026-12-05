@@ -58,6 +58,7 @@ advance(0.4)
 v = ((seen("invoice", s)[1] or {}).m) or {}
 check("mail: a purchase's invoice: type 1 (buyer), the header's item id, bid 800",
   v.type == 1 and v.item == 2592 and v.count == 1 and v.bid == 800 and v.cut == 0)
+advance(0.4)   -- the item's mail taken comes at the next tick, by the bag change
 t = seen("mail taken", s)
 check("... before the item's mail taken", #t == 1 and t[1].m.item == 2592 and t[1].at > ((seen("invoice", s)[1] or {}).at or math.huge))
 

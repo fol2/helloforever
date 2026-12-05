@@ -7,7 +7,8 @@
 --   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
 --   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
 --                        section 8 (result, quote, listing, bid, mail taken, sold, refused, deposit, posted,
---                        unposted, not done, expired, bagged, hover, price, bags) with its fields
+--                        unposted, not done, expired, bagged, hover, price, bags, emptied, keys, ownkeys, invoice)
+--                        with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 -- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
 -- state.ownedCommand: the newest snapshot an `owned` command made (also state.owned until a newer one comes).
@@ -768,6 +769,23 @@ local function generalFree()
 end
 
 -- Mail: one mail a tick from the last down (section 6, `mail`).
+-- 0.4.20: an auction-house mail's invoice (414 section 15.16), read in the tick that takes the mail, from the same row
+-- as its header: type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), the item id (the header's link, else by the
+-- name in the client's item cache, else 0), count, bid, buyout, deposit, cut and the item name (at most INVOICE_TEXT
+-- bytes, cut further at a whole character until the message fits the strip's 128-byte message reserve). nil: none.
+local INVOICE, INVOICE_TEXT = { buyer = 1, seller = 2, seller_temp_invoice = 3 }, 48
+local function invoiceOf(c, i, link)
+    local kind, name, _, bid, buyout, deposit, cut, _, _, _, count = GetInboxInvoiceInfo(i)
+    if not kind then return end
+    name = (type(name) == "string" and not issecretvalue(name)) and cutText(name, INVOICE_TEXT) or ""
+    local id = tonumber(tostring(link or ""):match("item:(%d+)"))
+        or (name ~= "" and C_Item.GetItemInfoInstant(name)) or 0
+    local m = { kind = "invoice", seq = c.seq, type = INVOICE[kind] or 0, item = id, count = count or 0, bid = bid or 0,
+        buyout = buyout or 0, deposit = deposit or 0, cut = cut or 0, text = name, n = 0 }
+    while #m.text > 0 and #H.strip.message(m) > 128 do m.text = cutText(m.text, #m.text - 1) end
+    return m
+end
+
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
@@ -807,7 +825,8 @@ local function mailTick()
             log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
             return finish("ok", { stop = "full" })
         end
-        c.sender = canReply and 2 or GetInboxInvoiceInfo(c.i) and 1 or 3
+        local invoice = not canReply and invoiceOf(c, c.i, link)
+        c.sender = canReply and 2 or invoice and 1 or 3
         if money > 0 then
             local key = mailKey(from, subject, money)
             local u = unsettled()
@@ -822,6 +841,7 @@ local function mailTick()
         local ok, err = pcall(AutoLootMailItem, c.i)
         hooks.ours = false
         if not ok then error(err, 0) end
+        if invoice then post(invoice) end   -- before any `mail taken` of this mail: those come at later ticks
         if c.ownDialog then   -- 0.4.5: a dialog whose end cannot be seen: no next take while it may be open
             log("mail %d: its own take opened an Accept dialog that cannot be followed: it stops", c.seq)
             return finish("failed")
