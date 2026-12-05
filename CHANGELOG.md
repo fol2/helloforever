@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.28 — 2026-12-05 (`mail money`: only the money mails)
+
+**Added** (414 section 6, `mail`). The trading session asked for it: the bag slots are the trade's binding limit, and
+an expired auction's items can wait in the mailbox until they are posted again. `/ht <seq> mail money` takes only the
+mails whose header shows money and no item, one at a time, with the same money messages as `mail`. It passes every
+mail with an item (an expired or cancelled auction, a purchase, an item with money, a COD mail) and a mail with
+neither; they stay in the inbox. Its takes need no bag room, so it never stops "full".
+
+**Changed: two code comments.** The 0.4.27 wait's comment now says that no update and 0 mails at 5 s is inferred, not
+measured; the `not done` helper's comment lists verb 10 `mail` and why 35 (#578's review).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
 ## HelloLink 0.23.1.2 — 2026-12-05 (object 28 tells a gossip, the bank and a flight map; the probe asks the interact key)
 
 **Added to object 28 (`window`)** (#571, `docs/STRIP.md` section 6): `gossip`, `bank` and `taxi`, each `{"npc",

@@ -126,12 +126,33 @@ r = msg("result", s) or {}
 check("mail: the Accept's hook refused, a player's two-item mail is passed; the one-item mail is taken",
   res(s) == "ok" and r.stop == nil and calls[1] == "loot 1")
 
+-- 0.4.28: `mail money`: only the mails with money and no item (a sale's money); every mail with an item stays (an
+-- expired auction, a purchase, an item with money, a COD mail), and so does a mail with neither. The bags full stop
+-- nothing: no take needs room.
+s = start({ gear(100), { money = 300, invoice = true }, { items = 1, count = 1, id = 200, money = 500, invoice = true },
+  { items = 1, count = 1, id = 101, cod = 500 }, {}, { money = 200, invoice = true } }, "mail money")
+free = 0
+advance(0.4 * 8)
+r = msg("result", s) or {}
+local got, money = 0, 0
+for _, m in ipairs(HelloTrade.messages) do
+  if m.kind == "mail taken" and m.seq == s then got, money = got + 1, money + (m.money or 0) end
+end
+check("mail money: the two money mails taken, last first; the item, COD and empty mails stay",
+  calls[1] == "loot 6" and calls[2] == "loot 2" and #calls == 2 and ids() == "100 200 101 0")
+check("... ok, taken 2, no stop; two money messages of 500 in all", res(s) == "ok" and r.taken == 2 and r.stop == nil
+  and got == 2 and money == 500)
+s = start({ gear(100) }, "mail money")
+advance(0.4 * 3)
+check("mail money: no money mail: ok, taken 0; the item mail stays", res(s) == "ok"
+  and (msg("result", s) or {}).taken == 0 and #calls == 0 and ids() == "100")
+
 -- The arguments.
 reset()
 fire("MAIL_SHOW")
 local all = true
 for _, line in ipairs({ "mail 5", "mail item", "mail item 0", "mail item x", "mail first 0", "mail first",
-  "mail item 1 2", "mail first 1234567890123456", "mail other 5" }) do
+  "mail item 1 2", "mail first 1234567890123456", "mail other 5", "mail money 5", "mail money first 1" }) do
   local q = ht(line)
   if res(q) ~= "bad" then all = false; out("  not bad: " .. line .. " -> " .. tostring(res(q))) end
 end
