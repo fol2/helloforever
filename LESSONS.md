@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never take an order claim from a test double that applies a client effect at once
+- Cause: 414 section 15.16 (0.4.20, #550) said a mail's `mail taken` messages come after its invoice and before the next mail's. The test double adds a taken item to the bags inside `AutoLootMailItem`, so the next tick always saw it, and the tests passed. Live on 5 Dec 2026 (`mail` seq 1060) a purchase's item row came after two later mails' invoices: the client's bags showed the item later than the next take.
+- Fix: the spec corrected (Order: pair an item row with its invoice by item id and count); L30 recorded
+- Done right: before a spec states an order between our messages and a client effect (bags, money, an event), check whether the double applies that effect at once. If it does, the tests prove nothing about the order: state the order only for what our code serialises (here the money, settled before the next take), and give the reader a key that does not depend on order.
+- Seen: 1× (2026-12-05)
+
 ### Never tie a client event that names no command to one; check before the act instead
 - Cause: on 4 Dec 2026 #537 (HelloTrade 0.4.15, `mail` stops when the bags fill) first read the client's "Inventory is full." error as the command's refused take. The error names no mail and no command: a take by hand, a loot or a purchase can raise it too. Three review rounds asked for changes, with P1s of two kinds: whose error it was (a take by hand while the addon's take was open), and a refused take handled in more than one place (a cancel, mode off or a mailbox close that ended the command before the next tick handled a refusal it had already received; a refused take with its money left). Two redesign notes followed; the fourth round approved.
 - Fix: #537 (551f9a3: a mail is taken only when its items fit the free slots of the general bags; the client error is only logged)
@@ -104,11 +110,3 @@ Entry format (newest first):
 - Fix: this entry (the measurement itself: object 10 came 8 s after the fresh reader's first frame, all 28 objects within 55 s, with no /reload)
 - Done right: measure through the live reader (`:8787/state`, `/events`) or from a `--record` file, never with a second capture while one runs. If a test needs its own reader, ask the session that holds the reader, and stop the live one only with the owner's word.
 - Seen: 1× (2026-11-28)
-
-### Merge only after reading the checks as all pass; re-run a cancelled check; a CI job that never ran is no pass
-- Cause: on 23 Nov 2026 the command that merged #334 printed the checks that were not "pass" and then ran `gh pr merge` whatever they were. One check showed "fail": its job, in the run started when the PR opened, had the conclusion "cancelled" (most likely cancelled by the runs the review comments started), and `gh pr checks` shows a cancelled job as "fail". The comment-started run had already passed the review gate (`REVIEW-ON-HEAD OK` for the head) before the merge at 16:46:49 UTC; the cancelled job, re-run after the merge, passed at 16:47:41 UTC.
-- Fix: #334 (the job re-run after the merge: all pass), this entry
-- Again on 2 Dec 2026: #468 (a change to `.github/workflows/ci.yml`) was merged at 16:34:33 UTC with no test run. Before the merge GitHub had started no `pull_request` CI run for any of its three pushes; a run for a03e288 started at 16:37:43, after it (run 46927327903). The gate saw only the AI-SDLC checks: they had passed on a03e288 (run 46926513929), and on the merged head 0b9b055 `ai-sdlc/review-on-head` was pending by a lead decision named in the PR body. The CI run of the merge on main passed (run 46926735945).
-- Done right: merge only on one read in which the CI jobs exist and every check's bucket is `pass`: `c=$(gh pr checks <n> --json name,bucket) && [ "$(printf '%s' "$c" | jq '(["test (addon)","test (rest)","test (rust)","test (harness)"] - [.[].name] | length) == 0 and all(.[]; .bucket == "pass")')" = true ] && gh pr merge ...`. A check that never ran is absent, not failed; a skipped check is not a pass. The one exception is a lead decision after round 2 (REVIEW.md, Rounds), which leaves `ai-sdlc/review-on-head` pending: then that check alone may be `pending` (in place of `.bucket == "pass"`: `.bucket == "pass" or (.name == "ai-sdlc/review-on-head" and .bucket == "pending")`), and the PR body names the decision. `gh pr checks <n> && ...` is not enough: a cancelled job (bucket `cancel`) shows as "fail" but leaves the exit status 0 when the rest pass. Re-run a cancelled job (`gh run rerun <id> --failed`) and read again before the merge. When GitHub starts no CI run, wait for it (on 2 Dec 2026 the first came at 16:37:43, 3 min 10 s after #468's merge), push again or open a new PR; never merge without it.
-- Seen: 2× (2026-11-23, 2026-12-02)
-
