@@ -228,16 +228,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `HelloTrade.lua` copied at 05:54:04, SHA-256 equal (73fc2f4f...); `Strip.lua` was already equal (0.4.20's). The old
     one is in `before-HelloTrade-0.4.23-lua-20261205T055404`. No reader change. The `.toc` (0.4.23) was to wait for a close;
     0.4.24's pending version line superseded it, and 0.4.24's copy (below) replaced its `HelloTrade.lua`: this copy is
-    history. 0.4.23 was not seen running in the game: the one line only it writes is "no inbox update since the mailbox
-    opened", and a search of the whole saved log (written at 06:18 and 06:49) found none. Its `mail` seq 1084 (06:21:39)
-    is in L32 (`plan/06`); L31 passed under 0.4.22 (above).
+    history. 0.4.23 was not seen running in the game: it is the first version to write "no inbox update since the mailbox
+    opened" (0.4.24 writes it too), and searches of the whole saved log, saved at 06:18 and 06:49, before 0.4.24's
+    copy, found none. A run after its copy, `mail` seq 1084 (06:21:39), is in L32 (`plan/06`); L31 passed under 0.4.22 (above).
   - HelloTrade 0.4.24 (#563: `mail` logs its wait for a mailbox update and its count with the time from the command;
     414 section 15.18) on the MacBook Pro on 5 Dec 2026 (39dfbfd), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh`
     found the machine free at 07:09:28 for 2 min. `HelloTrade.lua` copied at 07:09:30, SHA-256 equal (2861e9c4...);
     `Strip.lua` was already equal (0.4.20's). The old one is in `before-HelloTrade-0.4.24-lua-20261205T070930`. No
     reader change. The `.toc` (0.4.24) waits for a close; it is the one HelloTrade `.toc` that waits. The `.lua` loads
-    at the next `/reload`. 0.4.24 is not yet seen running in the game. L32 (`plan/06`) is open: the trading session
-    was asked for one run with a money-only mail, `mail` sent within about 0.5 s of opening the mailbox.
+    at the next `/reload`. 0.4.24 is not yet seen running in the game. L32 is not run by hand: the trading session's batch sends `mail` about 3.9 s after its right click on the mailbox, every run (02:23's run too, 3.86 s), so a first tick before the update is not reached; a run whose log shows "(the inbox shows 0)" is an L32 run (`plan/06`).
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
