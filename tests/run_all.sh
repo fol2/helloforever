@@ -55,6 +55,7 @@ step harness "HelloTrade 0.4.17: ownkeys ITEM, the item keys of the own auctions
 step harness "HelloTrade 0.4.20: an invoice message for each auction-house mail taken" "lua5.1 tests/hellotrade_invoice_test.lua"
 step harness "HelloTrade 0.4.22: a taken item's row before the mail command ends" "lua5.1 tests/hellotrade_mail_rows_test.lua"
 step harness "HelloTrade 0.4.23: the mail command counts the inbox once the client has sent it" "lua5.1 tests/hellotrade_inbox_test.lua"
+step harness "HelloTrade 0.4.25: a gear-form search of a commodity is refused" "lua5.1 tests/hellotrade_gearcommodity_test.lua"
 step harness "HelloTrade 0.4.9: the scan's chunks with trader mode off" "lua5.1 tests/hellotrade_scanoff_test.lua"
 step harness "HelloTrade 0.4.5: mail with the Accept hook refused (secure environment)" "lua5.1 tests/hellotrade_mail3_test.lua"
 step harness "HelloTrade 0.4.0: search a commodity, bag (414 section 15)" "lua5.1 tests/hellotrade_040_test.lua"
