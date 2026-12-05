@@ -30,6 +30,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **5 Dec 2026, 12:09: HelloLink 0.23.1.2's `.lua` on both Macs** (main 3a58b3f, #572, #571: object 28's `gossip`,
+    `bank` and `taxi`, each `{npc, at}`; the probe's `hunter` line asks `GetBindingKey("INTERACTTARGET")` and
+    `GetCVar("SoftTargetInteract")`). `install-hf-lua.sh` with `HF_ADDON=HelloLink` copied `Probe.lua` and
+    `Strip.lua`: the mini at 12:09:22 (its game closed); the MacBook Pro at 12:09:29 (`mbp-free.sh` free at
+    12:09:28). Each file's SHA-256 read back equal to the commit's. The old files are kept under each Mac's
+    HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. The `.toc` version line (0.23.1.2) waits for each
+    game's close; the `.lua` loads at the game's next start or `/reload`. Not yet seen running: `plan/01`
+    section 17.
   - **4 Dec 2026, 20:33: the MacBook Pro's reader of main a59cf68 (supersedes that Mac's 3dae604 line below)** (#547:
     the capture tool's `--window` takes only the game's layer-0 windows). Before it, apart: the earlier reader
     (3dae604) read display 0 from 18:19:22 (`/state`'s `trade.why`), cause not measured; the game's window again at
