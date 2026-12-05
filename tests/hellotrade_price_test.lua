@@ -99,15 +99,20 @@ advance(0.4)
 check("... noanswer at 10 s, no price message", res(s) == "noanswer" and msg("price", s) == nil)
 check("... the next command is not busy", res(ht("price 1")) == "pending")
 
--- The deadline comes first: an update just before the 10 s look is too late.
+-- The deadline: 0.4.30 looks at the update itself, so an update at 9.9 s ends it ok; one after 10 s is too late.
+open()
+tiers[1] = { { 90, 3 } }
+s = ht("price 1")
+advance(10.05)
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+check("an update at 10.05 s: noanswer at 10 s, no price message", res(s) == "noanswer" and msg("price", s) == nil)
 open()
 tiers[1] = { { 90, 3 } }
 s = ht("price 1")
 advance(9.9)
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
-advance(0.1)
-check("an update between the 9.8 s and the 10 s looks: noanswer, no price message",
-  res(s) == "noanswer" and msg("price", s) == nil)
+check("an update at 9.9 s, between the 9.8 s and the 10 s looks: ok at the update, with its price",
+  res(s) == "ok" and (msg("price", s) or {}).unit == 90)
 
 -- A query that raises: its deadline was armed first, so it still ends.
 open()
