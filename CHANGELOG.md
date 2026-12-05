@@ -13,7 +13,12 @@ open event. A walk that ends at an NPC can now see that the NPC's window opened.
 
 ## HelloTrade 0.4.26 — 2026-12-05 (send, vendor and sell by item key)
 
-**Install: the `.toc`'s Notes line stays as in 0.4.25,** so that the version line is the `.toc`'s only change and the `.lua` files can go in while the game runs (`docs/code-standards.md`, This machine). The owner's correction of 5 Dec 2026: money sent to another account's character gets the client's confirmation (why 32); items do not.
+**Install: the `.toc`'s Notes line stays as in 0.4.25.** The version line is then the `.toc`'s only change. So the
+`.lua` files can go in while the game runs (`docs/code-standards.md`, This machine).
+
+**The owner's correction (5 Dec 2026).** Items sent to another account's character go with no confirmation. Money
+gets the client's confirmation. A send with money then waits for a person: `sent` and `ok` when a person accepts
+within the 5 s, else `noanswer`, why 32, with the draft left.
 
 **Added: `send NAME COPPER [ITEM LEVEL SUFFIX]...` (414 section 15.19).** Mails up to 12 whole stacks, each found by
 its item key, and money to another character, all in the slash command. A draft the player made in the send form
