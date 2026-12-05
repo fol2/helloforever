@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.2 — 2026-12-05 (`/hello scan fast`: the auction scan asked at the open)
+
+**Added** (`docs/SCHEMA.md`, "Auction-house depth"). The setting `/hello scan fast on|off`, off by default. On: the
+replicate request goes 2 s after the house opens, with no wait for 10 quiet seconds of browse results, and the list is
+read 10,000 listings a frame. Why: on the MacBook Pro, 5 Dec 2026, the request came 64 to 71 s after the open, the
+server's list 53 to 95 s after the request, and the read took 8 to 10 s. The trading machine has no Auctionator browse
+to protect (the trading session). The server's time is not ours to change. Off, nothing changes.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` files can go in while the game runs.
+
 ## HelloTrade 0.4.28 — 2026-12-05 (`mail money`: only the money mails)
 
 **Added** (414 section 6, `mail`). The trading session asked for it: the bag slots are the trade's binding limit, and

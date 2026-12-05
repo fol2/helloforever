@@ -1997,6 +1997,9 @@ local AH_FIRST, AH_QUIET, AH_LAST = 20, 10, 150 -- ask 20 s after the open at th
 -- after 10 s with no browse result, and never later than 150 s (the save must be whole well
 -- within the 240 s after which the companion reloads)
 local AH_BATCH, AH_LEVELS = 2000, 5 -- listings read a frame; price levels saved an item
+-- 0.23.2 `/hello scan fast on` (the trading machine, no Auctionator browse to protect): the request at the first look,
+-- 2 s after the open, and AH_FAST listings read a frame. The 15-minute gate is the same.
+local AH_FAST = 10000
 local concat = table.concat
 local AH_VISITS = 8                 -- visits kept in HelloForeverDB.auctionVisits (#424)
 local ah                            -- this visit: { opened, lastBrowse, npc, asked, reading, log }
@@ -2035,7 +2038,7 @@ end
 local function readDepth(visit, i, n, acc)
     if ah ~= visit then return end  -- the house closed: keep the previous complete scan
     local get = _G.C_AuctionHouse.GetReplicateItemInfo
-    local stop = min(n, i + AH_BATCH)
+    local stop = min(n, i + (ns.settings and ns.settings.scanFast and AH_FAST or AH_BATCH))
     while i < stop do
         local t = callAll(get, i)  -- count [3], buyout of the whole listing [10], item id [17]
         local count, buyout, id = t and t[3], t and t[10], t and t[17]
@@ -2073,7 +2076,8 @@ local function askDepth(visit)
         visit.log.skip = "gate"
         return
     end
-    if t - visit.opened >= AH_FIRST and t - visit.lastBrowse >= AH_QUIET then
+    local fast = ns.settings and ns.settings.scanFast
+    if fast or (t - visit.opened >= AH_FIRST and t - visit.lastBrowse >= AH_QUIET) then
         if pcall(_G.C_AuctionHouse.ReplicateItems) then
             visit.asked = serverNow()
             visit.log.asked = visit.asked
