@@ -2,6 +2,17 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.29 — 2026-12-05 (`search` and `price`: no query while the item's data is not held)
+
+**Changed** (414 section 15.1). The trading session's records: 59 of 158 searches since 3 Dec ended `noanswer` at
+10 s. One logged case (seq 1508): the bare key had item level 0, and the client sent no message for the query; the
+retry with item level 1 was answered in 0.16 s. Now, when the bare key has item level 0 and `C_Item.GetItemInfo`
+gives nothing (which asks the client for the data), `search ITEM` and `price ITEM` send nothing and end at once with
+a `not done` (why 36) and `refused`, so the app can try again within a second. The query stays in the slash command's
+own key press. With item level 0 and the data held, the query goes as before, with a log line (live check L40).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
 ## HelloForever 0.23.2 — 2026-12-05 (`/hello scan fast`: the auction scan asked at the open)
 
 **Added** (`docs/SCHEMA.md`, "Auction-house depth"). The setting `/hello scan fast on|off`, off by default. On: the
