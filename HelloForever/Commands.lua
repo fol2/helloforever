@@ -96,6 +96,7 @@ local HELP = {
     "/hello levels [n]          level-up log",
     "/hello announce on|off     one chat line per captured fight",
     "/hello baseline on|off|reset  after a fight: how it went against the usual fight",
+    "/hello scan fast on|off   the auction scan: ask at the open, read 10,000 a frame (a trading machine)",
     "/hello assist [on|off|list|test|lang <code>|mute <key>|unmute <key>|outside on|off]  the assistant (/hello assist opens its window)",
     "/hello ask <topic>         ask the companion (the topic: session)",
     "/hello export              fight-log size, budget and trim status",
@@ -294,6 +295,17 @@ commands.announce = function(rest)
     end
     ns.settings.announce = v
     say("fight announcements " .. (v and "on" or "off") .. ".")
+end
+
+commands.scan = function(rest)   -- 0.23.2: the auction depth scan (Snapshot.lua)
+    local v = rest:match("^fast%s*(.*)$")
+    v = v and onOff(v, ns.settings.scanFast)
+    if v == nil then
+        say("scan fast = " .. (ns.settings.scanFast and "on" or "off") .. " (use /hello scan fast on|off)")
+        return
+    end
+    ns.settings.scanFast = v
+    say("auction scan fast " .. (v and "on" or "off") .. ".")
 end
 
 commands.baseline = function(rest)

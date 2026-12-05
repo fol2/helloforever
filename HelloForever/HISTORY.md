@@ -809,7 +809,7 @@ section 8).
   only: the merchant filter is never changed. Why: the trading app's vendor prices came from an item dump, which can
   be wrong for this realm (2 Dec 2026: a vendor's honour item shown with a gold price).
 
-## v0.23.1 — the merchant read, live for HelloLink (current)
+## v0.23.1 — the merchant read, live for HelloLink
 
 - `Snapshot.lua` (#481): the global `HelloForeverLive`, never saved (not in the `.toc`'s SavedVariables), states what
   HelloForever knows now: `merchantVisit`, one more at each `MERCHANT_SHOW` before its first read, and `merchant` =
@@ -817,3 +817,14 @@ section 8).
   `HelloForeverDB.merchants.npcs[npc]`; `seq` is one more at each save, from 1 at each UI load). HelloLink sends it as
   object 29 only while `visit` is the open visit (`docs/STRIP.md`). Why: HelloLink had to infer the visit and the
   read from the saved data's times, which the review of #482 found unsound twice.
+
+## v0.23.2 — the auction scan asked at the open on a trading machine (current)
+
+- `Snapshot.lua`, `Commands.lua`: the setting `/hello scan fast on|off` (`HelloForeverDB.settings.scanFast`, off by
+  default). On: the replicate request goes at the first look, 2 s after `AUCTION_HOUSE_SHOW`, with no wait for the
+  browse results to stop for 10 s; the list is read 10,000 listings a frame, not 2,000. The 15-minute gate does not
+  change. Why: on the MacBook Pro (5 Dec 2026, the last 4 visits in `auctionVisits`) the request came 64 to 71 s after
+  the open, the server's list 53 to 95 s after the request, and the read took 8 to 10 s. The quiet wait protects
+  Auctionator's summary browse (#368), which the trading machine does not need (the trading session, 5 Dec 2026).
+  Off, nothing changes. A person's machine keeps it off: Auctionator's browse may get fewer results while the request
+  is in flight, and a frame of 10,000 reads takes longer.
