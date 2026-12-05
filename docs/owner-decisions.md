@@ -19,6 +19,16 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-04: A review's edge cases are guesses too; check them against the game before they gate
+- Decision: an edge case that a reviewer (Codex) raises is a guess until it is checked against the game's facts. Do not trust it fully, and do not build for a case the game does not have.
+- Why: Owner, 4 Dec 2026: "remember the codex point out edge cases are also by "guessing" don't trust it fully." His example: a reviewer asked for collisions between players, creatures and other characters; "there is NO collision at all."
+- Scope: Every review of this repository's PRs. It adds to the entry of 30 Nov 2026 (validate guesses and review findings before they gate).
+
+## 2026-12-04: The cause of a failed command reaches the app by the strip too; never wait for a /reload to read it
+- Decision: diagnostic data (why a command failed, the client's error) is app data: it goes over the strip, as the entry of 3 Dec 2026 says. A plan that waits for a /reload to read a log from the saved data breaks that rule, also when another lane does that /reload for its own reasons.
+- Why: Owner, 4 Dec 2026, on a plan to read why `bag` failed from HelloTrade's log after the trading session's next /reload: "i thought we should not use /reload ?" The fix was #542 (HelloTrade 0.4.18: a `not done` message with the step and the client's last error).
+- Scope: HelloForever, HelloLink and HelloTrade diagnostics. The saved logs stay as a backfill.
+
 ## 2026-12-03: Addon data reaches the app by the strip and the reader first; saved data and a /reload only as a backfill
 - Decision: Every data path from an addon to the companion's app goes over the strip and the reader first, large data in chunks. The saved data (SavedVariables) is only a backfill for what the strip missed. A /reload is never a step of the normal path.
 - Why: Owner, 3 Dec 2026 at about 00:3x, relayed by the companion's session as a standing rule for every future addon-to-app data path: "remember this, maximum strip and reader, minimum the savedvariables and reload". Before it, the same night, for merchants: "of course i want instant. also instant update the database. strip can do such things". Recorded with #481, the merchant list over the strip.
