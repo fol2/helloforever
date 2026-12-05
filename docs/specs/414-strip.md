@@ -249,7 +249,8 @@ are not these):
 
 - `mail taken`: one message for each item the client took from a mail (item id, count by the bag change, money 0), and
   one for the mail's money (item id 0, count 0, the money in the mail's header; HelloTrade 0.4.3), each with the mail's
-  sender kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
+  sender kind (an item row: the sender kind stored at the last take before the bag read that saw it, which can be a
+  later mail's; 414 section 15.16, Order): 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
   answered), 3 another. Each is posted when the client has it: an item at its bag change, the money once one fewer mail
   with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
   can come seconds later), and only when nothing else can explain that drop (the conditions are in 414 section 6, the
