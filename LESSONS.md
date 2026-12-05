@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Stage every edit of a file taken from another ref before the red commit
+- Cause: on 5 Dec 2026 #566 took its test file from #565's branch (`git checkout <branch> -- <file>`, which stages that version), then edited it, and committed without staging the edit. The red commit held #565's test, the edit went into the code commit, and the test-first lock failed after the review had approved; the PR body's red run (19 checks) was of the working tree, not of the commit (14).
+- Fix: #567 (the full test file committed first again, `git show --stat` read before the code)
+- Done right: after `git checkout <ref> -- <file>` and any later edit, `git add` the file again before the commit. Before pushing a red commit, read `git show --stat HEAD` and run the test from the commit's own content (`git stash` is not allowed; `git status --short` must show no change to the test file).
+- Seen: 1× (2026-12-05)
+
 ### Never take an order claim from a test double that applies a client effect at once
 - Cause: 414 section 15.16 (0.4.20, #550) said a mail's `mail taken` messages come after its invoice and before the next mail's. The test double adds a taken item to the bags inside `AutoLootMailItem`, so the next tick always saw it, and the tests passed. Live on 5 Dec 2026 (`mail` seq 1060) a bag rise with the same item id and count as an earlier purchase invoice was reported after three later mails' invoices, an order the double never gives for the item of the take just mocked, which it adds to the bags at once; where the rise came from is not known.
 - Fix: #555 (the spec states the order only where the code serialises it; item id and count give candidates, ambiguous rows stay unassigned); L30 recorded
@@ -104,9 +110,3 @@ Entry format (newest first):
 - Again on 3 Dec 2026: about 18:34 this lane ran `sh tests/run_all.sh` on the mini to check a HelloTrade change. The script's addon group starts the reader's `cargo build --release` (`tests/run_all.sh`), so Cargo built on the mini, which the owner forbids (`docs/handoff.md`, the reader install handshake, step 1). The worktree's `reader/target` was dated 18:34:07; it was removed after. The mini's reader process had started at 17:18:27 and its game at 18:24:10 (`ps`, `state.sh`); both processes were running while Cargo built. A separate sample after the build: the reader read `live`, age 0.06 s, at 18:35:39. #501's body records it.
 - Done right: before a build or test run on a machine, check `pgrep -fl "hellolink watch"`. When a reader runs there, build elsewhere. Or let CI be the suite, as `docs/code-standards.md` rule 9 allows, and say so in the PR. When a failure lines up with a load, match the record's gaps (`t` jumps, `seq` jumps) to the load's exact times before naming it the cause. The mini takes no reader build at all, even with its reader idle (`docs/handoff.md`, the reader install handshake, step 1). For a Lua change, `luajit tests/<name>_test.lua` and `luacheck` on the file are focused checks only, not the suite. The full suite runs on a machine that allows it. When both Macs run a live reader, CI on the pushed commit is the suite: the PR names the skipped local suite under "Checks not run" (`docs/code-standards.md` rule 9), and the merge waits for every CI job to pass.
 - Seen: 2× (2026-11-29, 2026-12-03)
-
-### Never run a second reader while the live one runs
-- Cause: on 28 Nov 2026 at about 05:07 a second `hellolink watch` ran for 150 s beside the live reader, to measure how soon a fresh reader gets object 10. Its capture stream broke the live reader's ("the capture stream does not answer (... application connection being interrupted)"): /state said `waiting` for about 3 minutes, a partner session ran `killall replayd` and nearly restarted the reader before a timed job, and the objects went stale.
-- Fix: this entry (the measurement itself: object 10 came 8 s after the fresh reader's first frame, all 28 objects within 55 s, with no /reload)
-- Done right: measure through the live reader (`:8787/state`, `/events`) or from a `--record` file, never with a second capture while one runs. If a test needs its own reader, ask the session that holds the reader, and stop the live one only with the owner's word.
-- Seen: 1× (2026-11-28)
