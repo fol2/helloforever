@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.23 — 2026-12-05 (the inbox counted once the client has sent it)
+
+**Fixed: `mail` could end `ok` before the inbox was sent (414 section 15.18).** Live on 5 Dec 2026 a `mail` ended `ok`
+0.63 s after it was sent, with no mail taken; a sale mail came later (the cause is not measured). `mail` read the
+inbox's count when it started, and a count of 0 then ended it at the first tick. It now counts the inbox at its first
+tick after a `MAIL_INBOX_UPDATE` since the mailbox opened, at most 5 s after the command; with no update it goes on
+with what the inbox shows, with a log line.
+
 ## HelloTrade 0.4.22 — 2026-12-05 (a taken item's row before the mail command ends)
 
 **Fixed: a last mail's item could get no `mail taken` row (414 section 15.17).** Live on 5 Dec 2026 a `mail` run

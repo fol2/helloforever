@@ -444,6 +444,7 @@ end
 HelloForeverDB = guard({ auction = guard({ v = 1, at = 1795900000, done = true, items = guard({ [1] = "5,10,5" }) }) })
 local hfBefore = dump(HelloForeverDB)
 
+local inboxSilent = false   -- 0.4.23: true: a MAIL_SHOW brings no MAIL_INBOX_UPDATE (the client has not sent the inbox)
 local f
 fire = function(event, ...)   -- the client delivers a documented event to a frame that registered it
   local payload = eventPayload(event)
@@ -459,6 +460,7 @@ fire = function(event, ...)   -- the client delivers a documented event to a fra
     end
     inEvent = nil
   end
+  if event == "MAIL_SHOW" and not inboxSilent then fire("MAIL_INBOX_UPDATE") end   -- the client sends the inbox on open
 end
 local function copy(v)   -- the client writes HelloTradeDB out and reads it back on a reload
   if type(v) ~= "table" then return v end
@@ -509,6 +511,7 @@ local function count(pat)
 end
 local function reset()   -- a fresh install: mode on, nothing open
   money, free, pending, inbox, bags, calls, found, refuses, tiers, totals = 100000, 12, false, {}, {}, {}, {}, {}, {}, {}
+  inboxSilent = false
   mouseUnit, tip, secret, combat = false, { shown = false }, false, false
   ah = { copper = true, ready = true, deposit = 60, valid = true, status = 2, needs = false, during = {}, owned = {},
     full = true, canCancel = true, cost = 0 }
@@ -543,7 +546,9 @@ violations = {}
 do
   local got, real = false, f.scripts.OnEvent
   f.scripts.OnEvent, f.events.MAIL_SHOW = function() got = true end, nil
+  inboxSilent = true   -- 0.4.23: only MAIL_SHOW here, not the update the double sends after it
   fire("MAIL_SHOW")
+  inboxSilent = false
   f.scripts.OnEvent, f.events.MAIL_SHOW = real, true
   check("the double delivers no event to a frame that did not register it", not got)
 end

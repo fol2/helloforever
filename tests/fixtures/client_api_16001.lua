@@ -287,6 +287,7 @@ functions = {
 events = {
   ADDON_LOADED = { { "addOnName", "cstring", false }, { "containsBindings", "bool", false } },
   MAIL_SHOW = {  },
+  MAIL_INBOX_UPDATE = {  },   -- 0.4.23 (MailInfoDocumentation: MailInboxUpdate, no payload)
   MAIL_CLOSED = {  },
   MERCHANT_SHOW = {  },
   MERCHANT_CLOSED = {  },
