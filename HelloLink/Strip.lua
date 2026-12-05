@@ -2102,10 +2102,19 @@ ns.Strip2.npcOpen = function(key)
 end
 -- At each update, before anything is built: a window opened since the last one gets this update's
 -- clock. Its open event marked object 28, so the object is built after this, with the time.
+-- `at` false: not known (opened while the strip was off: no update ran then); it goes as null.
 ns.Strip2.stampWindows = function(now)
     local w = ns.Strip2.windows
     for _, key in ipairs(ns.Strip2.NPC_WINDOWS) do
-        if w[key] and not w[key].at then w[key].at = now end
+        if w[key] and w[key].at == nil then w[key].at = now end
+    end
+end
+-- The strip turns on (review of #572): its row was hidden, so no update ran since a window opened
+-- unstamped, and its open time is not known.
+ns.Strip2.unknownOpens = function()
+    local w = ns.Strip2.windows
+    for _, key in ipairs(ns.Strip2.NPC_WINDOWS) do
+        if w[key] and w[key].at == nil then w[key].at = false end
     end
 end
 ns.Strip2.windowText = function()
@@ -4031,7 +4040,7 @@ function ns.StripSet(word, a, b)
     if not db then return false end
     if word == "on" or word == "off" then
         db.on = word == "on"
-        if db.on then row:Show(); repaint() else row:Hide() end
+        if db.on then ns.Strip2.unknownOpens() row:Show(); repaint() else row:Hide() end
         if ns.AssistStrip then ns.AssistStrip(db.on) end
     elseif word == "at" and tonumber(a) and tonumber(b) then
         db.x, db.y = max(0, floor(tonumber(a))), max(0, floor(tonumber(b)))

@@ -274,6 +274,8 @@ form; only the game says that the events come and that `UnitGUID("npc")` names t
       `null` again when the window closes.
 - [ ] The bank: `bank` with the banker's creature id; `null` when it closes. The bank objects 16 and 22 as before.
 - [ ] A flight master's map: `taxi` with its creature id; a gossip before it may close at the map's open.
-- [ ] `at` is at most one frame after the window shows (compare with the frame's time section).
+- [ ] `at` is not after the time section of the first frame that carries this version of object 28 (a sanity
+      check only: the strip dates its frames, not the open event, so "within one update of the event" is shown
+      by the mock client's test, not here).
 - [ ] The probe's `hunter` line (`HelloLinkDB.probe`, read only, after the next logout): `GetBindingKey("INTERACTTARGET")`
       and `GetCVar("SoftTargetInteract")`; post both on #571 and send them to the walker session.
