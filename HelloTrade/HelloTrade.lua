@@ -263,7 +263,11 @@ local function mailTaken(c)
     local now = bagCounts()
     for id, n in pairs(now) do
         local more = n - (c.bags[id] or 0)
-        if more > 0 then post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = id, count = more, money = 0 }) end
+        if more > 0 then
+            post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = id, count = more, money = 0 })
+            local left = (c.expect[id] or 0) - more
+            c.expect[id] = left > 0 and left or nil
+        end
     end
     c.bags = now
 end
@@ -410,6 +414,7 @@ local function finish(result, m)
     if c.verb == "mail" then
         mailTaken(c)
         mailMoney(c, GetTime(), true)
+        for id, n in pairs(c.expect) do log("mail %d: item %d x%d not seen in the bags", c.seq, id, n) end   -- 0.4.22
     end
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
@@ -789,6 +794,21 @@ local function invoiceOf(c, i, link, items)
     return m
 end
 
+-- 0.4.22: `done` once the bags show every item the takes moved, or MAIL_SETTLE s after the last take: the client can
+-- show a taken item in the bags later than the next tick (live, 5 Dec 2026: a last mail's item got no row). ATTACHMENTS:
+-- the client's ATTACHMENTS_MAX_RECEIVE (Blizzard_MailFrame), the attachment slots a mail can hold.
+local ATTACHMENTS = 16
+local function mailDone(c, now)
+    if next(c.expect) and now - c.last < MAIL_SETTLE then
+        if not c.waits then   -- once: plan/06 L31 reads it
+            c.waits = true
+            for id, n in pairs(c.expect) do log("mail %d: waits for item %d x%d in the bags", c.seq, id, n) end
+        end
+        return
+    end
+    return finish("ok")
+end
+
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
@@ -809,7 +829,7 @@ local function mailTick()
     if c.took and c.took.busy then c.took.at, c.took.busy = now, nil end   -- the Accept or the pending call ended
     mailTaken(c)
     if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
-    if c.first and c.taken >= c.first then return finish("ok") end
+    if c.first and c.taken >= c.first then return mailDone(c, now) end
     c.i = math.min(c.i, (GetInboxNumItems()))
     local from, subject, money, cod, items, canReply, link, _
     while c.i >= 1 do   -- `mail item ID`: the mails whose first item is another id are passed, all in this tick
@@ -817,7 +837,7 @@ local function mailTick()
         if not c.only or tonumber(tostring(link or ""):match("item:(%d+)")) == c.only then break end
         c.i = c.i - 1
     end
-    if c.i < 1 then return finish("ok") end
+    if c.i < 1 then return mailDone(c, now) end
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
         log("mail %d: mail %d (a player's, money %d) left for a person: its Accept dialog cannot be followed", c.seq, c.i,
@@ -829,6 +849,11 @@ local function mailTick()
             return finish("ok", { stop = "full" })
         end
         local invoice = not canReply and invoiceOf(c, c.i, link, items)
+        for a = 1, (items or 0) > 0 and ATTACHMENTS or 0 do   -- 0.4.22: what the bags must show before `done`
+            local _, id, _, n, _, _, currency = GetInboxItem(c.i, a)
+            if id and (n or 0) > 0 and not currency then c.expect[id] = (c.expect[id] or 0) + n end
+        end
+        c.last = now
         c.sender = canReply and 2 or invoice and 1 or 3
         if money > 0 then
             local key = mailKey(from, subject, money)
@@ -1281,7 +1306,7 @@ local VERBS = {
                 hooks.acceptErr)
         end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = (GetInboxNumItems()), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), sender = 3, only = only, first = first }
+            bags = bagCounts(), sender = 3, only = only, first = first, expect = {}, last = 0 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,

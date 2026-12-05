@@ -19,7 +19,7 @@ Entry format (newest first):
 ## Entries
 
 ### Never take an order claim from a test double that applies a client effect at once
-- Cause: 414 section 15.16 (0.4.20, #550) said a mail's `mail taken` messages come after its invoice and before the next mail's. The test double adds a taken item to the bags inside `AutoLootMailItem`, so the next tick always saw it, and the tests passed. Live on 5 Dec 2026 (`mail` seq 1060) a bag rise with the same item id and count as an earlier purchase invoice was reported after three later mails' invoices, an order the double can never give; where the rise came from is not known.
+- Cause: 414 section 15.16 (0.4.20, #550) said a mail's `mail taken` messages come after its invoice and before the next mail's. The test double adds a taken item to the bags inside `AutoLootMailItem`, so the next tick always saw it, and the tests passed. Live on 5 Dec 2026 (`mail` seq 1060) a bag rise with the same item id and count as an earlier purchase invoice was reported after three later mails' invoices, an order the double never gives for the item of the take just mocked, which it adds to the bags at once; where the rise came from is not known.
 - Fix: #555 (the spec states the order only where the code serialises it; item id and count give candidates, ambiguous rows stay unassigned); L30 recorded
 - Done right: before a spec states an order between our messages and a client effect (bags, money, an event), check whether the double applies that effect at once. If it does, the tests prove nothing about the order: state the order only for what our code serialises (here a money row before the next take), and give the reader a key that does not depend on order, with what it cannot tell apart.
 - Seen: 1× (2026-12-05)

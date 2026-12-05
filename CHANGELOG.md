@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.22 — 2026-12-05 (a taken item's row before the mail command ends)
+
+**Fixed: a last mail's item could get no `mail taken` row (414 section 15.17).** Live on 5 Dec 2026 a `mail` run
+took 13 items and gave 12 rows. The trading session infers, and the code allows, that the bags showed the last item
+after the command had ended, so the next run counted it as already held. Before each take of a mail with items,
+`mail` now reads its attachments (`GetInboxItem`). Its two normal ends (no mail left; `first N` reached) end `ok` only
+once the bags have shown them, or at the item deadline (the first tick that passes the command's waits 5 s or more
+after the last take); its other stops (COD, full bags, closed, a cancel) do not wait. Log lines name the items it
+waits for and those still not shown.
+
 ## HelloTrade 0.4.21 — 2026-12-05 (an invoice's item id from the mail's attachment)
 
 **Fixed: a purchase invoice gave item id 0 (414 section 15.16).** Live on 5 Dec 2026 (seq 1045) a purchase's header
