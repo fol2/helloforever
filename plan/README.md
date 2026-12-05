@@ -191,7 +191,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     waited from 17:22:05 and found the machine free at 17:24:06 for 2 min. `HelloTrade.lua` copied at 17:24:07,
     SHA-256 equal (525462a8...); `Strip.lua` was already equal (0.4.17's). The old one is in
     `before-HelloTrade-0.4.19-lua-20261204T172407`. No reader change: kind 11 is known. This copy is history: 0.4.20's
-    copy (below) replaced its `HelloTrade.lua`, and 0.4.20's pending version line superseded its pending `.toc` version line. A
+    copy (below) replaced its `HelloTrade.lua`, and 0.4.20's pending version line superseded its pending `.toc` version line; 0.4.21's now waits for the next close. A
     `not done` with why 26 showed that 0.4.19 ran. L25's reagent bag passed at 19:31 (seq 941 why 26, seq 948 `ok`, seq 949
     `bags`: slot 5 holds it, 14 slots); the rest of L25 (`plan/06`) is open.
   - HelloTrade 0.4.20 (#550: an `invoice` message, kind 20, for each auction-house mail `mail` takes for which the client
@@ -206,8 +206,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `install-hf-lua.sh mbp`: `mbp-free.sh` free at 04:08:58 for 2 min. `HelloTrade.lua` copied at 04:09:00, SHA-256
     equal (cf843ab2...); `Strip.lua` was already equal (0.4.20's). The old one is in
     `before-HelloTrade-0.4.21-lua-20261205T040900`. No reader change. The `.toc` (0.4.21) waits for a close; it is the
-    one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. L30 (`plan/06`) is open: a purchase whose
-    invoice item id matches its `mail taken` item id shows that 0.4.21 runs and the fix holds.
+    one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. 0.4.21 is not yet seen running in the
+    game. L30 (`plan/06`) is open: the fix holds when a purchase whose header link and name give no item id (as seq
+    1045) gives an invoice item id equal to its non-zero `mail taken` item id.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro
