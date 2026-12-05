@@ -13,7 +13,7 @@ playing better: "全方位嘅私人助理". It may connect to AI ("我亦都唔�
 
 The addons' role, owner, 5 Dec 2026: the layer between the app and the game ("App 同 Game 之間嗰個 layer 嘅
 communicator 同 smoother"). Paraphrased: the addons give the app live information over the strip. SavedVariables are a backup
-only. By compliance, every feature is a button that is pressed ("develop 個掣出嚟俾人撳"), and the addon gives
+only. By compliance, every feature is a button for someone to press, a key press ("develop 個掣出嚟俾人撳"), and the addon gives
 the button. The largest aim is to read all that the game gives. `docs/owner-decisions.md`, 5 Dec 2026.
 
 ## Who pays, for what
