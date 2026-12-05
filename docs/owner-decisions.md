@@ -19,14 +19,14 @@ Entry format (newest first):
 
 ## Decisions
 
-## 2026-12-04: A review's edge cases are guesses too; check them against the game before they gate
-- Decision: an edge case that a reviewer (Codex) raises is a guess until it is checked against the game's facts. Do not trust it fully, and do not build for a case the game does not have.
-- Why: Owner, 4 Dec 2026: "remember the codex point out edge cases are also by "guessing" don't trust it fully." His example: a reviewer asked for collisions between players, creatures and other characters; "there is NO collision at all."
-- Scope: Every review of this repository's PRs. It adds to the entry of 30 Nov 2026 (validate guesses and review findings before they gate).
+## 2026-12-04: A review's edge cases about the game are guesses too; check them before they gate
+- Decision: an edge case about the game's behaviour that a reviewer (Codex) raises is a guess until it is checked, as the entry of 30 Nov 2026 says: with the owner, the client's documentation or a live probe. Do not trust it fully, and do not build for a case the game does not have.
+- Why: Owner, 4 Dec 2026: "remember the codex point out edge cases are also by "guessing" don't trust it fully." Paraphrased: the owner's example was a reviewer's request to handle collisions between players, creatures and other characters, which the game does not have.
+- Scope: Every review in this repository of a finding that depends on the game's behaviour. It adds to the entry of 30 Nov 2026 (validate guesses and review findings before they gate).
 
 ## 2026-12-04: The cause of a failed command reaches the app by the strip too; never wait for a /reload to read it
 - Decision: diagnostic data (why a command failed, the client's error) is app data: it goes over the strip, as the entry of 3 Dec 2026 says. A plan that waits for a /reload to read a log from the saved data breaks that rule, also when another lane does that /reload for its own reasons.
-- Why: Owner, 4 Dec 2026, on a plan to read why `bag` failed from HelloTrade's log after the trading session's next /reload: "i thought we should not use /reload ?" The fix was #542 (HelloTrade 0.4.18: a `not done` message with the step and the client's last error).
+- Why: Owner, 4 Dec 2026, on a plan to read why `bag` failed from HelloTrade's log after the trading session's next /reload: "i thought we should not use /reload ?" The fix was #542 (HelloTrade 0.4.18: a `not done` message with the step where the calls stopped, and the type of the last client error while the command ran, else 0; information only, because the error names no command; `docs/specs/414.md`, 15.14).
 - Scope: HelloForever, HelloLink and HelloTrade diagnostics. The saved logs stay as a backfill.
 
 ## 2026-12-03: Addon data reaches the app by the strip and the reader first; saved data and a /reload only as a backfill
