@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.20 — 2026-12-05 (the invoice of an auction-house mail)
+
+**Added: an `invoice` message for each auction-house mail `mail` takes (414 section 15.16, kind 20).** A sale mail's
+`mail taken` gives the money only, so the app could not tell which lot it paid for. At the take of a mail with an
+invoice, HelloTrade now posts its type (buyer, seller, seller_temp_invoice), item id (by the header's link, else by
+name, else 0), count, bid, buyout, deposit, cut and the item name, before that mail's `mail taken` messages. The
+reader passes kind 20 on raw.
+
 ## HelloTrade 0.4.19 — 2026-12-04 (`bag ... bind`: a bag that binds when equipped)
 
 **Added: `bag ITEM [SLOT] bind` (414 section 15.15).** A bag that binds when equipped does not go in at once: the

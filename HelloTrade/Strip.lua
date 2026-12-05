@@ -41,6 +41,7 @@ local KINDS = {
     emptied = { 17, "seq", "slot", "item", "left", "bag" },   -- 414 section 15.9
     keys = { 18, "seq", "item", "total", "rows" },   -- 414 section 15.11; the rows: their count, then level, suffix, count, locked each
     ownkeys = { 19, "seq", "item", "total", "list" },   -- 414 section 15.12; the list: its count, then auction id, level, suffix each
+    invoice = { 20, "seq", "type", "item", "count", "bid", "buyout", "deposit", "cut", "text" },   -- 414 section 15.16
 }
 
 ----------------------------------------------------------------------
