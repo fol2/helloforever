@@ -206,8 +206,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `install-hf-lua.sh mbp`: `mbp-free.sh` free at 04:08:58 for 2 min. `HelloTrade.lua` copied at 04:09:00, SHA-256
     equal (cf843ab2...); `Strip.lua` was already equal (0.4.20's). The old one is in
     `before-HelloTrade-0.4.21-lua-20261205T040900`. No reader change. The `.toc` (0.4.21) was to wait for a close;
-    0.4.22's pending version line superseded it, and 0.4.22's copy (below) replaced its `HelloTrade.lua`: this copy is
-    history. 0.4.21 was not seen running in the game before it. L30 (`plan/06`) is open: the fix holds when a purchase whose header link and name give no item id (as seq
+    0.4.22's pending version line superseded it (0.4.23's now waits for the next close), and 0.4.22's copy (below)
+    replaced its `HelloTrade.lua`: this copy is history. 0.4.21 was not seen running in the game before it. L30 (`plan/06`) is open: the fix holds when a purchase whose header link and name give no item id (as seq
     1045) gives an invoice item id equal to its non-zero `mail taken` item id.
   - HelloTrade 0.4.22 (#557: `mail` reads a mail's attachments before its take, and its two normal ends wait until the
     bags show them or the item deadline; 414 section 15.17) on the MacBook Pro on 5 Dec 2026 (fe013b6), its `.lua` by
@@ -215,8 +215,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     equal (b0d48185...); `Strip.lua` was already equal (0.4.20's). The old one is in
     `before-HelloTrade-0.4.22-lua-20261205T054448`. No reader change. The `.toc` (0.4.22) was to wait for a close;
     0.4.23's pending version line superseded it, and 0.4.23's copy (below) replaced its `HelloTrade.lua`: this copy is
-    history. `mail` seq 1073 (05:51:47, one item mail) gave its item row before `ok`; which version ran and whether it
-    waited are not yet read. L31 (`plan/06`) is open.
+    history. `mail` seq 1073, one item mail, sent at 05:51:47 (the trading session's report), `ok` 1.8 s later;
+    `/state`'s messages: 208 result `pending`; 209 invoice (type 1, item 7974, count 28, bid 1876, buyout 28, deposit 0,
+    cut 0, a 15-byte name); 211 `mail taken` 7974 x28, sender kind 1; 212 result `ok`; 210 not in `/state`'s list. Which
+    version ran and whether it waited are not yet read (HelloTrade's log reaches its saved data at the next reload). L31 (`plan/06`) is open.
   - HelloTrade 0.4.23 (#559: `mail` counts the inbox at its first tick after a `MAIL_INBOX_UPDATE` since the mailbox
     opened, or at the fall-back; 414 section 15.18) on the MacBook Pro on 5 Dec 2026 (26db5ad), its `.lua` by
     `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 05:52:31 and found the machine free at 05:54:02 for 2 min.
