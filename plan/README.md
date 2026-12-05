@@ -220,15 +220,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     cut 0, a 15-byte name); 211 `mail taken` 7974 x28, sender kind 1; 212 result `ok`; 210 not in `/state`'s list. HelloTrade's
     log, saved at the 06:18 reload: "mail 1073: takes mail 1 (money 0, sender kind 1)" at 05:51:47, "mail 1073: waits for
     item 7974 x28 in the bags" at 05:51:48 (a line only 0.4.22 and later write: 0.4.22 ran), "1073 ok" at 05:51:49, no
-    "not seen in the bags" line. L31 (`plan/06`) passed. Message 210 is not known: the saved log keeps no messages;
-    `/state` keeps the newest hover (kind 14) apart from its message list, so a hover is the likely one (not measured).
+    "not seen in the bags" line. L31 (`plan/06`) passed. Message 210 is not known: the saved log keeps no messages,
+    and the cause of the gap in `/state`'s list is not measured.
   - HelloTrade 0.4.23 (#559: `mail` counts the inbox at its first tick after a `MAIL_INBOX_UPDATE` since the mailbox
     opened, or at the fall-back; 414 section 15.18) on the MacBook Pro on 5 Dec 2026 (26db5ad), its `.lua` by
     `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 05:52:31 and found the machine free at 05:54:02 for 2 min.
     `HelloTrade.lua` copied at 05:54:04, SHA-256 equal (73fc2f4f...); `Strip.lua` was already equal (0.4.20's). The old
     one is in `before-HelloTrade-0.4.23-lua-20261205T055404`. No reader change. The `.toc` (0.4.23) waits for a close;
     it is the one HelloTrade `.toc` that waits. The `.lua` loads at the next `/reload`. 0.4.23 is not yet seen running
-    in the game: the 06:18 reload loaded the copied `.lua`, but no line only 0.4.23 writes is seen yet. L32 (`plan/06`)
+    in the game: the saved log was written at 06:18, after the copy, and holds no line only 0.4.23 writes. L32 (`plan/06`)
     is open; L31 passed under 0.4.22 (above).
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
