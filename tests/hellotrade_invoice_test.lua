@@ -78,9 +78,12 @@ s = start({ { items = 1, count = 1, id = 2592, attach = 2589, invoice = inv("buy
 advance(0.4)
 v = ((seen("invoice", s)[1] or {}).m) or {}
 check("... the header's link before the attachment's id (header 2592, attachment 2589)", v.item == 2592)
+local reads, item = 0, GetInboxItem   -- the attachment reads of this case
+rawset(_G, "GetInboxItem", function(...) reads = reads + 1; return item(...) end)
 s = start({ { money = 4750, invoice = inv("seller", "Wool Cloth", 5000, 6000, 100, 350, 1) } })
 advance(0.4)
-check("... a mail whose header counts no item: no attachment is read", #seen("invoice", s) == 1 and count("^item ") == 0)
+check("... a mail whose header counts no item: no attachment is read", #seen("invoice", s) == 1 and reads == 0)
+rawset(_G, "GetInboxItem", item)
 
 -- A sale whose money waits (seller_temp_invoice): type 3; a name the cache does not know: item 0, the name kept.
 s = start({ { items = 0, money = 1, invoice = inv("seller_temp_invoice", "Rare Thing", 900, 0, 50, 45, 1) } })
