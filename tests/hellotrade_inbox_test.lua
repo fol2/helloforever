@@ -97,6 +97,12 @@ local nd   -- the app tells this `noanswer` from a pending call's (MAIL_PENDING)
 for _, m in ipairs(HelloTrade.messages) do if m.kind == "not done" and m.seq == s then nd = m end end
 check("... a `not done` before it: verb 10 `mail`, id 0, why 35, error 0", nd ~= nil and nd.verb == 10 and nd.id == 0
   and nd.why == 35 and nd.error == 0)
+local ndAt, rAt   -- #578's review: the `not done` comes before the result, and the result says nothing was taken
+for i, m in ipairs(HelloTrade.messages) do
+  if m.seq == s and m.kind == "not done" then ndAt = i end
+  if m.seq == s and m.kind == "result" and m.result == "noanswer" then rAt = i end
+end
+check("... the `not done` before the `noanswer`; taken 0", ndAt ~= nil and rAt ~= nil and ndAt < rAt and r.taken == 0)
 
 -- The update comes between 5 and 15 s: the command counts and takes as usual.
 open(true, {})
