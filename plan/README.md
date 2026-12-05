@@ -32,7 +32,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
 - **Installed now:**
   - **5 Dec 2026, 15:55: HelloTrade 0.4.27's `.lua` on the MacBook Pro** (main 109dd31, #578, 414 section 15.18). A `mail`
     with no inbox update and 0 mails shown at 5 s waits up to 15 s. An update in that time lets it go on. With none,
-    it gives `not done` why 35 and `noanswer`. The trading session said "trade done" for its 15:48 slot (15:54:23).
+    and 0 mails shown at 15 s, it gives `not done` why 35 and `noanswer`. The trading session said "trade done" for its 15:48 slot (15:54:23).
     `mbp-free.sh` found the machine free at 15:55:33. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
     `HelloTrade.lua` at 15:55:36. The SHA-256 of `HelloTrade.lua` matched that at `109dd31`. `Strip.lua` is unchanged
     since 0.4.26. The old file is in the MacBook Pro's HelloLink
