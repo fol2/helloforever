@@ -527,9 +527,10 @@ end
 -- attaches (GetSendMailPrice), and no piece's slot holds that piece (its GUID) any more. Read at the send's return and at each BAG_UPDATE_DELAYED and PLAYER_MONEY after
 -- it; neither event, nor MAIL_SEND_SUCCESS, names a mail, so each is only a time to read. A read that raises: not yet.
 local function sendProof(c)
-    local drop = c.purse - GetMoney()
-    if drop ~= c.copper + c.price then return end
-    local ok, gone = pcall(function()
+    local drop
+    local ok, gone = pcall(function()   -- a read that raises (the purse too): not yet; never `failed` after SendMail
+        drop = c.purse - GetMoney()
+        if drop ~= c.copper + c.price then return false end
         for _, p in ipairs(c.pieces) do
             if C_Container.GetContainerItemInfo(p.bag, p.slot)
                 and C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(p.bag, p.slot)) == p.guid then return false end

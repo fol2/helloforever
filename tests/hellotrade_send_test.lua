@@ -254,6 +254,23 @@ advance(5.1)
 check("send: the purse fell 5 more than money + GetSendMailPrice(): not proved, noanswer", res(s) == "noanswer"
   and msg("sent", s) == nil)
 
+-- The purse read raises after SendMail (review round 2 of #575): the mail may have gone, so never `failed`
+-- (a retry with a new seq would send twice). Its first read after SendMail raises once (the slash command's own read);
+-- a later read proves the send.
+fresh()
+mailOpen()
+local realMoney, raised = GetMoney, false
+GetMoney = checked("GetMoney", function()
+  if count("^sendmail ") > 0 and not raised then raised = true; error("purse read raised") end
+  return money
+end)
+s = ht("send Bob 100")
+check("send: the purse read raises after SendMail: pending, not failed", res(s) ~= "failed")
+advance(5.1)
+GetMoney = realMoney
+check("... the next read proves it: ok with its sent message, SendMail called once", raised and res(s) == "ok"
+  and msg("sent", s) ~= nil and count("^sendmail ") == 1)
+
 -- 6. The cursor guard: an attach that leaves the piece on the cursor puts it back at once and fails; nothing sent.
 fresh()
 mailOpen()
