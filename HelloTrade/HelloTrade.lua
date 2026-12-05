@@ -28,6 +28,7 @@ local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 -- 15.19 (0.4.26): `send`: at most SEND_MAX pieces; POSTAGE copper a piece, at least one (a guess: plan/06 L34); the proof's
 -- end (s); the fixed subject. `vendor`: the vendor option's icon (a guess: plan/06 L35); the merchant's end (s).
 local SEND_MAX, POSTAGE, SEND_WAIT, SUBJECT = 12, 30, 5, "HelloTrade"
+local SEND_SLOTS = 12   -- the client's ATTACHMENTS_MAX_SEND (Blizzard_MailFrame): the send form's attachment slots
 local VENDOR_ICON, VENDOR_WAIT = 132060, 3
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
@@ -403,7 +404,8 @@ end
 
 -- 15.2, 15.9 (0.4.18): why a move's calls stopped, as the `not done` why of a `failed` end (the client raised: 23)
 local STOP = { ["the cursor did not get it"] = 14, ["its slot filled"] = 22, ["its place filled"] = 22,
-    ["the put-down did not take"] = 24, none = 25, ["the client asks to bind it"] = 26 }
+    ["the put-down did not take"] = 24, none = 25, ["the client asks to bind it"] = 26,
+    ["an attachment is not its piece"] = 34 }   -- 15.19
 local function stopCode(why) return why:find("^the client raised") and 23 or STOP[why] end
 local function stopped(c, verb, id)   -- `not done` as notDone writes it (defined below)
     post({ kind = "not done", seq = c.seq, verb = verb, id = id, why = c.stop, error = c.err or 0 })
@@ -443,9 +445,13 @@ local function finish(result, m)
         post({ kind = "emptied", seq = c.seq, slot = c.slot, item = r[1] and c.item or 0, left = r[2], bag = r[3] })
         if cursorGuid() == c.guid then log("empty %d: its item is on the cursor at the end (left there)", c.seq) end
     end
-    if c.verb == "send" or c.verb == "vendor" then   -- 15.19: why it failed (verb 8 or 9), as 15.14
-        if result == "failed" and c.stop then stopped(c, c.verb == "send" and 8 or 9, 0) end
-        if c.verb == "send" and result ~= "ok" then pcall(ClearSendMail) end   -- what it attached goes back
+    if c.verb == "send" or c.verb == "vendor" then   -- 15.19: why it ended without its proof (verb 8 or 9), as 15.14
+        if (result == "failed" or result == "noanswer") and c.stop then stopped(c, c.verb == "send" and 8 or 9, 0) end
+        if c.verb == "send" and (result == "failed" or result == "refused") then
+            pcall(ClearSendMail)   -- SendMail was never called: what it attached goes back
+        elseif c.verb == "send" and result ~= "ok" then   -- SendMail ran: the mail may have gone
+            log("send %d: no proof: the draft is left as it is (its state is not known)", c.seq)
+        end
     end
     if c.ticker then   -- what was taken or sold, and the money it truly brought in
         c.ticker:Cancel()
@@ -517,12 +523,12 @@ local function stop()
     return "cancelled"
 end
 
--- 15.19: a `send` is `sent` once the purse fell by more than its money (the postage is above 0) and no piece's slot
--- holds that piece (its GUID) any more. Read at the send's return and at each BAG_UPDATE_DELAYED and PLAYER_MONEY after
+-- 15.19: a `send` is `sent` once the purse fell by exactly its money and the postage the client asked after the
+-- attaches (GetSendMailPrice), and no piece's slot holds that piece (its GUID) any more. Read at the send's return and at each BAG_UPDATE_DELAYED and PLAYER_MONEY after
 -- it; neither event, nor MAIL_SEND_SUCCESS, names a mail, so each is only a time to read. A read that raises: not yet.
 local function sendProof(c)
     local drop = c.purse - GetMoney()
-    if drop <= c.copper then return end
+    if drop ~= c.copper + c.price then return end
     local ok, gone = pcall(function()
         for _, p in ipairs(c.pieces) do
             if C_Container.GetContainerItemInfo(p.bag, p.slot)
@@ -638,14 +644,14 @@ local function quiet(posting)
 end
 
 -- 15.19: a `refused` message (kind 7) for a `send` or `vendor` that a check refused before any call: why 28 no piece
--- of that key, 29 a bound piece, 30 the money and postage above the purse, 31 no vendor option.
+-- of that key, 29 a bound piece, 30 the money and postage above the purse, 31 no vendor option, 33 a draft in the send form.
 local function refuse(seq, id, count, why)
     post({ kind = "refused", seq = seq, item = id, count = count, why = why })
     log("%d refused: item %d, why %d", seq, id, why)
     return "refused"
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty, 8 send, 9 vendor; why 1 to 27, 32 (15); error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty, 8 send, 9 vendor; why 1 to 27, 32, 34 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -1406,8 +1412,14 @@ local VERBS = {
         for bag = 0, BAGS do
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
-                if info and want[info.itemID] and (not lvl or (not info.isLocked
-                    and hasKey(ItemLocation:CreateFromBagAndSlot(bag, slot), lvl, sfx))) then
+                local take = info and want[info.itemID]
+                if take and lvl then   -- 15.19: unlocked, of that key; a key read that raises skips the slot
+                    local ok, k = true, false
+                    if not info.isLocked then ok, k = pcall(hasKey, ItemLocation:CreateFromBagAndSlot(bag, slot), lvl, sfx) end
+                    if not ok then log("sell %d: bag %d slot %d: its key read raised: %s", seq, bag, slot, tostring(k)) end
+                    take = ok and k
+                end
+                if take then
                     q[#q + 1] = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount, lvl = lvl, sfx = sfx }
                 end
             end
@@ -1432,6 +1444,10 @@ local VERBS = {
         return guarded("send", seq, function()   -- a read that raises before the act: `failed`, nothing called
             if InCombatLockdown() then return notDone(seq, 8, 0, 11) end
             if CursorHasItem() then return notDone(seq, 8, 0, 13) end   -- never move what the player holds
+            -- a draft the player made (an attachment, money or a COD) is never sent or cleared: why 33
+            local draft = GetSendMailMoney() > 0 or GetSendMailCOD() > 0
+            for i = 1, SEND_SLOTS do draft = draft or select(2, GetSendMailItem(i)) ~= nil end
+            if draft then return refuse(seq, 0, 0, 33) end
             local taken, pieces = {}, {}
             for i, w in ipairs(want) do   -- two pieces of one key take two slots
                 local loc = firstSlot(w.id, function(l) return hasKey(l, w.lvl, w.sfx) end, taken)
@@ -1451,7 +1467,7 @@ local VERBS = {
             C_Timer.After(SEND_WAIT, function()   -- its end armed before any call (rule 10)
                 if cmd ~= c then return end
                 c.stop = c.ask and 32 or 25
-                finish("failed")
+                finish("noanswer")   -- SendMail ran: the mail may have gone, so never `failed`
             end)
             local ok, why = pcall(function()
                 for i, p in ipairs(pieces) do
@@ -1460,9 +1476,15 @@ local VERBS = {
                     ClickSendMailItemButton(i)
                     if cursorGuid() == p.guid then return "the put-down did not take" end
                 end
-                log("send %d: postage the client asks: %d", seq, GetSendMailPrice())   -- plan/06 L34 reads it
+                for i, p in ipairs(pieces) do   -- each attachment slot holds its piece's item
+                    if select(2, GetSendMailItem(i)) ~= p.id then return "an attachment is not its piece" end
+                end
+                c.price = GetSendMailPrice()   -- the postage the proof needs
+                log("send %d: postage the client asks: %d", seq, c.price)   -- plan/06 L34 reads it
+                if copper + c.price > GetMoney() then return "postage" end
+                SetSendMailCOD(0)   -- as the client's own send button does
                 SetSendMailMoney(copper)
-                c.sending = true   -- a send-mail confirmation counts only inside its own SendMail (synchronous)
+                c.sending, c.mailed = true, true   -- a send-mail confirmation counts only inside its own SendMail
                 SendMail(name, SUBJECT, "")
                 return "none"
             end)
@@ -1474,9 +1496,10 @@ local VERBS = {
             end
             log("send %d: %d piece(s), copper %d; stopped: %s", seq, n, copper, why)
             if cmd ~= c then return end
-            if why ~= "none" then
+            if why == "postage" then return finish(refuse(seq, 0, 0, 30)) end   -- before SendMail: the draft cleared
+            if why ~= "none" then   -- a raise inside SendMail can follow a send: `noanswer`; before it, `failed`
                 c.stop = stopCode(why)
-                return finish("failed")
+                return finish(c.mailed and "noanswer" or "failed")
             end
             c.sent = true
             sendProof(c)
@@ -1518,6 +1541,7 @@ local VERBS = {
             c.stop = 23
             return finish("failed")
         end
+        if cmd ~= c then return end   -- the merchant showed inside the call: its result is given
         return "pending"
     end,
     -- Section 14.3, in its order: the arguments, the needs, the slot, the deposit, the call.
@@ -1664,11 +1688,14 @@ ON = {
     MAIL_CLOSED = function()   -- kept on a running mail: it ends closed even if the mailbox opens before its tick
         S.mailbox = false
         if cmd and cmd.verb == "mail" then cmd.closed = true end
-        -- 15.19: a `send` reads its proof once more, then ends `closed` (the app reads money and bags: maybe sent)
+        -- 15.19: a `send` reads its proof once more; none: `noanswer` (the mail may have gone; the app reads money and bags)
         local c = cmd
         if c and c.verb == "send" then
             if c.sent then sendProof(c) end
-            if cmd == c then finish("closed") end
+            if cmd == c then
+                c.stop = c.ask and 32 or 25
+                finish("noanswer")
+            end
         end
     end,
     -- 15.19: a `vendor` ends `ok` once the merchant shows (its gate: no merchant open before its select)

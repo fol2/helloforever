@@ -229,7 +229,7 @@ varints, in this order:
 | 4 | bid | seq, auction id, result |
 | 5 | mail taken | seq, sender kind, item id (0: the mail's money), count, money |
 | 6 | sold | seq, item id, count, money |
-| 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale; for `send` and `vendor`, 28 to 31: 414 section 15.19) |
+| 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale; for `send` and `vendor`, 28 to 31 and 33: 414 section 15.19) |
 | 8 | deposit | seq, item id, quantity, unit price, duration, deposit, bag count (414 section 14.4) |
 | 9 | posted | seq, item id, quantity, unit price, duration, result, auction id, bag count at the call, bag count at the end, purse fall, sends, own calls (414 section 14.4) |
 | 10 | unposted | seq, auction id, result, cancel cost, purse fall, sends, own calls (414 section 14.4) |

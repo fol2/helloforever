@@ -37,7 +37,8 @@ files["HelloTrade/*.lua"] = {
         "AUCTION_DURATION_ONE", "AUCTION_DURATION_TWO", "AUCTION_DURATION_THREE",
         "InCombatLockdown", "PutItemInBag", "PickupBagFromSlot", "EquipPendingItem", "GetInventoryItemID", "CursorHasItem", "ClearCursor", "NUM_BAG_SLOTS",
         "UnitExists", "issecretvalue", "GameTooltip", "GameTooltipTextLeft1",
-        "SendMail", "ClickSendMailItemButton", "SetSendMailMoney", "ClearSendMail", "GetSendMailPrice", "C_GossipInfo",
+        "SendMail", "ClickSendMailItemButton", "SetSendMailMoney", "ClearSendMail", "GetSendMailPrice", "GetSendMailItem",
+        "GetSendMailMoney", "GetSendMailCOD", "SetSendMailCOD", "C_GossipInfo",
     },
 }
 

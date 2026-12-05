@@ -17,9 +17,11 @@ local cases = [==[
 local function addTo(ns, t, name, fn) rawset(t, name, checked(ns .. "." .. name, fn)) end
 local function inSlash(name) if not hw then violations[#violations + 1] = name .. " outside the slash command" end end
 
--- Item keys and binding by slot: levels["bag:slot"] = { level, suffix }; bound["bag:slot"] = true.
-local levels, bound = {}, {}
+-- Item keys and binding by slot: levels["bag:slot"] = { level, suffix }; bound["bag:slot"] = true; keyRaise["bag:slot"]:
+-- the key read of that slot raises.
+local levels, bound, keyRaise = {}, {}, {}
 addTo("C_AuctionHouse", C_AuctionHouse, "GetItemKeyFromItem", function(loc)
+  if keyRaise[loc.bagID .. ":" .. loc.slotIndex] then error("the client raised") end
   local l = levels[loc.bagID .. ":" .. loc.slotIndex] or {}
   return { itemID = bags[loc.bagID][loc.slotIndex].itemID, itemLevel = l[1] or 0, itemSuffix = l[2] or 0,
     battlePetSpeciesID = 0 }
@@ -30,9 +32,11 @@ addTo("C_Item", C_Item, "IsBound", function(loc) return bound[loc.bagID .. ":" .
 -- GUIDs are the item tables' own names. d: the double's flags: attachFails (the attach keeps the piece on the
 -- cursor), confirm (SendMail asks the secure confirmation and sends nothing), sendFails (the client says an error
 -- and MAIL_FAILED 0.1 s after SendMail, nothing sent), noMoney (the mail goes, the purse does not fall), keepPiece (the
--- attach leaves the piece in its slot).
+-- attach leaves the piece in its slot), wrongAttach (an attachment slot shows another item id), extraDrop (the purse
+-- falls by that much more than the money and the postage), dearPostage (the postage GetSendMailPrice gives and the
+-- send takes).
 local cursor, d = nil, {}
-local box, boxMoney = {}, 0   -- the send mail's attachments { t, b, s } and its money
+local box, boxMoney, boxCOD = {}, 0, 0   -- the send form: its attachments { t, b, s }, its money, its COD
 local function guidOf(t) return t and tostring(t) or "" end
 addTo("C_Container", C_Container, "PickupContainerItem", function(b, s)
   inSlash("PickupContainerItem")
@@ -56,12 +60,22 @@ ClickSendMailItemButton = checked("ClickSendMailItemButton", function(i)
   cursor = nil
 end)
 SetSendMailMoney = checked("SetSendMailMoney", function(c) rec("money " .. c); boxMoney = c end)
-local function postage() local n = 0 for _ in pairs(box) do n = n + 1 end return 30 * math.max(1, n) end
+local function postage()
+  if d.dearPostage then return d.dearPostage end
+  local n = 0 for _ in pairs(box) do n = n + 1 end return 30 * math.max(1, n)
+end
+GetSendMailItem = checked("GetSendMailItem", function(i)
+  local p = box[i]
+  if p then return p.t.itemName, d.wrongAttach and 1 or p.t.itemID, 1, p.t.stackCount, 1 end
+end)
+GetSendMailMoney = checked("GetSendMailMoney", function() return boxMoney end)
+GetSendMailCOD = checked("GetSendMailCOD", function() return boxCOD end)
+SetSendMailCOD = checked("SetSendMailCOD", function(c) rec("cod " .. c); boxCOD = c end)
 GetSendMailPrice = checked("GetSendMailPrice", function() return postage() end)
 ClearSendMail = checked("ClearSendMail", function()
   rec("clearsend")
   for _, p in pairs(box) do bags[p.b][p.s] = p.t end
-  box, boxMoney = {}, 0
+  box, boxMoney, boxCOD = {}, 0, 0
 end)
 SendMail = checked("SendMail", function(name, subject, body)
   inSlash("SendMail")
@@ -72,8 +86,8 @@ SendMail = checked("SendMail", function(name, subject, body)
       fire("UI_ERROR_MESSAGE", 50, "Cannot send that")
       return fire("MAIL_FAILED")
     end
-    if not d.noMoney then money = money - boxMoney - postage() end
-    box, boxMoney = {}, 0
+    if not d.noMoney then money = money - boxMoney - postage() - (d.extraDrop or 0) end
+    box, boxMoney, boxCOD = {}, 0, 0
     fire("MAIL_SEND_SUCCESS")
     fire("PLAYER_MONEY")
     fire("BAG_UPDATE_DELAYED")
@@ -81,7 +95,7 @@ SendMail = checked("SendMail", function(name, subject, body)
 end)
 
 -- Gossip: options as the client's GossipOptionUIInfo; gfail: GetOptions raises; opens: SelectOption opens the
--- merchant 0.2 s later; selFails: SelectOption raises.
+-- merchant 0.2 s later; syncOpen: inside the call; selFails: SelectOption raises.
 local options, g = {}, {}
 local function option(id, icon, name)
   return { gossipOptionID = id, name = name or ("Option " .. id), icon = icon, rewards = {}, status = 0, flags = 0,
@@ -92,13 +106,14 @@ C_GossipInfo = api("C_GossipInfo", {
   SelectOption = function(id)
     rec("select " .. id)
     if g.selFails then error("the client raised") end
+    if g.syncOpen then fire("MERCHANT_SHOW") end
     if g.opens then timers[#timers + 1] = { at = now + 0.2, fn = function() fire("MERCHANT_SHOW") end } end
   end,
 })
 
 local function fresh()
   reset()
-  levels, bound, cursor, d, box, boxMoney, options, g = {}, {}, nil, {}, {}, 0, {}, {}
+  levels, bound, keyRaise, cursor, d, box, boxMoney, boxCOD, options, g = {}, {}, {}, nil, {}, {}, 0, 0, {}, {}
 end
 local function logHas(s) return table.concat(HelloTradeDB.log, "\n"):find(s, 1, true) ~= nil end
 local function refusedWhy(s) local m = msg("refused", s) return m and m.why end
@@ -170,9 +185,9 @@ bags[0] = { [1] = item(9), [2] = item(9, 20), [3] = item(7) }
 bags[1] = { [1] = item(9) }
 levels["0:1"], levels["0:2"], levels["1:1"] = { 610, 0 }, { 610, 5 }, { 610, 5 }
 s = ht("send Bob 500 9 610 5 9 610 5")
-check("send: pending after its calls, in order: pick, attach, pick, attach, money, send (subject HelloTrade, no body)",
+check("send: pending after its calls, in order: pick, attach, pick, attach, COD 0, money, send (subject HelloTrade, no body)",
   res(s) == "pending" and table.concat(calls, ",")
-    == 'pickup 0 2,attach 1,pickup 1 1,attach 2,money 500,sendmail Bob HelloTrade ""')
+    == 'pickup 0 2,attach 1,pickup 1 1,attach 2,cod 0,money 500,sendmail Bob HelloTrade ""')
 check("... the piece of the other suffix stays", bags[0][1] ~= nil and bags[0][1].itemID == 9)
 advance(0.2)
 local m = msg("sent", s) or {}
@@ -191,8 +206,8 @@ m = msg("sent", s) or {}
 check("send: money only: sent with postage 30 and no items, ok", res(s) == "ok" and m.copper == 250
   and m.postage == 30 and #m.items == 0)
 
--- 5. No proof within 5 s: failed, not done verb 8 why 25 with the last client error's type; ClearSendMail; the
--- pieces back in the bags.
+-- 5. No proof within 5 s: SendMail ran, so the mail may have gone: noanswer (never failed), not done verb 8 why 25
+-- with the last client error's type; the draft left as it is (no ClearSendMail: its state is not known), a log line.
 fresh()
 mailOpen()
 bags[0] = { [1] = item(9) }
@@ -202,12 +217,13 @@ s = ht("send Bob 500 9 610 5")
 advance(4.9)
 check("send, not proved: still pending at 4.9 s", res(s) == "pending")
 advance(0.2)
-check("send, not proved: failed at 5 s, not done 8:25 with the client's error type 50", res(s) == "failed"
+check("send, not proved: noanswer at 5 s, not done 8:25 with the client's error type 50", res(s) == "noanswer"
   and notDoneOf(s) == "8:25:50" and msg("sent", s) == nil)
-check("... ClearSendMail called; the piece is back in its slot", count("^clearsend$") == 1 and bags[0][1] ~= nil)
+check("... no ClearSendMail; a log line says the draft is left", count("^clearsend$") == 0
+  and logHas(("send %d: no proof: the draft is left as it is"):format(s)))
 check("... MAIL_FAILED and the client's error text are logged", logHas("MAIL_FAILED") and logHas("Cannot send that"))
 
--- The mail goes but the purse does not fall (a proof never seen): failed, the same way.
+-- The mail goes but the purse does not fall (a proof never seen): noanswer, the same way.
 fresh()
 mailOpen()
 bags[0] = { [1] = item(9) }
@@ -215,10 +231,10 @@ levels["0:1"] = { 610, 5 }
 d.noMoney = true
 s = ht("send Bob 0 9 610 5")
 advance(5.1)
-check("send: the slot emptied, the purse never fell: failed (a slot alone proves nothing)", res(s) == "failed"
+check("send: the slot emptied, the purse never fell: noanswer (a slot alone proves nothing)", res(s) == "noanswer"
   and notDoneOf(s) == "8:25:0")
 
--- The purse falls but a piece is still in its slot (its GUID): not proved; failed.
+-- The purse falls but a piece is still in its slot (its GUID): not proved; noanswer.
 fresh()
 mailOpen()
 bags[0] = { [1] = item(9) }
@@ -226,8 +242,17 @@ levels["0:1"] = { 610, 5 }
 d.keepPiece = true
 s = ht("send Bob 0 9 610 5")
 advance(5.1)
-check("send: the purse fell, the piece still in its slot: failed (the purse alone proves nothing)", res(s) == "failed"
-  and notDoneOf(s) == "8:25:0" and msg("sent", s) == nil)
+check("send: the purse fell, the piece still in its slot: noanswer (the purse alone proves nothing)",
+  res(s) == "noanswer" and notDoneOf(s) == "8:25:0" and msg("sent", s) == nil)
+
+-- The purse falls by more than the money and the postage the client asked: not this send's fall; noanswer.
+fresh()
+mailOpen()
+d.extraDrop = 5
+s = ht("send Bob 100")
+advance(5.1)
+check("send: the purse fell 5 more than money + GetSendMailPrice(): not proved, noanswer", res(s) == "noanswer"
+  and msg("sent", s) == nil)
 
 -- 6. The cursor guard: an attach that leaves the piece on the cursor puts it back at once and fails; nothing sent.
 fresh()
@@ -240,8 +265,36 @@ check("send: the attach did not take: failed at once, not done 8:24; the piece p
   res(s) == "failed" and notDoneOf(s) == "8:24:0" and cursor == nil and count("^clear$") == 1
   and count("^clearsend$") == 1 and count("^sendmail") == 0 and count("^attach") == 1)
 
+-- An attachment slot that does not show its piece's item id: failed before SendMail, why 34, ClearSendMail.
+fresh()
+mailOpen()
+bags[0] = { [1] = item(9) }
+levels["0:1"] = { 610, 5 }
+d.wrongAttach = true
+s = ht("send Bob 10 9 610 5")
+check("send: attachment 1 shows another item: failed, not done 8:34, ClearSendMail, no SendMail", res(s) == "failed"
+  and notDoneOf(s) == "8:34:0" and count("^clearsend$") == 1 and count("^sendmail") == 0)
+
+-- A draft the player already made: refused why 33 before any call (an attachment, money, a COD).
+for _, k in ipairs({ "item", "money", "cod" }) do
+  fresh()
+  mailOpen()
+  if k == "item" then box[3] = { t = item(7), b = 0, s = 4 } elseif k == "money" then boxMoney = 5 else boxCOD = 5 end
+  s = ht("send Bob 10")
+  check("send: the send form already holds a draft (" .. k .. "): refused why 33, nothing called",
+    res(s) == "refused" and refusedWhy(s) == 33 and #calls == 0)
+end
+
+-- The postage the client asks after the attaches, with the money, above the purse: refused why 30, ClearSendMail.
+fresh()
+mailOpen()
+money, d.dearPostage = 1000, 995
+s = ht("send Bob 10")
+check("send: money 10 + the client's postage 995 above a purse of 1000: refused why 30, ClearSendMail, no SendMail",
+  res(s) == "refused" and refusedWhy(s) == 30 and count("^clearsend$") == 1 and count("^sendmail") == 0)
+
 -- 7. The client asks a person to confirm (SECURE_TRANSFER_CONFIRM_SEND_MAIL inside SendMail): nothing confirmed;
--- failed at 5 s with why 32.
+-- noanswer at 5 s with why 32; the draft left (a person may still Accept).
 fresh()
 mailOpen()
 d.confirm = true
@@ -249,16 +302,17 @@ s = ht("send Bob 100")
 check("send: the client asks to confirm: pending, a log line", res(s) == "pending"
   and logHas(("send %d: the client asks a person to confirm the send"):format(s)))
 advance(5.1)
-check("... failed at 5 s, not done 8:32; ClearSendMail", res(s) == "failed" and notDoneOf(s) == "8:32:0"
-  and count("^clearsend$") == 1)
+check("... noanswer at 5 s, not done 8:32; no ClearSendMail", res(s) == "noanswer" and notDoneOf(s) == "8:32:0"
+  and count("^clearsend$") == 0)
 
--- 8. The mailbox closes before the proof: closed. A cancel: late, then the command's own result.
+-- 8. The mailbox closes before the proof: noanswer (the mail may have gone). A cancel: late, then its own result.
 fresh()
 mailOpen()
 d.sendFails = true
 s = ht("send Bob 100")
 fire("MAIL_CLOSED")
-check("send: the mailbox closed before the proof: closed", res(s) == "closed")
+check("send: the mailbox closed before the proof: noanswer, not done 8:25, no ClearSendMail", res(s) == "noanswer"
+  and notDoneOf(s) == "8:25:0" and count("^clearsend$") == 0)
 fresh()
 mailOpen()
 s = ht("send Bob 100")
@@ -321,6 +375,14 @@ options = { option(12, 132060) }
 s = ht("vendor")
 c = ht("cancel")
 check("vendor: a cancel: cancelled", res(c) == "cancelled" and res(s) == "cancelled")
+fresh()
+fire("GOSSIP_SHOW")
+options = { option(12, 132060) }
+g.syncOpen = true
+s = ht("vendor")
+check("vendor: the merchant shows inside SelectOption: ok, and no later pending for it", res(s) == "ok"
+  and #(function() local n = {} for _, x in ipairs(HelloTrade.messages) do
+    if x.kind == "result" and x.seq == s then n[#n + 1] = x end end return n end)() == 1)
 
 -- 11. sell ITEM LEVEL SUFFIX: only the unlocked pieces of that key; each re-read before its sale checks the key too.
 fresh()
@@ -341,6 +403,16 @@ levels["0:2"] = { 610, 0 }   -- the slot now holds a piece of another key
 advance(2)
 check("sell by key: a slot whose key changed before its sale: refused why 3, not sold", res(s) == "ok"
   and count("^use") == 1 and refusedWhy(s) == 3)
+fresh()
+fire("MERCHANT_SHOW")
+bags[0] = { [1] = item(9), [2] = item(9) }
+levels["0:1"], levels["0:2"] = { 610, 5 }, { 610, 5 }
+keyRaise["0:1"] = true
+s = ht("sell 9 610 5")
+keyRaise = {}
+advance(2)
+check("sell by key: a key read that raises skips that slot, with a log line; the rest sold, ok", res(s) == "ok"
+  and table.concat(calls, ",") == "use 0 2" and logHas(("sell %d: bag 0 slot 1: its key read raised"):format(s)))
 fresh()
 fire("MERCHANT_SHOW")
 bags[0] = { [1] = item(9), [2] = item(9) }

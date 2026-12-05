@@ -14,18 +14,24 @@ open event. A walk that ends at an NPC can now see that the NPC's window opened.
 ## HelloTrade 0.4.26 — 2026-12-05 (send, vendor and sell by item key)
 
 **Added: `send NAME COPPER [ITEM LEVEL SUFFIX]...` (414 section 15.19).** Mails up to 12 whole stacks, each found by
-its item key, and money to another character, all in the slash command. The result `sent` (a new kind 21) comes once
-the purse fell by more than the money and the pieces left their slots; else `failed` at 5 s and the mail is cleared.
-`MAIL_SEND_SUCCESS` and `MAIL_FAILED` name no mail: they are only logged. New `refused` whys 28 to 30 (no piece of
-that key, a bound piece, the money and postage above the purse), `not done` verb 8 and why 32 (the client asked a
-person to confirm the send). The postage (30 copper a piece) is a guess: live check L34.
+its item key, and money to another character, all in the slash command. A draft the player made in the send form
+(an item, money or COD) is refused (why 33); HelloTrade never sends or clears it. After the attaches each attachment
+slot must show its piece (else `failed`, why 34, and the mail is cleared), and the client's postage
+(`GetSendMailPrice()`) must fit the purse (else `refused`, why 30, and the mail is cleared); COD is set to 0. The
+result `sent` (a new kind 21) comes once the purse fell by exactly the money and that postage and the pieces left
+their slots. `sent` proves the send, not the delivery. Once `SendMail` was called, an end with no proof (5 s, the
+mailbox closed, or the client asked a person to confirm, why 32) is `noanswer`, and the draft is left as it is: the
+mail may have gone. `failed` with the mail cleared comes only before `SendMail`. `MAIL_SEND_SUCCESS` and
+`MAIL_FAILED` name no mail: they are only logged. New `refused` whys 28 to 30 and 33, `not done` verb 8 and whys 32
+and 34. The first gate's postage (30 copper a piece) is a guess: live check L34.
 
 **Added: `vendor` (414 section 15.19).** Selects the open gossip window's vendor option (icon 132060, a guess: live
-check L35) and ends `ok` once the merchant shows, else `failed` at 3 s. Every option goes to the log. No such
-option: `refused`, why 31.
+check L35) and ends `ok` once the merchant shows (also inside the select call: one result only), else `failed` at
+3 s. Every option goes to the log. No such option: `refused`, why 31.
 
 **Added: `sell ITEM LEVEL SUFFIX` (414 section 15.19).** Sells only the unlocked pieces of that item key; the read
-before each sale checks the key again. `sell ITEM` and `sell list` do not change.
+before each sale checks the key again. A key read that raises skips its slot with a log line. `sell ITEM` and
+`sell list` do not change.
 
 ## HelloTrade 0.4.25 — 2026-12-05 (a commodity in the gear form refused)
 
