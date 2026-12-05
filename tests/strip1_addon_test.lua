@@ -1702,6 +1702,8 @@ do
   local shown = watch(40)
   check("#571: a gossip window: its npc's creature id and the clock of the first update after the event",
     has(shown, win(npc(2455, opened), "null", "null")), shown:match('%[28, .-%]"?%]') or "no object 28")
+  check("#571 (review of #572): the stamp comes before the object is built: no version goes with no time",
+    not shown:find('\\"at\\": null', 1, true), shown:match('%[28, .-%]"?%]') or "no object 28")
   event("GOSSIP_SHOW")
   check("#571: a gossip shown again by the same npc (another page) keeps its open time",
     has(watch(40), win(npc(2455, opened), "null", "null")))
@@ -1731,6 +1733,14 @@ do
     has(watch(40), win(npc(2455, other), "null", "null")))
   event("GOSSIP_CLOSED"); watch(10)
   check("#571: the open and close events ask no GetTime (" .. times .. ")", times == 0)
+  -- review of #572: a window opened while the strip is off: no update ran, so its time is not known
+  slash("strip off"); tick(0.1)
+  event("GOSSIP_SHOW")
+  for _ = 1, 100 do tick(0.1) end
+  slash("strip on")
+  check("#571 (review of #572): a gossip opened while the strip was off: its npc, and at null (not known), never the time the strip came on",
+    has(watch(40), win('{\\"npc\\": 2455, \\"at\\": null}', "null", "null")))
+  event("GOSSIP_CLOSED"); watch(10)
   UnitGUID = realGuid
 end
 
