@@ -1601,7 +1601,7 @@ do
   GetRewardMoney = function() return W.quest.money end
   GetNumQuestRewards = function() return W.quest.rewards end
   GetNumQuestChoices = function() return W.quest.choices end
-  local function win(m, l, q) return ('[28, 0, "{\\"merchant\\": %s, \\"loot\\": %s, \\"quest\\": %s}"]'):format(m, l, q) end
+  local function win(m, l, q) return ('[28, 0, "{\\"merchant\\": %s, \\"loot\\": %s, \\"quest\\": %s, \\"gossip\\": null, \\"bank\\": null, \\"taxi\\": null}"]'):format(m, l, q) end
   local MERCHANT = '{\\"npc\\": 3518, \\"items\\": [[159, 23, 5, null, false], [4540, 25, 1, 3, false]]}'
   local LOOT = '[[2, null, null, 1], [1, 2589, 2, 1]]'
   local QUEST = '{\\"page\\": \\"detail\\", \\"id\\": 332, \\"title\\": \\"Wine Shop Advert\\", \\"xp\\": 130, \\"money\\": 0, \\"rewards\\": 1, \\"choices\\": 0}'
@@ -1676,6 +1676,61 @@ do
   check("a secret price that is a number makes the object unreadable", has(watch(40), '[28, 255, null]'))
   issecretvalue, W.merchant[1].price = realSecret, 23
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  UnitGUID = realGuid
+end
+
+-- #571: object 28's gossip, bank and flight map windows, each {npc, at}: the npc's creature id, read
+-- at the open event, and the client's clock of the first update after it (an event asks no GetTime,
+-- rule 4, as the event ring). A show again with the same npc is the same open: `at` stays.
+do
+  local guid = "Creature-0-6848-0-12-2455-0000ABCDEF"
+  local realGuid, realTime = UnitGUID, GetTime
+  UnitGUID = function(u) if u == "npc" then return guid end return realGuid(u) end
+  local function win(g, b, t)
+    return ('[28, 0, "{\\"merchant\\": null, \\"loot\\": null, \\"quest\\": null, \\"gossip\\": %s, \\"bank\\": %s, \\"taxi\\": %s}"]'):format(g, b, t)
+  end
+  local function npc(id, at) return ('{\\"npc\\": %s, \\"at\\": %s}'):format(id, ("%.3f"):format(at)) end
+  local times = 0
+  local function event(name)
+    GetTime = function() times = times + 1 return realTime() end
+    events.OnEvent(events, name)
+    GetTime = realTime
+  end
+  check("object 28 is null before a gossip", has(watch(40), '[28, 0, "null"]'))
+  local opened = now + 0.1
+  event("GOSSIP_SHOW")
+  local shown = watch(40)
+  check("#571: a gossip window: its npc's creature id and the clock of the first update after the event",
+    has(shown, win(npc(2455, opened), "null", "null")), shown:match('%[28, .-%]"?%]') or "no object 28")
+  event("GOSSIP_SHOW")
+  check("#571: a gossip shown again by the same npc (another page) keeps its open time",
+    has(watch(40), win(npc(2455, opened), "null", "null")))
+  local banked = now + 0.1
+  event("BANKFRAME_OPENED")
+  check("#571: the bank while the gossip is open: both, each with its own time",
+    has(watch(40), win(npc(2455, opened), npc(2455, banked), "null")))
+  event("GOSSIP_CLOSED")
+  check("#571: the gossip closed: null, the bank stays", has(watch(40), win("null", npc(2455, banked), "null")))
+  event("BANKFRAME_CLOSED")
+  check("#571: the bank closed: object 28 null again", has(watch(40), '[28, 0, "null"]'))
+  guid = "Creature-0-6848-0-12-352-0000ABCDEF"
+  local flown = now + 0.1
+  event("TAXIMAP_OPENED")
+  check("#571: a flight master's map: its npc and time", has(watch(40), win("null", "null", npc(352, flown))))
+  event("TAXIMAP_CLOSED")
+  check("#571: the map closed: null", has(watch(40), '[28, 0, "null"]'))
+  UnitGUID = function(u) if u == "npc" then error("no npc") end return realGuid(u) end
+  local unnamed = now + 0.1
+  event("GOSSIP_SHOW")
+  check("#571: an npc the client fails to give: npc null, the window still told",
+    has(watch(40), win(('{\\"npc\\": null, \\"at\\": %s}'):format(("%.3f"):format(unnamed)), "null", "null")))
+  UnitGUID = function(u) if u == "npc" then return "Creature-0-6848-0-12-2455-0000ABCDEF" end return realGuid(u) end
+  local other = now + 0.1
+  event("GOSSIP_SHOW")
+  check("#571: a gossip shown by another npc is a new open: its npc and a new time",
+    has(watch(40), win(npc(2455, other), "null", "null")))
+  event("GOSSIP_CLOSED"); watch(10)
+  check("#571: the open and close events ask no GetTime (" .. times .. ")", times == 0)
   UnitGUID = realGuid
 end
 
