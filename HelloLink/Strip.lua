@@ -1352,24 +1352,20 @@ end
 -- box that gains the keyboard (none before, one now) counts one, mod 256, so a box opened and closed between two strip
 -- frames is still seen. An update the client cannot answer (missing, failing, secret) after a known one counts one
 -- too: a box may have opened then. So does a span the addon did not watch: the strip turned on again, or more than
--- FOCUS_GAP s with no update (the strip hidden with the interface, a long hitch). `focusNow` is the last update's
--- answer (true, false, or nil when not known); the frame's focus section is built from it, so box and gains come from
--- one read.
+-- FOCUS_GAP s with no update (the strip hidden with the interface, a long hitch). Each counts once, at the first update
+-- after it, whose read is the new baseline. `focusNow` is the last update's answer (true, false, or nil when not
+-- known); the frame's focus section is built from it, so box and gains come from one read.
 local FOCUS_GAP = 0.5
-local focusNow, focusAt, focusGains = nil, nil, 0
-local function focusGap()
-    focusGains, focusNow = (focusGains + 1) % 256, nil
-end
+local focusNow, focusAt, focusGap, focusGains = nil, nil, false, 0
 local function focusTick(at)
-    if focusAt and at - focusAt > FOCUS_GAP then focusGap() end
-    focusAt = at
     local ok, box = read("GetCurrentKeyBoardFocus")
     local now
     if ok then now = box ~= nil end
-    if (now == true and focusNow ~= true) or (now == nil and focusNow ~= nil) then
+    if focusGap or (focusAt and at - focusAt > FOCUS_GAP)
+        or (now == true and focusNow ~= true) or (now == nil and focusNow ~= nil) then
         focusGains = (focusGains + 1) % 256
     end
-    focusNow = now
+    focusGap, focusAt, focusNow = false, at, now
 end
 
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
@@ -4085,7 +4081,7 @@ function ns.StripSet(word, a, b)
         db.on = word == "on"
         if db.on and not was then   -- only off to on (review of #572, round 2)
             ns.Strip2.unknownOpens()
-            focusGap()   -- the updates while off were not watched (0.23.1.4)
+            focusGap, focusNow = true, nil   -- the updates while off were not watched (0.23.1.4)
         end
         if db.on then row:Show(); repaint() else row:Hide() end
         if ns.AssistStrip then ns.AssistStrip(db.on) end

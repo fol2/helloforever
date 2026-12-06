@@ -344,8 +344,8 @@ it to the `focus` group: `"focus": {"box": 0, "gains": 17}`. A frame without it 
 know no box opened between two frames treats that as not known. The count starts at 0 at each load of the addon (a
 `/reload`, a login), which also starts a new strip session: compare counts only within one session. A key pressed
 between two frames of one session went to the game only if both frames say `box` 0 and the same `gains`. The same
-byte after 256 gains or more is possible in principle; a reader that compares frames less than a second apart can
-leave that case out. A reader that does not know id 6 skips it.
+byte after a multiple of 256 gains is possible: the format sets no bound on the gains between two frames. A reader
+that must rule that case out needs a bound of its own. A reader that does not know id 6 skips it.
 
 ### Format 3 with the computed palette (the digit 1)
 

@@ -4843,6 +4843,16 @@ do
   local b9, g9 = gains()
   GetCurrentKeyBoardFocus = realFocus
   check("one read a update for box and gains (" .. reads .. " reads)", reads == 1 and b9 == "0" and g9 == g8)
+  -- each gap counts once (review of #601, round 2): the strip off for 1 s, and 2 s with a box focused throughout
+  slash("strip off"); now = now + 1; slash("strip on")
+  local _, g10 = gains()
+  check("the strip off for 1 s: one more, not two", g9 and g10 == (g9 + 1) % 256)
+  P.focus = { name = "ChatFrame1EditBox" }
+  local _, g11 = gains()
+  now = now + 2
+  local b12, g12 = gains()
+  P.focus = nil
+  check("2 s with no update, a box focused throughout: one more, not two", b12 == "1" and g11 and g12 == (g11 + 1) % 256)
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))
