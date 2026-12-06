@@ -12,7 +12,11 @@ reader without `--frames` answers 409, and so does a folder that holds a recordi
 and `strip.jsonl` in the folder; the reader writes a line in `strip.jsonl` for each strip frame of the order, from a
 thread of its own. `GET /frames` gives `capability`, `order`, `saving`, `strip_dropped` and `reason`. New:
 `GET /band`, the last strip frame as received. The reader reads `HLC1` and `HLC2` frames, and counts a layout
-record as a failed read (`layout`). A tool that refuses `--shots` turns the capability off for the run.
+record as a failed read (`layout`); a layout record never starts an order. A tool that refuses `--shots` turns the
+capability off for the run, and the reader runs band-only on the same rectangle. A start while the game does not run
+answers 409 before it makes any manifest. The folder is opened once, and its real path, its identity and the
+manifests all come from that descriptor (a new dependency: `rustix` 1.1.6, MIT or Apache-2.0). No new tool starts
+until the old one is reaped. At Ctrl-C the tool's input ends first, so that it can end its saving.
 
 **Install.** The reader only. Pair it with a capture tool that takes `--shots` before a run with `--frames`; without
 `--frames` the reader runs the band-only tool as before.

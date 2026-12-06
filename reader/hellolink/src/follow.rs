@@ -216,6 +216,9 @@ pub trait Capture: Iterator<Item = Result<Option<Bitmap>, Halt>> {
     fn control(&mut self, _line: &str) -> bool {
         false
     }
+    /// At the close, the tool's input ends first and its end is awaited before any signal
+    /// (#409: a `--shots` tool that may still save ends it with `end: input`).
+    fn eof_first(&mut self) {}
     /// The tool's stderr lines that came since the last call (#409: its `shots:` replies).
     fn replies(&mut self) -> Vec<String> {
         Vec::new()
@@ -266,8 +269,10 @@ impl Capture for Live {
         self.close_reaped().0
     }
     fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, Option<Reap>) {
-        let (ended, reaped) = self.0.close_reaped();
-        let reap = (!reaped).then(|| Box::new(|| true) as Reap);
+        let mut stream = self.0;
+        let (ended, reaped) = stream.end();
+        // the stream is kept for the next tries, which `follow` makes before a new tool
+        let reap = (!reaped).then(|| Box::new(move || stream.reap()) as Reap);
         let closed = match ended {
             Some(ended) if ended.code != 0 => Err(Halt::Failed(if ended.error.is_empty() {
                 format!("exit {}", ended.code)
@@ -280,6 +285,9 @@ impl Capture for Live {
     }
     fn control(&mut self, line: &str) -> bool {
         self.0.tell(line)
+    }
+    fn eof_first(&mut self) {
+        self.0.eof_first();
     }
     fn replies(&mut self) -> Vec<String> {
         self.0.replies()
@@ -595,6 +603,8 @@ enum Left {
     Layout,
     /// One look at the game's window, from a display (#395).
     Look,
+    /// The same source and rectangle again, band-only: the tool refused `--shots` (#409, section 2).
+    BandOnly,
     /// The game's window again, on this larger rectangle: the trade area's band (docs/plans/414-T2.md, step 4).
     Resize([i64; 5]),
 }
@@ -649,6 +659,11 @@ struct Tool {
     asked: Option<(u64, Step)>,
     /// The order it was told `shots off`, until its `shots: off`.
     closing: Option<u64>,
+    /// A `shots off` it could not take (its control queue was full): sent before anything else.
+    pending_off: Option<u64>,
+    /// The order whose saving it ended by itself (its cap, a failed write): it gets no `shots`
+    /// for it again; a new tool may resume it.
+    ended: Option<u64>,
 }
 
 /// The steps of an order's start in a tool (#409, section 4).
@@ -1135,12 +1150,29 @@ impl Reader<'_> {
             if read.is_ok() && self.tool.shots {
                 self.shots_off(&mut stream)?;
             }
+            // a tool that may still save (Ctrl-C, an off not confirmed): its input ends first,
+            // and the close waits for its end before any signal (#409, section 4)
+            let tool = &self.tool;
+            if tool.shots
+                && (tool.asked.is_some() || tool.closing.is_some() || tool.pending_off.is_some())
+            {
+                stream.eof_first();
+            }
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
             let (closed, reap) = stream.close_reaped();
-            // a new tool starts only after the old one is gone; else the order ends (#409)
-            if self.tool.shots && reap.is_some() {
-                self.world.frames.end_now(OLD_TOOL);
+            // no new tool until the old one is reaped (#409): the order ends, and the strip waits,
+            // with a try each second
+            if let Some(mut reap) = reap {
+                if self.tool.shots {
+                    self.world.frames.end_now(OLD_TOOL);
+                }
+                loop {
+                    (self.world.sleep)(1.0)?;
+                    if reap() {
+                        break;
+                    }
+                }
             }
             self.world.frames.set_saving(0, false);
             self.tool = Tool::default(); // the frames and stderr of a closed tool are not read
@@ -1150,6 +1182,12 @@ impl Reader<'_> {
                 }
                 (Err(halt), _) | (Ok(_), Err(halt)) => return Err(halt),
                 (Ok(Left::Search), Ok(())) => {}
+                // the tool refused --shots: band-only on the same source and rectangle first; a
+                // failure of that stream searches, as before (#409, section 2)
+                (Ok(Left::BandOnly), Ok(())) => {
+                    *place = Some(rectangle);
+                    continue;
+                }
                 // 3 s of layout records only: a new search, with the band reset (#409, section 3)
                 (Ok(Left::Layout), Ok(())) => self.band = None,
                 // the trade area's band: the window again on the larger rectangle, kept, through
@@ -1206,7 +1244,7 @@ impl Reader<'_> {
                     self.note(&format!(
                         "the capture tool refused --shots: frames are off for this run ({why})"
                     ))?;
-                    return Ok(Left::Search);
+                    return Ok(Left::BandOnly);
                 }
                 item => item?,
             };
@@ -1219,7 +1257,8 @@ impl Reader<'_> {
                 }
             }
             if let Some(bmp) = frame.as_mut() {
-                self.tool.hlc2 |= bmp.head().is_some_and(|h| h.hlc2);
+                // only a strip frame with pixels opens the start: a layout record is none (#409)
+                self.tool.hlc2 |= !bmp.is_layout() && bmp.head().is_some_and(|h| h.hlc2);
                 // GET /band: the last strip frame as received (a layout record is none)
                 if !bmp.is_layout()
                     && let Some(bytes) = bmp.take_received()
@@ -1305,14 +1344,12 @@ impl Reader<'_> {
                     // a fresh game check; a failed one ends the order (no_game)
                     if self.no_game().is_some() {
                         self.tool.asked = None;
-                        if stream.control(&format!("shots off {order}")) {
-                            self.tool.closing = Some(order);
-                        }
+                        self.send_off(stream, order);
                         return true;
                     }
-                    // the same order still in force, else the sync below sends `shots off`
-                    if orders.current().is_some_and(|g| g.id == order)
-                        && stream.control(&format!("shots go {order}"))
+                    // the same order still in force, checked and `go` handed on under one lock:
+                    // else the sync below sends `shots off`
+                    if orders.go_if_current(order, || stream.control(&format!("shots go {order}")))
                     {
                         self.tool.asked = Some((order, Step::Go));
                     }
@@ -1325,13 +1362,26 @@ impl Reader<'_> {
                 ("off", _, Some(order)) if self.tool.closing == Some(order) => {
                     self.tool.closing = None;
                 }
+                // the tool ended the saving by itself (its cap, a failed write): not again on
+                // this tool
+                ("off", Some(_), Some(order)) => {
+                    (self.tool.asked, self.tool.ended) = (None, Some(order));
+                    orders.set_saving(order, false);
+                }
                 ("busy" | "refused", Some(_), Some(order)) => {
                     self.tool.asked = None;
                     orders.end(order, &line);
                 }
-                ("ready" | "on" | "off" | "busy" | "refused", _, _) => {} // not this order's
+                ("write", Some(_), Some(_)) => orders.note(&line),
+                ("ready" | "on" | "off" | "busy" | "refused" | "write", _, _) => {} // not this order's
                 _ => orders.note(&line),
             }
+        }
+        // an off that the tool could not take goes first, and nothing else until it went
+        if let Some(old) = self.tool.pending_off.take()
+            && !self.send_off(stream, old)
+        {
+            return false;
         }
         let current = orders.current();
         // an order that ended, or was replaced: `shots off`, pending or confirmed
@@ -1340,14 +1390,16 @@ impl Reader<'_> {
         {
             self.tool.asked = None;
             orders.set_saving(asked, false);
-            if stream.control(&format!("shots off {asked}")) {
-                self.tool.closing = Some(asked);
+            if !self.send_off(stream, asked) {
+                return false;
             }
         }
-        // an order in force that the tool was not given: `shots`, after its first HLC2 frame
+        // an order in force that the tool was not given, nor ended by itself: `shots`, after its
+        // first strip frame; none at or past the order's end
         if self.tool.asked.is_none()
             && self.tool.hlc2
             && let Some(given) = current
+            && self.tool.ended != Some(given.id)
             && let Some(line) = given.shots(orders.now())
             && stream.control(&line)
         {
@@ -1356,22 +1408,53 @@ impl Reader<'_> {
         false
     }
 
-    /// Before a planned restart (#409, section 4): `shots off` for the order the tool was given,
-    /// pending or confirmed, then at most OFF_WAIT s for its `shots: off`.
-    fn shots_off(&mut self, stream: &mut Frames) -> Result<(), Halt> {
-        if let Some((asked, _)) = self.tool.asked.take()
-            && stream.control(&format!("shots off {asked}"))
-        {
-            self.tool.closing = Some(asked);
+    /// `shots off` for `order`: true when the tool took it; else it is kept, to go first at the
+    /// next turn.
+    fn send_off(&mut self, stream: &mut Frames, order: u64) -> bool {
+        let sent = stream.control(&format!("shots off {order}"));
+        match sent {
+            true => self.tool.closing = Some(order),
+            false => self.tool.pending_off = Some(order),
         }
-        let Some(closing) = self.tool.closing.take() else {
+        sent
+    }
+
+    /// Before a planned restart (#409, section 4): `shots off` for the order the tool was given,
+    /// pending or confirmed (an unsent one first), then at most OFF_WAIT s for its `shots: off`.
+    /// An `on` that comes meanwhile still gets its tool line. An off not confirmed stays in
+    /// `closing`: the close then ends the tool's input first.
+    fn shots_off(&mut self, stream: &mut Frames) -> Result<(), Halt> {
+        let unsent = self.tool.pending_off.take();
+        let asked = self.tool.asked.take().map(|(asked, _)| asked);
+        for order in unsent.into_iter().chain(asked) {
+            self.send_off(stream, order);
+        }
+        let Some(closing) = self.tool.closing else {
             return Ok(());
         };
-        let (off, end) = (format!("shots: off {closing}"), self.now() + OFF_WAIT);
-        while !stream.replies().contains(&off) && self.now() < end {
+        let orders = Arc::clone(&self.world.frames);
+        let (off, on) = (
+            format!("shots: off {closing}"),
+            format!("shots: on {closing} "),
+        );
+        let end = self.now() + OFF_WAIT;
+        loop {
+            for line in stream.replies() {
+                if line == off {
+                    self.tool.closing = None;
+                    return Ok(());
+                }
+                if let Some(rest) = line.strip_prefix(&on) {
+                    let mut numbers = rest.split(' ').map(|w| w.parse::<u64>().ok());
+                    let (tool, on_ns) = (numbers.next().flatten(), numbers.next().flatten());
+                    orders.strip(closing, &json!({"tool": tool, "on_ns": on_ns}));
+                }
+            }
+            if self.now() >= end {
+                return Ok(());
+            }
             (self.world.sleep)(0.05)?;
         }
-        Ok(())
     }
 
     fn keep(&mut self, path: &Path, place: [i64; 5]) -> Result<(), Halt> {

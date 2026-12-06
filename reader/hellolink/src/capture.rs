@@ -25,6 +25,8 @@ pub const ONE_FRAME_WAIT: f64 = 15.0;
 pub const STREAM_PAUSES: [u64; 5] = [2, 4, 8, 16, 30];
 /// Seconds a capture process gets to stop by itself.
 pub const STOP_WAIT: f64 = 2.0;
+/// Seconds a `--shots` tool gets to end by itself once its input ended (#409, section 4).
+pub const EOF_WAIT: f64 = 1.2;
 /// How a process that was told to stop may end: by itself, SIGTERM, SIGKILL.
 pub const STOPPED: [i32; 3] = [0, -15, -9];
 /// Seconds `swiftc` gets to build the capture tool. Python waits without a limit (#38).
@@ -1060,6 +1062,8 @@ pub struct Stream {
     code: Option<i32>,
     /// It was reaped when it ended by itself.
     reaped: bool,
+    /// At a close, its end is awaited after its input ends, before any signal (#409).
+    eof_wait: bool,
 }
 
 impl Stream {
@@ -1094,11 +1098,16 @@ impl Stream {
             over: false,
             code: None,
             reaped: false,
+            eof_wait: false,
         })
     }
 
-    /// The tool's stdin is closed first at a close, and its end awaited (#409). RED STUB.
-    pub fn eof_first(&mut self) {}
+    /// At the close, the tool's input ends first and its exit is awaited for EOF_WAIT s before
+    /// any signal (#409): a `--shots` tool then ends its saving with `end: input`; SIGTERM would
+    /// abandon it.
+    pub fn eof_first(&mut self) {
+        self.eof_wait = true;
+    }
 
     /// The process's id.
     pub fn pid(&self) -> u32 {
@@ -1140,6 +1149,11 @@ impl Stream {
     /// Stops the process (`clean`: its output ended by itself) and its reader thread.
     fn finish(&mut self, clean: bool) -> Ended {
         self.over = true;
+        // its input ends first (the writer thread closes the stdin); with `eof_wait`, it gets
+        // EOF_WAIT s to end by itself
+        if self.control.take().is_some() && self.eof_wait && !clean {
+            let _ = wait_for(&mut self.proc.child, EOF_WAIT, false);
+        }
         // The process is stopped while the pipe is still read: a capture whose pipe closed
         // first could fail by itself on a write (a broken pipe), and that is not its failure.
         let stuck = self.proc.halt(!clean);
@@ -1156,12 +1170,22 @@ impl Stream {
 
     /// As `close`, and whether the process was reaped (#409).
     pub fn close_reaped(mut self) -> (Option<Ended>, bool) {
+        self.end()
+    }
+
+    /// As `close_reaped`, leaving the stream for `reap` (#409).
+    pub fn end(&mut self) -> (Option<Ended>, bool) {
         if self.over {
             return (None, self.reaped);
         }
         let ended = self.finish(false);
         let reaped = ended.reaped;
         (Some(ended), reaped)
+    }
+
+    /// One more try to reap a process that `end` could not: true once it is reaped (or gone).
+    pub fn reap(&mut self) -> bool {
+        !matches!(self.proc.child.try_wait(), Ok(None))
     }
 }
 

@@ -248,6 +248,7 @@ impl Api {
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let orders = Arc::new(Orders::default());
+        orders.keep_band(); // GET /band: the last strip frame is kept only for the API (#409)
         let (p, s, o) = (Arc::clone(&present), Arc::clone(&stop), Arc::clone(&orders));
         let server = thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {

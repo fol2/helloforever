@@ -171,20 +171,22 @@ impl Bitmap {
     }
 }
 
-/// Up to `n` bytes: fewer only at the end of the stream.
-fn read_up_to(pipe: &mut impl Read, n: usize) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
+/// Up to `n` more bytes read onto the end of `data`, with no copy: fewer only at the end of the
+/// stream.
+fn read_onto(pipe: &mut impl Read, data: &mut Vec<u8>, n: usize) -> Result<(), String> {
+    data.reserve_exact(n);
     pipe.take(n as u64)
-        .read_to_end(&mut out)
-        .map_err(|e| e.to_string())?;
-    Ok(out)
+        .read_to_end(data)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// One record of a capture pipe (docs/specs/409.md, section 5): `HLC1` (12 bytes of header) or
 /// `HLC2` (32 bytes: flags, display_ns and order too), then the pixels. A layout record (flag
 /// LAYOUT) has width and height 0 and no pixels: it is an item of its own, a bitmap of 0 x 0.
 fn next_frame(pipe: &mut impl Read) -> Result<Option<Bitmap>, String> {
-    let mut data = read_up_to(pipe, 12)?;
+    let mut data = Vec::new();
+    read_onto(pipe, &mut data, 12)?;
     if data.len() < 12 {
         return Ok(None);
     }
@@ -199,7 +201,7 @@ fn next_frame(pipe: &mut impl Read) -> Result<Option<Bitmap>, String> {
         ..Head::default()
     };
     if hlc2 {
-        data.extend(read_up_to(pipe, 20)?);
+        read_onto(pipe, &mut data, 20)?;
         if data.len() < 32 {
             return Ok(None);
         }
@@ -222,7 +224,7 @@ fn next_frame(pipe: &mut impl Read) -> Result<Option<Bitmap>, String> {
         return Err(format!("bad frame size {width} x {height}"));
     }
     let at = data.len();
-    data.extend(read_up_to(pipe, width * height * 4)?);
+    read_onto(pipe, &mut data, width * height * 4)?; // in the same buffer: no copy (#409)
     if data.len() < at + width * height * 4 {
         return Ok(None);
     }

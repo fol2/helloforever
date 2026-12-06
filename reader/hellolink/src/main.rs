@@ -159,7 +159,7 @@ fn run(args: &[String]) -> Result<(), String> {
             .as_deref()
             .and_then(capture::game_program)
             .map(|p| real(&p));
-        let mut world = World::real(args.colour, args.window(), program);
+        let mut world = World::real(args.colour, args.window(), program.clone());
         let api = match args.serve.filter(|&port| port != 0) {
             None => None,
             Some(port) => {
@@ -178,6 +178,10 @@ fn run(args: &[String]) -> Result<(), String> {
                     api.keep_names(path)?;
                 }
                 world.frames = Arc::clone(&api.orders); // the frames order (#377)
+                // a start is refused while the game does not run, before any manifest (#409)
+                api.orders.set_game(Box::new(move || {
+                    capture::game_runs_for(program.as_deref()) == Ok(true)
+                }));
                 let told = Arc::clone(&api);
                 world.tell = Box::new(move |event| told.tell(event));
                 let told = Arc::clone(&api);

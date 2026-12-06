@@ -4,14 +4,16 @@
 //! `strip.jsonl`, written by a thread of its own. The tool saves the frames itself
 //! (tools/strip_capture.swift). Limits and names: docs/STRIP.md.
 
+use crate::capture::NO_GAME;
 use crate::rows::dumps;
 use crate::strip1::Frame;
-use rustix::fs::{Mode, OFlags};
+use rustix::fs::{AtFlags, Mode, OFlags};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -114,18 +116,9 @@ impl Order {
         if !dir.is_dir() {
             return Err(format!("dir: no folder at {}", dir.display()));
         }
-        // the frames show other players' names: never into a git checkout, where a commit could
-        // take them (links resolved first)
+        // an early refusal: the start applies the rule again to the folder that it opens
         let real = dir.canonicalize().map_err(|e| format!("dir: {e}"))?;
-        if real.to_string_lossy().chars().any(char::is_control) {
-            return Err(format!("dir: a control character in {}", real.display()));
-        }
-        if let Some(checkout) = real.ancestors().find(|a| a.join(".git").exists()) {
-            return Err(format!(
-                "dir: inside the git checkout {}",
-                checkout.display()
-            ));
-        }
+        outside_checkouts(&real)?;
         Ok(Order {
             every,
             scale,
@@ -133,6 +126,22 @@ impl Order {
             cap,
             dir: real,
         })
+    }
+}
+
+/// The frames show other players' names: never into a git checkout, where a commit could take
+/// them. `real` has its links resolved; no control character either (it goes to the tool in one
+/// line).
+fn outside_checkouts(real: &Path) -> Result<(), String> {
+    if real.to_string_lossy().chars().any(char::is_control) {
+        return Err(format!("dir: a control character in {}", real.display()));
+    }
+    match real.ancestors().find(|a| a.join(".git").exists()) {
+        Some(checkout) => Err(format!(
+            "dir: inside the git checkout {}",
+            checkout.display()
+        )),
+        None => Ok(()),
     }
 }
 
@@ -145,16 +154,21 @@ pub struct Given {
     /// Its end on the reader's monotonic clock (`Orders::now`), and in Unix ms.
     pub until: f64,
     pub until_ms: u64,
-    /// The folder that the reader checked: its st_dev and st_ino (section 8).
+    /// The folder that the reader opened: its st_dev and st_ino, from its descriptor (section 8).
     pub dev: u64,
     pub ino: u64,
 }
 
 impl Given {
     /// The tool's `shots` line at `now` on the reader's clock: every, scale, ms left, cap, order,
-    /// dev, ino, and the folder last (it may hold spaces).
+    /// dev, ino, and the folder last (it may hold spaces). The ms left are rounded up, never 0
+    /// while the order is in force (the tool takes 1 to 1,800,000); None at or past its end.
     pub fn shots(&self, now: f64) -> Option<String> {
-        let left = ((self.until - now) * 1000.0).round().max(0.0) as u64;
+        let left = ((self.until - now) * 1000.0).ceil();
+        if left.is_nan() || left <= 0.0 {
+            return None;
+        }
+        let left = left as u64;
         Some(format!(
             "shots {} {} {left} {} {} {} {} {}",
             self.order.every,
@@ -205,7 +219,8 @@ impl Lines for File {
 
 /// A thread that writes the lines it gets to `out`, and ends when every sender is dropped. A
 /// short or failed write is cut back to the end of the last whole line: a reader of the file
-/// never sees a torn line, and no newline is added.
+/// never sees a torn line, and no newline is added. A cut that fails ends the thread: no line
+/// goes after a torn tail (the order's later lines are dropped).
 pub fn strip_writer(mut out: Box<dyn Lines>) -> SyncSender<Vec<u8>> {
     let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(STRIP_LINES);
     thread::spawn(move || {
@@ -214,7 +229,9 @@ pub fn strip_writer(mut out: Box<dyn Lines>) -> SyncSender<Vec<u8>> {
             match out.write_line(&line) {
                 Ok(n) if n == line.len() => good += n as u64,
                 _ => {
-                    let _ = out.cut(good);
+                    if out.cut(good).is_err() {
+                        break;
+                    }
                 }
             }
         }
@@ -294,8 +311,6 @@ struct Now {
     /// Lines of the order in force that found the writer's channel full.
     dropped: u64,
     reason: Option<String>,
-    /// The last strip frame as received (GET /band).
-    band: Option<Vec<u8>>,
 }
 
 /// The order now, shared by the API and `follow`.
@@ -304,6 +319,12 @@ pub struct Orders {
     clock: Clock,
     resolve: Resolve,
     sink: Sink,
+    game: Mutex<Game>,
+    /// The API is served (`--serve`): the last strip frame is kept for GET /band. Without it the
+    /// frame loop takes no lock for the band.
+    band_on: AtomicBool,
+    /// The last strip frame as received (GET /band).
+    band: Mutex<Option<Vec<u8>>>,
 }
 
 impl Default for Orders {
@@ -317,11 +338,13 @@ impl Default for Orders {
                 saving: false,
                 dropped: 0,
                 reason: None,
-                band: None,
             }),
             clock: Box::new(move || start.elapsed().as_secs_f64()),
             resolve: Box::new(real_path),
             sink: Box::new(|file| Box::new(file)),
+            game: Mutex::new(Box::new(|| crate::capture::game_runs_for(None) == Ok(true))),
+            band_on: AtomicBool::new(false),
+            band: Mutex::new(None),
         }
     }
 }
@@ -332,6 +355,13 @@ fn unix_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+/// Removes the manifests `names` of a refused start from its folder.
+fn remove(folder: &File, names: &[&str]) {
+    for name in names {
+        let _ = rustix::fs::unlinkat(folder, *name, AtFlags::empty());
+    }
+}
+
 impl Orders {
     /// With another clock (a test's).
     pub fn clock(mut self, clock: Clock) -> Orders {
@@ -339,7 +369,7 @@ impl Orders {
         self
     }
 
-    /// With another resolver (a test's: Linux has no F_GETPATH).
+    /// With another resolver (a test's).
     pub fn resolver(mut self, resolve: Resolve) -> Orders {
         self.resolve = resolve;
         self
@@ -349,6 +379,16 @@ impl Orders {
     pub fn sink(mut self, sink: Sink) -> Orders {
         self.sink = sink;
         self
+    }
+
+    /// The game check at a start: `watch` gives the installed game's program; a test its own.
+    pub fn set_game(&self, game: Game) {
+        *self.game.lock().unwrap_or_else(|e| e.into_inner()) = game;
+    }
+
+    /// The last strip frame is kept for GET /band from now on (the API is served).
+    pub fn keep_band(&self) {
+        self.band_on.store(true, Ordering::Relaxed);
     }
 
     pub fn now(&self) -> f64 {
@@ -368,12 +408,6 @@ impl Orders {
         now
     }
 
-    /// The game check at a start (a test's). RED STUB.
-    pub fn set_game(&self, _game: Game) {}
-
-    /// The last strip frame is kept for GET /band (the API is served). RED STUB.
-    pub fn keep_band(&self) {}
-
     pub fn set_capability(&self, on: bool) {
         self.lock().capability = on;
     }
@@ -383,32 +417,62 @@ impl Orders {
     }
 
     /// Takes an order in place of the one before, from its query: the status, or the HTTP code
-    /// and the reason. It answers at once: it never waits for a frame.
+    /// and the reason, which is kept as `reason` too (but OFF: the reason that turned the
+    /// capability off stays). It answers at once: it never waits for a frame.
     pub fn start(&self, query: &str) -> Result<Value, (u16, String)> {
+        let started = self.try_start(query);
+        if let Err((_, why)) = &started
+            && why != OFF
+        {
+            self.lock().reason = Some(why.clone());
+        }
+        started
+    }
+
+    fn try_start(&self, query: &str) -> Result<Value, (u16, String)> {
         if !self.capability() {
             return Err((409, OFF.into()));
         }
-        let order = Order::parse(query).map_err(|why| (400, why))?;
-        let (dev, ino) = self.check_folder(&order.dir)?;
+        let mut order = Order::parse(query).map_err(|why| (400, why))?;
+        // no manifest while the game does not run: the folder stays free for a retry
+        if !(self.game.lock().unwrap_or_else(|e| e.into_inner()))() {
+            return Err((409, NO_GAME.into()));
+        }
+        // the rules hold for the folder that was opened, by its real path from its descriptor (a
+        // parent may have changed since the query was checked), and the manifests are made in it
+        let bad = |e: io::Error| (400, format!("dir: {e}"));
+        let folder = open_folder(&order.dir).map_err(|why| (400, why))?;
+        let real = (self.resolve)(&folder).map_err(bad)?;
+        outside_checkouts(&real).map_err(|why| (400, why))?;
+        order.dir = real;
+        let meta = folder.metadata().map_err(bad)?;
+        let (dev, ino) = (meta.dev(), meta.ino());
         if MANIFESTS
             .iter()
-            .any(|name| fs::symlink_metadata(order.dir.join(name)).is_ok())
+            .any(|name| rustix::fs::statat(&folder, *name, AtFlags::SYMLINK_NOFOLLOW).is_ok())
         {
             return Err((409, HOLDS.into()));
         }
         let mut made = Vec::new();
         for name in MANIFESTS {
-            let folder = open_folder(&order.dir).map_err(|why| (400, why))?;
-            made.push(create_manifest(&folder, name).map_err(|why| (400, why))?);
+            match create_manifest(&folder, name) {
+                Ok(file) => made.push(file),
+                Err(why) => {
+                    remove(&folder, &MANIFESTS[..made.len()]);
+                    return Err((400, why));
+                }
+            }
         }
         let strip = made.pop().expect("two manifests");
-        // the folder again: still the one checked, with the manifests in it
-        if self.check_folder(&order.dir)? != (dev, ino) {
-            return Err((400, "dir: replaced during the start".into()));
-        }
         let writer = strip_writer((self.sink)(strip));
         let at = unix_ms();
         let (clock, mut now) = (self.now(), self.lock());
+        // the capability again: the fall-back may have turned it off during the start
+        if !now.capability {
+            drop(now);
+            remove(&folder, &MANIFESTS);
+            return Err((409, OFF.into()));
+        }
         let id = at.max(now.last + 1);
         now.last = id;
         let given = Given {
@@ -425,25 +489,6 @@ impl Orders {
         });
         (now.saving, now.dropped, now.reason) = (false, 0, None);
         Ok(status(&now))
-    }
-
-    /// The folder opened (O_DIRECTORY, O_NOFOLLOW) and its real path from the resolver: its
-    /// st_dev and st_ino, when the path still names the folder that was opened. ACCEPTED: the
-    /// manifests are then made by path, not through the open folder (no openat without unsafe
-    /// code), so the check is made again after them.
-    fn check_folder(&self, dir: &Path) -> Result<(u64, u64), (u16, String)> {
-        let bad = |e: io::Error| (400, format!("dir: {e}"));
-        let folder = open_folder(dir).map_err(|why| (400, why))?;
-        let open = folder.metadata().map_err(bad)?;
-        let real = (self.resolve)(&folder).map_err(bad)?;
-        let named = fs::symlink_metadata(&real).map_err(bad)?;
-        if !open.is_dir() || (open.dev(), open.ino()) != (named.dev(), named.ino()) {
-            return Err((
-                400,
-                format!("dir: replaced after its check: {}", dir.display()),
-            ));
-        }
-        Ok((open.dev(), open.ino()))
     }
 
     /// Ends the order; nothing when there is none.
@@ -506,12 +551,24 @@ impl Orders {
         }
     }
 
+    /// The last strip frame as received, for GET /band: kept only while the API is served
+    /// (`keep_band`); else dropped with no lock taken.
     pub fn set_band(&self, bytes: Vec<u8>) {
-        self.lock().band = Some(bytes);
+        if self.band_on.load(Ordering::Relaxed) {
+            *self.band.lock().unwrap_or_else(|e| e.into_inner()) = Some(bytes);
+        }
     }
 
     pub fn band(&self) -> Option<Vec<u8>> {
-        self.lock().band.clone()
+        self.band.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Runs `go` (the tool's `shots go`, which never waits) while order `id` is in force, under
+    /// the order's lock: a stop or a new order comes before it or after it, never between the
+    /// check and the send. False when the order is not in force or `go` failed.
+    pub fn go_if_current(&self, id: u64, go: impl FnOnce() -> bool) -> bool {
+        let now = self.lock();
+        now.order.as_ref().is_some_and(|o| o.given.id == id) && go()
     }
 
     /// `GET /frames`.
