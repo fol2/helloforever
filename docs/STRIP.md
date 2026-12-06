@@ -324,7 +324,8 @@ has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.
 a macro, a note), else 0. It differs from the state's chat bit 8192, which is the chat's box only. It comes after
 the event ring and before the time section. When the client cannot say (the call missing, failing or secret), the
 frame has no focus section: not known, never 0. The state group is not touched. A frame too long for its row
-leaves the focus section out first (not known), before it trims its event ring. A row on which even that frame does
+leaves out the rate section first (HelloLink 0.23.1.5), then the focus section with the gains section (not
+known), and only then trims its event ring. A row on which even that frame does
 not fit keeps the frame before it up, as for every other group: a reader that must be sure the focus is current
 checks that the time section moves. The reference reader refuses a
 focus section not of 1 byte, and gives it as a group of the state's `fast`: `"focus": {"box": 1}`. A frame

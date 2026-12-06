@@ -342,4 +342,7 @@ state (`fast`). Spec #409's live baseline (`docs/specs/409.md` section 11) reads
 - [ ] `"rate": {"fps": n}` is there, and `n` is within 1 of the game's own frame-rate display (Ctrl+R) at the same time.
 - [ ] The rate group moves with the game's frame rate: lower the game's foreground frame-rate limit (System, Advanced), and `fps`
       falls to the cap within 2 s; set it back, and `fps` rises again.
-- [ ] `fps` changes at most once a second: read `/state` several times inside one second.
+
+These checks prove delivery only: the value reaches the reader and moves with the game. How often the addon calls
+`GetFramerate()` (once a second) is proven by the mock's call count in `tests/strip1_addon_test.lua` ("GetFramerate is
+read once a second"), not here: two calls can give the same value, so `/state` cannot count them.
