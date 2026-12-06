@@ -54,6 +54,9 @@ function UnitGUID(u) return u == "npc" and npcGuid or nil end
 -- missing secret check would count it as a real one.
 local SECRET = 777
 _G.issecretvalue = function(v) return v == SECRET end
+-- The client's CPU clock in ms (0.23.4: scan fast reads for a time a frame); a test moves it.
+local cpuMs = 0
+_G.debugprofilestop = function() return cpuMs end
 local listings, asks = {}, 0
 C_AuctionHouse = {
   ReplicateItems = function() asks = asks + 1 end,
@@ -264,7 +267,8 @@ fire("AUCTION_HOUSE_CLOSED")
 check("a close after the logout changes nothing", v11.closed == nil)
 
 -- 12. 0.23.2: `/hello scan fast on` (the trading machine): the request at the first look, 2 s after the open, while
--- the browse runs; the list read 10,000 listings a frame. The 15-minute gate still holds.
+-- the browse runs. 0.23.4: the list read for 200 ms of the client's CPU clock a frame (it was 10,000 listings), looked
+-- at every 500 listings. The 15-minute gate still holds.
 advance(1000)
 ns.settings.scanFast = true
 local asked0 = asks
@@ -275,12 +279,14 @@ check("scan fast: the request 2 s after the open, with the browse running", asks
 listings = {}
 for i = 1, 25000 do listings[i] = { 2589, 1, 100 } end
 local reads, get = 0, C_AuctionHouse.GetReplicateItemInfo
-C_AuctionHouse.GetReplicateItemInfo = function(i) reads = reads + 1; return get(i) end
+C_AuctionHouse.GetReplicateItemInfo = function(i) reads = reads + 1; cpuMs = cpuMs + 0.5; return get(i) end
 fire("REPLICATE_ITEM_LIST_UPDATE")
-check("scan fast: 10,000 listings in the first frame", reads == 10000)
+check("scan fast: 500 listings at 0.5 ms each in the first frame (its first look, at 250 ms, is past 200 ms)", reads == 500)
 advance(1)
 local fastScan = HelloForeverDB.auction
 check("scan fast: the whole list saved", reads == 25000 and fastScan.done == true and fastScan.listings == 25000)
+local vf = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("scan fast: the visit records the read's CPU time and frames: 12,500 ms in 50 frames", vf.ms == 12500 and vf.frames == 50)
 C_AuctionHouse.GetReplicateItemInfo = get
 fire("AUCTION_HOUSE_CLOSED")
 fire("AUCTION_HOUSE_SHOW")
@@ -331,6 +337,26 @@ check("... toggle again: on", ns.settings.scanFast == true)
 SlashCmdList.HELLOFOREVER("scan fast off")
 check("... off: off", ns.settings.scanFast == false)
 print = print0
+ns.settings.scanFast, HelloTradeDB = nil, nil
+
+-- 16. 0.23.4: a listing whose read raises is skipped, as before; the listings after it in that frame are read.
+advance(1000)
+listings = {}
+for i = 1, 3000 do listings[i] = { 2589, 1, 100 } end
+local get16 = C_AuctionHouse.GetReplicateItemInfo
+C_AuctionHouse.GetReplicateItemInfo = function(i) if i == 1500 then error("the client raised") end return get16(i) end
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local c16 = HelloForeverDB.auction
+check("a listing that raises: skipped; the other 2,999 read", c16.done == true and c16.listings == 3000 and c16.skipped == 1)
+local u16 = 0
+for _, s in pairs(c16.items) do u16 = u16 + tonumber(s:match("^(%d+),")) end
+check("... every other unit counted once", u16 == 2999)
+C_AuctionHouse.GetReplicateItemInfo = get16
+fire("AUCTION_HOUSE_CLOSED")
+
 ns.settings.scanFast, HelloTradeDB = nil, nil
 
 print(("== %d checks, %d failed"):format(results, failed))
