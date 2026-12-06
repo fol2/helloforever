@@ -347,6 +347,16 @@ between two frames of one session went to the game only if both frames say `box`
 byte after a multiple of 256 gains is possible: the format sets no bound on the gains between two frames. A reader
 that must rule that case out needs a bound of its own. A reader that does not know id 6 skips it.
 
+**The rate section** (format 3, section id 7, HelloLink 0.23.1.5): the game's frame rate for a reader (spec #409,
+`docs/specs/409.md` section 11, takes it from here, never from saved data). 1 byte: `GetFramerate()` as the addon
+read it for its back-off (once a second), floored, at most 255. The frame carries the latest read, so the value can
+be up to 1 s old. Before the first read, or when the call is missing, fails or is secret, the frame has no rate
+section: not known, never 0. It comes after the event ring, the focus section and the gains section, and before the
+time section. A frame too long for its row leaves the rate section out first, before the focus section. The
+reference reader refuses a rate section not of 1 byte, and gives it as a group of the state's `fast`:
+`"rate": {"fps": 58}`. A frame without it (an addon before 0.23.1.5, or not known) has no `rate` group. A reader
+that does not know id 7 skips it.
+
 ### Format 3 with the computed palette (the digit 1)
 
 `docs/specs/232.md`, part C, "The computed palette", and section 6 are the contract. The
@@ -460,7 +470,7 @@ More lanes are more room, not more squares painted: the chunk stays at most 128 
 budget, spec 232, section 4 B), so at the full width of a display a frame fits lane 1 and the lanes
 under it stay empty. The lanes fill only when the row is narrow (a game window, or the row placed
 far to the right). Before a chunk, a row keeps room for the rest of the frame at its longest
-(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1; the focus section of 0.23.1.3 is not in it: a frame too long for its row leaves the focus section out first, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
+(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1; the focus section of 0.23.1.3 and the rate section of 0.23.1.5 are not in it: a frame too long for its row leaves the rate section out first, then the focus section, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
 object reaches a reader, and the addon says so while the strip is on (since HelloLink 1.25.0): in
 the reply to any `/hlink strip <setting>` and in the settings window. Seen on 22 Nov 2026 on a 2560-pixel display:
 at `/hlink strip at 2400 0` and 6 bits, 4 lanes held no frame at all; at `2300 0` they held a

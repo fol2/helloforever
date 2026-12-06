@@ -185,6 +185,9 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == GAINS && frame.sections().nth(k - 1).map(|(i, _)| i) != Some(FOCUS) {
                     return Err("a gains section not right after the focus section".into());
                 }
+                if id == RATE && bytes.len() != 1 {
+                    return Err("a rate section not of 1 byte".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -256,6 +259,11 @@ pub const FOCUS: u8 = 5;
 /// The gains section's id (HelloLink 0.23.1.4): 1 byte, how many times an edit box gained the keyboard, counted
 /// each update of the game, modulo 256. It comes right after the focus section (`unpack` refuses it anywhere else).
 pub const GAINS: u8 = 6;
+
+/// The rate section's id (HelloLink 0.23.1.5): 1 byte, the game's frame rate (`GetFramerate()`, read once a
+/// second), floored, at most 255. A frame without it: not known (an older addon, no read yet, or the client could
+/// not say).
+pub const RATE: u8 = 7;
 
 /// The time section's milliseconds (`unpack` refuses one not of 2 bytes).
 pub fn time(bytes: &[u8]) -> u16 {

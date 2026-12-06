@@ -787,10 +787,13 @@ do
     -- once a second at `rateAt`), a chunk begun then stays two frames (`need`, counted in frames, not time); the fixed part
     -- still goes every frame.
     S2.SLOW_FPS, S2.slow, S2.rateAt = 20, false, 0
+    -- `fps` is that read for the rate section (id 7, HelloLink 0.23.1.5): floored, at most 255; nil when not known
+    S2.fps = nil
     -- The head before a chunk at most: the frame head, the fast section, a directory of S2.IDS
     -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
     S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
-    -- The focus section (0.23.1.3) is not in it: a frame too long for its row leaves it out first (S2.frame3)
+    -- The focus section (0.23.1.3) is not in it: a frame too long for its row leaves it out first (S2.frame3);
+    -- so is the rate section (0.23.1.5), which goes before it
 
     -- The fast section's 67 bytes at bytes[at + 1]: the mask, then every group at full size, an
     -- unknown one as 0, so that every group is always at the same place. The place after it.
@@ -819,9 +822,10 @@ do
     -- `S2.fx + 1` and `S2.fx + 2` (Strip.lua's `show` writes them once the seq is set); the
     -- chunk's own check is written here. `ids` objects go in the directory. `ring` (S2.ringNow)
     -- gives the event ring, after the directory, less its first `skip` events; without it the
-    -- frame has none. `state.focus`, when known and `focus` is set, is the focus section (id 5, HelloLink 0.23.1.3). `ms`, when
+    -- frame has none. `state.focus`, when known and `focus` is set, is the focus section (id 5, HelloLink 0.23.1.3).
+    -- `state.rate`, when known and `rate` is set, is the rate section (id 7, HelloLink 0.23.1.5). `ms`, when
     -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
-    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
+    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -859,6 +863,10 @@ do
                 m = m + 3
             end
         end
+        if rate and state.rate then   -- the rate section (id 7, HelloLink 0.23.1.5), before the time section
+            bytes[m + 1], bytes[m + 2], bytes[m + 3] = 7, 1, state.rate
+            m = m + 3
+        end
         if ms then
             bytes[m + 1], bytes[m + 2] = 4, 2
             m = put(bytes, m + 2, ms, 2)
@@ -882,17 +890,18 @@ do
         return to + 2
     end
     -- The frame (build3). With `fit`, the bytes the row has room for, a frame too long for it first leaves out
-    -- the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
+    -- the rate section (0.23.1.5; not in HEAD3): the reader then has no rate, not known.
+    -- Next the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
     -- Then a ring too long for it keeps its newest events and its counter: the reader says the rest lost, and
     -- the fast state still goes.
     -- When even the counter alone does not fit (a full directory on a short row), the frame has no
     -- ring; the next frame that has one says what came in between.
     function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
-        local skip, focus = 0, state.focus ~= nil
-        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
-        while fit and len > fit and (focus or ring) do
-            if focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
-            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
+        local skip, focus, rate = 0, state.focus ~= nil, state.rate ~= nil
+        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate)
+        while fit and len > fit and (rate or focus or ring) do
+            if rate then rate = false elseif focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
+            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate)
         end
         return len
     end
@@ -1429,6 +1438,9 @@ local function sample()
     -- The last update's read (focusTick), not a second one: box and gains agree (0.23.1.4).
     if focusNow == nil then state.focus = nil else state.focus = focusNow and 1 or 0 end
     state.gains = focusGains
+    -- the game's frame rate (section 7 of format 3, HelloLink 0.23.1.5): the back-off's last read, at most 1 s old;
+    -- nil before the first read or when the call is missing, fails or is secret, so the frame has no rate section
+    state.rate = ns.Strip2.fps
 
     if okTarget and hasTarget then
         local tl, name, class = num(get("UnitLevel", "target")), get("UnitName", "target"), get("UnitClassification", "target")
@@ -3792,6 +3804,8 @@ local function onUpdate(_, elapsed)
         S2.rateAt = now + 1
         local fps = num(get("GetFramerate"))
         S2.slow = fps ~= nil and fps < S2.SLOW_FPS
+        -- the same read is the rate section (0.23.1.5): floored, at most 255; nil when not known (NaN or below 0 too)
+        S2.fps = fps and fps >= 0 and math.min(255, math.floor(fps)) or nil
     end
     if now >= S2.nextFrame or lastBody == nil then
         S2.nextFrame = now + db.dwell / 100

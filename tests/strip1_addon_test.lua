@@ -2656,12 +2656,25 @@ do
   -- the focus section (id 5, HelloLink 0.23.1.3): before the time section, which comes last
   local withFocus = { focus = 1 }
   for k, v in pairs(key) do withFocus[k] = v end
-  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 3],
+  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 4],
     frameHex(0x1234, withFocus, objs))
   -- the gains section (id 6, HelloLink 0.23.1.4) after it
   withFocus.gains = 7
-  check("format 3: the vector with the focus and gains sections, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 2],
+  check("format 3: the vector with the focus and gains sections, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 3],
     frameHex(0x1234, withFocus, objs))
+  -- the rate section (id 7, HelloLink 0.23.1.5): after the focus and gains sections, before the time section
+  local withRate = { rate = 58 }
+  for k, v in pairs(key) do withRate[k] = v end
+  check("format 3: the vector with the rate section, byte for byte", frameHex(0x1234, withRate, objs) == hexes[#hexes - 2],
+    frameHex(0x1234, withRate, objs))
+  withFocus.rate = 58
+  check("format 3: the rate section after the focus and gains sections, the time section last",
+    frameHex(0x1234, withFocus, objs, nil, nil, nil, 54919):find("05010106010707013a0402d687", 1, true) ~= nil,
+    frameHex(0x1234, withFocus, objs, nil, nil, nil, 54919))
+  -- a row with no room for it: the frame leaves the rate section out first, before the focus section
+  check("format 3: a row too short for the rate section leaves it out first, the focus and gains kept",
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 3] / 2) == hexes[#hexes - 3],
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 3] / 2))
   -- a row with no room for it: the frame leaves the focus section out (not known), never a stale 0 (review of #598)
   check("format 3: a row too short for the focus section leaves it out",
     frameHex(0x1234, withFocus, objs, nil, nil, #hexes[1] / 2) == hexes[1])
@@ -4853,6 +4866,42 @@ do
   local b12, g12 = gains()
   P.focus = nil
   check("2 s with no update, a box focused throughout: one more, not two", b12 == "1" and g11 and g12 == (g11 + 1) % 256)
+end
+
+-- The rate section (section 7, HelloLink 0.23.1.5), on a fresh load, last, so that its 3 bytes move no carousel above:
+-- the game's frame rate as GetFramerate() gave it at the back-off's read, once a second, floored, at most 255. With
+-- the call missing, failing or secret the frame has no rate section and the reader no `rate` group: not known, never 0.
+do
+  HelloLinkDB = nil
+  ns, events, row = load()
+  local function rate(dt)   -- the rate (a string) and the reader's lines
+    tick(dt or 0.1)
+    local s = read({ dump() })
+    return s:match('"rate": {"fps": (%d+)}'), s
+  end
+  GetFramerate = nil
+  local r0, s0 = rate()
+  check("rate: without GetFramerate, no rate group (not known, never 0)", r0 == nil and has(s0, '"time": {"ms"'), s0:sub(1, 300))
+  GetFramerate = function() return 58.7 end
+  ns.Strip2.rateAt = 0
+  check("rate: 58.7 frames a second is 58", rate() == "58")
+  GetFramerate = function() return 30.2 end
+  check("rate: read once a second, so the last read stays inside the second", rate() == "58")
+  check("rate: and the next second's read is sent", rate(1.0) == "30")
+  GetFramerate = function() return 300 end
+  check("rate: 300 frames a second is 255", rate(1.0) == "255")
+  GetFramerate = function() error("no") end
+  local r1, s1 = rate(1.0)
+  check("rate: a failing call, no rate group", r1 == nil and has(s1, '"time": {"ms"'))
+  local realSecret = issecretvalue
+  issecretvalue = function(v) return v == SECRET or v == 61 end
+  GetFramerate = function() return 61 end
+  local r2, s2 = rate(1.0)
+  issecretvalue = realSecret
+  check("rate: a secret answer, no rate group", r2 == nil and has(s2, '"time": {"ms"'))
+  GetFramerate = function() return 45 end
+  check("rate: ... and known again", rate(1.0) == "45")
+  GetFramerate = nil
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))
