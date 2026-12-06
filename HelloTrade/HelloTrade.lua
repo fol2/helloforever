@@ -59,6 +59,10 @@ local listed = {}   -- auction id -> buyout, from the last search's results
 local function keyStr(k) return ("%s:%s:%s"):format(tostring(k.itemID), tostring(k.itemLevel), tostring(k.itemSuffix)) end
 local chan = {}     -- the auction channel: wait = first send with no response, queued = first queue
 local resultAt, msgN = -math.huge, 0   -- resultAt: when the header tail last (re)started
+-- 0.4.31 (plan/06 L42): the last `owned` call and `post` call ({ seq, at }) and the last throttled response (GetTime()),
+-- for the log line of each OWNED_AUCTIONS_UPDATED
+local ownedCall, postCall, lastResponse
+local function since(c) return c and ("%d +%.3f s"):format(c.seq, GetTime() - c.at) or "none" end
 local fps = { n = 0 }   -- this minute's frame-rate samples: n, sum, min, house (samples with the house open)
 local fpsTicker         -- the once-a-second sampler; it runs only while mode is on (section 4: off runs no ticker)
 
@@ -1612,6 +1616,7 @@ local VERBS = {
         if deposit > GetMoney() then return "money" end
         cmd = { seq = seq, verb = "post", phase = "money", item = id, qty = qty, unit = unit, duration = dur, bags = bags }
         log("post %d x%d at %d a unit, duration %d, deposit %d", id, qty, unit, dur, deposit)
+        postCall = { seq = seq, at = GetTime() }
         if status == 1 then return call("post", nil, function() return AH.PostItem(loc, dur, 1, nil, unit) end) end
         return call("post", nil, function() return AH.PostCommodity(loc, dur, qty, unit) end)
     end,
@@ -1625,6 +1630,7 @@ local VERBS = {
         if why then return why end
         cmd = { seq = seq, verb = "owned", phase = "owned", item = item }
         cmd.req = send("owned")
+        ownedCall = { seq = seq, at = GetTime() }
         C_AuctionHouse.QueryOwnedAuctions({ { sortOrder = 0, reverseSort = false } })
         return "pending"
     end,
@@ -1898,6 +1904,8 @@ ON = {
     end,
     -- Every update, asked by `owned` or not, makes a passive snapshot; none ends `owned`, which ends at its 10 s.
     OWNED_AUCTIONS_UPDATED = function()
+        log("owned update: owned %s, post %s, response %s", since(ownedCall), since(postCall),
+            lastResponse and ("+%.3f s"):format(GetTime() - lastResponse) or "none")
         if req and GetTime() - req.at >= WAIT then expire() end   -- its 10 s ran out first (a late timer)
         if req and req.kind == "owned" then req.updated = true end
         snapshot(0)
@@ -1919,6 +1927,7 @@ ON = {
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
+        lastResponse = GetTime()
         -- section 9: a response ends the sent-without-response wait. While queued messages still wait, it starts their
         -- 20 s again and does not end the wait: those messages are not sent by it (P7).
         chan.wait = nil
