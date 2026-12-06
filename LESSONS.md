@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Hand a worker a copy of a capture sample, never the sample
+- Cause: on 6 Dec 2026 #409's capture tool made each JPEG with Core Image from the stream's own sample. The CI double faked the encoder, so every check passed. Live on the mini, an order at `every` 20 stopped the window stream after 3 saved frames in each tool: a hypothesis, not measured: the stream had no surface left. The strip fell to 1.2 new frames a second, and the reader replaced the tool every 9 to 10 s.
+- Fix: #622 (the handler copies a taken sample's pixels; Core Graphics and ImageIO encode the copy)
+- Done right: in a capture handler, copy what a worker needs and let the sample go before the handler returns. A path that a test double fakes is unproven until its live check: name that check in the PR.
+- Seen: 1× (2026-12-06)
+
 ### Never state what the server does from the client's UI source; it shows what is sent, not what is sold
 - Cause: on 5 Dec 2026 #580 wrote in 414 D2 that an item auction's `buyoutAmount` is the whole auction's price, all its `quantity`. The evidence was Blizzard's UI source: its Buyout button sends `buyoutAmount` to `PlaceBid` unchanged. That shows what the client sends, not what the server sells for it. Live at 18:48 the same day, a row of item 10051 with `quantity` 2 and `buyoutAmount` 19,394 was bought at that amount, and the purse fell 19,394. One unit came by mail at 19:21, with no invoice; the trading session ties it to the purchase by its item id. No second unit came. The claim was withdrawn.
 - Fix: #582 (the claim withdrawn from D2 and section 6 `bid`; L38's result recorded, its meaning open)
@@ -97,6 +103,7 @@ Entry format (newest first):
 - Fix: #413 (the install record states the departure and the failed build)
 - Done right: before any build, install or suite on another machine, read its section in `docs/code-standards.md` and run the procedure it names step by step. On the MacBook Pro a reader install is the written procedure of `docs/handoff.md` (`build-reader-mbp.sh`, then `install-reader.sh mbp --prebuilt`), never the diagnostics install build. When a window is short, wait for the next one (on the MacBook Pro the scripts wait by themselves: `docs/handoff.md`, Game or AddOns changes), never a build while the reader runs, and record any agreed departure in the install record.
 - Seen: 1× (2026-11-30)
+
 
 ### Never run a heavy build or test on a machine whose reader is live; check the evidence's timing first
 - Cause: on 29 Nov 2026 the MacBook Pro's window stream gave no frame for 14 to 28 s at 22:21 (just after this lane's suite runs there, 22:13 to 22:20), 22:46, 22:56 and 23:08 (release builds of the companion's app there, all cores). Each time over 15 s the reader moved to display 0 and stayed; once the display misread one square of an object's chunk for 5 minutes and a walker waited on a stale object (#395). Both lanes built there while its reader ran.
