@@ -30,6 +30,25 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 13:56: both readers of main cf65564** (#618, #617: frames of the game's window from the strip's own
+    stream, `docs/specs/409.md`; #619, #620: the rate section). The frames capability is off: neither command line has
+    `--frames`, so the strip's path is as before; `GET /frames` answers `"capability": false`. A live build, at the
+    companion's request ("reader cf65564 route = live build on the MacBook Pro under mbp-run.sh, at background
+    priority"), a departure from `docs/code-standards.md` (The MacBook Pro, Builds there): `build-reader-mbp.sh` from
+    13:18:10 to 13:55:04, the compilers paused by `mbp-run.sh` from 13:47:16 to 13:54:18 for a slot. The MacBook Pro's
+    reader read `live` before (13:18:06, age 0.11) and after (13:55:14, age 0.05); it was not sampled during the build.
+    The build gave one `unused_imports` warning on macOS that Linux CI does not show; its source line is not yet located. The mini:
+    "app closed (mini)" (13:55:31; its game closed), `install-reader.sh mini cf65564 --prebuilt` installed at
+    13:55:35, `VERSION` equal, the old one kept as `reader-previous-21`; the reader started at 13:55:41 (`ps`),
+    `waiting` (no game, so no frame age). Neither machine's reader was sampled during the build. The MacBook Pro: "app closed (MacBook Pro)" (13:55:56), `mbp-free.sh` free at 13:56:02,
+    installed at 13:56:04, `VERSION` equal, the old one kept as `reader-previous-14`; the reader started at 13:56:17
+    (`ps`), `live` at 13:56:53 (the companion); this lane's later `/state` read `live`, age 0.08 s. Next: the live baseline of `docs/specs/409.md` section 11 on the MacBook Pro (in a window
+    the companion picks, with a `/reload` first so that HelloLink 0.23.1.5 loads); `--frames` on the mini only after section 11's live
+    steps 1 to 3 pass (the walker does not call `/frames` before that, section 11; the full-rate run is reported only). The 44212bf entry below is history.
+  - **6 Dec 2026, 13:17 and 13:24: HelloLink 0.23.1.5's `Strip.lua` on both Macs** (main cf65564, #619 and #620: the
+    rate section, the game's frame rate in the strip). `HF_ADDON=HelloLink install-hf-lua.sh`: the mini at 13:17:55,
+    the MacBook Pro at 13:24:15 (after `mbp-free.sh`); each SHA-256 read back equal; the old files in the HelloLink
+    backups folder. It loads at each game's next `/reload`; the `.toc`'s version line goes in at the next close.
   - **6 Dec 2026, 03:57: both readers of main 44212bf** (#601: the gains section, keyboard focus gains for an app
     reader; `docs/STRIP.md` section 8). Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
     request (the gains field: "Until it lands, keys stay off."). The mini: "app closed (mini)" (the companion, app closed
@@ -47,8 +66,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - **6 Dec 2026, 03:43: HelloLink 0.23.1.4's `Strip.lua` on both Macs** (main 44212bf, #601). `install-hf-lua.sh`
     with `HF_ADDON=HelloLink`: the mini at 03:43:14 (backup `before-HelloLink-0.23.1.4-lua-20261206T034314`); the
     MacBook Pro at 03:43:15 (`mbp-free.sh` free at 03:43:14; backup `before-HelloLink-0.23.1.4-lua-20261206T034315`).
-    Each SHA-256 (`724b4789738da8cd...`) matched that at `44212bf`. The `.toc` version line (0.23.1.4) waits for each
-    game's close; the `.lua` loads at its next `/reload`. The MacBook Pro's game had loaded it by about 04:00.
+    Each SHA-256 (`724b4789738da8cd...`) matched that at `44212bf`. The `.toc` version line (0.23.1.4) was to wait for each
+    game's close (history: 0.23.1.5's line is the one that waits now); the `.lua` loads at its next `/reload`. The MacBook Pro's game had loaded it by about 04:00.
   - **6 Dec 2026, 02:58 and 03:06: both readers of main 5d77141** (#598: the focus section, keyboard focus for an app
     reader; `docs/STRIP.md` section 8). (history: 44212bf replaced both at 03:57:07 and 03:57:29) Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
     request ("Use the written procedure"), the MacBook Pro held from 02:56:48. The mini: "app closed (mini)" (the
@@ -63,7 +82,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `install-hf-lua.sh` with `HF_ADDON=HelloLink`: the mini at 01:48:39 (backup
     `before-HelloLink-0.23.1.3-lua-20261206T014839`); the MacBook Pro at 01:59:21 (`mbp-free.sh` free at 01:59:18;
     backup `before-HelloLink-0.23.1.3-lua-20261206T015921`). Each SHA-256 (`d2be4f81e44057f7...`) matched that at
-    `5d77141`. The `.toc` version line to install at each game's close is now 0.23.1.4's.
+    `5d77141`. The `.toc` version line to install at each game's close is now 0.23.1.5's (history: 0.23.1.4's).
   - **6 Dec 2026, 09:30: HelloForever 0.23.5's `.lua` on the MacBook Pro** (main 63d1900, #613, `docs/SCHEMA.md`,
     "Auction-house depth", `retried`). `mbp-free.sh` found the machine free at 09:30:15 for 2 min. `install-hf-lua.sh`
     with `HF_ADDON=HelloForever` then copied `Core.lua` and `Snapshot.lua` at 09:30:17. Each file's SHA-256 matched
@@ -160,7 +179,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `Strip.lua`: the mini at 12:09:22 (its game closed); the MacBook Pro at 12:09:29 (`mbp-free.sh` free at
     12:09:28). On each Mac, the SHA-256 hashes of both files matched those at `3a58b3f`. The old files are kept under each Mac's
     HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. (History for `Strip.lua` and the `.toc` line: 0.23.1.3 and then 0.23.1.4
-    replaced `Strip.lua` on both Macs on 6 Dec 2026, and 0.23.1.4's `.toc` line is the one that waits; `Probe.lua` is still 0.23.1.2's.)
+    replaced `Strip.lua` on both Macs on 6 Dec 2026, and 0.23.1.5 later; 0.23.1.5's `.toc` line is the one that waits; `Probe.lua` is still 0.23.1.2's.)
     Not yet seen running: `plan/01` section 17.
   - **4 Dec 2026, 20:33: the MacBook Pro's reader of main a59cf68 (supersedes that Mac's 3dae604 line below)** (#547:
     (history: superseded by 5d77141 on 6 Dec 2026 at 03:06:27)
