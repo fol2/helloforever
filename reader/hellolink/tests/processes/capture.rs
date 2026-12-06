@@ -882,3 +882,45 @@ fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
         "a window with no frame gives no place within {bound} s (took {took:.1} s: {got:?})"
     );
 }
+
+// --- #409: the tool's replies on stderr, while it runs, and its exit code ---
+
+#[test]
+fn a_stream_gives_its_stderr_lines_as_they_come_and_keeps_its_exit_code() {
+    let script = "printf 'shots: ready 5\\nshots: on 5 4242 1000\\npart' >&2; sleep 0.4; \
+                  printf ' two\\n' >&2; sleep 3";
+    let mut stream = Stream::start(&words(&["sh", "-c", script]), 0.1).unwrap();
+    let mut got: Vec<String> = vec![];
+    for _ in 0..100 {
+        if got.len() >= 3 {
+            break;
+        }
+        let _ = stream.next(); // an idle turn of 0.1 s at most
+        got.extend(stream.replies());
+    }
+    assert_eq!(
+        got,
+        ["shots: ready 5", "shots: on 5 4242 1000", "part two"],
+        "each whole line of stderr, while the tool runs, once"
+    );
+    assert_eq!(stream.code(), None, "no exit code while it runs");
+    drop(stream);
+
+    let script = "echo 'usage: strip_capture --window <application> list | stream ...' >&2; exit 1";
+    let mut stream = Stream::start(&words(&["sh", "-c", script]), 0.1).unwrap();
+    let mut last = None;
+    for _ in 0..100 {
+        match stream.next() {
+            Some(Ok(None)) => continue,
+            other => {
+                last = other;
+                break;
+            }
+        }
+    }
+    assert!(
+        matches!(&last, Some(Err(e)) if e.starts_with("usage:")),
+        "a tool that ends with an error gives its stderr ({last:?})"
+    );
+    assert_eq!(stream.code(), Some(1), "and its exit code is kept");
+}

@@ -1066,6 +1066,16 @@ impl Stream {
         self.proc.child.id()
     }
 
+    /// The whole lines of the tool's stderr that came since the last call (#409: its replies).
+    pub fn replies(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The tool's exit code, once it ended by itself (#409: the fall-back to band-only).
+    pub fn code(&self) -> Option<i32> {
+        None
+    }
+
     /// Hands one control line to the tool (#377: `frames ...` or `stop`); never waits. False when
     /// it cannot be handed on: the writer ended (the stdin closed), or it still waits on lines
     /// the tool does not read.

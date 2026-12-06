@@ -1,213 +1,123 @@
-//! Frames of the game's window on demand (#377): the order the local API takes
-//! (`POST /frames/start`, `/frames/stop`, `GET /frames`) and `follow` gives to the capture tool,
-//! which writes the frames itself (tools/strip_capture.swift). Limits and names: docs/STRIP.md.
+//! Frames of the game's window from the strip's own stream (#409, docs/specs/409.md).
+//! RED STUB: the interface only, so that the tests build and fail on their checks.
 
+use crate::strip1::Frame;
 use serde_json::{Value, json};
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, SyncSender};
 
-/// Frames a second: the smallest, the default, the largest.
-pub const FPS: (u32, u32, u32) = (1, 3, 5);
-/// The window's size in the frames: the smallest, the default, the largest.
+pub const EVERY: (u32, u32, u32) = (1, 20, 600);
 pub const SCALE: (f64, f64, f64) = (0.25, 0.5, 1.0);
-/// Seconds an order lasts: the smallest, the default, the largest.
 pub const SECONDS: (u32, u32, u32) = (1, 600, 1800);
+pub const OFF: &str = "frames: off in this reader; start it with --frames (#409)";
+pub const HOLDS: &str = "dir: holds a recording";
+pub const FPS_GONE: &str = "fps: gone, use every (#409)";
+pub const OLD_TOOL: &str = "shots: old tool not gone";
+pub const STRIP_LINES: usize = 64;
 
-/// One start: frames of the whole window, `fps` a second at `scale`, into `dir`, for `seconds`
-/// or `cap` frames, whichever ends first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Order {
-    pub fps: u32,
+    pub every: u32,
     pub scale: f64,
     pub seconds: u32,
     pub cap: u32,
     pub dir: PathBuf,
 }
 
-/// `%XX` decoded; `+` stays `+` (a path may hold one).
-fn decode(text: &str) -> Result<String, String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = text.get(i + 1..i + 3).ok_or("a % without two hex digits")?;
-            out.push(u8::from_str_radix(hex, 16).map_err(|_| "a % without two hex digits")?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).map_err(|_| "the query is not UTF-8".to_string())
-}
-
-fn number<T: std::str::FromStr + PartialOrd + Copy + std::fmt::Display>(
-    name: &str,
-    given: Option<&str>,
-    (low, default, high): (T, T, T),
-) -> Result<T, String> {
-    let Some(text) = given else {
-        return Ok(default);
-    };
-    let n: T = text
-        .parse()
-        .map_err(|_| format!("{name}: not a number: {text}"))?;
-    // written so that NaN, which compares false with everything, is refused too
-    if !(n >= low && n <= high) {
-        return Err(format!("{name}: {low} to {high}, not {text}"));
-    }
-    Ok(n)
-}
-
 impl Order {
-    /// From a query (`fps=3&scale=0.5&dir=/a/b&seconds=600&cap=100`): Err with the reason. `dir`
-    /// is needed: an absolute path of a folder that exists, with no control character (the
-    /// order goes to the capture tool as one line).
-    pub fn parse(query: &str) -> Result<Order, String> {
-        let mut given = std::collections::BTreeMap::new();
-        for pair in query.split('&').filter(|p| !p.is_empty()) {
-            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-            if !["fps", "scale", "seconds", "cap", "dir"].contains(&name) {
-                return Err(format!("unknown: {name}"));
-            }
-            given.insert(name, decode(value)?);
-        }
-        let get = |name: &str| given.get(name).map(String::as_str);
-        let fps = number("fps", get("fps"), FPS)?;
-        let scale = number("scale", get("scale"), SCALE)?;
-        let seconds = number("seconds", get("seconds"), SECONDS)?;
-        let cap = number("cap", get("cap"), (1, fps * seconds, fps * seconds))?;
-        let dir = PathBuf::from(get("dir").ok_or("dir: needed")?);
-        if !dir.is_absolute() || dir.to_string_lossy().chars().any(char::is_control) {
-            return Err(format!("dir: an absolute path, not {}", dir.display()));
-        }
-        if !dir.is_dir() {
-            return Err(format!("dir: no folder at {}", dir.display()));
-        }
-        // the frames show other players' names: never into a git checkout, where a commit could
-        // take them (links resolved first)
-        let real = dir.canonicalize().map_err(|e| format!("dir: {e}"))?;
-        if real.to_string_lossy().chars().any(char::is_control) {
-            return Err(format!("dir: a control character in {}", real.display()));
-        }
-        if let Some(checkout) = real.ancestors().find(|a| a.join(".git").exists()) {
-            return Err(format!(
-                "dir: inside the git checkout {}",
-                checkout.display()
-            ));
-        }
-        Ok(Order {
-            fps,
-            scale,
-            seconds,
-            cap,
-            dir: real, // the folder checked, not a link that may point elsewhere later
-        })
-    }
-
-    /// The capture tool's line for it, to end at `until` (Unix ms), the time the API gave: the
-    /// tool takes no frame after it (the folder last: it may hold spaces).
-    pub fn line(&self, until: u64) -> String {
-        format!(
-            "frames {} {} {} {} {}",
-            self.fps,
-            self.scale,
-            until,
-            self.cap,
-            self.dir.display()
-        )
+    pub fn parse(_query: &str) -> Result<Order, String> {
+        Err("stub".into())
     }
 }
 
-/// What the capture tool is told to end its frames.
-pub const STOP: &str = "stop";
-
-struct Now {
-    /// The order, until when (monotonic, and in Unix ms for the answer).
-    order: Option<(Order, Instant, u64)>,
-    /// One more at each start, stop and end of an order: `follow` sends a change once.
-    generation: u64,
-    /// The order was given to a window stream that still runs (the tool may have ended it at
-    /// its cap: it does not say).
-    streaming: bool,
+#[derive(Clone, Debug)]
+pub struct Given {
+    pub id: u64,
+    pub order: Order,
+    pub until: f64,
+    pub until_ms: u64,
+    pub dev: u64,
+    pub ino: u64,
 }
 
-/// The order now, shared by the API and `follow`.
-pub struct Orders(Mutex<Now>);
-
-impl Default for Orders {
-    fn default() -> Self {
-        Orders(Mutex::new(Now {
-            order: None,
-            generation: 0,
-            streaming: false,
-        }))
+impl Given {
+    pub fn shots(&self, _now: f64) -> String {
+        String::new()
     }
 }
 
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+pub fn strip_line(_display_ns: u64, _frame: Option<&Frame>) -> Value {
+    Value::Null
 }
+
+pub trait Lines: Send {
+    fn write_line(&mut self, data: &[u8]) -> io::Result<usize>;
+    fn cut(&mut self, len: u64) -> io::Result<()>;
+}
+
+impl Lines for File {
+    fn write_line(&mut self, data: &[u8]) -> io::Result<usize> {
+        io::Write::write(self, data)
+    }
+    fn cut(&mut self, len: u64) -> io::Result<()> {
+        self.set_len(len)
+    }
+}
+
+pub fn strip_writer(_out: Box<dyn Lines>) -> SyncSender<Vec<u8>> {
+    mpsc::sync_channel(STRIP_LINES).0
+}
+
+pub fn create_manifest(_dir: &Path, _name: &str) -> Result<File, String> {
+    Err("stub".into())
+}
+
+pub type Clock = Box<dyn Fn() -> f64 + Send + Sync>;
+pub type Resolve = Box<dyn Fn(&Path) -> io::Result<PathBuf> + Send + Sync>;
+pub type Sink = Box<dyn Fn(File) -> Box<dyn Lines> + Send + Sync>;
+
+#[derive(Default)]
+pub struct Orders;
 
 impl Orders {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Now> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    pub fn clock(self, _clock: Clock) -> Orders {
+        self
     }
-
-    /// Takes an order in place of the one before.
-    pub fn start(&self, order: Order) -> Value {
-        let mut now = self.lock();
-        let span = Duration::from_secs(order.seconds.into());
-        now.order = Some((
-            order,
-            Instant::now() + span,
-            unix_ms() + span.as_millis() as u64,
-        ));
-        now.generation += 1;
-        now.streaming = false; // until `follow` gives it to a stream
-        status(&now)
+    pub fn resolver(self, _resolve: Resolve) -> Orders {
+        self
     }
-
-    /// Ends the order; nothing when there is none.
+    pub fn sink(self, _sink: Sink) -> Orders {
+        self
+    }
+    pub fn now(&self) -> f64 {
+        0.0
+    }
+    pub fn set_capability(&self, _on: bool) {}
+    pub fn capability(&self) -> bool {
+        false
+    }
+    pub fn start(&self, _query: &str) -> Result<Value, (u16, String)> {
+        Err((500, "stub".into()))
+    }
     pub fn stop(&self) -> Value {
-        let mut now = self.lock();
-        if now.order.take().is_some() {
-            now.generation += 1;
-        }
-        status(&now)
+        self.status()
     }
-
-    /// The order with its generation and its end (Unix ms); an order past its time ends here.
-    pub fn current(&self) -> Option<(u64, Order, u64)> {
-        let mut now = self.lock();
-        let (order, until, until_ms) = now.order.clone()?;
-        if Instant::now() >= until {
-            now.order = None;
-            now.generation += 1;
-            return None;
-        }
-        Some((now.generation, order, until_ms))
+    pub fn current(&self) -> Option<Given> {
+        None
     }
-
-    pub fn set_streaming(&self, streaming: bool) {
-        self.lock().streaming = streaming;
+    pub fn end(&self, _id: u64, _why: &str) {}
+    pub fn end_now(&self, _why: &str) {}
+    pub fn off(&self, _why: &str) {}
+    pub fn note(&self, _line: &str) {}
+    pub fn set_saving(&self, _id: u64, _on: bool) {}
+    pub fn strip(&self, _id: u64, _line: &Value) {}
+    pub fn set_band(&self, _bytes: Vec<u8>) {}
+    pub fn band(&self) -> Option<Vec<u8>> {
+        None
     }
-
-    /// `GET /frames`: the order (or null) and whether a window stream carries it.
     pub fn status(&self) -> Value {
-        let _ = self.current(); // an order past its time is not shown
-        status(&self.lock())
+        json!({})
     }
-}
-
-fn status(now: &Now) -> Value {
-    let order = now.order.as_ref().map(|(o, _, until)| {
-        json!({"fps": o.fps, "scale": o.scale, "seconds": o.seconds, "cap": o.cap,
-               "dir": o.dir.to_string_lossy(), "until": until})
-    });
-    json!({"order": order, "streaming": now.streaming && order.is_some()})
 }

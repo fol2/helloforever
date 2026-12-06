@@ -22,7 +22,7 @@
 //! keeps nothing on disk.
 //! HTTP/1.0, as Python's server: one request a connection.
 
-use crate::frames::{Order, Orders};
+use crate::frames::Orders;
 use crate::rows::dumps;
 use crate::trade_state::{OwnedList, Scan, owned_json, scan_json};
 use crate::watch::KEY_OLD;
@@ -599,10 +599,10 @@ fn serve(
         }
         let status = match route {
             "/frames/stop" => orders.stop(),
-            _ => match Order::parse(query) {
-                Ok(order) => orders.start(order),
-                Err(why) => {
-                    return answer(&mut out, 400, "text/plain", format!("{why}\n").as_bytes());
+            _ => match orders.start(query) {
+                Ok(status) => status,
+                Err((code, why)) => {
+                    return answer(&mut out, code, "text/plain", format!("{why}\n").as_bytes());
                 }
             },
         };

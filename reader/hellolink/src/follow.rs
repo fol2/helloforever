@@ -8,7 +8,7 @@ use crate::capture::{
     self, Colour, Found, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture, Stream, Unrun,
     capture_tool, interrupted,
 };
-use crate::frames::{Orders, STOP};
+use crate::frames::Orders;
 use crate::plates::Plates;
 use crate::pulls::{self, Pulls};
 use crate::record::Recorder;
@@ -55,6 +55,9 @@ pub struct Args {
     pub names: Option<PathBuf>,
     /// The capture stream's colour space (`--colour`): sRGB unless asked.
     pub colour: Colour,
+    /// `--frames`: a window stream's tool may save frames of the game's window on an order from
+    /// the local API (#409). Off by default.
+    pub frames: bool,
     /// `-h` or `--help` was given: print WATCH_HELP, do nothing else.
     pub help: bool,
 }
@@ -127,6 +130,10 @@ pub fn parse_watch(args: &[String]) -> Result<Args, String> {
                 out.display = true;
                 continue;
             }
+            "--frames" => {
+                out.frames = true;
+                continue;
+            }
             _ => {}
         }
         let (name, value) = match arg.split_once('=') {
@@ -196,9 +203,22 @@ pub trait Capture: Iterator<Item = Result<Option<Bitmap>, Halt>> {
     /// Leaves the stream: Err(Halt::Failed) when its capture failed by itself (not by being
     /// told to stop), with the capture's reason. Ok when the stream had already ended.
     fn close(self: Box<Self>) -> Result<(), Halt>;
-    /// Sends one control line to the capture tool (#377): false when the stream takes none.
+    /// As `close`, and whether the process was reaped (#409: a new tool starts only after the
+    /// old one is gone). True when no process runs.
+    fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, bool) {
+        (self.close(), true)
+    }
+    /// Sends one control line to the capture tool (#409): false when the stream takes none.
     fn control(&mut self, _line: &str) -> bool {
         false
+    }
+    /// The tool's stderr lines that came since the last call (#409: its `shots:` replies).
+    fn replies(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The tool's exit code once it ended by itself; None while it runs or with no process.
+    fn exit_code(&self) -> Option<i32> {
+        None
     }
 }
 
@@ -256,7 +276,7 @@ pub type StreamFn = Box<dyn FnMut(&[String], f64) -> Frames>;
 pub type TurnFn = Box<dyn FnMut(Note) -> Result<Option<Bitmap>, Halt>>;
 pub type WindowLookFn = Box<dyn FnMut(&Path, Note) -> Result<Option<Found>, Halt>>;
 /// The game window's width now, from the capture tool (None: not known).
-pub type WidthFn = Box<dyn FnMut(&Path) -> Option<i64>>;
+pub type SizeFn = Box<dyn FnMut(&Path) -> Option<(i64, i64)>>;
 /// Gets the trade block, the last complete scan and the complete owned lists (newest first).
 pub type TradeFn = Box<dyn FnMut(Value, Option<Arc<Scan>>, Vec<Arc<OwnedList>>)>;
 
@@ -290,7 +310,7 @@ pub struct World {
     pub trade: TradeFn,
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
     /// asked before a stream of a remembered place in the window. None: not known.
-    pub window_width: WidthFn,
+    pub window_size: SizeFn,
 }
 
 impl World {
@@ -360,9 +380,9 @@ impl World {
             game: Box::new(move || capture::game_runs_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
             trade: Box::new(|_, _, _| {}),
-            window_width: Box::new(|tool| {
+            window_size: Box::new(|tool| {
                 let listed = capture::game_window(tool, capture::LOOK_AGAIN_WAIT).ok()?;
-                listed.first().map(|&(_, width, _)| width)
+                listed.first().map(|&(_, width, height)| (width, height))
             }),
         }
     }
@@ -946,7 +966,7 @@ impl Reader<'_> {
             let source = match (window, searched) {
                 (true, Some(w)) => Some(w),
                 (true, None) => {
-                    let listed = (self.world.window_width)(tool);
+                    let listed = (self.world.window_size)(tool).map(|(w, _)| w);
                     // the list may take seconds: no stream for a game that ended meanwhile (#348)
                     if self.no_game().is_some() {
                         *place = Some(rectangle);
@@ -984,7 +1004,6 @@ impl Reader<'_> {
                 self.no_row(LOOKING_AGAIN, events, now)?;
                 self.waiting.0 = None; // said again at the next look
             }
-            self.world.frames.set_streaming(false); // the frames end with their stream
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
             match (read, stream.close()) {
@@ -1024,42 +1043,6 @@ impl Reader<'_> {
         }
     }
 
-    /// Gives the frames order (#377) to a window stream when it changed since `sent` (the
-    /// generation the stream has, None: no order runs in it): the order with its end, or `stop`
-    /// once it ended. An order is given only after a fresh check that the game runs (#348): the
-    /// stream's own check comes only every GAME_PAUSE s. Err(()) when that check says the game
-    /// is not running (or could not be checked): the stream is left at once. Ok: what the stream
-    /// has now.
-    fn give_order(&mut self, stream: &mut Frames, sent: Option<u64>) -> Result<Option<u64>, ()> {
-        let orders = Arc::clone(&self.world.frames);
-        match orders.current() {
-            Some((generation, _, _)) if sent != Some(generation) => {
-                if self.no_game().is_some() {
-                    return Err(());
-                }
-                // the order again after the check, which may take 2 s: a stop or a new order
-                // that came meanwhile wins
-                match orders.current() {
-                    Some((now, order, until)) if now == generation => {
-                        let given = stream.control(&order.line(until));
-                        orders.set_streaming(given);
-                        Ok(given.then_some(generation))
-                    }
-                    _ => Ok(sent), // looked at again on the next turn
-                }
-            }
-            // a stop that cannot be handed on now is tried again on the next turn
-            None if sent.is_some() => match stream.control(STOP) {
-                true => {
-                    orders.set_streaming(false);
-                    Ok(None)
-                }
-                false => Ok(sent),
-            },
-            _ => Ok(sent),
-        }
-    }
-
     /// Follows one stream until it ends or asks for a new search (Left::Search), or for one look at
     /// the game's window (Left::Look: a display read for WINDOW_AGAIN s while the window comes
     /// first), or for a larger band (Left::Resize), or fails. `window`: it is the game's window,
@@ -1067,7 +1050,6 @@ impl Reader<'_> {
     fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<Left, Halt> {
         let (began, mut answered) = (self.now(), false);
         let mut checked = began;
-        let mut sent = None;
         while let Some(item) = stream.next() {
             let frame = item?;
             let now = self.now();
@@ -1076,12 +1058,6 @@ impl Reader<'_> {
                 checked = now;
                 if self.no_game().is_some() {
                     return Ok(Left::Search); // the search that follows waits for the game
-                }
-            }
-            if window {
-                match self.give_order(stream, sent) {
-                    Ok(now) => sent = now,
-                    Err(()) => return Ok(Left::Search), // the game ended: the search that follows waits
                 }
             }
             if !answered {

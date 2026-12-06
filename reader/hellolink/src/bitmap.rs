@@ -13,6 +13,22 @@ pub struct Bitmap {
     pub height: usize,
     rgb: Vec<[u8; 3]>,
     digits: Vec<u8>,
+    /// What a capture stream sent with it (#409); None for a bitmap from a file.
+    head: Option<Head>,
+}
+
+/// Flag bit 0 of an `HLC2` header: a layout record (docs/specs/409.md, section 5).
+pub const LAYOUT: u32 = 1;
+
+/// What a capture stream sent with a frame (#409): which header, the `HLC2` header's fields, and every
+/// byte as received (the header, then the pixels, alpha kept).
+#[derive(Clone, Default)]
+pub struct Head {
+    pub hlc2: bool,
+    pub flags: u32,
+    pub display_ns: u64,
+    pub order: u64,
+    pub received: Vec<u8>,
 }
 
 fn u16_at(data: &[u8], at: usize) -> u32 {
@@ -111,6 +127,7 @@ impl Bitmap {
             height,
             rgb,
             digits,
+            head: None,
         }
     }
 
@@ -133,6 +150,21 @@ impl Bitmap {
 
     pub fn digit(&self, x: f64, y: f64) -> Option<u8> {
         self.index(x, y).map(|i| self.digits[i])
+    }
+
+    /// What the capture stream sent with it (#409).
+    pub fn head(&self) -> Option<&Head> {
+        self.head.as_ref()
+    }
+
+    /// A layout record (#409): no pixels, never a frame of the row.
+    pub fn is_layout(&self) -> bool {
+        false
+    }
+
+    /// The bytes as received, once (GET /band).
+    pub fn take_received(&mut self) -> Option<Vec<u8>> {
+        None
     }
 }
 
