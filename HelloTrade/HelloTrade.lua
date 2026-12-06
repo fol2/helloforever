@@ -855,6 +855,18 @@ local function generalFree()
 end
 
 -- Mail: one mail a tick from the last down (section 6, `mail`).
+-- 0.4.34: mail I's attachment A: its item id, count and currency flag; or nil and "none" (an empty slot) or
+-- "unreadable" (a read that raises, or a secret id). Never an error of the command: the match and the take read
+-- through it.
+local function attachment(i, a)
+    local ok, _, id, _, n, _, _, currency = pcall(GetInboxItem, i, a)
+    if not ok then return nil, "unreadable" end
+    if id == nil then return nil, "none" end   -- the client's issecretvalue refuses nil
+    if issecretvalue(id) then return nil, "unreadable" end
+    if type(id) ~= "number" then return nil, "none" end
+    if n ~= nil and issecretvalue(n) then n = nil end
+    return id, nil, n, currency
+end
 -- 0.4.20: an auction-house mail's invoice (414 section 15.16), read in the tick that takes the mail, from the same row
 -- as its header: type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), the item id (the header's link, else the
 -- first attachment's id (0.4.21: live, a purchase's header gave no item id and its name none), else by the name in
@@ -866,7 +878,7 @@ local function invoiceOf(c, i, link, items)
     if not kind then return end
     name = (type(name) == "string" and not issecretvalue(name)) and name or ""
     local id = tonumber(tostring(link or ""):match("item:(%d+)"))   -- by the whole name: the cache knows no cut one
-        or ((items or 0) > 0 and select(2, GetInboxItem(i, 1)))
+        or ((items or 0) > 0 and attachment(i, 1))
         or (name ~= "" and C_Item.GetItemInfoInstant(name)) or 0
     name = cutText(name, INVOICE_TEXT)
     local m = { kind = "invoice", seq = c.seq, type = INVOICE[kind] or 0, item = id, count = count or 0, bid = bid or 0,
@@ -912,8 +924,11 @@ local function mailTick()
             return finish("noanswer")
         end
         if not inboxSeen then log("mail %d: no inbox update since the mailbox opened: goes on with what it shows", c.seq) end
-        c.i, c.counted = GetInboxNumItems(), true
-        log("mail %d: counts the inbox: %d mails, %.1f s after the command", c.seq, c.i, now - c.start)   -- 0.4.24
+        local total
+        c.i, total = GetInboxNumItems()
+        c.counted = true
+        log("mail %d: counts the inbox: %d mails, %.1f s after the command; the client holds %s in all", c.seq, c.i,
+            now - c.start, tostring(total))   -- 0.4.24; the total 0.4.34
     end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
@@ -935,13 +950,33 @@ local function mailTick()
     if c.first and c.taken >= c.first then return mailDone(c, now) end
     c.i = math.min(c.i, (GetInboxNumItems()))
     local from, subject, money, cod, items, canReply, link, _
-    while c.i >= 1 do   -- `mail item ID`: the mails whose first item is another id are passed, all in this tick
+    local passed = c.only and {}   -- 0.4.34: the mails `mail item` passes in this tick, logged in one line
+    while c.i >= 1 do   -- `mail item ID`: the mails of another item are passed, all in this tick
         _, _, from, subject, money, cod, _, items, _, _, _, canReply, _, _, link = GetInboxHeaderInfo(c.i)
         if c.moneyOnly then   -- 0.4.28 `mail money`: only a mail with money and no item; the others are passed
             if money > 0 and (items or 0) == 0 then break end
-        elseif not c.only or tonumber(tostring(link or ""):match("item:(%d+)")) == c.only then break end
+        elseif not c.only then break
+        else   -- 0.4.34: a header link decides alone; with no link at all (a purchase's, live 5 Dec 2026), any attachment
+            local noLink = link == nil or link == ""
+            local byLink = not noLink and tonumber(tostring(link):match("item:(%d+)")) or nil
+            local has, seen = byLink == c.only, "none"   -- seen: the first attachment as read, for the log
+            for a = 1, (items or 0) > 0 and ATTACHMENTS or 0 do
+                local id, why = attachment(c.i, a)
+                if seen == "none" then seen = id or why end
+                if noLink and id == c.only then has = true end
+                if has or (not noLink and seen ~= "none") then break end
+            end
+            local text = ("link %s, attachment %s"):format(byLink and tostring(byLink) or noLink and "none" or "other",
+                tostring(seen))
+            if has then
+                log("mail %d: mail %d has item %d (%s)", c.seq, c.i, c.only, text)
+                break
+            end
+            passed[#passed + 1] = ("%d (%s)"):format(c.i, text)
+        end
         c.i = c.i - 1
     end
+    if passed and #passed > 0 then log("mail %d: passes %d mail(s): %s", c.seq, #passed, table.concat(passed, ", ")) end
     if c.i < 1 then return mailDone(c, now) end
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
@@ -955,7 +990,7 @@ local function mailTick()
         end
         local invoice = not canReply and invoiceOf(c, c.i, link, items)
         for a = 1, (items or 0) > 0 and ATTACHMENTS or 0 do   -- 0.4.22: what the bags must show before `done`
-            local _, id, _, n, _, _, currency = GetInboxItem(c.i, a)
+            local id, _, n, currency = attachment(c.i, a)
             if id and (n or 0) > 0 and not currency then c.expect[id] = (c.expect[id] or 0) + n end
         end
         c.last = now
@@ -1995,10 +2030,12 @@ ON = {
         log("auction message dropped")
     end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
+        local waited = (chan.waiting or 0) > 0 or chan.queued ~= nil
         chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
         if asked and not asked.sent then asked = nil end   -- a query it held may never be sent
         trace("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")   -- with its GetTime(), as the channel's other events (0.4.11)
-        log("auction channel ready")
+        -- 0.4.34: only after a wait; live on 6 Dec 2026 it came about twice a second and filled 270 of the 500 lines
+        if waited then log("auction channel ready") end
     end,
 
     -- The client's mail-money Accept dialog (section 5.2): the seq of the `mail` that showed it.
