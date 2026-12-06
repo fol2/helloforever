@@ -89,20 +89,18 @@ end
 
 -- 2. The whys the code can send, by verb, both ways.
 -- Kind 11 `not done`: a literal notDone(seq, VERB, id, WHY); failedWith(VERB, ...) is why 8; stopped(c, VERB, ...)
--- (bag 4, empty 7, send 8, vendor 9) sends c.stop: a STOP value, stopCode's 23, or a literal `c.stop = N`. A stopped
--- path is known only as the set of its verbs and whys, so the table's (verb, why) must be in that set, and each why
--- of the set must be in the table for one of its verbs.
+-- (bag 4, empty 7, send 8, vendor 9) sends c.stop: a STOP value, stopCode's 23, or a literal `c.stop = N`; the
+-- STOPPED map below places each under its verbs.
 -- Kind 7 `refused`: refuse(seq, id, count, WHY) inside a verb's function (that verb), and a `kind = "refused"`
 -- message posted outside the verbs (sell's own: the sale's proof, the ticker's checks, the vendor's error).
 local inCode = { [7] = {}, [11] = {} }
-local exact = { [7] = {}, [11] = {} }    -- "verb why" pairs the code names exactly
-local loose = {}                         -- kind 11 "verb why" pairs a stopped path may send
-local function add(kind, v, w, isExact)
+local exact = { [7] = {}, [11] = {} }    -- "verb why" pairs the code can send
+local function add(kind, v, w)
     inCode[kind][tonumber(w)] = true
-    if isExact then exact[kind][v .. " " .. w] = true else loose[v .. " " .. w] = true end
+    exact[kind][v .. " " .. w] = true
 end
-for v, w in code:gmatch("notDone%([^,]+,%s*(%d+),%s*[^,]+,%s*(%d+)") do add(11, v, w, true) end
-for v in code:gmatch("failedWith%((%d+),") do add(11, v, "8", true) end
+for v, w in code:gmatch("notDone%([^,]+,%s*(%d+),%s*[^,]+,%s*(%d+)") do add(11, v, w) end
+for v in code:gmatch("failedWith%((%d+),") do add(11, v, "8") end
 check(code:find("notDone%(cmd%.seq, verb, id, 8, err%)"), "HelloTrade.lua: failedWith sends why 8")
 local stops = { 23 }
 check(code:find("and 23 or STOP%[why%]"), "HelloTrade.lua: stopCode sends 23 when the client raised")
@@ -110,11 +108,23 @@ for w in code:match("local STOP = (%b{})"):gmatch("= (%d+)") do stops[#stops + 1
 for line in code:gmatch("[^\n]*c%.stop = [^\n]*") do
     for w in line:gmatch("(%d+)") do stops[#stops + 1] = tonumber(w) end
 end
-local stopVerbs = {}
-for v in code:gmatch("stopped%(c, (%d+),") do stopVerbs[#stopVerbs + 1] = v end
-if code:find('stopped%(c, c%.verb == "send" and 8 or 9,') then stopVerbs[#stopVerbs + 1] = "8"; stopVerbs[#stopVerbs + 1] = "9" end
-check(#stopVerbs == 4, "HelloTrade.lua: stopped() for bag, empty, send and vendor")
-for _, v in ipairs(stopVerbs) do for _, w in ipairs(stops) do add(11, v, w, false) end end
+-- Which stop codes each stopped verb can send, as read from its code (bag 4, empty 7, send 8, vendor 9). The code's
+-- stop codes must be this map's, so a new code fails until a person puts it under its verbs here and in the table.
+local STOPPED = { ["4"] = { 22, 23, 24, 25, 26 }, ["7"] = { 14, 22, 23, 24, 25 },
+    ["8"] = { 14, 23, 24, 25, 32, 34 }, ["9"] = { 23, 25 } }
+check(code:find("stopped%(c, 4,") and code:find("stopped%(c, 7,") and
+    code:find('stopped%(c, c%.verb == "send" and 8 or 9,'), "HelloTrade.lua: stopped() for bag, empty, send and vendor")
+local mapped, coded = {}, {}
+for v, ws in pairs(STOPPED) do for _, w in ipairs(ws) do mapped[w] = true; add(11, v, w) end end
+for _, w in ipairs(stops) do coded[w] = true end
+for w in pairs(coded) do check(mapped[w], "stop code " .. w .. ": the code sets it; STOPPED does not place it") end
+for w in pairs(mapped) do check(coded[w], "stop code " .. w .. ": in STOPPED; the code never sets it") end
+-- every way to send a why is one of the forms read above
+local function count(pat) local n = 0; for _ in code:gmatch(pat) do n = n + 1 end; return n end
+local literal = count("notDone%([^,]+,%s*%d+,%s*[^,]+,%s*%d+")
+check(count("notDone%(") == literal + 2, "HelloTrade.lua: a notDone call that is not literal (only its definition and failedWith may be)")
+check(count('kind = "not done"') == 2, "HelloTrade.lua: a not done message posted outside notDone and stopped")
+check(count("refuse%(") == count("refuse%([^,]+,[^,]+,[^,]+,%s*%d+%)") + 1, "HelloTrade.lua: a refuse call with a why that is not literal")
 -- kind 7: the verb whose function holds the call
 local verbAt = {}
 for pos, name in code:gmatch("()\n    (%l+) = function%(") do verbAt[#verbAt + 1] = { pos, name } end
@@ -128,11 +138,11 @@ end
 for pos, w in code:gmatch("()refuse%([^,]+,[^,]+,[^,]+,%s*(%d+)%)") do
     local v = verbOf(pos)
     check(v, "HelloTrade.lua: refuse(..., " .. w .. ") outside a verb")
-    if v then add(7, v, w, true) end
+    if v then add(7, v, w) end
 end
 for pos, w in code:gmatch('()kind = "refused",[^}]-why = (%d+)') do
     check(not verbOf(pos), "HelloTrade.lua: a refused message inside a verb's function: give it a rule here")
-    add(7, "sell", w, true)
+    add(7, "sell", w)
 end
 for kind = 7, 11, 4 do
     for w in pairs(inCode[kind]) do
@@ -145,8 +155,7 @@ for kind = 7, 11, 4 do
         check(verbWhy[kind][pair], ("kind %d (verb why) %s: the code sends it; the table lacks it"):format(kind, pair))
     end
     for pair in pairs(verbWhy[kind]) do
-        check(exact[kind][pair] or (kind == 11 and loose[pair]),
-            ("kind %d (verb why) %s: in the table; the code never sends it"):format(kind, pair))
+        check(exact[kind][pair], ("kind %d (verb why) %s: in the table; the code never sends it"):format(kind, pair))
     end
 end
 

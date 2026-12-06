@@ -29,7 +29,7 @@ Tab-separated, UTF-8, a header line, 15 columns. Parse by the header's names: a 
 | `message_kind` | The strip message kinds the outcome posts, joined by `+` (1 result, 7 refused, 11 not done, and so on: 414-strip section 8). A kind with `?` can come zero or more times (a search's listings, a mail's invoices and takes, a sale's `sold` and `refused`); a kind with no `?` always comes. |
 | `purse`, `bags`, `inbox`, `auctions`, `owned` | What the outcome can change: `none` (nothing that changes it was called), `may`, `yes`; a `+` or `-` gives the expected sign. `owned` is a snapshot made by this command; passive snapshots (`seq` 0) can come at any time. |
 | `maybe_done` | `y` where sections 8, 14.5 or 15.19 tell the app to treat the outcome as maybe done, and where this table is stricter (below). |
-| `resend` | `y`: the app may send the same command again at once. `n`: a result still follows, or the state may have changed. Every row whose state cells are not all `none` is `n` (the test checks it): the app reads money, bags, the inbox and the owned list first. After that read, a `buy`, `bid`, `post`, `unpost`, `send` or `destroy` is never sent again for the same row (sections 6, 8, 14.5, 15.19); a new command is a new decision. A plain `mail`, `mail item` or `mail money` may run again (it takes what is left); `mail first N` takes up to N again, so its N must count what was taken. |
+| `resend` | `y`: the app may send the same command again at once. `n`: a result still follows, or the state may have changed. A row with any state cell not `none` is `n`; the test checks it. Then the app reads money, bags, the inbox and the owned list first. After that read, it never sends a `buy`, `bid`, `post`, `unpost`, `send` or `destroy` again for the same row (sections 6, 8, 14.5, 15.19). A new command is a new decision. A plain `mail`, `mail item` or `mail money` may run again: it takes what is left. A `mail first N` that ended early stays unresolved: N counts calls, and the strip does not give that count. |
 | `section` | The 414 section that defines the row. |
 | `meaning` | One sentence, at most 120 characters. |
 
@@ -39,19 +39,24 @@ confirm, a bid, a post, an unpost or a send, the app treats it as maybe done and
 
 **The reader's key.** A reader tells two outcomes apart only by what the strip shows: the verb (by its `seq`), the
 result, the why and the messages that always come. Rows with the same verb, result, why and required kinds are one
-row (the test checks it), with the stricter state, `maybe_done` and `resend` of the cases it covers. So `buy noanswer`
-has two rows: with a quote message the confirm was sent; with none it was not.
+row (the test checks it), with the stricter state, `maybe_done` and `resend` of the cases it covers. A quote message
+stays only 3 frames, and a repeated `seq` gives the result with no quote. So a reader cannot be sure that no quote
+came: every `buy failed` and `buy noanswer` row is maybe done.
 
 **Where the table is stricter than the spec.** An event that names no request can come from a person's action or
 another add-on, so these rows are maybe done, with the state that may have changed:
 
 - `bid failed`: `AUCTION_HOUSE_SHOW_ERROR` names no request (section 8 says this of a post and an unpost).
-- `buy failed` after the confirm (with a quote message): `COMMODITY_PURCHASE_FAILED` names no request. O1 says such a
+- `buy ok`: `COMMODITY_PURCHASE_SUCCEEDED` names no request, and the result's units and total are the quote's. The
+  purse is not read. The app settles it by the purse and the mail.
+- `buy failed` and `buy noanswer` before the quote: a reader that may have missed the quote cannot tell them from the
+  same results after the confirm.
+- `buy failed` after the confirm: `COMMODITY_PURCHASE_FAILED` names no request. O1 says such a
   failure costs nothing; that is not proven live.
 - `sell` why 1: the sale's proof did not come in time, or the vendor refused an item; the sale may still have been
   made.
 - `send` refused why 30 and failed why 14, 23, 24, 34: pieces may have left the bags (the draft or the cursor) before
-  the failure; the code clears the draft without a check.
+  the failure; the code tries to clear the draft, and does not check that it did.
 - `destroy failed`: a read can raise before the call, or the proof fails after it; the strip shows both the same.
 
 ## 2. Why numbers
@@ -166,9 +171,9 @@ The table holds the code's behaviour. Each item is open until the spec is decide
    request in flight", but the local verbs that check for a running command use it too; `noanswer` is "no answer in 10 s"; see section 2's last paragraph.
    Section 8's list of running commands omits `destroy`, though its table has a `destroy` row.
 9. **No 15-digit limit on three forms.** `bid` `nums(a, 2)` L1238, the gear `search` `nums(a, 3)` L1288 and the
-   one-number `sell` `nums(a, 1)` L1532 (which also takes item id 0) have no digit limit (the table's rows say so); every other numeric
-   argument has 15 (section 6, 14.3, 15.1). The spec does not state a limit for these three, so this is a gap, not a
-   contradiction.
+   one-number `sell` `nums(a, 1)` L1532 (which also takes item id 0) have no digit limit (the table's rows say so). Most other numbers have a
+   15-digit limit (section 6, 14.3, 15.1); `empty` takes one digit, and `strip squares` takes a range of values. The
+   spec does not state a limit for these three, so this is a gap, not a contradiction.
 
 ## 5. Rows not decided
 
@@ -182,8 +187,8 @@ The table holds the code's behaviour. Each item is open until the spec is decide
    after `cmd` and `req` are set, so no `pending` is reported; the command ends by its 10 s (`noanswer`) or its
    look. The `noanswer` rows cover the end; the missing first answer is not a row.
 4. `buy ok` and `bid ok` set `inbox` may+ and `bags` none. The spec gives no rule. 15.16 records live that a
-   purchase's items came by mail. D2 records one live bid whose unit came by mail later, tied to the bid by its item
-   id only: the mail names no auction.
+   purchase's items came by mail. D2 records two observations: one live bid, and later a mail with the same item id.
+   The mail names no auction, so the link between them is open.
 5. `post refused` why 4 is `maybe_done` y: section 8 says every result of a post whose call was made is maybe done;
    14.4 names only `ok`, `failed` and `noanswer`.
 6. `mail noanswer` after a pending client mail call (no why): takes may have happened. No spec rule on maybe done;

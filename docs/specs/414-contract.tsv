@@ -38,10 +38,10 @@ buy	3	bad	10	15	11+1	none	none	none	none	none	n	y	6	buy ... upto: the client hol
 buy	3	ok	1	-	1	none	none	none	none	none	n	y	6	buy ... upto: no listed unit at or below max: 0 units, total 0, nothing sent.
 buy	3	over	2	-	2+1	none	none	none	none	none	n	y	6	Quote unit above max, or total not unit x qty (upto: total above n x max); purchase cancelled.
 buy	3	money	3	-	2+1	none	none	none	none	none	n	y	6	Quote total above the purse; purchase cancelled.
-buy	3	failed	8	-	1	none	none	none	none	none	n	y	8; 14.4	COMMODITY_PRICE_UNAVAILABLE in the quote wait; nothing confirmed.
-buy	3	noanswer	7	-	1	none	none	none	none	none	n	y	8	No quote in 10 s (no quote message, request 2); a late quote gets CancelCommoditiesPurchase.
+buy	3	failed	8	-	1	may-	none	may+	none	none	y	n	8; 14.4	COMMODITY_PRICE_UNAVAILABLE before a quote; a reader that may have missed a quote treats it as maybe bought.
+buy	3	noanswer	7	-	1	may-	none	may+	none	none	y	n	8	No quote in 10 s; a reader that may have missed a quote (3 frames) treats it as maybe bought.
 buy	3	cancelled	12	-	1	none	none	none	none	none	n	y	8	cancel or mode off in the quote wait; CancelCommoditiesPurchase called.
-buy	3	ok	1	-	2+1	yes-	none	may+	none	none	n	n	6; 8; 15.16	COMMODITY_PURCHASE_SUCCEEDED; the result carries units and the total paid.
+buy	3	ok	1	-	2+1	may-	none	may+	none	none	y	n	6; 8; 15.16	COMMODITY_PURCHASE_SUCCEEDED (it names no request); units and total are the quote's, not a purse read.
 buy	3	failed	8	-	2+1	may-	none	may+	none	none	y	n	7; O1	COMMODITY_PURCHASE_FAILED after the confirm; it names no request, so maybe bought (O1 not proven live).
 buy	3	noanswer	7	-	2+1	may-	none	may+	none	none	y	n	6; 8	No answer in 10 s after the confirm (request 3): maybe bought; read money and bags first.
 bid	-	bad	10	-	1	none	none	none	none	none	n	y	6	Not two numbers; or a buyout below 1, or not that auction's exact buyout in the last search results.
@@ -50,7 +50,7 @@ bid	-	closed	5	-	1	none	none	none	none	none	n	y	8	The auction house is not open.
 bid	-	busy	4	-	1	none	none	none	none	none	n	y	8	A command runs, or a request is in flight.
 bid	-	wedged	9	-	1	none	none	none	none	none	n	y	9	The auction channel is wedged.
 bid	-	money	3	-	1	none	none	none	none	none	n	y	6	Buyout above the purse; nothing sent.
-bid	-	ok	1	-	4+1	yes-	none	may+	none	none	n	n	6; 8	AUCTION_HOUSE_PURCHASE_COMPLETED for its auction id; the unit may come by mail (D2: one live case, by item id).
+bid	-	ok	1	-	4+1	yes-	none	may+	none	none	n	n	6; 8	AUCTION_HOUSE_PURCHASE_COMPLETED for its auction id; how the unit arrives is open (D2).
 bid	-	failed	8	-	4+1	may-	none	may+	none	none	y	n	7; 8; O4	Any AUCTION_HOUSE_SHOW_ERROR while the bid is in flight; it names no request, so maybe bought.
 bid	-	noanswer	7	-	4+1	may-	none	may+	none	none	y	n	6; 8	No answer in 10 s: maybe bought; never sent again.
 search	5	bad	10	-	1	none	none	none	none	none	n	y	15.1	One number not 1 to 15 digits of 1 or more; gear form not 3 numbers, or level below 1.
@@ -146,10 +146,10 @@ send	8	refused	16	28	7+1	none	none	none	none	none	n	y	15.19	No unlocked piece of
 send	8	refused	16	29	7+1	none	none	none	none	none	n	y	15.19	The piece is bound.
 send	8	refused	16	14	11+1	none	none	none	none	none	n	y	15.19	The piece's GUID is blank; nothing called.
 send	8	refused	16	30	7+1	none	may-	none	none	none	y	n	15.19	Copper and postage above the purse: at the first gate, or after attach (pieces may be in the draft).
-send	8	failed	8	14	11+1	none	may-	none	none	none	y	n	15.19	A pickup did not give the cursor the piece; no SendMail; draft cleared.
-send	8	failed	8	24	11+1	none	may-	none	none	none	y	n	15.19	The piece stayed on the cursor after its attach; no SendMail; draft cleared.
-send	8	failed	8	34	11+1	none	may-	none	none	none	y	n	15.19	An attachment slot does not show its piece; no SendMail; draft cleared.
-send	8	failed	8	23	11+1	none	may-	none	none	none	y	n	15.19	The client raised before SendMail; no SendMail; draft cleared.
+send	8	failed	8	14	11+1	none	may-	none	none	none	y	n	15.19	A pickup did not give the cursor the piece; no SendMail; draft clear tried (it can stay).
+send	8	failed	8	24	11+1	none	may-	none	none	none	y	n	15.19	The piece stayed on the cursor after its attach; no SendMail; draft clear tried (it can stay).
+send	8	failed	8	34	11+1	none	may-	none	none	none	y	n	15.19	An attachment slot does not show its piece; no SendMail; draft clear tried (it can stay).
+send	8	failed	8	23	11+1	none	may-	none	none	none	y	n	15.19	The client raised before SendMail; no SendMail; draft clear tried (it can stay).
 send	8	ok	1	-	21+1	yes-	may-	none	none	none	n	n	15.19	The purse fell by copper plus postage and no piece's slot holds it: sent (not delivered).
 send	8	noanswer	7	25	11+1	may-	may-	none	none	none	y	n	8; 15.19	No proof in 5 s, or the mailbox closed first: the mail may have gone; draft left.
 send	8	noanswer	7	32	11+1	may-	may-	none	none	none	y	n	15.19	The client asked a person to confirm and no proof came in 5 s; draft left.
