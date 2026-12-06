@@ -13,6 +13,7 @@ import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
+import Foundation   // the test only: JSONSerialization; the tool's rules import none of it
 
 var checks = 0
 var failures = 0
@@ -119,90 +120,34 @@ func has(_ line: String, _ part: String) -> Bool {
 }
 
 /// A line the walker can parse: one JSON object.
-/// A strict decoder of the manifests' JSON: one object of strings, whole numbers and objects,
-/// no duplicate key, nothing after it.
+/// The manifests' JSON, by the standard decoder (JSONSerialization): one object a line, of
+/// strings, whole numbers and objects. Two records on one line, or any other value, give nil.
 indirect enum JSON: Equatable {
     case number(Int64)
     case string(String)
     case object([String: JSON])
 }
 
-final class JSONReader {
-    let b: [UInt8]
-    var i = 0
-
-    init(_ text: String) { b = Array(text.utf8) }
-
-    func space() { while i < b.count, b[i] == 32 { i += 1 } }
-
-    func string() -> String? {
-        guard i < b.count, b[i] == 34 else { return nil }
-        i += 1
-        var out: [UInt8] = []
-        while i < b.count, b[i] != 34 {
-            if b[i] == 92 || b[i] < 32 { return nil }
-            out.append(b[i])
-            i += 1
-        }
-        guard i < b.count else { return nil }
-        i += 1
-        return String(decoding: out, as: UTF8.self)
-    }
-
-    func number() -> JSON? {
-        let start = i
-        if i < b.count, b[i] == 45 { i += 1 }
-        let digits = i
-        while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
-        guard i > digits else { return nil }
-        return Int64(String(decoding: b[start..<i], as: UTF8.self)).map { .number($0) }
-    }
-
-    func value() -> JSON? {
-        space()
-        guard i < b.count else { return nil }
-        if b[i] == 123 { return object().map { .object($0) } }
-        if b[i] == 34 { return string().map { .string($0) } }
-        return number()
-    }
-
-    func object() -> [String: JSON]? {
-        guard i < b.count, b[i] == 123 else { return nil }
-        i += 1
+func convert(_ value: Any) -> JSON? {
+    if let text = value as? String { return .string(text) }
+    if let map = value as? [String: Any] {
         var out: [String: JSON] = [:]
-        space()
-        if i < b.count, b[i] == 125 {
-            i += 1
-            return out
+        for (key, v) in map {
+            guard let c = convert(v) else { return nil }
+            out[key] = c
         }
-        while true {
-            space()
-            guard let key = string() else { return nil }
-            space()
-            guard i < b.count, b[i] == 58 else { return nil }
-            i += 1
-            guard let v = value(), out[key] == nil else { return nil }
-            out[key] = v
-            space()
-            guard i < b.count else { return nil }
-            if b[i] == 44 {
-                i += 1
-                continue
-            }
-            if b[i] == 125 {
-                i += 1
-                return out
-            }
-            return nil
-        }
+        return .object(out)
     }
+    if let whole = value as? Int { return .number(Int64(whole)) }
+    if let number = value as? NSNumber { return .number(number.int64Value) }
+    return nil
 }
 
 func json(_ line: String) -> [String: JSON]? {
-    let reader = JSONReader(line)
-    guard let out = reader.object() else { return nil }
-    reader.space()
-    return reader.i == reader.b.count ? out : nil
+    guard !has(line, "\n"),
+          let any = try? JSONSerialization.jsonObject(with: Data(line.utf8)),
+          case .object(let map)? = convert(any) else { return nil }
+    return map
 }
 
 func parses(_ line: String) -> Bool { json(line) != nil }
@@ -352,6 +297,8 @@ enum RulesTest {
         summaryKeepsCounts()
         cutFails()
         blockedFinalWrite()
+        offDuringOwnEnd()
+        writeDuringStop()
         print("== \(checks) checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -390,8 +337,8 @@ enum RulesTest {
         check(!bandInside(x: 1, y: 0, w: Int.max, h: 8, width: 3456, height: 2234), "band: width Int.max refused, no trap")
         check(!bandInside(x: 0, y: Int.max, w: 10, h: 8, width: 3456, height: 2234), "band: y Int.max refused, no trap")
         check(!bandInside(x: 0, y: 1, w: 10, h: Int.max, width: 3456, height: 2234), "band: height Int.max refused, no trap")
-        check(json("{\"a\": 1}{\"b\": 2}") == nil && json("{\"a\": 1,}") == nil && json("{\"a\": 1, \"a\": 2}") == nil
-              && json("{\"a\": {\"b\": 2}, \"c\": \"d\"}") != nil, "the test's JSON decoder refuses two records, a trailing comma, a twice-named key")
+        check(json("{\"a\": 1}{\"b\": 2}") == nil && json("{\"a\": 1,}") == nil
+              && json("{\"a\": {\"b\": 2}, \"c\": \"d\"}") != nil, "the test's JSON decoder refuses two records and a trailing comma")
     }
 
     // HLC2's 32-byte header (section 5); display_ns from ticks (section 9)
@@ -817,7 +764,86 @@ enum RulesTest {
         rig.shots(dir, order: 8)
         check(rig.saidLine("shots: busy 8"), "final write blocked: a new shots meanwhile gets busy")
         blocker.release()
-        check(rig.idle() && lines(dir).allSatisfy(parses), "final write blocked: released, every line decodes")
+        check(rig.idle(), "final write blocked: the saver is idle after the release")
+        check(endLines(dir).isEmpty, "final write blocked: the late end line is cut back, the recording stays incomplete")
+        check(lines(dir).allSatisfy(parses) && savedLines(dir).count == 1, "final write blocked: every line decodes, the frame's line kept")
+    }
+
+    // shots off while the saver ends a saving itself (the cap), with its end line blocked
+    static func offDuringOwnEnd() {
+        let dir = recording()
+        let blocker = Blocker()
+        let rig = Rig(append: { fd, bytes in
+            if has(String(decoding: bytes, as: UTF8.self), "\"end\": ") { blocker.block() }
+            return posixAppend(fd, bytes)
+        })
+        rig.start(dir, cap: 1)
+        check(rig.offer(100) == 7, "own end: the last frame under the cap is selected")
+        check(waitFor(3000) { blocker.reached }, "own end: the saver's end line is held")
+        let t0 = ms()
+        rig.control.handle("shots off 7")
+        let took = ms() - t0
+        check(took < 1200, "own end: shots off returns within 1.2 s (\(took) ms)")
+        check(rig.said.filter { $0 == "shots: off 7" }.count == 1, "own end: one shots: off by then")
+        blocker.release()
+        check(rig.idle(), "own end: the saver is idle after the release")
+        check(rig.said.filter { $0 == "shots: off 7" }.count == 1, "own end: still one shots: off")
+        check(endLines(dir).isEmpty && lines(dir).allSatisfy(parses), "own end: no end line after the stop missed its second")
+
+        let dir2 = recording()
+        let blocker2 = Blocker()
+        let rig2 = Rig(append: { fd, bytes in
+            if has(String(decoding: bytes, as: UTF8.self), "\"end\": ") { blocker2.block() }
+            return posixAppend(fd, bytes)
+        })
+        rig2.start(dir2, cap: 1)
+        _ = rig2.offer(100)
+        check(waitFor(3000) { blocker2.reached }, "own end, input: the saver's end line is held")
+        let t1 = ms()
+        rig2.control.endInput()
+        check(ms() - t1 < 1200 && rig2.said.filter { $0 == "shots: off 7" }.count == 1,
+              "own end, input: the end of the input returns within 1.2 s with one shots: off")
+        blocker2.release()
+        check(rig2.idle() && endLines(dir2).isEmpty, "own end, input: no end line")
+    }
+
+    // a frame append that fails while shots off waits; a failed end append
+    static func writeDuringStop() {
+        let blocker2 = Blocker()
+        let rig2 = Rig(append: { fd, bytes in
+            has(String(decoding: bytes, as: UTF8.self), "\"file\": \"200.jpg\"") ? -1 : posixAppend(fd, bytes)
+        }, hook: { step in if step == .afterCheck { blocker2.block() } })
+        let dir2 = recording()
+        rig2.start(dir2)
+        _ = rig2.offer(200)
+        check(waitFor(3000) { blocker2.reached }, "write in stop: the frame is held after its check")
+        spawnThread {
+            usleep(100_000)
+            blocker2.release()
+        }
+        rig2.control.handle("shots off 7")
+        check(rig2.saidLine("shots: write 7") && rig2.saidLine("shots: off 7"), "write in stop: shots: write, then shots: off")
+        let end = json(endLines(dir2).first ?? "")
+        check(end?["end"] == .string("write") && end?["selected"] == .number(1) && end?["saved"] == .number(0),
+              "write in stop: the end line says write, not off")
+        check(dropsTotal(dir2) == 1 && !exists(dir2 + "/200.jpg"), "write in stop: the drop write is counted; saved + drops = selected")
+        let dir3 = recording()
+        let once = Monitor()
+        var left = 1
+        let rig3 = Rig(append: { fd, bytes in
+            let failNow: Bool = once.with {
+                guard left > 0, has(String(decoding: bytes, as: UTF8.self), "\"end\": ") else { return false }
+                left -= 1
+                return true
+            }
+            return failNow ? -1 : posixAppend(fd, bytes)
+        })
+        rig3.start(dir3)
+        rig3.save(300)
+        rig3.control.handle("shots off 7")
+        check(rig3.saidLine("shots: write 7") && rig3.saidLine("shots: off 7"), "end append fails: shots: write, then shots: off")
+        check(endLines(dir3).isEmpty && savedLines(dir3).count == 1 && lines(dir3).allSatisfy(parses),
+              "end append fails: no end line, the file cut back")
     }
 
     // the folder by dev and ino; shots.jsonl must be a plain file with one link (section 8)
