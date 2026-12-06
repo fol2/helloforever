@@ -364,7 +364,12 @@ fn a_folder_moved_after_its_open_gets_the_manifests_where_it_is() {
         fs::create_dir(&d)?;
         real_path(folder)
     }));
-    let status = orders.start(&format!("dir={}", dir.display())).unwrap();
+    let got = orders.start(&format!("dir={}", dir.display()));
+    assert!(
+        got.is_ok(),
+        "the start goes on in the opened folder ({got:?})"
+    );
+    let status = got.unwrap();
     assert!(
         fs::read_dir(&dir).unwrap().next().is_none(),
         "none in the folder now at the name"

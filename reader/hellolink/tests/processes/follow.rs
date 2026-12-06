@@ -2300,7 +2300,6 @@ fn the_start_steps_of_an_order() {
         match n {
             0 => Some(Ok(None)), // an idle turn before the first frame
             1 => layout(),       // a layout record opens no gate: it is no strip frame
-            1 => Some(Ok(None)), // idle turns before the first frame
             2..=4 => hlc2(n as u32, 0, 0),
             5 => hlc2(5, order, 1005),
             6 => hlc2(6, order, 0),           // no display time: no line
