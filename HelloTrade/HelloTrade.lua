@@ -94,14 +94,14 @@ end
 local PROBE = 30
 local win   -- the window: { close = GetTime() it closes at, ended = its end line written }; nil before the first
 local function probing() return win ~= nil and not win.ended and GetTime() < win.close end
--- 0.4.36 (15.1, the house-open log): for OPEN s after each AUCTION_HOUSE_SHOW the same events go to the log as `open`.
--- Live on 6 Dec 2026 an open at 21:51:51 got no owned update at all, and no channel event was in the log to say
--- whether the client sent the queries.
+-- 0.4.36 (15.1, the house-open log): for OPEN s after each AUCTION_HOUSE_SHOW the four channel events below go to the
+-- log as `open`. Live on 6 Dec 2026 an open at 21:51:51 got no owned update at all, and the log held no channel event.
+-- SYSTEM_READY (about twice a second, 0.4.34) and the search events stay out: the window's lines are for the channel.
 local OPEN, openUntil = 30, -math.huge
+local OPEN_EVENTS = { AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = true, AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = true,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = true, AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = true }
 local function trace(name, extra)
-    -- SYSTEM_READY comes about twice a second (0.4.34): not in the open window, whose lines are for the queries
-    local tag = H.GEAR and "L1" or probing() and "probe"
-        or GetTime() < openUntil and name ~= "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" and "open"
+    local tag = H.GEAR and "L1" or probing() and "probe" or OPEN_EVENTS[name] and GetTime() < openUntil and "open"
     if tag then log("%s %s t=%.3f%s", tag, name, GetTime(), extra and (" " .. tostring(extra)) or "") end
 end
 -- Its end line, once a window: `at` is the cutoff (nothing after it was logged), `t` when the line was written.

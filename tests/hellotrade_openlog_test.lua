@@ -38,11 +38,23 @@ local nr = #HelloTradeDB.log
 fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 check("... SYSTEM_READY (about twice a second): no `open` line", since(nr):find("SYSTEM_READY", 1, true) == nil)
 
--- 30 s after the open the window is closed: no line.
-advance(27)
+-- Only the four channel events: no `open` line for the search events or a show error.
+local ne = #HelloTradeDB.log
+fire("ITEM_SEARCH_RESULTS_ADDED", { itemID = 9, itemLevel = 5, itemSuffix = 0 })
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 9, itemLevel = 5, itemSuffix = 0 })
+fire("AUCTION_HOUSE_SHOW_ERROR", 3)
+check("... search events and a show error in the window: no `open` line", since(ne):find("open ", 1, true) == nil)
+
+-- The window's edge: an event just before 30 s is logged; one at 30 s is not.
+local t0 = now - 3.4   -- the open
+advance(t0 + 29.9 - now)
 local n1 = #HelloTradeDB.log
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
-check("an event 30.4 s after the open: no line", since(n1):find("AUCTION_HOUSE_THROTTLED", 1, true) == nil)
+check("an event 29.9 s after the open: an `open` line", since(n1):find("open AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", 1, true) ~= nil)
+advance(0.1)
+n1 = #HelloTradeDB.log
+fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+check("an event 30 s after the open: no line", since(n1):find("AUCTION_HOUSE_THROTTLED", 1, true) == nil)
 
 -- The close: one line; an open again starts a new 30 s window.
 fire("AUCTION_HOUSE_CLOSED")

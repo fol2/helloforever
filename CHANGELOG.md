@@ -4,12 +4,14 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 ## HelloTrade 0.4.36 — 2026-12-06 (the house open and the channel's events after it in the log)
 
-**Logged** (414 section 15.1, "The house-open log"). Live on 6 Dec 2026 two `owned` commands at 21:51:54 and 21:52:06
-on the mini ended `noanswer`, and the house open at 21:51:51 got no owned update of the client's own query either; the
-channel's events were not in the log, because they went there only inside a search's probe window. Now each house
-open writes `house open t=...` and each close `house closed t=...`. For 30 s after an open, the auction channel's
-SENT, QUEUED, DROPPED and RESPONSE_RECEIVED events go to the log as `open` lines with `GetTime()` (not SYSTEM_READY,
-about twice a second). One line an event: `L1` with gear on, `probe` in a probe window, else `open`.
+**Logged** (414 section 15.1, "The house-open log"). Live on 6 Dec 2026 on the mini, two `owned` commands ended
+`noanswer` (`owned sent` at 21:51:54 and 21:52:06); the saved log holds no owned update in that visit, which opened at
+21:51:51. Whether the client sent either query, and why no update came, are not known: the channel's events went to
+the log only inside a search's probe window. Now each house open writes `house open t=...` and each close
+`house closed t=...`. For 30 s after an open, four channel events (SENT, QUEUED, DROPPED, RESPONSE_RECEIVED) go to the
+log as `open` lines with `GetTime()`; not SYSTEM_READY (about twice a second), the search events or a show error. An
+event gives at most one tagged line: `L1` with gear on, `probe` in a probe window, else `open`. The lines give times
+only; the events name no request.
 
 **Tests.** Two older checks said no line at all for a channel event right after an open with gear off and no window;
 they now check that no `L1` or `probe` line comes (`tests/hellotrade_test.lua`, `tests/hellotrade_searchlog_test.lua`).
