@@ -2099,8 +2099,9 @@ local function readDepth(visit, i, n, acc)
     end
 end
 
--- 0.23.5: live on 6 Dec 2026 (06:18, 08:48) the client logged AUCTION_HOUSE_SHOW_ERROR 10 (DatabaseError) and no list
--- event came (at 08:48 in the same second as the request); the visits from 06:48 to 08:18 got theirs 15 to 16 s after it. The error names
+-- 0.23.5: in three slots the trading session reports lost (5 Dec 23:18, 6 Dec 06:18 and 08:48) the client logged
+-- AUCTION_HOUSE_SHOW_ERROR 10 (DatabaseError). The saved visits of 23:18 and 08:48 record no list; at 08:48 the request
+-- and the error have the same second. The visits from 06:48 to 08:18 got their list 15 to 16 s after it. The error names
 -- no request, so the retry looks only at whether a list came: none AH_RETRY s after the request, the visit still open,
 -- it asks once more, once a visit. Whether the server's 15-minute gate counts a refused request is not known; a list
 -- or an error after the retry does not tell which request it answers.

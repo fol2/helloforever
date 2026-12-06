@@ -106,8 +106,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `mbp-free.sh` found the machine free at 00:43:54 for 2 min. `install-hf-lua.sh` then copied
     `Core.lua` and `Snapshot.lua` at 00:43:56. Each file's SHA-256 matched that at `394299c`. The old
     files are in the MacBook Pro's HelloLink backups, as `before-HelloForever-0.23.4-lua-20261206T004356`. The `.toc`
-    version line to install at the game's close is now 0.23.5's. It ran: in (`HelloForeverDB.auctionVisits`, saved 08:51:37), the four scans that
-    completed from 06:48 to 08:18 record `ms` and `frames` (08:18: 923 ms, 5 frames); the gated visits record neither; `plan/01` section 18's 0.23.4 item is not yet ticked.
+    version line to install at the game's close is now 0.23.5's. It ran. The source is `HelloForeverDB.auctionVisits`, saved 08:51:37.
+    The four scans that completed from 06:48 to 08:18 record `ms` and `frames`. At 08:18: 923 ms, 5 frames. The gated
+    visits record neither. `plan/01` section 18's 0.23.4 item is not yet ticked.
   - **6 Dec 2026, 00:04: HelloTrade 0.4.30's `.lua` on the MacBook Pro** (main b13b895, #591, 414 sections 15.1, 15.7).
     `mbp-free.sh` found the machine free at 00:04:42 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
     copied `HelloTrade.lua` at 00:04:44. Its SHA-256 (`ed6264fd2ab31021...`) matched that at `b13b895`. The old file is in the MacBook Pro's HelloLink backups, as
