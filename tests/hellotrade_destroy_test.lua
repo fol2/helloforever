@@ -45,7 +45,7 @@ addTo("C_Item", C_Item, "DeleteItem", function(guid)
   for b, slots in pairs(bags) do
     for s, t in pairs(slots) do if guidOf(t) == guid then slots[s] = nil end end
   end
-  if d.refill then bags[0][d.refill] = item(5530, 1) end
+  if d.refill then bags[0][d.refill] = item(5530, 1, true) end
 end)
 CursorHasItem = checked("CursorHasItem", function() return held end)
 local function start(stacks)   -- mode on, a fresh install; stacks: { [bag] = { [slot] = item } }
@@ -57,7 +57,7 @@ local function whyOf(s) local m = msg("not done", s); return m and m.verb == 11 
 local s, t
 
 -- One piece of 5530, level 1, suffix 0, no vendor value: deleted by its GUID in the slash command; ok at 1 s.
-start({ [0] = { [2] = item(5530, 1) } })
+start({ [0] = { [2] = item(5530, 1, true) } })
 levels["0:2"] = { 1, 0 }
 t = bags[0][2]
 s = ht("destroy 5530 1 0 1")
@@ -77,30 +77,28 @@ local function refused(stacks, line, prep)
   local q = ht(line)
   return res(q) == "refused" and #calls == 0 and whyOf(q)
 end
-check("a vendor value: why 37", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
-  function() price[5530] = 3 end) == 37)
-check("a stack of 3 for a count of 1 (never a split): why 38", refused({ [0] = { [2] = item(5530, 3) } },
+check("a stack the client says has a vendor value (hasNoValue false, as `sell` reads it): why 37",
+  refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1") == 37)
+check("a stack of 3 for a count of 1 (never a split): why 38", refused({ [0] = { [2] = item(5530, 3, true) } },
   "destroy 5530 1 0 1") == 38)
-check("another item level: why 38", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 2 0 1") == 38)
-local locked = item(5530, 1)
+check("another item level: why 38", refused({ [0] = { [2] = item(5530, 1, true) } }, "destroy 5530 2 0 1") == 38)
+local locked = item(5530, 1, true)
 locked.isLocked = true
 check("a locked stack: why 38", refused({ [0] = { [2] = locked } }, "destroy 5530 1 0 1") == 38)
 check("no such item in the bags: why 38", refused({ [0] = {} }, "destroy 5530 1 0 1") == 38)
 local other = item(5531, 1)
 check("another item of that key and count: why 38", refused({ [0] = { [2] = other } }, "destroy 5530 1 0 1") == 38)
-check("another suffix: why 38", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
+check("another suffix: why 38", refused({ [0] = { [2] = item(5530, 1, true) } }, "destroy 5530 1 0 1",
   function() levels["0:2"] = { 1, 5 } end) == 38)
-check("a blank GUID: why 14", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
+check("a blank GUID: why 14", refused({ [0] = { [2] = item(5530, 1, true) } }, "destroy 5530 1 0 1",
   function() d.blank = true end) == 14)
-check("the item's data not held: why 36", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
-  function() notHeld[5530] = true end) == 36)
-check("the cursor holds an item: why 13", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
+check("the cursor holds an item: why 13", refused({ [0] = { [2] = item(5530, 1, true) } }, "destroy 5530 1 0 1",
   function() held = true end) == 13)
-check("in combat: why 11", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
+check("in combat: why 11", refused({ [0] = { [2] = item(5530, 1, true) } }, "destroy 5530 1 0 1",
   function() combat = true end) == 11)
 
 -- Two stacks of that key and count: only the first is deleted.
-start({ [0] = { [2] = item(5530, 1), [3] = item(5530, 1) } })
+start({ [0] = { [2] = item(5530, 1, true), [3] = item(5530, 1, true) } })
 levels["0:2"], levels["0:3"] = { 1, 0 }, { 1, 0 }
 t = bags[0][3]
 s = ht("destroy 5530 1 0 1")
@@ -109,13 +107,13 @@ check("two such stacks: the first deleted, the second stays, ok", res(s) == "ok"
   and #calls == 1)
 
 -- The client takes nothing away: failed at 1 s. DeleteItem raises: failed at 1 s, a log line.
-start({ [0] = { [2] = item(5530, 1) } })
+start({ [0] = { [2] = item(5530, 1, true) } })
 levels["0:2"] = { 1, 0 }
 d.keep = true
 s = ht("destroy 5530 1 0 1")
 advance(1.1)
 check("the stack still there at 1 s: failed", res(s) == "failed" and bags[0][2] ~= nil)
-start({ [0] = { [2] = item(5530, 1) } })
+start({ [0] = { [2] = item(5530, 1, true) } })
 levels["0:2"] = { 1, 0 }
 d.raise = true
 s = ht("destroy 5530 1 0 1")
@@ -125,13 +123,13 @@ check("DeleteItem raises: failed at 1 s, logged", res(s) == "failed"
 
 -- Each half of the proof alone is not enough: the GUID gone but a new stack of the item in its place (the count did
 -- not fall); the count fell but the GUID still held (another stack went).
-start({ [0] = { [2] = item(5530, 1) } })
+start({ [0] = { [2] = item(5530, 1, true) } })
 levels["0:2"] = { 1, 0 }
 d.refill = 4
 s = ht("destroy 5530 1 0 1")
 advance(1.1)
 check("the GUID gone, the count not fallen: failed", res(s) == "failed" and bags[0][2] == nil)
-start({ [0] = { [2] = item(5530, 1), [3] = item(5530, 1) } })
+start({ [0] = { [2] = item(5530, 1, true), [3] = item(5530, 1, true) } })
 levels["0:2"], levels["0:3"] = { 1, 0 }, { 2, 0 }
 d.other = 3
 s = ht("destroy 5530 1 0 1")
@@ -140,7 +138,7 @@ check("the count fallen, the GUID still held: failed", res(s) == "failed" and ba
 
 -- cancel and mode off: cancelled; its 1 s end never ends a later command.
 for _, how in ipairs({ "cancel", "mode off" }) do
-  start({ [0] = { [2] = item(5530, 1), [3] = item(5530, 1) } })
+  start({ [0] = { [2] = item(5530, 1, true), [3] = item(5530, 1, true) } })
   levels["0:2"], levels["0:3"] = { 1, 0 }, { 1, 0 }
   s = ht("destroy 5530 1 0 1")
   ht(how)
@@ -156,34 +154,22 @@ for _, how in ipairs({ "cancel", "mode off" }) do
     cancelled and open and res(s2) == "failed")
 end
 
--- 0.4.33: `force` as a fifth word lifts why 37 alone: the merchant may refuse an item the client prices (6 Dec 2026:
--- 5530 at 125 c, `sell` refused why 2). Every other guard stands.
-start({ [0] = { [2] = item(5530, 1) } })
+-- 0.4.33: why 37 reads the slot's hasNoValue, as `sell` does (6 Dec 2026: 5530, priced 125 c by GetItemInfo, its slot
+-- hasNoValue; `sell` skipped it with why 2 and `destroy` refused it with why 37). A stack `sell` skips is one `destroy`
+-- takes, whatever GetItemInfo's price; the item's data need not be held.
+start({ [0] = { [2] = item(5530, 1, true) } })
 levels["0:2"] = { 1, 0 }
-price[5530] = 125
+price[5530], notHeld[5530] = 125, true
 t = bags[0][2]
-s = ht("destroy 5530 1 0 1 force")
-check("force: a vendor value passes, DeleteItem with that stack's GUID", res(s) == "pending"
+s = ht("destroy 5530 1 0 1")
+check("hasNoValue with a GetItemInfo price of 125, the item's data not held: deleted by its GUID", res(s) == "pending"
   and calls[#calls] == "delete " .. guidOf(t) and #violations == 0)
 advance(1.1)
 check("... ok at 1 s", res(s) == "ok" and bags[0][2] == nil)
-check("force: a stack of 3 for a count of 1 is still why 38", refused({ [0] = { [2] = item(5530, 3) } },
-  "destroy 5530 1 0 1 force", function() price[5530] = 125 end) == 38)
-check("force: the item's data not held is still why 36", refused({ [0] = { [2] = item(5530, 1) } },
-  "destroy 5530 1 0 1 force", function() notHeld[5530] = true end) == 36)
-check("force: in combat is still why 11", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1 force",
-  function() combat = true end) == 11)
-start({ [0] = { [2] = item(5530, 1) } })
-levels["0:2"] = { 1, 0 }
-local forceBad = true
-for _, line in ipairs({ "destroy 5530 1 0 1 forced", "destroy 5530 1 0 force", "destroy 5530 1 0 1 force force",
-  "destroy force 5530 1 0 1" }) do
-  if res(ht(line)) ~= "bad" then forceBad = false; out("  not bad: " .. line) end
-end
-check("force: only as the fifth word, spelt so: else bad", forceBad and #calls == 0)
+check("a fifth word (force) is bad", res(ht("destroy 5530 1 0 1 force")) == "bad")
 
 -- A command running: busy. Bad arguments: bad.
-start({ [0] = { [2] = item(5530, 1) } })
+start({ [0] = { [2] = item(5530, 1, true) } })
 levels["0:2"] = { 1, 0 }
 s = ht("destroy 5530 1 0 1")
 check("another destroy while one runs: busy", res(ht("destroy 5530 1 0 1")) == "busy")
