@@ -789,7 +789,8 @@ do
     S2.SLOW_FPS, S2.slow, S2.rateAt = 20, false, 0
     -- The head before a chunk at most: the frame head, the fast section, a directory of S2.IDS
     -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
-    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406)
+    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
+    -- The focus section (0.23.1.3) is not in it: a frame too long for its row leaves it out first (S2.frame3)
 
     -- The fast section's 67 bytes at bytes[at + 1]: the mask, then every group at full size, an
     -- unknown one as 0, so that every group is always at the same place. The place after it.
@@ -818,9 +819,9 @@ do
     -- `S2.fx + 1` and `S2.fx + 2` (Strip.lua's `show` writes them once the seq is set); the
     -- chunk's own check is written here. `ids` objects go in the directory. `ring` (S2.ringNow)
     -- gives the event ring, after the directory, less its first `skip` events; without it the
-    -- frame has none. `ms`, when given, is the time section (id 4, HelloLink 2.8.0): the
-    -- client's milliseconds modulo 65536, after the others.
-    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
+    -- frame has none. `state.focus`, when known and `focus` is set, is the focus section (id 5, HelloLink 0.23.1.3). `ms`, when
+    -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
+    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -850,6 +851,14 @@ do
             end
             bytes[at + 2] = m - at - 2
         end
+        if focus and state.focus then   -- the focus section (id 5, HelloLink 0.23.1.3), before the time section
+            bytes[m + 1], bytes[m + 2], bytes[m + 3] = 5, 1, state.focus
+            m = m + 3
+            if state.gains then   -- the gains section (id 6, HelloLink 0.23.1.4) with it
+                bytes[m + 1], bytes[m + 2], bytes[m + 3] = 6, 1, state.gains
+                m = m + 3
+            end
+        end
         if ms then
             bytes[m + 1], bytes[m + 2] = 4, 2
             m = put(bytes, m + 2, ms, 2)
@@ -872,16 +881,18 @@ do
         bytes[to + 1], bytes[to + 2] = sums(bytes, at + 1, to)
         return to + 2
     end
-    -- The frame (build3). With `fit`, the bytes the row has room for, a ring too long for it keeps its
-    -- newest events and its counter: the reader says the rest lost, and the fast state still goes.
+    -- The frame (build3). With `fit`, the bytes the row has room for, a frame too long for it first leaves out
+    -- the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
+    -- Then a ring too long for it keeps its newest events and its counter: the reader says the rest lost, and
+    -- the fast state still goes.
     -- When even the counter alone does not fit (a full directory on a short row), the frame has no
     -- ring; the next frame that has one says what came in between.
     function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
-        local skip = 0
-        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
-        while fit and len > fit and ring do
-            if skip < #ring then skip = skip + 1 else ring = nil end
-            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
+        local skip, focus = 0, state.focus ~= nil
+        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
+        while fit and len > fit and (focus or ring) do
+            if focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
+            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
         end
         return len
     end
@@ -1337,6 +1348,26 @@ ns.Strip2.noteDrawn = function()
     S2.drawnSeq, S2.drawnClock, S2.drawnAt = seq, c and c.clock, S2.frameNow   -- the update's monotonic clock
     if p then S2.drawnMap, S2.drawnX, S2.drawnY = p.map, p.x, p.y else S2.drawnMap, S2.drawnX, S2.drawnY = nil, nil, nil end
 end
+-- Keyboard focus gains (section 6 of format 3, HelloLink 0.23.1.4), for an app reader: each update of the game, a
+-- box that gains the keyboard (none before, one now) counts one, mod 256, so a box opened and closed between two strip
+-- frames is still seen. An update the client cannot answer (missing, failing, secret) after a known one counts one
+-- too: a box may have opened then. So does a span the addon did not watch: the strip turned on again, or more than
+-- FOCUS_GAP s with no update (the strip hidden with the interface, a long hitch). Each counts once, at the first update
+-- after it, whose read is the new baseline. `focusNow` is the last update's answer (true, false, or nil when not
+-- known); the frame's focus section is built from it, so box and gains come from one read.
+local FOCUS_GAP = 0.5
+local focusNow, focusAt, focusGap, focusGains = nil, nil, false, 0
+local function focusTick(at)
+    local ok, box = read("GetCurrentKeyBoardFocus")
+    local now
+    if ok then now = box ~= nil end
+    if focusGap or (focusAt and at - focusAt > FOCUS_GAP)
+        or (now == true and focusNow ~= true) or (now == nil and focusNow ~= nil) then
+        focusGains = (focusGains + 1) % 256
+    end
+    focusGap, focusAt, focusNow = false, at, now
+end
+
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
     position = {}, purse = {}, hand = {} }
 local xyValues, enchantValues = {}, {}
@@ -1392,6 +1423,12 @@ local function sample()
     g.flags = flags and flags + (casting and 4 or 0) + (hasTarget and 2 or 0) + (hasPet and 1 or 0)
         + (lootOpen and 256 or 0) + (chatBox ~= nil and 8192 or 0) + (auctionOpen and 32768 or 0)
     state.state = flags and g
+    -- keyboard focus (section 5 of format 3, HelloLink 0.23.1.3), for an app reader: any edit box that has
+    -- the keyboard (chat, the auction search, mail, a macro), not only the chat's. 1 or 0; missing, failing
+    -- or secret: nil, so the frame has no focus section (not known), and the state group is not touched.
+    -- The last update's read (focusTick), not a second one: box and gains agree (0.23.1.4).
+    if focusNow == nil then state.focus = nil else state.focus = focusNow and 1 or 0 end
+    state.gains = focusGains
 
     if okTarget and hasTarget then
         local tl, name, class = num(get("UnitLevel", "target")), get("UnitName", "target"), get("UnitClassification", "target")
@@ -2088,10 +2125,42 @@ end
 -- slot is [type, id, quantity, quality]: type 1 an item (its id from the link), 2 money (its amount
 -- is only text: id and quantity null), 3 a currency (its id the currency's). A failed or secret
 -- read: nil. Not a main-chunk local: that chunk is at Lua's 200 locals.
-ns.Strip2.windows = { merchant = false, loot = false, quest = false }
+-- #571: `gossip`, `bank` and `taxi` are { npc, at } while open: the npc's creature id (a string,
+-- nil when the client gives none), read at the open event, and `at`, the clock of the first update
+-- after it (stampWindows): an event asks no GetTime (rule 4), as the event ring.
+ns.Strip2.windows = { merchant = false, loot = false, quest = false, gossip = false, bank = false, taxi = false }
+ns.Strip2.NPC_WINDOWS = { "gossip", "bank", "taxi" }
+-- A window opens: a show again by the same npc (a gossip's next page) is the same open and keeps its time.
+ns.Strip2.npcOpen = function(key)
+    local ok, guid = read("UnitGUID", "npc")
+    local id = ok and creatureId(guid) or nil
+    local w = ns.Strip2.windows
+    if not (w[key] and w[key].npc == id) then w[key] = { npc = id } end
+end
+-- At each update, before anything is built: a window opened since the last one gets this update's
+-- clock. Its open event marked object 28, so the object is built after this, with the time.
+-- `at` false: not known (opened while the strip was off: no update ran then); it goes as null.
+ns.Strip2.stampWindows = function(now)
+    local w = ns.Strip2.windows
+    for _, key in ipairs(ns.Strip2.NPC_WINDOWS) do
+        if w[key] and w[key].at == nil then w[key].at = now end
+    end
+end
+-- The strip turns on (review of #572): its row was hidden, so no update ran since a window opened
+-- unstamped, and its open time is not known.
+ns.Strip2.unknownOpens = function()
+    local w = ns.Strip2.windows
+    for _, key in ipairs(ns.Strip2.NPC_WINDOWS) do
+        if w[key] and w[key].at == nil then w[key].at = false end
+    end
+end
 ns.Strip2.windowText = function()
     local w = ns.Strip2.windows
-    if not (w.merchant or w.loot or w.quest) then return "null" end
+    if not (w.merchant or w.loot or w.quest or w.gossip or w.bank or w.taxi) then return "null" end
+    local function npcWindow(v)
+        if not v then return "null" end
+        return ('{"npc": %s, "at": %s}'):format(v.npc or "null", v.at and ("%.3f"):format(v.at) or "null")
+    end
     local function n(v) return v ~= nil and jsonNumber(v) or "null" end
     local function link(path, i)   -- ok, and the item id of a link (nil when there is none)
         local ok, l = read(path, i)
@@ -2154,7 +2223,8 @@ ns.Strip2.windowText = function()
         quest = ('{"page": "%s", "id": %s, "title": %s, "xp": %s, "money": %s, "rewards": %s, "choices": %s}'):format(w.quest, jsonNumber(id),
             guideText(title, 200) and jsonString(title) or "null", jsonNumber(xp), jsonNumber(money), jsonNumber(rewards), jsonNumber(choices))
     end
-    return ('{"merchant": %s, "loot": %s, "quest": %s}'):format(merchant, lootText, quest)
+    return ('{"merchant": %s, "loot": %s, "quest": %s, "gossip": %s, "bank": %s, "taxi": %s}'):format(merchant, lootText, quest,
+        npcWindow(w.gossip), npcWindow(w.bank), npcWindow(w.taxi))
 end
 
 -- Object 29: the open merchant's whole list as HelloForever read it (#481). HelloForever states it,
@@ -3679,6 +3749,8 @@ local sinceGuide, sinceRoute = 0, 0
 local function onUpdate(_, elapsed)
     if not db or not db.on then return end
     local now = clock()
+    ns.Strip2.stampWindows(now)   -- #571: a window's open time
+    focusTick(now)   -- every update, not only a frame's (0.23.1.4)
     elapsed = elapsed or 0
     sinceLevels, sinceSlow = sinceLevels + elapsed, sinceSlow + elapsed
     if sinceLevels >= 0.05 or lastBody == nil then
@@ -3797,8 +3869,12 @@ local EVENTS = {
     PLAYER_EQUIPMENT_CHANGED = function() mark(14) mark(22) end,
     UPDATE_INVENTORY_DURABILITY = function() mark(14) end,
     UNIT_INVENTORY_CHANGED = function() mark(14) end,   -- an enchant put on worn gear; any unit: a cheap read
-    BANKFRAME_OPENED = function() bankOpen = true mark(16) mark(22) end,
-    BANKFRAME_CLOSED = function() bankOpen = false mark(16) mark(22) end,
+    BANKFRAME_OPENED = function() bankOpen = true mark(16) mark(22) ns.Strip2.npcOpen("bank") mark(28) end,
+    BANKFRAME_CLOSED = function() bankOpen = false mark(16) mark(22) ns.Strip2.windows.bank = false mark(28) end,
+    GOSSIP_SHOW = function() ns.Strip2.npcOpen("gossip") mark(28) end,   -- #571
+    GOSSIP_CLOSED = function() ns.Strip2.windows.gossip = false mark(28) end,
+    TAXIMAP_OPENED = function() ns.Strip2.npcOpen("taxi") mark(28) end,
+    TAXIMAP_CLOSED = function() ns.Strip2.windows.taxi = false mark(28) end,
     TRAINER_SHOW = function() trainerOpen = true mark(17) end,
     TRAINER_UPDATE = function() mark(17) end,
     TRAINER_SERVICE_INFO_NAME_UPDATE = function() mark(17) end,   -- a name the client had not yet
@@ -4001,7 +4077,12 @@ end
 function ns.StripSet(word, a, b)
     if not db then return false end
     if word == "on" or word == "off" then
+        local was = db.on
         db.on = word == "on"
+        if db.on and not was then   -- only off to on (review of #572, round 2)
+            ns.Strip2.unknownOpens()
+            focusGap, focusNow = true, nil   -- the updates while off were not watched (0.23.1.4)
+        end
         if db.on then row:Show(); repaint() else row:Hide() end
         if ns.AssistStrip then ns.AssistStrip(db.on) end
     elseif word == "at" and tonumber(a) and tonumber(b) then

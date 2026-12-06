@@ -1,0 +1,33 @@
+name	file	value	unit	bounds	section
+WAIT	HelloTrade/HelloTrade.lua	10	s	An auction request's answer (then noanswer); also the search and price look, busyKey's recent-query check (an unproven query can keep a key busy longer), a search update's own-answer window and the gear-form refusal window	8; 15.1; 15.7
+WEDGE	HelloTrade/HelloTrade.lua	20	s	A throttled message sent with no response, or queued with none sent, before the channel reads wedged	9
+TAIL	HelloTrade/HelloTrade.lua	2	s	The header tail after the last result with mode off	4
+MAIL_TICK	HelloTrade/HelloTrade.lua	0.4	s	The mail ticker's period: one take at most each tick	6
+MAIL_PENDING	HelloTrade/HelloTrade.lua	10	s	The wait on C_Mail.IsCommandPending(), then noanswer	6
+MAIL_MONEY	HelloTrade/HelloTrade.lua	60	s	The wait on an Accept dialog, then failed	6
+MAIL_SETTLE	HelloTrade/HelloTrade.lua	5	s	A take's money settle; the item deadline before ok; the inbox-update fall-back start	6; 15.17; 15.18
+MAIL_KEPT	HelloTrade/HelloTrade.lua	600	s	How long an unsettled mail's key counts against a money message	6
+MAIL_INBOX_WAIT	HelloTrade/HelloTrade.lua	15	s	No inbox update and an empty inbox, then why 35 and noanswer	15.18
+SELL_TICK	HelloTrade/HelloTrade.lua	0.2	s	The sell ticker's period: one sale at most each tick	6
+SALE_WAIT	HelloTrade/HelloTrade.lua	1	s	A sale's proof (the slot changed and the purse rose), then refused why 1; a cancel ends the wait at once (a merchant close waits for it)	6
+BAG_WAIT	HelloTrade/HelloTrade.lua	1	s	The end of bag, empty and destroy (ok or failed by the bags)	15.2; 15.9; 15.20
+SEARCH_POLL	HelloTrade/HelloTrade.lua	0.2	s	The search and price look period	15.1; 15.7
+SEND_WAIT	HelloTrade/HelloTrade.lua	5	s	send's proof, then noanswer	15.19
+VENDOR_WAIT	HelloTrade/HelloTrade.lua	3	s	vendor's merchant, then failed why 25	15.19
+WINDOW	HelloTrade/HelloTrade.lua	1024	seqs	The seqs whose result is kept; a repeat in it is answered, not run	6
+LOG_MAX	HelloTrade/HelloTrade.lua	500	lines	The lines HelloTradeDB.log keeps	11
+SEND_MAX	HelloTrade/HelloTrade.lua	12	pieces	The pieces one send attaches	15.19
+POSTAGE	HelloTrade/HelloTrade.lua	30	copper	A send's postage a piece, at least one, in its first purse check (a guess: plan/06 L34)	15.19
+SEND_SLOTS	HelloTrade/HelloTrade.lua	12	slots	The send form's attachment slots that the draft check reads	15.19
+KEYS_MAX	HelloTrade/HelloTrade.lua	12	rows	The most rows a keys or ownkeys message lists (fewer when the bytes would pass RESERVE)	15.11; 15.12
+RESERVE	HelloTrade/HelloTrade.lua	128	bytes	The strip's message reserve: one message's most bytes	414-strip 8
+MSG_MAX	HelloTrade/HelloTrade.lua	64	messages	The messages HelloTrade.messages keeps	11
+LIST_MAX	HelloTrade/HelloTrade.lua	1000	rows	The owned list's most rows in a snapshot	14.3
+AH_GATE	HelloForever/Snapshot.lua	900	s	A visit opened less than this after the last request (a retry counts) skips its scan; the retry is not gated	docs/SCHEMA.md
+AH_RETRY	HelloForever/Snapshot.lua	30	s	No list after the request with the house open: the request is sent once more, once a visit	docs/SCHEMA.md
+AH_VISITS	HelloForever/Snapshot.lua	8	visits	The visits HelloForeverDB.auctionVisits keeps	docs/SCHEMA.md
+AH_ERRORS	HelloForever/Snapshot.lua	5	errors	The errors one visit keeps	docs/SCHEMA.md
+AH_FIRST	HelloForever/Snapshot.lua	20	s	Without scan fast: the soonest scan request after the open	docs/SCHEMA.md
+AH_QUIET	HelloForever/Snapshot.lua	10	s	Without scan fast: the request waits this long with no browse result	docs/SCHEMA.md
+AH_LAST	HelloForever/Snapshot.lua	150	s	Without scan fast: no request later than this after the open	docs/SCHEMA.md
+SHOWN	HelloTrade/Strip.lua	3	frames	A message stays in at least this many frames; a reader that misses them misses it	414-strip 6

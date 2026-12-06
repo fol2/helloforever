@@ -54,6 +54,9 @@ function UnitGUID(u) return u == "npc" and npcGuid or nil end
 -- missing secret check would count it as a real one.
 local SECRET = 777
 _G.issecretvalue = function(v) return v == SECRET end
+-- The client's CPU clock in ms (0.23.4: scan fast reads for a time a frame); a test moves it.
+local cpuMs = 0
+_G.debugprofilestop = function() return cpuMs end
 local listings, asks = {}, 0
 C_AuctionHouse = {
   ReplicateItems = function() asks = asks + 1 end,
@@ -262,6 +265,199 @@ check("a logout with the house open: ended, the count, no close", v11.asked and 
   and v11.closed == nil)
 fire("AUCTION_HOUSE_CLOSED")
 check("a close after the logout changes nothing", v11.closed == nil)
+
+-- 12. 0.23.2: `/hello scan fast on` (the trading machine): the request at the first look, 2 s after the open, while
+-- the browse runs. 0.23.4: the list read for 200 ms of the client's CPU clock a frame (it was 10,000 listings), looked
+-- at every 500 listings. The 15-minute gate still holds.
+advance(1000)
+ns.settings.scanFast = true
+local asked0 = asks
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+advance(2)
+check("scan fast: the request 2 s after the open, with the browse running", asks == asked0 + 1)
+listings = {}
+for i = 1, 25000 do listings[i] = { 2589, 1, 100 } end
+local reads, get = 0, C_AuctionHouse.GetReplicateItemInfo
+C_AuctionHouse.GetReplicateItemInfo = function(i) reads = reads + 1; cpuMs = cpuMs + 0.5; return get(i) end
+fire("REPLICATE_ITEM_LIST_UPDATE")
+check("scan fast: 500 listings at 0.5 ms each in the first frame (its first look, at 250 ms, is past 200 ms)", reads == 500)
+advance(1)
+local fastScan = HelloForeverDB.auction
+check("scan fast: the whole list saved", reads == 25000 and fastScan.done == true and fastScan.listings == 25000)
+local vf = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("scan fast: the visit records the read's CPU time and frames: 12,500 ms in 50 frames", vf.ms == 12500 and vf.frames == 50)
+C_AuctionHouse.GetReplicateItemInfo = get
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+advance(4)
+check("scan fast: no request within 15 min of the last", asks == asked0 + 1)
+fire("AUCTION_HOUSE_CLOSED")
+ns.settings.scanFast = nil
+
+-- 13. 0.23.3: no `/hello scan fast` typed (nil), and HelloTrade's `strip scan on` (the trading machine's setting): fast.
+-- `/hello scan fast off` (false) keeps the old wait there.
+advance(1000)
+HelloTradeDB = { settings = { scan = true } }
+local asked1 = asks
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+advance(2)
+check("the trading machine's strip scan on, scan fast not set: the request 2 s after the open", asks == asked1 + 1)
+fire("AUCTION_HOUSE_CLOSED")
+advance(1000)
+ns.settings.scanFast = false
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+advance(4)
+check("... scan fast off: no request with the browse running", asks == asked1 + 1)
+fire("AUCTION_HOUSE_CLOSED")
+ns.settings.scanFast, HelloTradeDB = nil, nil
+
+-- 14. #589's review: HelloTrade's save is read by rawget only; a value behind a metatable does not count, and its
+-- __index does not run.
+local ran = false
+HelloTradeDB = setmetatable({}, { __index = function() ran = true; return { scan = true } end })
+check("HelloTradeDB.settings behind __index: not read, scan fast off", ns.ScanFast() == false and not ran)
+HelloTradeDB = { settings = setmetatable({}, { __index = function() ran = true; return true end }) }
+check("settings.scan behind __index: not read, scan fast off", ns.ScanFast() == false and not ran)
+HelloTradeDB = nil
+
+-- 15. #589's review: `/hello scan fast` (a toggle) turns the value in effect: with HelloTrade's strip scan on and the
+-- setting not set, it turns scan fast off.
+SLASH_HELLOFOREVER1, SlashCmdList = nil, {}
+assert(loadfile("./HelloForever/Commands.lua"))("HelloForever", ns)
+local print0 = print
+print = function() end
+HelloTradeDB = { settings = { scan = true } }
+SlashCmdList.HELLOFOREVER("scan fast")
+check("toggle with strip scan on, not set: off", ns.settings.scanFast == false and ns.ScanFast() == false)
+SlashCmdList.HELLOFOREVER("scan fast toggle")
+check("... toggle again: on", ns.settings.scanFast == true)
+SlashCmdList.HELLOFOREVER("scan fast off")
+check("... off: off", ns.settings.scanFast == false)
+print = print0
+ns.settings.scanFast, HelloTradeDB = nil, nil
+
+-- 16. 0.23.4: a listing whose read raises is skipped, as before; the listings after it in that frame are read.
+advance(1000)
+listings = {}
+for i = 1, 3000 do listings[i] = { 2589, 1, 100 } end
+local get16, calls16 = C_AuctionHouse.GetReplicateItemInfo, {}
+C_AuctionHouse.GetReplicateItemInfo = function(i)
+  calls16[#calls16 + 1] = i
+  if i == 1500 then error("the client raised") end
+  return get16(i)
+end
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+check("a listing that raises: its frame stops there (listings 0 to 1,500 asked)", #calls16 == 1501
+  and calls16[1501] == 1500)
+advance(1)
+check("... the next frame starts after it, at 1,501; listing 1,500 is asked once", calls16[1502] == 1501
+  and #calls16 == 3000)
+local c16 = HelloForeverDB.auction
+check("a listing that raises: skipped; the other 2,999 read", c16.done == true and c16.listings == 3000 and c16.skipped == 1)
+local u16 = 0
+for _, s in pairs(c16.items) do u16 = u16 + tonumber(s:match("^(%d+),")) end
+check("... every other unit counted once", u16 == 2999)
+C_AuctionHouse.GetReplicateItemInfo = get16
+fire("AUCTION_HOUSE_CLOSED")
+
+-- 17. 0.23.4: scan fast on a client with no `debugprofilestop`: 10,000 listings a frame, as 0.23.2; no `ms`.
+advance(1000)
+ns.settings.scanFast = true
+local clock17 = _G.debugprofilestop
+_G.debugprofilestop = nil
+listings = {}
+for i = 1, 25000 do listings[i] = { 2589, 1, 100 } end
+local reads17, get17 = 0, C_AuctionHouse.GetReplicateItemInfo
+C_AuctionHouse.GetReplicateItemInfo = function(i) reads17 = reads17 + 1; return get17(i) end
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+check("no CPU clock, scan fast: 10,000 listings in the first frame", reads17 == 10000)
+advance(1)
+local v17 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("... the whole list saved in 3 frames, no `ms`", HelloForeverDB.auction.listings == 25000 and v17.frames == 3
+  and v17.ms == nil)
+C_AuctionHouse.GetReplicateItemInfo, _G.debugprofilestop, ns.settings.scanFast = get17, clock17, nil
+fire("AUCTION_HOUSE_CLOSED")
+
+ns.settings.scanFast, HelloTradeDB = nil, nil
+
+-- 18. 0.23.5: a request with no list 30 s after it is sent once more, once a visit. Live on 6 Dec 2026 (06:18, 08:48)
+-- the server answered the request with AUCTION_HOUSE_SHOW_ERROR 10 (DatabaseError) 2 s after it and sent no list; the
+-- other visits got their list 15 to 16 s after the request. The error names no request, so the retry looks only at
+-- whether a list came.
+advance(1000)
+ns.settings.scanFast = true
+listings = { { 2589, 2, 100 } }
+local asks18 = asks
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+check("scan fast: the request at 2 s", asks == asks18 + 1)
+local v18 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+local asked18 = v18.asked
+fire("AUCTION_HOUSE_SHOW_ERROR", 10)
+advance(29.9)
+check("no list: no second request before 30 s", asks == asks18 + 1 and v18.retried == nil)
+advance(0.2)
+check("no list 30 s after the request: one more request, logged with its time", asks == asks18 + 2
+  and v18.retried == asked18 + 30)
+check("... the 15-minute gate starts again from it", HelloForeverDB.auctionAsked == v18.retried)
+check("... the first request's time is kept", v18.asked == asked18)
+advance(120)
+check("... still no list: no third request (two a visit at most)", asks == asks18 + 2)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+check("... its list is read and saved", v18.listed ~= nil and HelloForeverDB.auction.listings == 1
+  and HelloForeverDB.auction.at == v18.saved)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- A list within 30 s: no second request.
+advance(1000)
+asks18 = asks
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+advance(16)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(60)
+local w18 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("a list 16 s after the request: no second request", asks == asks18 + 1 and w18.retried == nil)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- The house closed before 30 s: no second request (nor in the next visit, within the gate).
+advance(1000)
+asks18 = asks
+fire("AUCTION_HOUSE_SHOW")
+advance(10)
+fire("AUCTION_HOUSE_CLOSED")
+advance(60)
+check("the house closed before 30 s: no second request", asks == asks18 + 1)
+fire("AUCTION_HOUSE_SHOW")
+advance(60)
+check("... a new visit 70 s later: the gate, no request", asks == asks18 + 1
+  and HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits].skip == "gate")
+fire("AUCTION_HOUSE_CLOSED")
+
+-- A second request the client refuses (it raises): no `retried`, no error.
+advance(1000)
+asks18 = asks
+local replicate18 = C_AuctionHouse.ReplicateItems
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+local tries18 = 0
+C_AuctionHouse.ReplicateItems = function() tries18 = tries18 + 1; error("the client refused") end
+advance(31)
+local x18 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("a second request that raises: tried once, no `retried`, the gate from the first", tries18 == 1
+  and x18.retried == nil
+  and HelloForeverDB.auctionAsked == x18.asked)
+C_AuctionHouse.ReplicateItems = replicate18
+fire("AUCTION_HOUSE_CLOSED")
+ns.settings.scanFast = nil
 
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -809,7 +809,7 @@ section 8).
   only: the merchant filter is never changed. Why: the trading app's vendor prices came from an item dump, which can
   be wrong for this realm (2 Dec 2026: a vendor's honour item shown with a gold price).
 
-## v0.23.1 — the merchant read, live for HelloLink (current)
+## v0.23.1 — the merchant read, live for HelloLink
 
 - `Snapshot.lua` (#481): the global `HelloForeverLive`, never saved (not in the `.toc`'s SavedVariables), states what
   HelloForever knows now: `merchantVisit`, one more at each `MERCHANT_SHOW` before its first read, and `merchant` =
@@ -817,3 +817,45 @@ section 8).
   `HelloForeverDB.merchants.npcs[npc]`; `seq` is one more at each save, from 1 at each UI load). HelloLink sends it as
   object 29 only while `visit` is the open visit (`docs/STRIP.md`). Why: HelloLink had to infer the visit and the
   read from the saved data's times, which the review of #482 found unsound twice.
+
+## v0.23.2 — the auction scan asked at the open on a trading machine
+
+- `Snapshot.lua`, `Commands.lua`: the setting `/hello scan fast on|off` (`HelloForeverDB.settings.scanFast`, off by
+  default). On: the replicate request goes at the first look, 2 s after `AUCTION_HOUSE_SHOW`, with no wait for the
+  browse results to stop for 10 s; the list is read 10,000 listings a frame, not 2,000. The 15-minute gate does not
+  change. Why: on the MacBook Pro (5 Dec 2026, the last 4 visits in `auctionVisits`) the request came 64 to 71 s after
+  the open, the server's list 53 to 95 s after the request, and the read took 8 to 10 s. The quiet wait protects
+  Auctionator's summary browse (#368), which the trading machine does not need (the trading session, 5 Dec 2026).
+  Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
+  time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
+
+## v0.23.5 — the auction request sent once more when no list came (current)
+
+- `Snapshot.lua`: when no list event has come 30 s after the request and the house is still open, HelloForever calls
+  `C_AuctionHouse.ReplicateItems()` once more, once a visit, and records its time (`retried` in `auctionVisits`). The
+  15-minute gate then counts from the retry. Why: the trading session reports its slots of 5 Dec 23:18 and 6 Dec 06:18 and 08:48
+  lost on the MacBook Pro. At each, the client logged `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError` in the client's
+  `Enum.AuctionHouseError`): at 23:18 in an earlier save of `auctionVisits`, at 06:18:04 in HelloTrade's log, at 08:48:07 in `HelloForeverDB.auctionVisits` (saved 08:51:37). The 23:18 and 08:48 visits record no list. At 08:48 the request and
+  the error have the same time, 08:48:07, 2 s after the open; the save cannot order them. The visits of 6 Dec from
+  06:48 to 08:18 got their list 15 to 16 s after the request (35 s at 00:18, `plan/01` section 18). The error names no request, so the retry looks only at whether a list came, never at the error. Not
+  known: whether the server's own gate counts a refused request. A list or an error after `retried` does not tell
+  which request it answers.
+
+## v0.23.4 — the auction list read cheaper, and its cost recorded
+
+- `Snapshot.lua`: each listing is read straight (only its count, buyout and item id), with one `pcall` a frame, not
+  a `pcall` and a table of 19 slots a listing. A listing that raises is skipped, as before. With scan fast on, the
+  list is read for 200 ms of the client's CPU clock (`debugprofilestop`) a frame, looked at every 500 listings, not
+  10,000 listings a frame (still 10,000 when the client gives no `debugprofilestop`). A complete scan records the
+  read's frames (`frames`) and CPU time (`ms`, none without that clock). Why: the owner
+  asked for the scan saved about 1 s after the server's list. On 6 Dec 2026 (00:18 slot, scan fast on) the read of
+  401,563 listings took 6 s (`read` 00:18:37, `saved` 00:18:43); before it, 8 s at 2,000 a frame. With the JIT off, a
+  stub list of 405,000 took 0.196 s the old way and 0.048 s the new way; the client's own call is not in that
+  figure, so `ms` and `frames` measure the game.
+
+## v0.23.3 — scan fast on the trading machine without a typed line
+
+- `Snapshot.lua`, `Commands.lua`: with `settings.scanFast` not set (nil), scan fast is on when HelloTrade's
+  `strip scan on` is (`HelloTradeDB.settings.scan`, the trading machine's setting). `/hello scan fast on|off` sets it
+  either way. Why: the trading session's app sends only HelloTrade's commands and cannot type a `/hello` line (5 Dec
+  2026). The mini keeps HelloTrade's `strip scan` off, so nothing changes there.

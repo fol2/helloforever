@@ -65,6 +65,7 @@ local LUA = {   -- the Lua type of each documented type HelloTrade meets
   AuctionHouseTimeLeftBand = "number", AuctionHouseError = "number", AuctionHouseSortOrder = "number",
   ItemLocation = "table", AuctionStatus = "number", ItemCommodityStatus = "number", AuctionHouseNotification = "number",
   ItemInfo = { number = true, string = true }, BagIndex = "number", UnitToken = "string", BankType = "number",
+  LuaValueReference = { string = true, number = true, boolean = true, table = true, ["function"] = true, userdata = true },
   TimerCallback = "function", TickerCallback = { ["function"] = true, table = true },
 }
 local function conform(where, spec, v)   -- spec: { name, type, nilable[, default] }
@@ -178,15 +179,38 @@ local function key(id, level, suffix)
   return { itemID = id, itemLevel = level or 0, itemSuffix = suffix or 0, battlePetSpeciesID = 0 }
 end
 local found = {}   -- the search results: { auctionID, buyoutAmount }
+-- the client's commodity results (`buy ... upto`, 414 section 6): tiers[id] = { { unitPrice, quantity[, numOwnerItems] }, ... };
+-- false: the client holds no results for that item (HasSearchResults false); no entry: results with no rows
+local tiers = {}
+local totals = {}   -- item id -> the client's own count of every unit listed (0.4.7 `price`); none: the rows' sum
 GetTime = checked("GetTime", function() return now end)
 GetMoney = checked("GetMoney", function() return money end)
+-- 0.4.6 `hover` (414 section 15.3): what the mouse is over. mouseUnit: UnitExists("mouseover"); tip: GameTooltip shown,
+-- its owner, its primary info (the client's GameTooltipDataMixin: { getterName = "GetWorldCursor" } for a world object
+-- under the cursor, nil while a tooltip fades) and its first line; tip.raise: IsShown raises; secret: issecretvalue
+-- says the text is secret; combat: InCombatLockdown(). reset() clears them.
+local mouseUnit, tip, secret, combat = false, { shown = false }, false, false
+UnitExists = checked("UnitExists", function(u) return u == "mouseover" and mouseUnit end)
+issecretvalue = checked("issecretvalue", function() return secret end)
+InCombatLockdown = checked("InCombatLockdown", function() return combat end)
+GameTooltip = {   -- a widget and the client's Lua mixin, plain tables
+  IsShown = function() if tip.raise then error("IsShown raised", 0) end return tip.shown end,
+  GetOwner = function() return tip.owner end,
+  GetPrimaryTooltipInfo = function() return tip.info end,
+}
+GameTooltipTextLeft1 = { GetText = function() return tip.text end }
 local framerate = function() return 60 end   -- the frame rate the client reports; a case may replace it
 GetFramerate = checked("GetFramerate", function() return framerate() end)
 ERR_VENDOR_DOESNT_BUY = "The merchant doesn't want that item."   -- the client's global string
+ERR_INV_FULL = "Inventory is full."   -- the client's global string (0.4.15, `mail`)
 C_Item = api("C_Item", {
   GetItemInfo = function(id)   -- sell price 7 copper an item
     return "Item" .. id, "|Hitem:" .. id .. "|h", 1, 1, 1, "Trade Goods", "Trade Goods", 200, "", 134400,
       7, 7, 0, 0, 0, nil, false, ""
+  end,
+  -- by id; a name is not in the item cache here (0.4.20's invoice reads an item id by name)
+  GetItemInfoInstant = function(v)
+    if type(v) == "number" then return v, "Trade Goods", "Trade Goods", "", 134400, 7, 0 end
   end,
 })
 C_AuctionHouse = api("C_AuctionHouse", {
@@ -203,11 +227,28 @@ C_AuctionHouse = api("C_AuctionHouse", {
     rec("confirm " .. id .. " " .. qty)
   end,
   CancelCommoditiesPurchase = function() rec("cancel") end,
+  HasSearchResults = function(k) return tiers[k.itemID] ~= false end,
+  GetNumCommoditySearchResults = function(id) return tiers[id] and #tiers[id] or 0 end,
+  GetCommoditySearchResultsQuantity = function(id)   -- every unit listed (0.4.7 `price`): totals[id], else the rows' sum
+    if totals[id] then return totals[id] end
+    local n = 0
+    for _, t in ipairs(tiers[id] or {}) do n = n + t[2] end
+    return n
+  end,
+  GetCommoditySearchResultInfo = function(id, i)
+    local t = tiers[id] and tiers[id][i]
+    if not t then return nil end
+    return { itemID = id, quantity = t[2], unitPrice = t[1], auctionID = 1000 + i, owners = {}, totalNumberOfOwners = 1,
+      numOwnerItems = t[3] or 0, containsOwnerItem = (t[3] or 0) > 0, containsAccountItem = false }
+  end,
   SendSearchQuery = function(k, sorts, separate)
     for i, s in ipairs(sorts) do conform("SendSearchQuery sorts[" .. i .. "]", { "sort", "AuctionHouseSortType", false }, s) end
     rec("search " .. k.itemID .. " " .. k.itemLevel .. " " .. k.itemSuffix .. " " .. tostring(separate))
   end,
   GetNumItemSearchResults = function() return #found end,
+  -- the client's house frame's own item searches (Blizzard_AuctionHouseFrame.lua: QueryItem, RefreshSearchResults)
+  SendSellSearchQuery = function(k) rec("sell search " .. k.itemID) end,
+  RefreshItemSearchResults = function(k) rec("refresh " .. k.itemID) end,
   GetItemSearchResultInfo = function(k, i)
     local r = found[i]
     return r and { itemKey = k, owners = {}, totalNumberOfOwners = 1, timeLeft = 2, auctionID = r[1], quantity = 1,
@@ -256,6 +297,7 @@ local function item(id, count, noValue)   -- a bag slot as the client describes 
 end
 C_Container = api("C_Container", {
   CalculateTotalNumberOfFreeBagSlots = function() return free end,
+  GetContainerNumFreeSlots = function(bag) if bag == 0 then return free, 0 end return 0, 0 end,   -- `free`: the backpack's
   GetContainerNumSlots = function(bag) return bags[bag] and 4 or 0 end,
   GetContainerItemInfo = function(bag, slot)   -- nothing for an empty slot
     local i = bags[bag] and bags[bag][slot]
@@ -273,24 +315,121 @@ C_Container = api("C_Container", {
   end,
 })
 C_Mail = api("C_Mail", { IsCommandPending = function() return pending end })
--- inbox[i] = { money, cod, items, count, id, player }
-GetInboxNumItems = checked("GetInboxNumItems", function() return #inbox, #inbox end)
+-- inbox.hidden: mails the client holds but does not show (a full inbox): the second value only
+GetInboxNumItems = checked("GetInboxNumItems", function() return #inbox, #inbox + (inbox.hidden or 0) end)
 GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
   local m = inbox[i]
   return nil, 1, m.player and "Someone" or "Auction House", "subject", m.money or 0, m.cod or 0, 30, m.items,
-    false, false, false, m.player or false, false, m.count, m.id and ("|Hitem:" .. m.id .. ":0|h") or nil
+    false, false, false, m.player or false, false, m.count, m.link or m.id and not m.noLink and ("|Hitem:" .. m.id .. ":0|h") or nil
 end)
+-- inbox[i].bagLate: the bags show its item that many s after the take (live, 5 Dec 2026: a row came after later
+-- mails' invoices, and a last mail's item got no row).
+-- inbox[i] = { money, cod, items, count, id, player, late, keeps, noLink, attach, link }: link: the header's link as given
+-- (another kind than an item's, for one). attach: the id GetInboxItem
+-- gives for the first attachment (default: id). noLink: the header gives no first-item link (live,
+-- 5 Dec 2026, a purchase: its invoice's item id was 0; GetInboxItem's id for such a mail is not measured yet).
+-- inbox[i] = { money, cod, items, count, id, player, late, keeps }: late: its money reaches GetMoney() that many s
+-- after the take (live, 3 Dec 2026); keeps: the client takes the items but leaves the money in the mail. full: the
+-- client refuses the take with its inventory-full error (0.4.15); fullLate: the same, the error 0.1 s after the call.
+-- otherFull: the take succeeds, and the client's inventory-full error (a person's take) comes 0.1 s after the call.
+local prompted   -- the player's mail whose gold waits for the Accept dialog: the last one a take left so
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
-  local m = table.remove(inbox, i)
-  if not m.player then money = money + (m.money or 0) end   -- a player's gold waits for its dialog
-  if m.id then   -- its item lands in bag 4
+  local m = inbox[i]
+  if m.full then return fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end   -- 0.4.15: the client refuses: bags full
+  if m.fullLate then   -- the same refusal, its error 0.1 s after the call returns
+    timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end }
+    return
+  end
+  if m.otherFull then timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end } end
+  if m.id then   -- its item lands in bag 4 (bagLate: that many s after the call)
+    local id, n = m.id, m.count
+    local function land() bags[4] = bags[4] or {}; bags[4][#bags[4] + 1] = item(id, n) end
+    if m.bagLate then timers[#timers + 1] = { at = now + m.bagLate, fn = land } else land() end
+    m.id, m.items = nil, 0
+  end
+  if m.player and (m.money or 0) > 0 then   -- a player's gold waits for its dialog (acceptGold)
+    prompted = m
+    fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")   -- inside the call: the client documents it as synchronous
+    return
+  end
+  if m.keeps then return end
+  table.remove(inbox, i)
+  if m.late then timers[#timers + 1] = { at = now + m.late, fn = function() money = money + m.money end }
+  else money = money + (m.money or 0) end
+end)
+-- The mail-money dialog's Accept: its button calls C_SecureTransfer.TakeMailMoney (Blizzard_SecureTransferUI.lua,
+-- L147-158), and the gold of the player's mail it was shown for leaves that mail for the purse.
+C_SecureTransfer = api("C_SecureTransfer", {
+  TakeMailMoney = function()
+    for i, m in ipairs(inbox) do
+      if m == prompted then
+        prompted = nil
+        money = money + m.money
+        table.remove(inbox, i)
+        return fire("PLAYER_MONEY")
+      end
+    end
+  end,
+})
+local function acceptGold()   -- a person or the app clicks Accept: a hardware event
+  hw = true
+  C_SecureTransfer.TakeMailMoney()
+  hw = false
+end
+-- A person's mail calls in the client's own mail frame (Blizzard_MailFrame/MailFrame.lua).
+DeleteInboxItem = checked("DeleteInboxItem", function(i) table.remove(inbox, i) end)
+ReturnInboxItem = checked("ReturnInboxItem", function(i) table.remove(inbox, i) end)
+TakeInboxMoney = checked("TakeInboxMoney", function(i)
+  local m = inbox[i]
+  if m.player and (m.money or 0) > 0 then   -- a player's gold: the Accept dialog, inside the call
+    prompted = m
+    return fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+  end
+  money, m.money = money + (m.money or 0), 0
+end)
+TakeInboxItem = checked("TakeInboxItem", function(i)
+  local m = inbox[i]
+  if m.id then
     bags[4] = bags[4] or {}
     bags[4][#bags[4] + 1] = item(m.id, m.count)
+    m.id, m.items = nil, 0
   end
 end)
+-- hooksecurefunc([table,] name, hook), the client's post-hook: the hook runs after the function, with its arguments,
+-- and changes nothing it returns. A /reload (load()) starts from the double's own functions again.
+local hooked, hookFails = {}, 0
+-- refuseHook[name]: the client refuses a hook on that name every time (the hypothesis for the Accept button's
+-- C_SecureTransfer.TakeMailMoney: Blizzard_SecureTransferUI's .toc says `UseSecureEnvironment: 1`; plan/06 L19)
+local refuseHook = {}
+hooksecurefunc = function(t, name, fn)
+  if type(t) == "string" then t, name, fn = _G, t, name end
+  if refuseHook[name] then error("hooksecurefunc(): the test refused " .. tostring(name) .. " (secure)", 2) end
+  if hookFails > 0 then   -- a test makes the next registrations fail
+    hookFails = hookFails - 1
+    error("hooksecurefunc(): the test refused " .. tostring(name), 2)
+  end
+  local orig = t[name]
+  if type(orig) ~= "function" then error("hooksecurefunc(): " .. tostring(name) .. " is not a function", 2) end
+  hooked[#hooked + 1] = { t, name, rawget(t, name) }
+  rawset(t, name, function(...)
+    local r = pack(orig(...))
+    fn(...)
+    return unpack(r, 1, r.n)
+  end)
+end
 GetInboxInvoiceInfo = checked("GetInboxInvoiceInfo", function(i)   -- an invoice: the auction house's mail
   if inbox[i].invoice then return "seller", "Item", "Someone", 0, 0, 0, 0, 0, 0, 0, 1, false end
+end)
+-- inbox[i].attachments: { [slot] = id } in place of slot 1's `attach or id`; attachRaises: every read of it raises.
+GetInboxItem = checked("GetInboxItem", function(i, a)   -- an attachment: as the client's mail frame reads it
+  local m = inbox[i]
+  if m.attachRaises then error("the client raised") end
+  if m.attachments then
+    if m.attachments[a] then return nil, m.attachments[a], nil, m.count or 1, nil, true, false end
+    return
+  end
+  if a == 1 and (m.attach or m.id) then return nil, m.attach or m.id, nil, m.count or 1, nil, true, false end
 end)
 GetPhysicalScreenSize = checked("GetPhysicalScreenSize", function() return 1920, 1080 end)
 -- Blizzard_ObjectAPI's ItemLocation (U5): a UI mixin, not in the generated documentation.
@@ -313,6 +452,7 @@ end
 HelloForeverDB = guard({ auction = guard({ v = 1, at = 1795900000, done = true, items = guard({ [1] = "5,10,5" }) }) })
 local hfBefore = dump(HelloForeverDB)
 
+local inboxSilent = false   -- 0.4.23: true: a MAIL_SHOW brings no MAIL_INBOX_UPDATE (the client has not sent the inbox)
 local f
 fire = function(event, ...)   -- the client delivers a documented event to a frame that registered it
   local payload = eventPayload(event)
@@ -328,6 +468,7 @@ fire = function(event, ...)   -- the client delivers a documented event to a fra
     end
     inEvent = nil
   end
+  if event == "MAIL_SHOW" and not inboxSilent then fire("MAIL_INBOX_UPDATE") end   -- the client sends the inbox on open
 end
 local function copy(v)   -- the client writes HelloTradeDB out and reads it back on a reload
   if type(v) ~= "table" then return v end
@@ -337,6 +478,8 @@ local function copy(v)   -- the client writes HelloTradeDB out and reads it back
 end
 local function load()   -- the client loads the addon: on a /reload, all but HelloTradeDB is new
   frames, timers, SlashCmdList, HelloTrade, HelloTradeDB = {}, {}, {}, nil, copy(HelloTradeDB)
+  for i = #hooked, 1, -1 do rawset(hooked[i][1], hooked[i][2], hooked[i][3]) end
+  hooked = {}   -- hookFails stays: a test can make a load's hooks fail
   local chunk, err = loadfile("./HelloTrade/HelloTrade.lua")
   if not chunk then error(err) end
   run(chunk, "HelloTrade", {})
@@ -375,7 +518,9 @@ local function count(pat)
   return n
 end
 local function reset()   -- a fresh install: mode on, nothing open
-  money, free, pending, inbox, bags, calls, found, refuses = 100000, 12, false, {}, {}, {}, {}, {}
+  money, free, pending, inbox, bags, calls, found, refuses, tiers, totals = 100000, 12, false, {}, {}, {}, {}, {}, {}, {}
+  inboxSilent = false
+  mouseUnit, tip, secret, combat = false, { shown = false }, false, false
   ah = { copper = true, ready = true, deposit = 60, valid = true, status = 2, needs = false, during = {}, owned = {},
     full = true, canCancel = true, cost = 0 }
   HelloTradeDB = nil
@@ -409,7 +554,9 @@ violations = {}
 do
   local got, real = false, f.scripts.OnEvent
   f.scripts.OnEvent, f.events.MAIL_SHOW = function() got = true end, nil
+  inboxSilent = true   -- 0.4.23: only MAIL_SHOW here, not the update the double sends after it
   fire("MAIL_SHOW")
+  inboxSilent = false
   f.scripts.OnEvent, f.events.MAIL_SHOW = real, true
   check("the double delivers no event to a frame that did not register it", not got)
 end
@@ -422,7 +569,7 @@ do
     "AUCTION_HOUSE_SHOW_ERROR", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT",
     "AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED", "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED",
     "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
-    "SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY", "SECURE_TRANSFER_CANCEL", "PLAYER_MONEY", "UI_ERROR_MESSAGE" }
+    "SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY", "SECURE_TRANSFER_CANCEL", "UI_ERROR_MESSAGE" }
   local all = true
   for _, e in ipairs(need) do all = all and f.events[e] == true end
   check("HelloTrade registers each event it handles", all)
@@ -785,6 +932,13 @@ check("no addon error so far", #errors == 0)
 -- 7. mail (section 6).
 reset()
 check("mail with the mailbox closed answers closed", res(ht("mail")) == "closed")
+local function moneyMsgs(s)   -- a seq's money messages as "money/sender", in order
+  local out = {}
+  for _, m in ipairs(HelloTrade.messages) do
+    if m.seq == s and m.kind == "mail taken" and m.money > 0 then out[#out + 1] = m.money .. "/" .. m.sender end
+  end
+  return table.concat(out, " ")
+end
 do
   local s = mailing(3)
   inbox[3].id, inbox[3].count, inbox[3].items, inbox[3].player = 17, 4, 1, true
@@ -793,18 +947,69 @@ do
   advance(0.01)
   check("mail takes the last mail first", calls[1] == "loot 3")
   advance(0.4)
-  local m = msg("mail taken", s)
-  check("mail taken: the item by the bag change, with the sender kind (2 a player)",
-    m.sender == 2 and m.item == 17 and m.count == 4 and m.money == 0)
-  check("one mail every 0.4 s, from the last down", calls[2] == "loot 2")
+  check("mail waits while the dialog shows: no next take", #calls == 1)
+  acceptGold()
   advance(0.4)
-  m = msg("mail taken", s)
-  check("mail taken: the money by the rise in GetMoney(), item 0, sender kind 1 (an invoice)",
-    calls[3] == "loot 1" and m.item == 0 and m.count == 0 and m.money == 200 and m.sender == 1)
+  local m = msg("mail taken", s)
+  check("then the mail's money by its header, item 0, sender kind 2 (a player), once the mail is gone",
+    m.item == 0 and m.count == 0 and m.money == 300 and m.sender == 2 and calls[2] == "loot 2")
+  local it   -- 0.4.20: the next take's invoice can follow it, so it is found by its item, not its place
+  for _, x in ipairs(HelloTrade.messages) do if x.kind == "mail taken" and x.item == 17 then it = x end end
+  check("mail taken: the item by the bag change, with the sender kind (2 a player)",
+    it and it.count == 4 and it.sender == 2)
+  advance(0.4)
+  check("mail taken: an invoice's money by its header, sender kind 1", moneyMsgs(s) == "300/2 200/1" and calls[3] == "loot 1")
   advance(0.4)
   local r = msg("result", s)
-  check("an empty inbox stops it: ok, with what was taken", res(s) == "ok" and r.taken == 3)
-  check("its money is what arrived, not the player's gold still waiting for its dialog", r.money == 300)
+  check("an empty inbox stops it: ok, with what was taken and the purse's change",
+    res(s) == "ok" and r.taken == 3 and r.money == 600 and moneyMsgs(s) == "300/2 200/1 100/1")
+end
+do   -- live, 3 Dec 2026: a sale's money reached GetMoney() after the client's mail command had ended
+  local s = mailing(2)
+  inbox[1].late, inbox[2].late = 3, 0.2
+  advance(1.2)
+  local r = msg("result", s)
+  check("money that reaches the purse late: each mail's money by its header all the same, then ok",
+    moneyMsgs(s) == "200/1 100/1" and res(s) == "ok" and msg("mail taken", s).n < r.n)
+  check("... the result's money is the purse's change so far", r.money == 200)
+end
+do
+  local s = mailing(2)
+  inbox[2].keeps = true   -- the client leaves the money in the mail
+  advance(5.2)
+  check("a mail that keeps its money: no money message; the next take waits up to 5 s", #calls == 1 and moneyMsgs(s) == "")
+  advance(0.4)
+  check("... then the next mail; that money is never reported", calls[2] == "loot 1" and moneyMsgs(s) == "")
+  advance(0.4)
+  check("... ok with the other mail's money", res(s) == "ok" and moneyMsgs(s) == "100/1")
+end
+do
+  local s = mailing(2)
+  inbox[2].player = true
+  advance(0.4)
+  fire("SECURE_TRANSFER_CANCEL")
+  advance(5.2)
+  check("a cancelled Accept dialog: the gold stays in its mail, no money message", moneyMsgs(s) == "")
+  advance(0.8)
+  check("... the next mail after 5 s", calls[2] == "loot 1" and res(s) == "ok" and moneyMsgs(s) == "100/1")
+end
+do
+  local s = mailing(2)
+  advance(0.4)
+  local c = ht("cancel")
+  check("a cancel right after a take: that mail's money under its own seq, before cancelled",
+    moneyMsgs(s) == "200/1" and res(s) == "cancelled" and res(c) == "cancelled")
+  local s2 = mailing(1)
+  advance(0.8)
+  check("... and the next mail command reports only its own", moneyMsgs(s2) == "100/1" and res(s2) == "ok")
+end
+do
+  local s = mailing(2)
+  advance(0.4)
+  fire("MAIL_CLOSED")
+  advance(0.4)
+  check("a closed mailbox right after a take: closed, no money message (the inbox is not shown)",
+    res(s) == "closed" and moneyMsgs(s) == "")
 end
 do
   local s = mailing(3)
@@ -841,16 +1046,20 @@ do
 end
 do
   local s = mailing(3)
+  inbox[3].player = true   -- a player's gold: its take opens the dialog, inside the call (0.4.3)
   advance(0.4)
-  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
   check("the mail-money dialog: the flag with the running mail's seq", S().mailMoney and S().mailSeq == s)
   advance(2)
   check("mail waits while the dialog shows", #calls == 1)
+  money = money + 300   -- other money (a late sale's) changes nothing for the dialog (0.4.3)
   fire("PLAYER_MONEY")
-  check("the money arriving clears the flag", S().mailMoney == false and S().mailSeq == 0)
+  check("money arriving does not clear the flag", S().mailMoney == true and S().mailSeq == s)
+  acceptGold()
+  check("the Accept's call clears the flag", S().mailMoney == false and S().mailSeq == 0)
   advance(0.4)
   check("and the mail goes on", calls[2] == "loot 2")
-  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
+  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")   -- a dialog no take of this mail opened (a person's)
+  check("a dialog this mail's take did not open: seq 0", S().mailMoney and S().mailSeq == 0)
   fire("SECURE_TRANSFER_CANCEL")
   check("SECURE_TRANSFER_CANCEL clears the flag", S().mailMoney == false and S().mailSeq == 0)
   fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
@@ -865,8 +1074,8 @@ do
 end
 do
   local s = mailing(1)
+  inbox[1].player = true
   advance(0.4)
-  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
   check("the flag's seq is the running mail's", S().mailSeq == s)
   ht("cancel")
   check("the flag's seq goes to 0 when that mail ends", S().mailMoney and S().mailSeq == 0)
@@ -1016,10 +1225,8 @@ do
   inbox = { { money = 100 }, { money = 500, player = true } }
   local s = ht("mail")
   advance(0.4)
-  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
   advance(1)
-  money = money + 500   -- the app clicks Accept: the gold arrives
-  fire("PLAYER_MONEY")
+  acceptGold()   -- the app clicks Accept: the gold arrives
   advance(0.8)
   check("mail: the player's gold counts once its dialog is accepted", res(s) == "ok" and msg("result", s).money == 600)
   reset()
@@ -1027,7 +1234,6 @@ do
   inbox = { { money = 100 }, { money = 500, player = true } }
   s = ht("mail")
   advance(0.4)
-  fire("SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY")
   advance(1)
   ht("cancel")
   check("mail cancelled while the dialog shows: the waiting gold is not counted",
@@ -1512,7 +1718,7 @@ posting()
 do
   bags[0] = { [1] = item(7, 5), [2] = item(2589, 20) }
   bags[0][2].isLocked = true
-  ah.postCount, ah.valid, ah.status, ah.deposit = 1, false, 1, nil
+  ah.postCount, ah.valid, ah.status, ah.deposit = 1, false, 0, nil
   local s = ht("post 2589 2 1500 3")
   check("why 1: the only slot of the item is locked (no slot)", res(s) == "refused" and why(s) == 1
     and msg("not done", s).verb == 1 and msg("not done", s).id == 2589 and msg("not done", s).error == 0)
@@ -1525,7 +1731,7 @@ do
     res(s) == "refused" and why(s) == 2)
   ah.valid = true
   s = ht("post 2589 2 1500 3")
-  check("why 3: not a commodity", res(s) == "refused" and why(s) == 3)
+  check("why 3: neither a commodity nor an item (status 0; an item posts, 15.10)", res(s) == "refused" and why(s) == 3)
   ah.status = 2
   s = ht("post 2589 2 1500 3")
   check("why 5: no deposit figure; no deposit message", res(s) == "refused" and why(s) == 5 and msg("deposit", s) == nil)

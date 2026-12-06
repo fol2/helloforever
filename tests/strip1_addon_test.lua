@@ -82,6 +82,7 @@ IsFlying = function() return P.flying end
 IsFalling = function() return P.falling end
 UnitOnTaxi = function(u) return u == "player" and P.taxi or false end
 ChatEdit_GetActiveWindow = function() return P.chat end
+GetCurrentKeyBoardFocus = function() return P.focus end
 UnitIsAFK = function() return false end
 UnitGUID = function(u) if u == "player" then return "Player-1-0000ABCD" end if u == "target" then return T.guid end end
 UnitReaction = function(u, other) if u == "target" and other == "player" then return T.reaction end end
@@ -353,6 +354,31 @@ do
   local ms = tonumber(read({ dump() }):match('"time": {"ms": (%d+)}') or "")
   check("the frame carries the client's milliseconds (" .. tostring(ms) .. " at " .. now .. ")",
     ms and (math.floor(now * 1000) - ms) % 65536 < 1000)
+  -- keyboard focus (section 5, HelloLink 0.23.1.3), for an app reader: 1 while any edit box has the
+  -- keyboard (chat, the auction search, mail, a macro), else 0. Missing, failing or secret: no section,
+  -- so no `focus` group (not known), and the state group stays as it was.
+  local function focus()   -- box (a string), gains (a number) and the reader's lines
+    tick(0.1)
+    local s = read({ dump() })
+    local b, g = s:match('"focus": {"box": (%d+), "gains": (%d+)}')
+    return b, tonumber(g), s
+  end
+  local function noFocus() local _, _, s = focus(); return not has(s, '"focus": ') end
+  P.focus = nil
+  check("no edit box with the keyboard: focus 0", focus() == "0")
+  P.focus = { name = "SendMailNameEditBox" }
+  check("an edit box with the keyboard (not the chat): focus 1, the chat bit still clear", focus() == "1"
+    and flags() == 128 + 2 + 1)
+  local realFocus = GetCurrentKeyBoardFocus
+  GetCurrentKeyBoardFocus = nil
+  check("without the client's function: no focus group; the state group still known", noFocus() and flags() == 128 + 2 + 1)
+  GetCurrentKeyBoardFocus = function() error("no") end
+  check("a failing call: no focus group", noFocus())
+  GetCurrentKeyBoardFocus = function() return SECRET end
+  check("a secret answer: no focus group", noFocus())
+  GetCurrentKeyBoardFocus, P.focus = realFocus, nil
+  check("... and known again", focus() == "0")
+  -- the gains section (0.23.1.4) is tested at the end, on a fresh load: its updates would move this run's carousel
 end
 local s1, s2 = 0, 0
 for c in ("Wetlands Crocolisk"):gmatch(".") do s1 = (s1 + c:byte()) % 255; s2 = (s2 + s1) % 255 end
@@ -1601,7 +1627,7 @@ do
   GetRewardMoney = function() return W.quest.money end
   GetNumQuestRewards = function() return W.quest.rewards end
   GetNumQuestChoices = function() return W.quest.choices end
-  local function win(m, l, q) return ('[28, 0, "{\\"merchant\\": %s, \\"loot\\": %s, \\"quest\\": %s}"]'):format(m, l, q) end
+  local function win(m, l, q) return ('[28, 0, "{\\"merchant\\": %s, \\"loot\\": %s, \\"quest\\": %s, \\"gossip\\": null, \\"bank\\": null, \\"taxi\\": null}"]'):format(m, l, q) end
   local MERCHANT = '{\\"npc\\": 3518, \\"items\\": [[159, 23, 5, null, false], [4540, 25, 1, 3, false]]}'
   local LOOT = '[[2, null, null, 1], [1, 2589, 2, 1]]'
   local QUEST = '{\\"page\\": \\"detail\\", \\"id\\": 332, \\"title\\": \\"Wine Shop Advert\\", \\"xp\\": 130, \\"money\\": 0, \\"rewards\\": 1, \\"choices\\": 0}'
@@ -1676,6 +1702,71 @@ do
   check("a secret price that is a number makes the object unreadable", has(watch(40), '[28, 255, null]'))
   issecretvalue, W.merchant[1].price = realSecret, 23
   events.OnEvent(events, "MERCHANT_CLOSED"); watch(10)
+  UnitGUID = realGuid
+end
+
+-- #571: object 28's gossip, bank and flight map windows, each {npc, at}: the npc's creature id, read
+-- at the open event, and the client's clock of the first update after it (an event asks no GetTime,
+-- rule 4, as the event ring). A show again with the same npc is the same open: `at` stays.
+do
+  local guid = "Creature-0-6848-0-12-2455-0000ABCDEF"
+  local realGuid, realTime = UnitGUID, GetTime
+  UnitGUID = function(u) if u == "npc" then return guid end return realGuid(u) end
+  local function win(g, b, t)
+    return ('[28, 0, "{\\"merchant\\": null, \\"loot\\": null, \\"quest\\": null, \\"gossip\\": %s, \\"bank\\": %s, \\"taxi\\": %s}"]'):format(g, b, t)
+  end
+  local function npc(id, at) return ('{\\"npc\\": %s, \\"at\\": %s}'):format(id, ("%.3f"):format(at)) end
+  local times = 0
+  local function event(name)
+    GetTime = function() times = times + 1 return realTime() end
+    events.OnEvent(events, name)
+    GetTime = realTime
+  end
+  check("object 28 is null before a gossip", has(watch(40), '[28, 0, "null"]'))
+  local opened = now + 0.1
+  event("GOSSIP_SHOW")
+  local shown = watch(40)
+  check("#571: a gossip window: its npc's creature id and the clock of the first update after the event",
+    has(shown, win(npc(2455, opened), "null", "null")), shown:match('%[28, .-%]"?%]') or "no object 28")
+  check("#571 (review of #572): the stamp comes before the object is built: no version goes with no time",
+    not shown:find('\\"at\\": null', 1, true), shown:match('%[28, .-%]"?%]') or "no object 28")
+  event("GOSSIP_SHOW")
+  check("#571: a gossip shown again by the same npc (another page) keeps its open time",
+    has(watch(40), win(npc(2455, opened), "null", "null")))
+  local banked = now + 0.1
+  event("BANKFRAME_OPENED")
+  check("#571: the bank while the gossip is open: both, each with its own time",
+    has(watch(40), win(npc(2455, opened), npc(2455, banked), "null")))
+  event("GOSSIP_CLOSED")
+  check("#571: the gossip closed: null, the bank stays", has(watch(40), win("null", npc(2455, banked), "null")))
+  event("BANKFRAME_CLOSED")
+  check("#571: the bank closed: object 28 null again", has(watch(40), '[28, 0, "null"]'))
+  guid = "Creature-0-6848-0-12-352-0000ABCDEF"
+  local flown = now + 0.1
+  event("TAXIMAP_OPENED")
+  check("#571: a flight master's map: its npc and time", has(watch(40), win("null", "null", npc(352, flown))))
+  event("TAXIMAP_CLOSED")
+  check("#571: the map closed: null", has(watch(40), '[28, 0, "null"]'))
+  UnitGUID = function(u) if u == "npc" then error("no npc") end return realGuid(u) end
+  local unnamed = now + 0.1
+  event("GOSSIP_SHOW")
+  check("#571: an npc the client fails to give: npc null, the window still told",
+    has(watch(40), win(('{\\"npc\\": null, \\"at\\": %s}'):format(("%.3f"):format(unnamed)), "null", "null")))
+  UnitGUID = function(u) if u == "npc" then return "Creature-0-6848-0-12-2455-0000ABCDEF" end return realGuid(u) end
+  local other = now + 0.1
+  event("GOSSIP_SHOW")
+  check("#571: a gossip shown by another npc is a new open: its npc and a new time",
+    has(watch(40), win(npc(2455, other), "null", "null")))
+  event("GOSSIP_CLOSED"); watch(10)
+  check("#571: the open and close events ask no GetTime (" .. times .. ")", times == 0)
+  -- review of #572: a window opened while the strip is off: no update ran, so its time is not known
+  slash("strip off"); tick(0.1)
+  event("GOSSIP_SHOW")
+  for _ = 1, 100 do tick(0.1) end
+  slash("strip on")
+  check("#571 (review of #572): a gossip opened while the strip was off: its npc, and at null (not known), never the time the strip came on",
+    has(watch(40), win('{\\"npc\\": 2455, \\"at\\": null}', "null", "null")))
+  event("GOSSIP_CLOSED"); watch(10)
   UnitGUID = realGuid
 end
 
@@ -2562,6 +2653,18 @@ do
   -- the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others
   check("format 3: the vector with the time section, byte for byte", frameHex(0x1234, key, objs, nil, nil, nil, 54919) == hexes[#hexes - 1],
     frameHex(0x1234, key, objs, nil, nil, nil, 54919))
+  -- the focus section (id 5, HelloLink 0.23.1.3): before the time section, which comes last
+  local withFocus = { focus = 1 }
+  for k, v in pairs(key) do withFocus[k] = v end
+  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 3],
+    frameHex(0x1234, withFocus, objs))
+  -- the gains section (id 6, HelloLink 0.23.1.4) after it
+  withFocus.gains = 7
+  check("format 3: the vector with the focus and gains sections, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 2],
+    frameHex(0x1234, withFocus, objs))
+  -- a row with no room for it: the frame leaves the focus section out (not known), never a stale 0 (review of #598)
+  check("format 3: a row too short for the focus section leaves it out",
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[1] / 2) == hexes[1])
   -- the event ring (section 6, section 3): the vector's three events, the counter at 42
   do
     local count = S2.ringCount
@@ -4688,6 +4791,68 @@ do
   local e = fresh.Strip2.ring[#fresh.Strip2.ring]
   check("#406: a secret slot is asked about through issecretvalue and gives slot 0",
     asked >= 1 and e and e[2] == 8 and e[3] == 0, asked)
+end
+
+-- The gains section (section 6, HelloLink 0.23.1.4), on a fresh load with fresh settings, last, so that its updates
+-- move no carousel above: each update of the game, a box that gains the keyboard counts one, mod 256, so a box opened
+-- and closed between two strip frames is still seen. An update the client cannot answer after a known one counts one;
+-- so do the strip turned on again and more than 0.5 s with no update. tick(0.01) is an update that builds no frame
+-- (the dwell is 0.1 s).
+do
+  HelloLinkDB = nil
+  ns, events, row = load()
+  P.focus = nil
+  local realFocus = GetCurrentKeyBoardFocus
+  local function gains()   -- box (a string) and gains (a number)
+    tick(0.1)
+    local b, g = read({ dump() }):match('"focus": {"box": (%d+), "gains": (%d+)}')
+    return b, tonumber(g)
+  end
+  local b0, g0 = gains()
+  check("gains: a fresh load gives box 0 and a count", b0 == "0" and g0 ~= nil, tostring(g0))
+  tick(0.01); P.focus = { name = "ChatFrame1EditBox" }; tick(0.01); P.focus = nil; tick(0.01)
+  local b1, g1 = gains()
+  check("a box opened and closed between two frames: box 0, gains one more", b1 == "0" and g0 and g1 == (g0 + 1) % 256)
+  P.focus = { name = "ChatFrame1EditBox" }
+  local b2, g2 = gains()
+  tick(0.01)
+  local b3, g3 = gains()
+  check("a box held open over frames counts once", b2 == "1" and g1 and g2 == (g1 + 1) % 256 and b3 == "1" and g3 == g2)
+  P.focus = nil
+  local _, g4 = gains()
+  GetCurrentKeyBoardFocus = function() error("no") end
+  tick(0.01); tick(0.01)
+  GetCurrentKeyBoardFocus = realFocus
+  local b5, g5 = gains()
+  check("a run the client cannot answer counts one, at its start", b5 == "0" and g4 and g5 == (g4 + 1) % 256)
+  -- the strip off: no update is watched (the row is hidden), so turning it on again counts one, whatever happened
+  slash("strip off")
+  tick(0.01); P.focus = { name = "ChatFrame1EditBox" }; tick(0.01); P.focus = nil; tick(0.01)
+  slash("strip on")
+  local b6, g6 = gains()
+  check("a box opened and closed while the strip was off: gains one more after it", b6 == "0" and g5 and g6 == (g5 + 1) % 256)
+  -- no update for more than 0.5 s (the row hidden with the interface, a long hitch): one more
+  now = now + 2
+  local b7, g7 = gains()
+  check("no update for 2 s: gains one more", b7 == "0" and g6 and g7 == (g6 + 1) % 256)
+  local _, g8 = gains()
+  check("... and none at the next frame", g7 and g8 == g7)
+  -- box and gains come from one read: a client that answers otherwise at the frame's build cannot split them
+  local reads = 0
+  GetCurrentKeyBoardFocus = function() reads = reads + 1; return reads % 2 == 0 and { name = "ChatFrame1EditBox" } or nil end
+  local b9, g9 = gains()
+  GetCurrentKeyBoardFocus = realFocus
+  check("one read a update for box and gains (" .. reads .. " reads)", reads == 1 and b9 == "0" and g9 == g8)
+  -- each gap counts once (review of #601, round 2): the strip off for 1 s, and 2 s with a box focused throughout
+  slash("strip off"); now = now + 1; slash("strip on")
+  local _, g10 = gains()
+  check("the strip off for 1 s: one more, not two", g9 and g10 == (g9 + 1) % 256)
+  P.focus = { name = "ChatFrame1EditBox" }
+  local _, g11 = gains()
+  now = now + 2
+  local b12, g12 = gains()
+  P.focus = nil
+  check("2 s with no update, a box focused throughout: one more, not two", b12 == "1" and g11 and g12 == (g11 + 1) % 256)
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))

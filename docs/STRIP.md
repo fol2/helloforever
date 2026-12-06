@@ -252,7 +252,7 @@ one-chunk object in the queue the row shows nothing else.
 | 21 | rep | `[{"id": 72, "name": "Stormwind", "standing": 6, "value": 3200, "min": 3000, "max": 9000, "watched": true, "header": false}, ...]`: the reputations in the client's order, headers included (`C_Reputation.GetFactionDataByIndex`, 1 to `GetNumFactions()`). HelloLink 0.8.0. `id` is `factionID`, `standing` the reaction (1 hated to 8 exalted), `value` the current standing, `min` and `max` the thresholds of this standing and the next, `watched` whether it is the watched reputation, `header` whether the line is a header. A field the client does not give is `null` (a header has no id). Read at each loading screen and on `UPDATE_FACTION`, at most once in 2 s, also when a read changes nothing. A failed or secret read, or a client without these functions: format 255. |
 | 22 | ah | `{"source": "Auctionator", "prices": [[2318, 95, 2], [4234, null, null]]}`, or `null` without Auctionator: the price the auction addon Auctionator last scanned for each of the character's items: a price of the listings it saw, not a sale (its API README: "the last scanned price"). HelloLink 0.8.0. The items are those of the bags (0 to 5), of the bank while it is open, and of the worn gear (slots 0 to 19), each once, by id. Each is `[item id, last scanned price in copper, age in days of that scan]`; `null` when Auctionator has no price or its call fails or answers a secret. Asked through Auctionator's public interface (`Auctionator.API.v1`); HelloLink asks once to be told when Auctionator's prices change, and reads them again then, at a change of the bags, the bank (its slots or tabs too) or the gear. It is read at most once in 2 s, also when a read changes nothing. A failed or secret read of the items: format 255. |
 | 23 | pet | `{"xp": [1200, 5600]}`, or `null` without a pet (`HasPetUI()` false): the pet's experience, current and needed (`GetPetExperience`). HelloLink 0.8.0. The pet's happiness is not sent: this client has no `GetPetHappiness` (seen 18 Nov 2026). Read on `UNIT_PET`, `UNIT_PET_EXPERIENCE` and `PET_UI_UPDATE`. A failed or secret read, or a client without `HasPetUI`: format 255. |
-| 28 | window | `{"merchant": {"npc": 3518, "items": [[159, 23, 5, null, false]]}, "loot": [[2, null, null, 1], [1, 2589, 2, 1]], "quest": {"page": "detail", "id": 332, "title": "Wine Shop Advert", "xp": 130, "money": 0, "rewards": 1, "choices": 0}}`, or `null` while none of the three windows is open (HelloLink 2.5.0, spec 232, part D item 4). Each key is `null` while its window is closed. `merchant`: the creature id (`null` for a merchant that is no creature, or when the client does not give it) and each item `[item id, price in copper, stack, available, extended cost]`: the id `null` while the client has no link for it yet, available `null` for no limit. `loot`: each slot `[type, id, quantity, quality]`, type 0 (seen in play as `[0, null, null, null]`; its id is `null`, the rest as the client gives it), 1 an item, 2 money (its amount is only text in this client: id and quantity `null`), 3 a currency (its id the currency's). `quest`: the quest window, its `page` "detail" (a quest offered, `QUEST_DETAIL`), "progress" (`QUEST_PROGRESS`) or "complete" (its rewards, `QUEST_COMPLETE`), the quest's id, title (`null` when not UTF-8 or over 200 bytes), the XP and copper it rewards, and how many reward items and choices it has. Sent at the window's events (`MERCHANT_SHOW`, `MERCHANT_UPDATE`, `GET_ITEM_INFO_RECEIVED` while a merchant is open, `MERCHANT_CLOSED`, `LOOT_OPENED`, `LOOT_SLOT_CHANGED`, `LOOT_SLOT_CLEARED`, `LOOT_CLOSED`, `QUEST_DETAIL`, `QUEST_PROGRESS`, `QUEST_COMPLETE`, `QUEST_FINISHED`). The getters are those the 1.15.0 probe saw answer in the game (`plan/05`). |
+| 28 | window | `{"merchant": {"npc": 3518, "items": [[159, 23, 5, null, false]]}, "loot": [[2, null, null, 1], [1, 2589, 2, 1]], "quest": {"page": "detail", "id": 332, "title": "Wine Shop Advert", "xp": 130, "money": 0, "rewards": 1, "choices": 0}, "gossip": {"npc": 2455, "at": 81234.567}, "bank": null, "taxi": null}`, or `null` while none of the six windows is open (HelloLink 2.5.0, spec 232, part D item 4; `gossip`, `bank` and `taxi` since HelloLink 0.23.1.2, #571). Each key is `null` while its window is closed. `merchant`: the creature id (`null` for a merchant that is no creature, or when the client does not give it) and each item `[item id, price in copper, stack, available, extended cost]`: the id `null` while the client has no link for it yet, available `null` for no limit. `loot`: each slot `[type, id, quantity, quality]`, type 0 (seen in play as `[0, null, null, null]`; its id is `null`, the rest as the client gives it), 1 an item, 2 money (its amount is only text in this client: id and quantity `null`), 3 a currency (its id the currency's). `quest`: the quest window, its `page` "detail" (a quest offered, `QUEST_DETAIL`), "progress" (`QUEST_PROGRESS`) or "complete" (its rewards, `QUEST_COMPLETE`), the quest's id, title (`null` when not UTF-8 or over 200 bytes), the XP and copper it rewards, and how many reward items and choices it has. Sent at the window's events (`MERCHANT_SHOW`, `MERCHANT_UPDATE`, `GET_ITEM_INFO_RECEIVED` while a merchant is open, `MERCHANT_CLOSED`, `LOOT_OPENED`, `LOOT_SLOT_CHANGED`, `LOOT_SLOT_CLEARED`, `LOOT_CLOSED`, `QUEST_DETAIL`, `QUEST_PROGRESS`, `QUEST_COMPLETE`, `QUEST_FINISHED`). The getters are those the 1.15.0 probe saw answer in the game (`plan/05`). `gossip` (a gossip window: most capital NPCs, innkeepers, guards; `GOSSIP_SHOW` to `GOSSIP_CLOSED`), `bank` (`BANKFRAME_OPENED` to `BANKFRAME_CLOSED`) and `taxi` (a flight master's map, `TAXIMAP_OPENED` to `TAXIMAP_CLOSED`) (#571): each `{"npc": <creature id>, "at": <seconds>}` while open. `npc` is read from `UnitGUID("npc")` at the open event, `null` for an NPC that is no creature or when the client gives none. `at` is the client's clock (`GetTime()`, 3 decimals) of the first frame update after the open event (an event asks no `GetTime`, as the event ring): the open time to within one update. `at` is `null` (not known) for a window that opened while the strip was off: no update runs then (review of #572). A show again by the same NPC (a gossip's next page) is the same open and keeps its `at`; a show by another NPC is a new open. A gossip that leads to another window (a merchant, a trainer, a flight map) usually closes at that window's open: a walk that asks "is this NPC's window open" checks any of the keys whose `npc` is that NPC, and object 17 for a trainer. A reader without these keys reads object 28 as before. |
 | 29 | merchant | `{"read": 1, "npc": 3518, "at": 1796300000, "realm": "", "faction": "Alliance", "class": "HUNTER", "name": "Innkeeper Farley", "filter": 1, "count": 2, "items": [{"id": 159, "price": 25, "stack": 5, "stock": -1}, {"id": 2901, "price": 0, "stack": 1, "stock": 3, "costs": [{"currency": 1901, "count": 30}, {"item": 12345, "count": 2}, {"name": "Honor", "count": 5}]}]}`, or `null` (HelloLink and HelloForever 0.23.1, #481): the open merchant's whole list as HelloForever read it. HelloForever states its last whole read, never saved, in `HelloForeverLive.merchant` = `{ seq, visit, npc, block }`, and the open visit in `HelloForeverLive.merchantVisit` (one more at each `MERCHANT_SHOW`, before its first read). `block` is the entry it saves in `HelloForeverDB.merchants.npcs[npc]` (`docs/SCHEMA.md`, "Each merchant's whole list"); it goes with its keys as saved, with `read` (= `seq`, one more at each read, from 1 at each UI load) and `npc` first. HelloForever reads at the window's first event (`MERCHANT_SHOW`, `MERCHANT_UPDATE`, `GET_ITEM_INFO_RECEIVED`) and then at most once a second, and keeps only a whole read (HelloForever 0.23.0), so a part never goes. HelloLink sends a read only while its `visit` is the open visit and its `npc` is the open npc's creature id; it infers nothing from times or the saved data. It looks for a new read every 0.5 s, also while other objects' chunks go (not while object 29's own version is in its chunks), and sends each read it finds once (and once again, as every new version). The newest read wins: while any version goes (another object's chunks, or object 29's own), HelloForever can make a newer read of the same visit, and a version begins to go, on any path, only while its read is the newest of the open visit: a read replaced before then is not sent, and the next `read` shows the gap. A version's first delivery is always its own new send (a refresh round never begins on a version that has not gone whole), and no newer version is built while that send goes, so a reader can take it whole; the look goes on during a refresh round, which only resends. A version of a read whose visit has ended (the window closed, or another opened) never begins to go; a send already begun goes on, so a read can come whole after its window closed: its `npc` and `at` say whose it is. A value the block lacks is `null`; an item's `costs` only for an item with an extended cost. `null` while no merchant is open, while HelloForever has no read of this visit and this npc, and without HelloForever 0.23.1 or later. A block not in the saved shape, or whose rows 1 to `count` are not all there: format 255. One version is at most 12 chunks: about 80 rows (half of them with two costs) fit, deflated (an estimate with random ids); a larger list goes as format 254, and the saved data still gets it. **Estimate**: a list of 20 rows with two costs each is 5 chunks, 0.5 s at the default dwell; with the look's 0.5 s, it comes within about 1 to 2 s of the window opening. The look runs at the carousel's decisions (about one each dwell, fewer while a low frame rate holds a chunk longer): it runs at the first decision at or after it is due, at any dwell (`/hlink strip dwell`; at 0.4 s, a look due at 0.5 s runs at 0.8 s). The reference reader keeps the last whole read for `GET /merchant` (section 10). Object 28's `merchant` stays as it is. |
 
 JSON keys are exactly those shown; ignore keys you do not know. "Nothing there" is content
@@ -318,6 +318,34 @@ so take the difference of two frames modulo 65536. With it, a frame changes each
 and so does its `seq`. The reference reader refuses a time section not of 2 bytes, and gives it as
 a group of the state's `fast`: `"time": {"ms": 54919}`. A frame without it (an addon before 2.8.0)
 has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.md`, section 6).
+
+**The focus section** (format 3, section id 5, HelloLink 0.23.1.3): keyboard focus for an app reader. 1 byte:
+1 while any edit box has the keyboard (`GetCurrentKeyBoardFocus()` is not nil: the chat, the auction search, mail,
+a macro, a note), else 0. It differs from the state's chat bit 8192, which is the chat's box only. It comes after
+the event ring and before the time section. When the client cannot say (the call missing, failing or secret), the
+frame has no focus section: not known, never 0. The state group is not touched. A frame too long for its row
+leaves the focus section out first (not known), before it trims its event ring. A row on which even that frame does
+not fit keeps the frame before it up, as for every other group: a reader that must be sure the focus is current
+checks that the time section moves. The reference reader refuses a
+focus section not of 1 byte, and gives it as a group of the state's `fast`: `"focus": {"box": 1}`. A frame
+without it (an addon before 0.23.1.3, or not known) has no `focus` group: a program that must know there is no
+edit box treats that as not known. A reader that does not know id 5 skips it.
+
+**The gains section** (format 3, section id 6, HelloLink 0.23.1.4): 1 byte, how many times an edit box gained the
+keyboard, modulo 256. The addon counts it at every update of the game, not only when it builds a frame: an update
+with a box focused after one with none counts one. A box that has the keyboard at one or more updates between two
+frames therefore moves the count, which the focus bit alone cannot show. A box opened and closed inside one update
+is not seen. Each span the addon cannot watch counts one, as a box may have opened then: an update the client cannot
+answer (the call missing, failing or secret) after one it answered, the strip turned on again, and more than 0.5 s
+with no update (the strip hidden with the interface, a long hitch). The frame's focus byte and its count come from
+the same update's read. The gains section comes right after the focus section and only with it, and is left out
+with it. The reference reader refuses a gains section not of 1 byte or not right after the focus section, and adds
+it to the `focus` group: `"focus": {"box": 0, "gains": 17}`. A frame without it has no `gains`: a program that must
+know no box opened between two frames treats that as not known. The count starts at 0 at each load of the addon (a
+`/reload`, a login), which also starts a new strip session: compare counts only within one session. A key pressed
+between two frames of one session went to the game only if both frames say `box` 0 and the same `gains`. The same
+byte after a multiple of 256 gains is possible: the format sets no bound on the gains between two frames. A reader
+that must rule that case out needs a bound of its own. A reader that does not know id 6 skips it.
 
 ### Format 3 with the computed palette (the digit 1)
 
@@ -432,7 +460,7 @@ More lanes are more room, not more squares painted: the chunk stays at most 128 
 budget, spec 232, section 4 B), so at the full width of a display a frame fits lane 1 and the lanes
 under it stay empty. The lanes fill only when the row is narrow (a game window, or the row placed
 far to the right). Before a chunk, a row keeps room for the rest of the frame at its longest
-(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1); when its place, size and lanes leave no byte for a chunk, no
+(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1; the focus section of 0.23.1.3 is not in it: a frame too long for its row leaves the focus section out first, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
 object reaches a reader, and the addon says so while the strip is on (since HelloLink 1.25.0): in
 the reply to any `/hlink strip <setting>` and in the settings window. Seen on 22 Nov 2026 on a 2560-pixel display:
 at `/hlink strip at 2400 0` and 6 bits, 4 lanes held no frame at all; at `2300 0` they held a
@@ -596,8 +624,11 @@ the search reads first: with the window first, a display's place (kept when the 
 row) is not taken, and the start looks at the window again (seen 23 Nov 2026: the first start after
 the install streamed a remembered display). `watch --display` takes the displays only (a remembered
 -1 is not taken then). The tool picks the
-largest window of "Wow" at each call (ACCEPTED limit, review of #316: the game has one main
-window; a stream that no longer shows the row sends the reader to search again). When
+largest window of "Wow" at the normal window level (layer 0) at each call (ACCEPTED limit, review
+of #316: the game has one main window; a stream that no longer shows the row sends the reader to
+search again). Windows at other levels are left out since #547: on 4 Dec 2026 the game held an
+off-screen menu window (layer 101, 2333 x 3057 points) larger than its own, which gave no frame
+and sent the reader to display 0. When
 the search finds the row on a display, not in the window, the reader says so on its error output
 ("the row is read from display N, not from the game's window"). A remembered place in the window
 is not used with `--colour display`. Also ACCEPTED (review of #316, round 2): a Ctrl-C while the
@@ -646,8 +677,8 @@ they were (the measurement is on #377). Three routes of the local API:
 - The reader gives the tool control lines on its standard input:
   `frames <fps> <scale> <until> <cap> <dir>` (`until` in Unix ms; the folder last: it may hold
   spaces) and `stop`. The end of that input (the reader left) ends the frames too.
-- ACCEPTED limit (review of #384): the tool takes the largest window of "Wow", as the strip's stream
-  does (#316), not the window of the process that the game check found.
+- ACCEPTED limit (review of #384): the tool takes the largest layer-0 window of "Wow", as the strip's
+  stream does (#316, #547), not the window of the process that the game check found.
 - The frames show other players' names: they are private. They stay in the caller's folder,
   never in a repository.
 
@@ -754,7 +785,10 @@ at its largest, never smaller in a run (from x 0 and the window's top to the row
 side), keeps that rectangle in the `--remember` file, and starts the stream again through the
 game check. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
 the header's fields by name, the last 64 messages, the scan's progress (`scan id`, `cut`,
-`chunks`, `have`) and the last complete scan (`complete`). `GET /trade/scan` gives the last
+`chunks`, `have`) and the last complete scan (`complete`). `trade.hover` is the newest `hover` message (HelloTrade 0.4.6, `docs/specs/414.md`
+section 15.3): `number`, `what`, `text` (UTF-8), `at` (Unix time) and `age` (on the reader's monotonic clock, since a frame
+first carried that session's hover number, so it goes on while no frame comes); `null` before one and after a new session. It is
+state, kept apart from the 64 messages, and HelloTrade sends it again each 1 s while it does not change. `GET /trade/scan` gives the last
 complete scan (`scan id`, `cut`, `at`, `items`), 404 before one; a partial scan is never served. Format 2 frames (HelloTrade 0.3.0 on) carry
 also the owned list (`docs/specs/414-strip.md`, section 8, "The owned list"): `trade.owned` has the pending list's
 progress and the newest complete list's head; `GET /trade/owned` gives the newest complete list, and
@@ -868,6 +902,7 @@ HelloLinkDB.looks = {
   `UnitDamage`, `UnitAttackSpeed`. The `combat` run says which of them are secret in a fight. The event
   counts add `UNIT_STATS`, `UNIT_ATTACK_POWER`, `UNIT_RANGED_ATTACK_POWER`, `UNIT_RESISTANCES`,
   `UNIT_DAMAGE`, `UNIT_ATTACK_SPEED`, `UNIT_PET` and `UNIT_AURA`, each by the kind of its unit.
+  HelloLink 0.23.1.2 (#571) adds two answers to the format-2 line `hunter`: `GetBindingKey("INTERACTTARGET")` (the keys bound to "interact with target") and `GetCVar("SoftTargetInteract")` (nil when this client has no such setting).
 
 - `HelloLinkDB.eventsAtLogout` (HelloLink 2.2.1): `{ at = <time()>, seen = "<name>=<count> ... | ..." }`, the
   API probe's event counts of the whole UI session (the quest log's and the talents' events among

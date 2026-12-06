@@ -34,6 +34,15 @@ local KINDS = {
     unposted = { 10, "seq", "auction", "result", "cost", "fall", "sends", "own" },
     ["not done"] = { 11, "seq", "verb", "id", "why", "error" },
     expired = { 12, "seq", "auction" },
+    bagged = { 13, "seq", "item", "inv", "before", "after" },   -- 414 section 15.5
+    hover = { 14, "seq", "what", "text" },   -- 414 section 15.3; the text: its byte count, then each byte
+    price = { 15, "seq", "item", "unit", "qty", "own", "total" },   -- 414 section 15.7
+    bags = { 16, "seq", "list" },   -- 414 section 15.8; the list: the count of slots, then slot, item, slots each
+    emptied = { 17, "seq", "slot", "item", "left", "bag" },   -- 414 section 15.9
+    keys = { 18, "seq", "item", "total", "rows" },   -- 414 section 15.11; the rows: their count, then level, suffix, count, locked each
+    ownkeys = { 19, "seq", "item", "total", "list" },   -- 414 section 15.12; the list: its count, then auction id, level, suffix each
+    invoice = { 20, "seq", "type", "item", "count", "bid", "buyout", "deposit", "cut", "text" },   -- 414 section 15.16
+    sent = { 21, "seq", "copper", "postage", "items" },   -- 414 section 15.19; the items: their count, then item id, count each
 }
 
 ----------------------------------------------------------------------
@@ -67,6 +76,7 @@ end
 local function add(out, s) for i = 1, #s do out[#out + 1] = s:byte(i) end end
 local function str(t) local p = {} for i, b in ipairs(t) do p[i] = string.char(b) end return table.concat(p) end
 
+local GROUP = { list = 3, rows = 4, items = 2 }   -- a list field: the values a group holds
 -- A message as its bytes: number (2), kind (1), length (1), body (varints); nil for a kind the strip
 -- does not carry (raw events stay in HelloTrade's log only).
 function E.message(m)
@@ -76,7 +86,16 @@ function E.message(m)
     for i = 2, #k do
         local v = m[k[i]]
         if k[i] == "result" then v = RESULT[v] or 0 end
-        E.varint(body, v)
+        if GROUP[k[i]] then   -- groups of 3 (bags, ownkeys), 4 (keys) or 2 (sent)
+            E.varint(body, #v / GROUP[k[i]])
+            for j = 1, #v do E.varint(body, v[j]) end
+        elseif k[i] == "text" then
+            v = tostring(v or "")
+            E.varint(body, #v)
+            for j = 1, #v do E.varint(body, v:byte(j)) end
+        else
+            E.varint(body, v)
+        end
     end
     local out = {}
     E.put(out, m.n % 65536, 2)
@@ -214,8 +233,14 @@ end
 ----------------------------------------------------------------------
 -- The scan (414 section 5.1): HelloForever's, read only, with the vendor price and commodity flag.
 ----------------------------------------------------------------------
-local scan = { id = 0, cut = 0, chunks = {}, next = 0 }   -- what the carousel sends
+local scan = { id = 0, cut = 0, chunks = {}, next = 0, sent = 0, quota = 0, last = 0 }   -- what the carousel sends;
+-- sent: its chunks drawn, any mode; quota: the count the transfer with mode off draws to; last: its last chunk's time
 local build                                               -- a scan being prepared over frames
+-- 0.4.9 (414-strip section 8, "The scan with mode off"): with `strip scan on` and mode off, a new scan is drawn for
+-- ROUNDS rounds of its chunks, then the area hides; WATCH: how often a hidden strip looks for one; REPEAT: then one
+-- more round REPEAT seconds after the scan's last chunk, for a reader that started after them (a reader that has the
+-- scan ignores it).
+local ROUNDS, WATCH, REPEAT = 2, 0.2, 300
 -- The owned list (414 section 14.3) in the carousel (414-strip section 8, "The owned list"). `list` is the active
 -- snapshot, the one the header names in every frame: its list id counts from 1 within this session (a UI load); a
 -- new active snapshot, or a new geometry (the bits, the squares, the place), is a new list id, cut anew. `sent`: its
@@ -258,12 +283,31 @@ local function listStep(size, geometry)
     end
 end
 
+local function newScan()   -- HelloForever's complete scan when the carousel does not have it and is not building it
+    local a = type(HelloForeverDB) == "table" and HelloForeverDB.auction
+    if type(a) == "table" and a.done == true and type(a.at) == "number" and type(a.items) == "table"
+        and a.at ~= scan.id and not (build and build.at == a.at) then return a end
+end
+
+-- 0.4.9: true when the current cut owes the transfer with mode off a chunk. Never while a newer scan waits or is built
+-- (its old chunks would publish an old scan); ROUNDS rounds after a cut; then one more round REPEAT seconds after the
+-- scan's last chunk drawn, in any mode (so rounds drawn in trader mode count)
+local function owed()
+    if build or newScan() or #scan.chunks == 0 then return false end
+    if scan.sent < scan.quota then return true end
+    if GetTime() - scan.last >= REPEAT then
+        scan.quota = scan.sent + #scan.chunks
+        return true
+    end
+    return false
+end
+
 -- The frame's one chunk ("Sharing the chunk slot"). While both streams have something to send, a frame whose count
 -- is even carries the scan and one whose count is odd may carry the list: the list takes its odd frames for the
 -- active snapshot's first three rounds, then one odd frame in five. One stream alone takes every frame with a chunk.
-local function nextChunk()
-    local l, hasScan = list, #scan.chunks > 0
-    local useList = #l.chunks > 0
+local function nextChunk(scanOnly)   -- scanOnly: the transfer with mode off carries the scan alone
+    local l, hasScan = list, #scan.chunks > 0 and (not scanOnly or owed())
+    local useList = not scanOnly and #l.chunks > 0
         and (not hasScan or (slot % 2 == 1 and (l.sent < 3 * #l.chunks or (slot - 1) / 2 % 5 == 0)))
     local chunk
     if useList then
@@ -271,7 +315,7 @@ local function nextChunk()
         l.next, l.sent = (l.next + 1) % #l.chunks, l.sent + 1
     elseif hasScan then
         chunk = { stream = 0, index = scan.next, data = scan.chunks[scan.next + 1] }
-        scan.next = (scan.next + 1) % #scan.chunks
+        scan.next, scan.sent, scan.last = (scan.next + 1) % #scan.chunks, scan.sent + 1, GetTime()
     end
     if chunk then slot = slot + 1 end
     return chunk
@@ -288,10 +332,15 @@ local function commodity(id)   -- 1 a commodity, 0 not, 2 not known (not cached)
     return info.isCommodity and 1 or 0
 end
 
+-- 0.4.9: `strip scan on` with mode off: true while a scan waits or is built, or the current cut is owed a chunk
+local function transfer()
+    local s = type(HelloTradeDB) == "table" and HelloTradeDB.settings
+    return type(s) == "table" and s.scan == true and (build ~= nil or newScan() ~= nil or owed())
+end
+
 local function scanStep(size, geometry)
-    local a = type(HelloForeverDB) == "table" and HelloForeverDB.auction
-    if type(a) == "table" and a.done == true and type(a.at) == "number" and type(a.items) == "table"
-        and a.at ~= scan.id and not (build and build.at == a.at) then
+    local a = newScan()
+    if a then
         local ids = {}
         for id, text in pairs(a.items) do
             if type(id) == "number" and type(text) == "string" then ids[#ids + 1] = id end
@@ -308,12 +357,14 @@ local function scanStep(size, geometry)
             if b then build.done[#build.done + 1] = { id, b } end
         end
         if build.i > #build.ids then
-            scan = { id = build.at, cut = 0, items = build.done, next = 0, chunks = {} }
+            scan = { id = build.at, cut = 0, items = build.done, next = 0, sent = 0, quota = 0, last = 0, chunks = {} }
             build = nil
         end
     end
     if scan.id ~= 0 and scan.geometry ~= geometry then   -- a new cut for a new scan or a new geometry
-        scan.chunks, scan.cut, scan.next, scan.geometry = E.cut(scan.items, size), scan.cut % 255 + 1, 0, geometry
+        scan.chunks, scan.cut, scan.next, scan.sent, scan.geometry = E.cut(scan.items, size), scan.cut % 255 + 1, 0, 0,
+            geometry
+        scan.quota = ROUNDS * #scan.chunks
     end
 end
 
@@ -357,6 +408,9 @@ local function pull()   -- new messages of the kinds the strip carries
         if m.n > lastN then
             lastN = m.n
             local b = E.message(m)
+            if b and m.kind == "hover" then   -- state: a newer hover replaces one not yet shown 3 times
+                for i = #pending, 1, -1 do if pending[i][2]:byte(3) == 14 then table.remove(pending, i) end end
+            end
             if b then pending[#pending + 1] = { m.n, b, 0 } end
         end
     end
@@ -366,7 +420,8 @@ local function step()
     local S = H.refresh()
     pull()
     local whole = S.mode
-    if not (whole or S.tail or (drawn and #pending > 0)) then   -- nothing drawn
+    local moving = not whole and transfer()   -- 0.4.9: drawn only to send the scan
+    if not (whole or moving or S.tail or (drawn and #pending > 0)) then   -- nothing drawn
         if drawn then area:Hide() end
         drawn, H.drawn = false, false
         while #pending > HIDDEN do table.remove(pending, 1) end
@@ -409,7 +464,7 @@ local function step()
         msgs[#msgs + 1], used = p[2], used + #p[2]
         p[3] = p[3] + 1
     end
-    local chunk = whole and used <= RESERVE and nextChunk() or nil
+    local chunk = (whole or moving) and used <= RESERVE and nextChunk(not whole) or nil
     for i = #pending, 1, -1 do if pending[i][3] >= SHOWN then table.remove(pending, i) end end
     seq = (seq + 1) % 65536
     local flags = (whole and 1 or 128) + (S.house and 2 or 0) + (S.mailbox and 4 or 0) + (S.merchant and 8 or 0)
@@ -447,4 +502,8 @@ loader:SetScript("OnEvent", function(_, _, name)
     area:SetSize(1, 1)
     area:Hide()
     H.wake()
+    -- 0.4.9: a hidden strip looks for a scan to send (`strip scan on`, mode off): a few table reads, 5 times a second
+    C_Timer.NewTicker(WATCH, function()
+        if not ticker and not (H.state and H.state.mode) and transfer() then H.wake() end
+    end)
 end)

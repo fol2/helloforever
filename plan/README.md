@@ -30,6 +30,164 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 03:57: both readers of main 44212bf** (#601: the gains section, keyboard focus gains for an app
+    reader; `docs/STRIP.md` section 8). Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
+    request (the gains field: "Until it lands, keys stay off."). The mini: "app closed (mini)" (the companion, app closed
+    03:57:00; its game closed), `install-reader.sh mini 44212bf --prebuilt` (the main checkout at that commit) installed
+    at 03:57:07, `VERSION` read back equal, the old one kept as `reader-previous-20`; the app started the reader at
+    03:57:15 (`ps`). The MacBook Pro: "app closed (MacBook Pro)" (03:57:23), `mbp-free.sh` free at 03:57:27, installed
+    at 03:57:29, `VERSION` equal, the old one kept as `reader-previous-13`; the reader started at 03:57:36 (`ps`); about
+    04:00 its `/state` gave `"focus": {"box": 0, "gains": 9}` (that Mac's game had loaded HelloLink 0.23.1.4). Not yet
+    seen: a gain between two frames with `box` 0 on both, nor `"box": 1` (`plan/01` section 19). The mini's `/state`
+    with `gains` is not yet read: its game was closed at the install (the companion, 03:57:00); by the companion's
+    report of about 03:58 it sends the mini's `/state` focus when the owner next starts the game. Still open from a59cf68's record (44212bf keeps its layer-0 filter): what opens the
+    game's off-screen menu window, and whether one caused the 4 Dec 18:19:22 fall-back to display 0; and the check that
+    the reader still reads the game's window while such a menu window is open (a live one has not been seen since the
+    fix).
+  - **6 Dec 2026, 03:43: HelloLink 0.23.1.4's `Strip.lua` on both Macs** (main 44212bf, #601). `install-hf-lua.sh`
+    with `HF_ADDON=HelloLink`: the mini at 03:43:14 (backup `before-HelloLink-0.23.1.4-lua-20261206T034314`); the
+    MacBook Pro at 03:43:15 (`mbp-free.sh` free at 03:43:14; backup `before-HelloLink-0.23.1.4-lua-20261206T034315`).
+    Each SHA-256 (`724b4789738da8cd...`) matched that at `44212bf`. The `.toc` version line (0.23.1.4) waits for each
+    game's close; the `.lua` loads at its next `/reload`. The MacBook Pro's game had loaded it by about 04:00.
+  - **6 Dec 2026, 02:58 and 03:06: both readers of main 5d77141** (#598: the focus section, keyboard focus for an app
+    reader; `docs/STRIP.md` section 8). (history: 44212bf replaced both at 03:57:07 and 03:57:29) Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
+    request ("Use the written procedure"), the MacBook Pro held from 02:56:48. The mini: "app closed (mini)" (the
+    companion, app closed 02:58:27), no reader running (`pgrep`), `install-reader.sh mini 5d77141 --prebuilt` (the main
+    checkout at that commit) installed at 02:58:42, `VERSION` read back equal, the old one kept as `reader-previous-19`;
+    the app started the reader at 02:58:51 (`ps`); `/state` answered with a moving `time.ms`. The MacBook Pro: "app
+    closed (MacBook Pro)" (app closed 03:06:18), `mbp-free.sh` free at 03:06:25, installed at 03:06:27, `VERSION` equal,
+    the old one kept as `reader-previous-12`; the reader started at 03:06:38 (`ps`); `/state` `live`, age 0.03 s, with
+    `"focus": {"box": 0}` (that Mac's game had loaded HelloLink 0.23.1.3). Its open checks moved to 44212bf's record.
+  - **6 Dec 2026, 01:48 and 01:59: HelloLink 0.23.1.3's `Strip.lua` on both Macs** (main 5d77141, #598).
+    (history: 0.23.1.4 replaced this file at 03:43:14 and 03:43:15)
+    `install-hf-lua.sh` with `HF_ADDON=HelloLink`: the mini at 01:48:39 (backup
+    `before-HelloLink-0.23.1.3-lua-20261206T014839`); the MacBook Pro at 01:59:21 (`mbp-free.sh` free at 01:59:18;
+    backup `before-HelloLink-0.23.1.3-lua-20261206T015921`). Each SHA-256 (`d2be4f81e44057f7...`) matched that at
+    `5d77141`. The `.toc` version line to install at each game's close is now 0.23.1.4's.
+  - **6 Dec 2026, 09:30: HelloForever 0.23.5's `.lua` on the MacBook Pro** (main 63d1900, #613, `docs/SCHEMA.md`,
+    "Auction-house depth", `retried`). `mbp-free.sh` found the machine free at 09:30:15 for 2 min. `install-hf-lua.sh`
+    with `HF_ADDON=HelloForever` then copied `Core.lua` and `Snapshot.lua` at 09:30:17. Each file's SHA-256 matched
+    that at `63d1900` (`Core.lua` `5d92536a200481b7...`, `Snapshot.lua` `5789d0e3ff049f24...`). Backup
+    `before-HelloForever-0.23.5-lua-20261206T093017`. The `.toc` version line (0.23.5) waits for the game's close; the
+    `.lua` loads at the trading session's next `/reload`. Live check: `plan/01` section 18's 0.23.5 items.
+  - **6 Dec 2026, 09:11: HelloTrade 0.4.35's `.lua` on the MacBook Pro** (main 1ca0143, #609, 414 section 15.18).
+    `mbp-free.sh` found the machine free at 09:11:31 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
+    `HelloTrade.lua` at 09:11:32. Its SHA-256 (`4db97411311fb601...`) matched that at `1ca0143`. Backup
+    `before-HelloTrade-0.4.35-lua-20261206T091132`. The `.toc` version line (0.4.35) waits for the game's close; the
+    `.lua` loads at the next `/reload`. Live check `plan/06` L45. 0.4.35 keeps 0.4.34's `mail item` and 0.4.33's
+    `destroy`, so `plan/06` L43 and L44 stand (L43: its log line and an addon-error check are not
+    yet reported).
+  - **6 Dec 2026, 04:54: HelloTrade 0.4.34's `.lua` on the MacBook Pro** (main 27306cc, #605, 414 section 6 `mail`).
+    (history: 0.4.35 replaced this file at 09:11:32)
+    `mbp-free.sh` found the machine free at 04:54:08 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
+    `HelloTrade.lua` at 04:54:09. Its SHA-256 (`3e63aed89313a464...`) matched that at `27306cc`. Backup
+    `before-HelloTrade-0.4.34-lua-20261206T045409`. The `.toc` version line to install at the game's close is now
+    0.4.35's. The `.lua` loaded at the trading session's `/reload` of its 05:18 cycle (in world 05:19:53, its report). Live check
+    `plan/06` L44 (one run at 08:19, still open). L43's open items moved to 0.4.35's entry.
+  - **6 Dec 2026, 02:54: HelloTrade 0.4.33's `.lua` on the MacBook Pro** (main ad92237, #599, 414 section 15.20).
+    (history: 0.4.34 replaced this file at 04:54:09)
+    `mbp-free.sh` found the machine free at 02:54:05 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
+    `HelloTrade.lua` at 02:54:07. Its SHA-256 (`b2985893fae209a1...`) matched that at `ad92237`. Backup
+    `before-HelloTrade-0.4.33-lua-20261206T025407`. It ran: `plan/06` L43's `destroy` at 03:21:56 gave `ok` (the
+    trading session's report); L43's open items moved to 0.4.34's entry.
+  - **6 Dec 2026, 01:29: HelloTrade 0.4.32's `.lua` on the MacBook Pro** (main 2e458a2, #596, 414 section 15.20).
+    (history: 0.4.33 replaced this file at 02:54:07)
+    `mbp-free.sh` found the machine free at 01:29:21 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
+    copied `HelloTrade.lua` at 01:29:23. Its SHA-256 (`a0c5f3595609bcfa...`) matched that at `2e458a2`. The old file is in the MacBook Pro's HelloLink backups, as
+    `before-HelloTrade-0.4.32-lua-20261206T012923`.
+  - **6 Dec 2026, 00:54: HelloTrade 0.4.31's `.lua` on the MacBook Pro** (main c500304, #594, 414 section 14.3).
+    (history: 0.4.32 replaced this file at 01:29:23 and keeps its log of each owned update, so `plan/06` L42 stands)
+    `mbp-free.sh` found the machine free at 00:54:09 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
+    copied `HelloTrade.lua` at 00:54:12. Its SHA-256 (`34f894befb7ddfae...`) matched that at `c500304`. The old file is in the MacBook Pro's HelloLink backups, as
+    `before-HelloTrade-0.4.31-lua-20261206T005412`. `plan/06` L42 stays open.
+  - **6 Dec 2026, 00:43: HelloForever 0.23.4's `.lua` on the MacBook Pro** (main 394299c, #593, `docs/SCHEMA.md`,
+    "Auction-house depth").
+    (history: 0.23.5 replaced these files at 09:30:17)
+    `mbp-free.sh` found the machine free at 00:43:54 for 2 min. `install-hf-lua.sh` then copied
+    `Core.lua` and `Snapshot.lua` at 00:43:56. Each file's SHA-256 matched that at `394299c`. The old
+    files are in the MacBook Pro's HelloLink backups, as `before-HelloForever-0.23.4-lua-20261206T004356`. The `.toc`
+    version line to install at the game's close is now 0.23.5's. HelloForever 0.23.4 ran. The source is `HelloForeverDB.auctionVisits`, saved 08:51:37.
+    The four scans that completed from 06:48 to 08:18 record `ms` and `frames`. At 08:18: 923 ms, 5 frames. The gated
+    visits record neither. `plan/01` section 18's 0.23.4 item is not yet ticked.
+  - **6 Dec 2026, 00:04: HelloTrade 0.4.30's `.lua` on the MacBook Pro** (main b13b895, #591, 414 sections 15.1, 15.7).
+    `mbp-free.sh` found the machine free at 00:04:42 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
+    copied `HelloTrade.lua` at 00:04:44. Its SHA-256 (`ed6264fd2ab31021...`) matched that at `b13b895`. The old file is in the MacBook Pro's HelloLink backups, as
+    `before-HelloTrade-0.4.30-lua-20261206T000444`. History: 0.4.31 replaced this file at 00:54:12; it keeps
+    0.4.30's look at the update, so `plan/06` L41 stands.
+  - **5 Dec 2026, 23:40: HelloForever 0.23.3's `.lua` on the MacBook Pro** (main 7cd1c84, #589, `docs/SCHEMA.md`,
+    "Auction-house depth").
+    `mbp-free.sh` found the machine free at 23:40:31 for 2 min. `install-hf-lua.sh` then copied
+    `Commands.lua`, `Core.lua` and `Snapshot.lua` at 23:40:34. Each file's SHA-256 matched that at `7cd1c84`. The old
+    files are in the MacBook Pro's HelloLink backups, as `before-HelloForever-0.23.3-lua-20261205T234034`. History: 0.23.4 replaced `Core.lua` and
+    `Snapshot.lua` at 00:43:56; the 00:18 slot ran 0.23.3 (`plan/01` section 18).
+  - **5 Dec 2026, 23:24: HelloTrade 0.4.29's `.lua` on the MacBook Pro** (main 7ae9d00, #587, 414 section 15.1).
+    `mbp-free.sh` found the machine free at 23:24:48 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
+    copied `HelloTrade.lua` at 23:24:50. Its SHA-256 (`e58650a2fce14aa2...`) matched that at `7ae9d00`. The old file is in the MacBook Pro's HelloLink backups, as
+    `before-HelloTrade-0.4.29-lua-20261205T232450`. History: 0.4.30 replaced this file at 00:04:44; it keeps
+    0.4.29's why 36, so `plan/06` L40 stands.
+  - **5 Dec 2026, 23:08: HelloForever 0.23.2's `.lua` on the MacBook Pro** (main e07769f, #585, `docs/SCHEMA.md`,
+    "Auction-house depth").
+    `mbp-free.sh` found the machine free at 23:08:26. `install-hf-lua.sh` then copied
+    `Commands.lua`, `Core.lua` and `Snapshot.lua` at 23:08:29. Each file's SHA-256 matched that at `e07769f`. The old
+    files are in the MacBook Pro's HelloLink backups, as `before-HelloForever-0.23.2-lua-20261205T230829`. History: 0.23.3 replaced these files at
+    23:40:34.
+  - **5 Dec 2026, 22:40: HelloTrade 0.4.28's `.lua` on the MacBook Pro** (main 088a87a, #583, 414 section 6, `mail`).
+    `mail money` takes only the mails with money and no item; every mail with an item stays in the inbox.
+    `mbp-free.sh` found the machine free at 22:40:05. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
+    `HelloTrade.lua` at 22:40:07. The SHA-256 of `HelloTrade.lua` matched that at `088a87a`. `Strip.lua` is unchanged
+    since 0.4.26. The old file is in the MacBook Pro's HelloLink backups, as
+    `before-HelloTrade-0.4.28-lua-20261205T224007`. The `.toc` version line (0.4.28) waits for the game's close. The
+    `.lua` loads at the trading session's next `/reload`. Not yet seen running: `plan/06` L39.
+  - **5 Dec 2026, 15:55: HelloTrade 0.4.27's `.lua` on the MacBook Pro** (main 109dd31, #578, 414 section 15.18). A `mail`
+    with no inbox update and 0 mails shown at 5 s waits up to 15 s. An update in that time lets it go on. With none,
+    and 0 mails shown at 15 s, it gives `not done` why 35 and `noanswer`. The trading session said "trade done" for its 15:48 slot (15:54:23).
+    `mbp-free.sh` found the machine free at 15:55:33. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
+    `HelloTrade.lua` at 15:55:36. The SHA-256 of `HelloTrade.lua` matched that at `109dd31`. `Strip.lua` is unchanged
+    since 0.4.26. The old file is in the MacBook Pro's HelloLink
+    backups, as `before-HelloTrade-0.4.27-lua-20261205T155536`. The `.toc` version line (0.4.27) waits for the game's
+    close. The `.lua` loads at the trading session's next `/reload`. Not yet seen running: `plan/06` L37.
+  - **5 Dec 2026, 13:32: HelloTrade 0.4.26's `.lua` on the MacBook Pro** (main 248af7a, #575 and #576: `send`,
+    `vendor` and `sell ITEM LEVEL SUFFIX`, 414 section 15.19). The trading session said "trade done" for its 13:18
+    slot. `mbp-free.sh` found the machine free at 13:32:11. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
+    `HelloTrade.lua` and `Strip.lua` at 13:32:13. The SHA-256 hashes of both files matched those at `248af7a`. The old
+    files are in the MacBook Pro's HelloLink backups, as `before-HelloTrade-0.4.26-lua-20261205T133213`. A first try
+    at 13:25:03 stopped with nothing written, because #575's `.toc` also changed its Notes line. #576 put that line
+    back. The `.toc` version line (0.4.26) waits for the game's close. The `.lua` loads at the trading session's next
+    `/reload`. Not yet seen running: `plan/06` L34 to L36.
+  - **5 Dec 2026, 12:09: HelloLink 0.23.1.2's `.lua` on both Macs** (main 3a58b3f, #572, #571: object 28's `gossip`,
+    `bank` and `taxi`, each `{npc, at}`; the probe's `hunter` line asks `GetBindingKey("INTERACTTARGET")` and
+    `GetCVar("SoftTargetInteract")`). `install-hf-lua.sh` with `HF_ADDON=HelloLink` copied `Probe.lua` and
+    `Strip.lua`: the mini at 12:09:22 (its game closed); the MacBook Pro at 12:09:29 (`mbp-free.sh` free at
+    12:09:28). On each Mac, the SHA-256 hashes of both files matched those at `3a58b3f`. The old files are kept under each Mac's
+    HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. (History for `Strip.lua` and the `.toc` line: 0.23.1.3 and then 0.23.1.4
+    replaced `Strip.lua` on both Macs on 6 Dec 2026, and 0.23.1.4's `.toc` line is the one that waits; `Probe.lua` is still 0.23.1.2's.)
+    Not yet seen running: `plan/01` section 17.
+  - **4 Dec 2026, 20:33: the MacBook Pro's reader of main a59cf68 (supersedes that Mac's 3dae604 line below)** (#547:
+    (history: superseded by 5d77141 on 6 Dec 2026 at 03:06:27)
+    the capture tool's `--window` takes only the game's layer-0 windows). Before it, apart: the earlier reader
+    (3dae604) read display 0 from 18:19:22 (`/state`'s `trade.why`), cause not measured; the game's window again at
+    19:26:37 (the reader log); display 0 again from 19:49:39. At 19:51:09 the tool's window filter held a 2333 x 3057
+    rectangle at 162,965 (macOS log); at 19:54:58 the game's window list held window 9340, layer 101, off the screen,
+    with that size, larger than the game's own (layer 0, 1920 x 1080). Built with `build-reader-mbp.sh` at the
+    companion's request ("Go on with the layer-0 fix"), done by 20:32:47 (`date` right after the script's end).
+    "app closed (mbp)" 20:32:57 (the companion's message); `mbp-free.sh` free at 20:33:02; `install-reader.sh mbp
+    a59cf68ba3b72b574898857e3fa01c1238bf1aa6 --prebuilt` at 20:33:03 (the old one kept as `reader-previous-11`); `VERSION` read back
+    a59cf68ba3b72b574898857e3fa01c1238bf1aa6. At 23:03:07 (`ps`, `/state`, the window list): the reader process 49837, started 22:24:23; the new tool `strip_capture-4b1dd9bfec124bea` streams `--window Wow stream 0 0 0
+    1920 18 60`; `/state` `live`, `trade.age` 0.01 s, `trade.why` null; all the game's windows at layer 0. Its open
+    questions now stand under the 44212bf entry above. The mini's reader was then unchanged: its `VERSION` read 3dae604
+    at 23:13:21 on 4 Dec.
+  - **3 Dec 2026, 22:28: the reader of main 3dae604 (supersedes the f39ba34 reader line below)** (#516: `/state`'s
+    (history: both Macs' readers superseded, the mini's by 5d77141 on 6 Dec 2026 at 02:58:42)
+    `trade.hover`, the newest `hover` kept apart from the 64 messages, its `age` on the monotonic clock) on both Macs,
+    by the handshake; on the MacBook Pro before HelloTrade 0.4.6 (414 section 15.5). The companion chose the written procedure (route b,
+    about 22:05). Built once on the MacBook Pro with `build-reader-mbp.sh` under `mbp-run.sh`, which paused the build for
+    a slot or a hold from 22:09:11 to 22:09:28 and from 22:11:32 to 22:11:47; the binary was copied back to the mini;
+    never built on the mini. The MacBook Pro: "app closed (MacBook Pro)" 22:24:06; `mbp-free.sh` free at 22:24:16;
+    `install-reader.sh mbp --prebuilt` at 22:24:18 (the old one kept as `reader-previous-10`); its process 92971 from
+    22:24:44, from the installed folder; `/state` at 22:25:15: `condition` `live`, `age` 0.1 s. The mini: "app closed
+    (mini)" 22:25:01; installed at 22:25:10 (`reader-previous-15`); its process 99008 from 22:28:04, started by the
+    companion's app (pid 97893, from 22:26:33); `/state` at 22:28:18: `live`, `age` 0.03 s. The app started 91 s
+    before the reader; where that time went was not found (on 6 Dec 2026 each reader started within 11 s of its install). `VERSION` read back 3dae604149043fd605f0edfca742f06ab709c84d on each.
   - **3 Dec 2026, 12:35: HelloLink 0.23.1.1's `Probe.lua`** (main 9a00819, #490, #489 step 1) on both Macs by the
     version-line rule (`install-hf-lua.sh` with `HF_ADDON=HelloLink`), each file's SHA-256 read back equal to the
     commit's; the `.toc` version lines wait for each game's close. The MacBook Pro at 12:35:05, on the trading
@@ -61,8 +219,164 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     client runs is not verified by this lane (HelloTrade logs no version line). Later evidence for HelloTrade only:
     at 04:53 to 04:58 its owned row showed `time left` 1 (the trading session's report, #414); that report names no
     raw band or seconds for that auction, so "from the seconds, which only 0.3.2 does" is that session's inference,
-    in line with the earlier log of this client ("band nil", 03:54). The `.toc` version lines there wait
-    for the game's next close.
+    in line with the earlier log of this client ("band nil", 03:54). The other addons' `.toc` version lines waited for the game's next close. HelloTrade's waited until 0.4.2's whole install wrote it (3 Dec 2026, 19:54:31); the one HelloTrade `.toc` that waits now is 0.4.25's.
+  - HelloTrade 0.3.3 `.lua` (#493: a buy's `bad` says why) on the MacBook Pro at 16:24:23 on 3 Dec 2026 (b1e717f), by
+    `install-hf-lua.sh mbp` after `mbp-free.sh` found the machine free at 16:24:21 (the trading session had agreed the
+    window, 16:24 to 16:38); SHA-256 read back equal; the old file in `before-HelloTrade-0.3.3-lua-20261203T162423`. The
+    trading session reported its `/reload` (its action log: 16:28). At 16:29:35 `/state` showed the trade block's
+    session 88 (87 before the copy) with `trade.age` 138.8 s (a frame of about 16:27:17). Which revision the client runs is still open: only its behaviour shows it (`plan/06` L12). At 18:13 on 3 Dec 2026 the `.toc` there read 0.3.0
+    (this entry first said 0.3.2, unread). Its update waited for the game's close (history: 0.4.2's whole install wrote the `.toc` at 19:54:31).
+  - HelloTrade 0.4.0 `.lua` (#498: `search ITEM`, `bag ITEM`) on the MacBook Pro at 18:08:02 on 3 Dec 2026 (9818b26), by
+    `install-hf-lua.sh mbp` after `mbp-free.sh` found the machine free at 18:08:01 (no go asked, `docs/handoff.md`);
+    at 18:13 the installed `HelloTrade.lua` matched `9818b26:HelloTrade/HelloTrade.lua` by SHA-256 (7575c334...), and at
+    18:22:29 the installed `Strip.lua` matched `9818b26:HelloTrade/Strip.lua` (2ca30b6a...); the old `HelloTrade.lua` and `Strip.lua` in
+    `before-HelloTrade-0.4.0-lua-20261203T180802`. In a read that ended at 18:14:08 the trading session's action log's last entry was 18:05:44,
+    and at 18:14:12 `/state` showed the trade block's session 92 with `trade.age` 523.6 s (a frame of about 18:05:28,
+    before the copy). Which revision the client runs is open: only its behaviour shows it (`plan/06` L13, L14). The
+    `.toc` waited for a close until 0.4.2's whole install wrote it (19:54:31).
+  - HelloTrade 0.4.2 (#504: with `gear on`, `search ITEM` lists a non-commodity's auctions) on the MacBook Pro on 3 Dec
+    2026 (4667ee4). First its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` found the machine free at 19:54:03;
+    `HelloTrade.lua` copied at 19:54:06, SHA-256 equal (f9036c21...); the old one in
+    `before-HelloTrade-0.4.2-lua-20261203T195406`. At 19:54:21 the game check read `closed` (`state.sh mbp`), so the
+    whole folder followed by `install-hellotrade-mbp.sh` (free at 19:54:30, installed 19:54:31): `Bindings.xml`,
+    `HelloTrade.lua`, `HelloTrade.toc` (0.4.2) and `Strip.lua` each equal to the commit's by SHA-256.
+  - HelloTrade 0.4.3 (#508: each mail's money by its own header) on the MacBook Pro at 19:58:22 on 3 Dec 2026
+    (f961f43), the whole folder by `install-hellotrade-mbp.sh` after `mbp-free.sh` found the machine free at 19:58:21,
+    the game check reading `closed` (`state.sh mbp`, 19:58:15): `Bindings.xml`, `HelloTrade.lua` (0ac0092f...),
+    `HelloTrade.toc` (0.4.3) and `Strip.lua` each equal to the commit's by SHA-256. The 0.3.3 and 0.4.0 entries'
+    `.toc` waits had already ended at 0.4.2's whole install (19:54:31, above). Which revision the client runs is open: only its behaviour shows it (`plan/06` L16,
+    L17).
+  - HelloTrade 0.4.4 (#510: `buy ID QTY MAX upto`; `search ITEM` requests a known commodity's missing rows) on the MacBook Pro on
+    3 Dec 2026 (f23dd14), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 20:18:19 and found the
+    machine free at 20:24:20; `HelloTrade.lua` copied at 20:24:23, SHA-256 equal (bdc4cf94...); the old one in
+    `before-HelloTrade-0.4.4-lua-20261203T202423`. The game ran (started 20:15:53, `state.sh mbp` at 20:24:36), so the
+    `.toc` (0.4.4) was to wait for a close; later copies replace that wait (the one `.toc` that waits is 0.4.25's, below). Which revision the client
+    runs is open: only its behaviour shows it (`plan/06` L18).
+  - HelloTrade 0.4.5 (#513: `mail` runs when the client refuses the Accept button's hook) on the MacBook Pro on 3 Dec 2026
+    (3abd371), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 20:46:51 and found the machine free at
+    20:54:07; `HelloTrade.lua` copied at 20:54:09, SHA-256 equal (351b4a18...); the old one in
+    `before-HelloTrade-0.4.5-lua-20261203T205409`. The game ran (started 20:15:53, `state.sh mbp` at 20:54:13), so the
+    `.toc` (0.4.5) was to wait for a close; later copies replace that wait (the one `.toc` that waits is 0.4.25's, below). Which revision the client runs is open: only its behaviour shows it (`plan/06` L19).
+  - HelloTrade 0.4.6 (#516: `hover`, what the mouse is over, 414 section 15.3) on the MacBook Pro on 3 Dec 2026
+    (3dae604), its `.lua` by `install-hf-lua.sh mbp`, after that Mac's reader: `mbp-free.sh` free at 22:24:26;
+    `HelloTrade.lua` and `Strip.lua` copied at 22:24:28, SHA-256 equal (7ade083d..., ffb14f23...); the old ones in
+    `before-HelloTrade-0.4.6-lua-20261203T222428`. The game ran (started 20:15:53). This copy is history: 0.4.7's
+    copy (below) replaced its files. L15 (`plan/06`) is still open. The HelloTrade copies above (0.3.1 to 0.4.5) are
+    history too: each later copy replaced their files.
+  - HelloTrade 0.4.7 (#519: `price ITEM`, a commodity's lowest price from fresh rows, 414 section 15.7) on the
+    MacBook Pro on 4 Dec 2026 (681e74b), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 01:24:27.
+    `HelloTrade.lua` and `Strip.lua` copied at 01:24:28, SHA-256 equal (8d6edf78..., 670700f1...). The old ones are in
+    `before-HelloTrade-0.4.7-lua-20261204T012428`. No reader change: the reader shows kind 15 raw. This copy is
+    history: 0.4.9's copy (below) replaced its files. L20 (`plan/06`) is still open.
+  - HelloTrade 0.4.9 (#522: `strip scan on`, the scan's chunks with trader mode off, 414-strip section 8, "The scan
+    with mode off") on the MacBook Pro on 4 Dec 2026 (3a2f0b1), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh`
+    free at 02:09:47 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at 02:09:49, SHA-256 equal (1324ee83..., 76bbd751...).
+    The old ones are in `before-HelloTrade-0.4.9-lua-20261204T020949`. No reader change: the reader takes a scan chunk
+    in any frame. The setting is off by default: it acts only after `/ht strip scan on` (the trading session's, after
+    its `/reload`). 0.4.9 ran there: `strip scan on` answered `ok` at 02:23. This copy is history: 0.4.10's copy
+    (below) replaced its files. L22 (`plan/06`) is still open. 0.4.8 was never released (#521, closed).
+  - HelloTrade 0.4.10 (#526: `bags`, each bag slot 1 to 5 with its bag's item id and slots, kind 16, 414 section
+    15.8) on the MacBook Pro on 4 Dec 2026 (fcbd9c9), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at
+    12:40:57 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at 12:40:59, SHA-256 equal (ee6b7577..., dcd6f7b9...).
+    The old ones are in `before-HelloTrade-0.4.10-lua-20261204T124059`. No reader change: the reader shows kind 16
+    raw. Its `HelloTrade.lua` is history: 0.4.11's copy (below) replaced it; its `Strip.lua` stayed through 0.4.11
+    (which left it unchanged) until 0.4.12's copy (below) replaced it. Whether 0.4.10 ever loaded is not known. L23 (`plan/06`) is still open.
+  - HelloTrade 0.4.11 (#528: the search probe log, 414 section 15.1) on the MacBook Pro on 4 Dec 2026 (146d1b3), its
+    `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 13:12:26 for 2 min. `HelloTrade.lua` copied at 13:12:27,
+    SHA-256 equal (f3c3075d...); `Strip.lua` was already equal (0.4.10's). The old one is in
+    `before-HelloTrade-0.4.11-lua-20261204T131227`. Log lines only, no reader change. This copy is history: 0.4.12's copy
+    (below) replaced its `HelloTrade.lua`, and its `.toc` (0.4.11) was never written; the `.toc` that waits is
+    0.4.25's (below). A `probe query` line in the log (L24, `plan/06`) shows that the search probe log ran; 0.4.12 keeps it, so
+    it does not name the revision.
+  - HelloTrade 0.4.12 (#530: `empty SLOT` and `bag ITEM SLOT`, kind 17, 414 sections 15.2 and 15.9) on the MacBook
+    Pro on 4 Dec 2026 (b444fdf), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 14:29:20 for 2 min.
+    `HelloTrade.lua` and `Strip.lua` copied at 14:29:24, SHA-256 equal (a266aea7..., d56bb751...). The old ones are in
+    `before-HelloTrade-0.4.12-lua-20261204T142924`. No reader change: the reader shows kind 17 raw. This copy is
+    history: 0.4.13's copy (below) replaced its `HelloTrade.lua` and 0.4.14's its `Strip.lua`; its `.toc` (0.4.12) was
+    never written. L25 (`plan/06`) is open.
+  - HelloTrade 0.4.13 (#534: `post` of a piece that is not a commodity, 414 section 15.10) on the MacBook Pro on 4 Dec
+    2026 (2549910), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 14:43:55 for 2 min. `HelloTrade.lua`
+    copied at 14:43:56, SHA-256 equal (c3702d04...); `Strip.lua` was already equal (0.4.12's). The old one is in
+    `before-HelloTrade-0.4.13-lua-20261204T144356`. No reader change. This copy is history: 0.4.14's copy (below)
+    replaced its `HelloTrade.lua`; its `.toc` (0.4.13) was never written. L26 (`plan/06`) is open.
+  - HelloTrade 0.4.14 (#536: `keys ITEM`, kind 18, 414 section 15.11) on the MacBook Pro on 4 Dec 2026 (9d7b9f9), its
+    `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at 14:58:46 for 2 min. `HelloTrade.lua` and `Strip.lua`
+    copied at 14:58:48, SHA-256 equal (dbad4f09..., 8f70374c...). The old ones are in
+    `before-HelloTrade-0.4.14-lua-20261204T145847`. No reader change: the reader shows kind 18 raw. This copy is history:
+    0.4.17's copy (below) replaced both files; its `.toc` (0.4.14) was never written. L27 (`plan/06`) is open.
+  - HelloTrade 0.4.17 (#537 0.4.15: `mail` stops when a mail's items do not fit the general bags' free slots, `mail item ITEM`, `mail first N`;
+    #538 0.4.16: the `probe query` line, `L1 query` with gear on, before each bare search or price query sent; #539 0.4.17: `ownkeys ITEM`, kind 19, 414
+    section 15.12, and `cached ITEM`, 15.13) on the MacBook Pro on 4 Dec 2026 (21aa985), its `.lua` by
+    `install-hf-lua.sh mbp`: `mbp-free.sh` free at 15:24:55 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at
+    15:24:57, SHA-256 equal (25f0253a..., 27e9e12b...). The old ones are in
+    `before-HelloTrade-0.4.17-lua-20261204T152457`. No reader change: the reader shows kind 19 raw. This copy is history:
+    0.4.18's copy (below) replaced its `HelloTrade.lua`, and 0.4.18's version line replaced its pending
+    `.toc` version line. L24, L27, L28 and L29
+    (`plan/06`) are open.
+  - HelloTrade 0.4.18 (#542: a `bag` or `empty` that ends `failed` after its calls ran sends a `not done` first, 414 section 15.14) on the
+    MacBook Pro on 4 Dec 2026 (9244778), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 15:47:52 and
+    found the machine free at 16:24:03 for 2 min. `HelloTrade.lua` copied at 16:24:05, SHA-256 equal (05f1afaf...);
+    `Strip.lua` was already equal (0.4.17's). The old one is in `before-HelloTrade-0.4.18-lua-20261204T162405`. No
+    reader change: kind 11 is known. This copy is history: 0.4.19's copy (below) replaced its `HelloTrade.lua`, and
+    0.4.19's version line replaced its pending `.toc` version line. On it the reagent bag's `bag 254079 5` (seq 912)
+    gave `not done` why 24, error 0.
+  - HelloTrade 0.4.19 (#544: `bag ITEM [SLOT] bind`, a bag that binds when equipped; without `bind`, why 26; 414
+    section 15.15) on the MacBook Pro on 4 Dec 2026 (186910d), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh`
+    waited from 17:22:05 and found the machine free at 17:24:06 for 2 min. `HelloTrade.lua` copied at 17:24:07,
+    SHA-256 equal (525462a8...); `Strip.lua` was already equal (0.4.17's). The old one is in
+    `before-HelloTrade-0.4.19-lua-20261204T172407`. No reader change: kind 11 is known. This copy is history: 0.4.20's
+    copy (below) replaced its `HelloTrade.lua`, and 0.4.20's pending version line superseded its pending `.toc` version line; 0.4.25's now waits for the next close. A
+    `not done` with why 26 showed that 0.4.19 ran. L25's reagent bag passed at 19:31 (seq 941 why 26, seq 948 `ok`, seq 949
+    `bags`: slot 5 holds it, 14 slots); the rest of L25 (`plan/06`) is open.
+  - HelloTrade 0.4.20 (#550: an `invoice` message, kind 20, for each auction-house mail `mail` takes for which the client
+    gives an invoice; 414 section 15.16) on the MacBook Pro on 5 Dec 2026 (fcc677b), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh` free at
+    03:37:59 for 2 min. `HelloTrade.lua` and `Strip.lua` copied at 03:38:01, SHA-256 equal (8aeb453b..., 63f4622c...).
+    The old ones are in `before-HelloTrade-0.4.20-lua-20261205T033801`. No reader change: the reader passes kind 20
+    raw. The `.toc` (0.4.20) was to wait for a close; the installed `.toc` still read 0.4.3 when read back after the copy.
+    0.4.21's pending version line superseded it (now 0.4.25's), and 0.4.21's copy (below) replaced its `HelloTrade.lua`;
+    its `Strip.lua` is still the one installed. 0.4.20 ran: the first `invoice` message (seq 1045, 03:52) gave item id 0 for a purchase.
+  - HelloTrade 0.4.21 (#553: an `invoice` message's item id from the header's link, else the mail's first attachment
+    (`GetInboxItem`), else the name; 414 section 15.16) on the MacBook Pro on 5 Dec 2026 (8ca6996), its `.lua` by
+    `install-hf-lua.sh mbp`: `mbp-free.sh` free at 04:08:58 for 2 min. `HelloTrade.lua` copied at 04:09:00, SHA-256
+    equal (cf843ab2...); `Strip.lua` was already equal (0.4.20's). The old one is in
+    `before-HelloTrade-0.4.21-lua-20261205T040900`. No reader change. The `.toc` (0.4.21) was to wait for a close;
+    0.4.22's pending version line superseded it (0.4.25's now waits for the next close), and 0.4.22's copy (below)
+    replaced its `HelloTrade.lua`: this copy is history. 0.4.21 was not seen running in the game before it. L30 (`plan/06`) is open: the fix holds when a purchase whose header link and name give no item id (as seq
+    1045) gives an invoice item id equal to its non-zero `mail taken` item id.
+  - HelloTrade 0.4.22 (#557: `mail` reads a mail's attachments before its take, and its two normal ends wait until the
+    bags show them or the item deadline; 414 section 15.17) on the MacBook Pro on 5 Dec 2026 (fe013b6), its `.lua` by
+    `install-hf-lua.sh mbp`: `mbp-free.sh` free at 05:44:46 for 2 min. `HelloTrade.lua` copied at 05:44:48, SHA-256
+    equal (b0d48185...); `Strip.lua` was already equal (0.4.20's). The old one is in
+    `before-HelloTrade-0.4.22-lua-20261205T054448`. No reader change. The `.toc` (0.4.22) was to wait for a close;
+    0.4.23's pending version line superseded it, and 0.4.23's copy (below) replaced its `HelloTrade.lua`: this copy is
+    history. `mail` seq 1073, one item mail, sent at 05:51:47 (the trading session's report), `ok` 1.8 s later;
+    `/state`'s messages: 208 result `pending`; 209 invoice (type 1, item 7974, count 28, bid 1876, buyout 28, deposit 0,
+    cut 0, a 15-byte name); 211 `mail taken` 7974 x28, sender kind 1; 212 result `ok`; 210 not in `/state`'s list. HelloTrade's
+    log, saved at the 06:18 reload: "mail 1073: takes mail 1 (money 0, sender kind 1)" at 05:51:47, "mail 1073: waits for
+    item 7974 x28 in the bags" at 05:51:48 (a line only 0.4.22 and later write: 0.4.22 ran), "1073 ok" at 05:51:49, no
+    "not seen in the bags" line. L31 (`plan/06`) passed. Message 210 is not known: the saved log keeps no messages,
+    and the cause of the gap in `/state`'s list is not measured.
+  - HelloTrade 0.4.23 (#559: `mail` counts the inbox at its first tick after a `MAIL_INBOX_UPDATE` since the mailbox
+    opened, or at the fall-back; 414 section 15.18) on the MacBook Pro on 5 Dec 2026 (26db5ad), its `.lua` by
+    `install-hf-lua.sh mbp`: `mbp-free.sh` waited from 05:52:31 and found the machine free at 05:54:02 for 2 min.
+    `HelloTrade.lua` copied at 05:54:04, SHA-256 equal (73fc2f4f...); `Strip.lua` was already equal (0.4.20's). The old
+    one is in `before-HelloTrade-0.4.23-lua-20261205T055404`. No reader change. The `.toc` (0.4.23) was to wait for a close;
+    0.4.24's pending version line superseded it, and 0.4.24's copy (below) replaced its `HelloTrade.lua`: this copy is
+    history. 0.4.23 was not seen running in the game: it is the first version to write "no inbox update since the mailbox
+    opened" (0.4.24 writes it too), and searches of the whole saved log, saved at 06:18 and 06:49, before 0.4.24's
+    copy, found none. A run after its copy, `mail` seq 1084 (06:21:39), is recorded under L32 (`plan/06`), whether it waited not known; L31 passed under 0.4.22 (above).
+  - HelloTrade 0.4.24 (#563: `mail` logs its wait for a mailbox update and its count with the time from the command;
+    414 section 15.18) on the MacBook Pro on 5 Dec 2026 (39dfbfd), its `.lua` by `install-hf-lua.sh mbp`: `mbp-free.sh`
+    found the machine free at 07:09:28 for 2 min. `HelloTrade.lua` copied at 07:09:30, SHA-256 equal (2861e9c4...);
+    `Strip.lua` was already equal (0.4.20's). The old one is in `before-HelloTrade-0.4.24-lua-20261205T070930`. No
+    reader change. The `.toc` (0.4.24) was to wait for a close; 0.4.25's pending version line superseded it, and 0.4.25's copy (below)
+    replaced its `HelloTrade.lua`: this copy is history. 0.4.24 was not seen running in the game. L32 is not run by hand (the trading session's decision): its batch sends `mail` about 3.9 s after its right click on the mailbox, every run (02:23's run too, 3.86 s); when the update comes is not measured. A run whose log shows "waits for an inbox update (the inbox shows 0)" is an L32 run, and the rest of L32's rule decides whether it passed (`plan/06`); 0.4.25 keeps these lines.
+  - Historical (replaced by 0.4.26 at 13:32 on 5 Dec 2026, above): HelloTrade 0.4.25 (#567: a gear-form `search ITEM LEVEL SUFFIX` of a commodity is `refused`, `not done` verb 5,
+    why 27; 414 section 15.1) on the MacBook Pro on 5 Dec 2026 (a61d9e4), its `.lua` by `install-hf-lua.sh mbp`:
+    `mbp-free.sh` found the machine free at 09:45:26 for 2 min. `HelloTrade.lua` copied at 09:45:28, SHA-256 equal
+    (03cabafb...); `Strip.lua` was already equal (0.4.20's). The old one is in
+    `before-HelloTrade-0.4.25-lua-20261205T094528`. No reader change. The `.toc` (0.4.25) waited for a close; 0.4.26's version line replaces it.
+    0.4.26 includes its code. L33 stays open (`plan/06`), at the trading session's next gear-form search of a commodity.
   - The reader of main 624f76d (#475: `/state`'s `trade.why` on a display's stream; the looks at the game's window
     after 10, 20 and 40 s, then every 60 s) on both Macs, by the handshake with the companion's app session (on the MacBook Pro
     after the trading session's go, as the companion's "app closed (mbp)" message said). Built once on the MacBook Pro

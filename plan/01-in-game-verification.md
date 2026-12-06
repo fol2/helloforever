@@ -262,3 +262,74 @@ says which values this client gives, keeps secret, or lacks.
       `eventsSessions` of the session between the two reloads, the counts of `UNIT_AURA` and the stat
       events by unit, with the session's length.
 - [ ] No other change: the strip, HelloForever's saved data and the fight records are as before.
+
+## 17. Object 28's gossip, bank and flight map; the interact key (HelloLink 0.23.1.2, #571)
+
+With HelloLink 0.23.1.2's `.lua` loaded (the game's next start, or a `/reload` the owner or a lane makes for its own
+reason; never a step made for this check). Read the reader's `/state` objects while the walker's walks, the trading
+session's cycles or the owner's play open these windows; no step here makes one open. The mock client checked the
+form; only the game says that the events come and that `UnitGUID("npc")` names the NPC.
+
+- [ ] A gossip window (an innkeeper, a guard): object 28's `gossip` gives that NPC's creature id and an `at`; it is
+      `null` again when the window closes.
+- [ ] The bank: `bank` with the banker's creature id; `null` when it closes. The bank objects 16 and 22 as before.
+- [ ] A flight master's map: `taxi` with its creature id; a gossip before it may close at the map's open.
+- [ ] `at` is not after the time section of the first frame that carries this version of object 28 (a sanity
+      check only: the strip dates its frames, not the open event, so "within one update of the event" is shown
+      by the mock client's test, not here). Compare `at` × 1000 modulo 65536 with the time section, which wraps
+      every 65.536 s, and allow 1 ms for the rounding of each.
+- [ ] The probe's `hunter` line (`HelloLinkDB.probe`, read only, after the next logout): `GetBindingKey("INTERACTTARGET")`
+      and `GetCVar("SoftTargetInteract")`; post both on #571 and send them to the walker session.
+
+## 18. The auction scan asked at the open (HelloForever 0.23.2, `/hello scan fast`; 0.23.4)
+
+On the MacBook Pro only, with 0.23.3's `.lua` loaded (the trading session's slot `/reload`): scan fast is on there by
+HelloTrade's `strip scan on` (no line to type). One slot, the trading session's batch as usual. Read `HelloForeverDB.auctionVisits` after
+the slot's `/reload`; the trading session sends its F8 time, its scan time, the strip's place row time and any search
+`noanswer` or `busy` of that slot. The mock client checked the logic; only the game shows the times and the costs.
+
+- [x] The visit with a request: `asked` 2 to 4 s after `opened` (server time). 6 Dec 2026, the 00:18 slot (0.23.3,
+      the MacBook Pro's `auctionVisits`, saved at the trading session's F9, which its report gives as 00:18:55): `opened`
+      00:18:00, `asked` 00:18:02. The visit before it in the same `auctionVisits` (scan fast not yet loaded): `opened`
+      23:48:03, `asked` 23:49:02, 59 s later.
+- [x] `listed` − `asked`: 35 s (00:18:02 to 00:18:37), shorter than the 53 to 95 s of the 4 visits before it. `saved` − `read`: 6 s
+      (00:18:37 to 00:18:43) against their 8 to 10 s. `n` 401,563. The read is now the part after the server's list:
+      0.23.4 reads it cheaper and records its CPU time and frames (`ms`, `frames`); the next scan with it shows them.
+- [x] The scan is saved whole: `HelloForeverDB.auction.done` true, `at` 00:18:43 = `saved`, 401,563 listings, 0
+      skipped. The trading session's report: the strip's place row at 00:18:43 (7,352 items), its scan time 53.8 s
+      from its F8 at 00:18:01 (140 s before).
+- [ ] 0.23.4, the next scan with it: `ms` and `frames`, and `saved` − `read` against the 6 s above. The owner's target:
+      the scan saved about 1 s after the server's list.
+- [ ] The cost of a frame of 10,000 reads: not measured by these steps. Before the setting goes on a machine a person
+      plays, measure the game's frame time during the read (the client's own frame rate; the reader's captures are
+      not it).
+- [ ] Auctionator's browse in that slot: `TimeOfLastBrowseScan` (its save) still moves or not. The trading session
+      accepts a smaller or missing browse row.
+- [x] No search of the batch ends `noanswer` or `busy` where the slots before it had none. The trading session's
+      report: 13 `price` and 1 `search` in the 00:18 batch, all `ok`; 0 `noanswer`, 0 `busy`.
+- [ ] 0.23.5, the first visit with `retried` (no list 30 s after the request): `retried` − `asked` (30 s), then
+      whether `listed`, `read` and `saved` follow and when, or more `errors` after `retried`, and `nEnd`. A list after
+      `retried` does not tell which request it answers. Also the first visit after it within 15 minutes of `retried`:
+      `skip` "gate" is HelloForever's own gate, not the server's.
+- [ ] 0.23.5, a visit with `retried` and a list (scan fast on, and one with it off): whether the client replaces the
+      list while it is read. The read takes the count at its start and reads on, so a list replaced between frames
+      could mix two lists in one saved scan (a mock client does). The visit log cannot show it: `lists` counts the
+      whole visit and `listed` is the first event only. A check needs each list event's time against `read` and
+      `saved`, which is not recorded yet; decide on a guard only after that is measured.
+
+## 19. Keyboard focus for an app reader (HelloLink 0.23.1.4 and the reader 44212bf, `docs/STRIP.md` section 8)
+
+With HelloLink 0.23.1.4's `Strip.lua` loaded and reader 44212bf (or a later main) on that Mac, on the reader's state
+(`fast`). Each check reads `focus.box` and `focus.gains` together; both must be there (a frame with no gains section
+has no `gains`). Seen so far: the MacBook Pro's `/state`, about 04:00 on 6 Dec 2026, `"focus": {"box": 0, "gains": 9}`
+(`plan/README.md`, Installed now).
+
+- [x] With no edit box focused, `focus.box` 0 and `focus.gains` present (the MacBook Pro, about 04:00 on 6 Dec 2026).
+- [ ] With the chat's box open, `focus.box` 1, `focus.gains` one more than before it opened, and the state's chat bit
+      8192 set.
+- [ ] With the mailbox's recipient box focused (or the auction search box), `focus.box` 1, `focus.gains` one more, and
+      the chat bit clear.
+- [ ] After the box loses focus (Escape or a click on the world), `focus.box` 0 again in the next frames, and
+      `focus.gains` unchanged.
+- [ ] Press Enter, type a letter, press Enter, faster than a frame if the hands allow: `focus.gains` is one more after
+      it, and `focus.box` is 0 before and after.

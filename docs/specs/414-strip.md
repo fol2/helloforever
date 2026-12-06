@@ -71,7 +71,8 @@ Messages go before the carousel in each frame: a command's answer never waits be
 ## 6. Reliability
 
 - Every frame and every chunk carries a check (as today's frames do); a bad one is dropped and comes round again.
-- A message is kept on the strip for at least 3 frames.
+- A message is kept on the strip for at least 3 frames, but a `hover` (kind 14, state): a newer one replaces it at once,
+  and an unchanged state comes again each 1 s (414 section 15.3).
 - The app treats a scan as complete only with every chunk index of one scan id.
 - After a UI reload, a new session number: the reader drops the old partial scan.
 
@@ -198,14 +199,14 @@ every byte but the last.
 | 1 | side | The square's side in pixels (1 to 4). |
 | 1 | lines | The area's lines: ceil(`area squares` / `per line`), 1 to 255. The same in every frame, the tail's and short ones too, while both `area squares` and `per line` (the window's width, x and the square's side) hold; a short frame is black after its bytes to the area's end. A change of either gives the new `lines` in the next frame (and a new cut). |
 | 2 | per line | Squares a line. With `side` and `lines` the reader knows the whole area before the next capture. |
-| 1 | flags | 1 trader mode; 2 auction house open; 4 mailbox open; 8 merchant open; 16 the secure mail-money dialog shown; 32 the auction channel wedged (414 section 9); 64 a request in flight; 128 the header-only tail (414 section 4). |
+| 1 | flags | 1 trader mode; 2 auction house open; 4 mailbox open; 8 merchant open; 16 the secure mail-money dialog shown; 32 the auction channel wedged (414 section 9); 64 a request in flight; 128 mode off: the header-only tail (414 section 4), or a scan's transfer with `strip scan on` (section 8, "The scan with mode off"). A reader takes a good stream-0 chunk whatever the flags. |
 | 6 | money | Copper. |
 | 1 | bag slots | Free bag slots, at most 255. |
 | 2 | last seq | The last command's `seq` (0: none yet). |
 | 1 | last result | 414 section 7 in its order: 1 `ok`, 2 `over`, 3 `money`, 4 `busy`, 5 `closed`, 6 `unsupported`, 7 `noanswer`, 8 `failed`, 9 `wedged`, 10 `bad`, 11 `off`, 12 `cancelled`, 13 `late`, 14 `none`; and 15 `pending` (the answer to a repeated `seq` whose command still runs); 16 `refused` (414 section 14.4); 0 none yet. |
 | 1 | request | HelloTrade's own auction request in flight: 0 none, 1 search (`SendSearchQuery`), 2 buy start (`StartCommoditiesPurchase`), 3 buy confirm (`ConfirmCommoditiesPurchase`), 4 bid (`PlaceBid`), 5 post (`PostCommodity`), 6 owned (`QueryOwnedAuctions`), 7 unpost (`CancelAuction`) (5 to 7: 414 section 14). Flag 64 is set exactly when this is not 0. |
 | 1 | request age | Tenths of a second since that request, at most 255; 0 when none. |
-| 2 | mail seq | The `seq` of the `mail` command that was running when the secure mail-money dialog showed (414 section 5.2); 0 when none was, and 0 again once that command ends. |
+| 2 | mail seq | The `seq` of the `mail` command whose own take opened the secure mail-money dialog (414 section 5.2); 0 for any other dialog (a person's), and 0 again once that command ends. |
 | 4 | scan id | The scan in the carousel: `HelloForeverDB.auction.at`; 0: no scan. |
 | 1 | cut | One more each time the scan is cut into chunks again (a new scan id starts at 1). |
 | 2 | chunks | The scan's chunk count in this cut, at least 1 with a scan, 0 with none. |
@@ -216,7 +217,8 @@ every byte but the last.
 The fixed header is the first 32 bytes (31, then the message count). The chunk has its own check (section 6) as well as
 the frame's, so a chunk read alone from a stored frame can still be verified.
 
-**Messages.** A message keeps its number and stays in at least 3 frames; messages go before the chunk. Bodies are
+**Messages.** A message keeps its number and stays in at least 3 frames (a `hover` until a newer one replaces it:
+it is state, 414 section 15.3); messages go before the chunk. Bodies are
 varints, in this order:
 
 | Kind | Message | Body |
@@ -227,22 +229,36 @@ varints, in this order:
 | 4 | bid | seq, auction id, result |
 | 5 | mail taken | seq, sender kind, item id (0: the mail's money), count, money |
 | 6 | sold | seq, item id, count, money |
-| 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale) |
+| 7 | refused | seq, item id, count, why (1 the vendor refused it, 2 it has no value, 3 the slot changed before the sale; for `send` and `vendor`, 28 to 31 and 33: 414 section 15.19) |
 | 8 | deposit | seq, item id, quantity, unit price, duration, deposit, bag count (414 section 14.4) |
 | 9 | posted | seq, item id, quantity, unit price, duration, result, auction id, bag count at the call, bag count at the end, purse fall, sends, own calls (414 section 14.4) |
 | 10 | unposted | seq, auction id, result, cancel cost, purse fall, sends, own calls (414 section 14.4) |
 | 11 | not done | seq, verb, id, why, error (414 section 14.4) |
 | 12 | expired | seq (always 0), auction id (414 section 14.4) |
+| 13 | bagged | seq, item id, inventory id, bag slots before, bag slots after (255: the bags could not be read; since HelloTrade 0.4.12) (414 section 15.5) |
+| 14 | hover | seq (always 0), what (0 nothing, 1 a unit, 2 a world object, 3 the interface), the text's byte count, then each byte of the text (UTF-8, at most 48) as one varint (414 section 15.3); a reader keeps the newest apart from the messages, as state |
+| 15 | price | seq, item id, the lowest unit price (copper; 0: no row), the units at that price, the character's own units at that price, every unit listed (414 section 15.7); a reader without its names passes the values on raw |
+| 16 | bags | seq, the count of bag slots (5), then for each bag slot (1 to 5, the reagent bag last): its number, the item id of its bag (0: empty), its slots (0: empty) (414 section 15.8); a reader without its names passes the values on raw |
+| 17 | emptied | seq, the bag slot, the item id moved (0: none), the items left in that bag (its slots that hold an item), the bag now in that slot (0: none); 255 in either of the last two: the read could not be made (414 section 15.9); a reader without its names passes the values on raw |
+| 18 | keys | seq, the item id, the count of its distinct keys, the count of keys listed (at most 12; fewer when wide numbers would pass the 128-byte message reserve), then for each: level, suffix, count, locked count (414 section 15.11); a reader without its names passes the values on raw |
+| 19 | ownkeys | seq, the item id, the count of its own auctions, the count listed (at most 12; fewer when wide numbers would pass the 128-byte message reserve), then for each: auction id, level, suffix (414 section 15.12); a reader without its names passes the values on raw |
+| 20 | invoice | seq, type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), item id (0: not known), count, bid, buyout, deposit, cut, the item name's byte count, then each byte (UTF-8, at most 48, fewer when the message would pass the 128-byte reserve) as one varint (414 section 15.16); a reader without its names passes the values on raw |
+| 21 | sent | seq, copper, postage (the purse's fall less the copper, as seen), the count of pieces, then for each: item id, count (at most 12; 414 section 15.19); a reader without its names passes the values on raw |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
 
-- `mail taken`: one message for each item the client took from a mail (item id, count by the bag change, money 0), and
-  one for the mail's money (item id 0, count 0, the money by `GetMoney()` before and after), each with the mail's sender
-  kind: 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
-  answered), 3 another. Each is posted when the client has it: an item at its bag change, the money at the rise in
-  `GetMoney()` (for a player's gold, after the secure dialog is accepted, which can come seconds later). A take that
-  fails gives no message (the command's result says why).
+- `mail taken`: an item row is a bag delta, not a receipt: one message for each item id whose count in the bags rose
+  since the command's last bag read (item id, the rise, money 0); it can sum several arrivals, include a gain from
+  another source, or miss a receipt that a removal offset. And  one for the mail's money (item id 0, count 0, the money in the mail's header; HelloTrade 0.4.3), each with the mail's
+  sender kind (an item row: the sender kind stored at the last take before the bag read that saw it, which can be a
+  later mail's; 414 section 15.16, Order): 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
+  answered), 3 another. Each is posted when the command sees it: an item row at the first bag read that shows the rise (the ticker's reads wait while the Accept dialog or a pending mail call is open; the read at the command's end, a cancel or a close among them, runs at once), the money once one fewer mail
+  with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
+  can come seconds later), and only when nothing else can explain that drop (the conditions are in 414 section 6, the
+  `mail` row). The purse is not read for it: a sale's money can reach `GetMoney()` later (414 section 6). A take that
+  fails, or a money message left out under those conditions, gives no message; the command can still end `ok`, and
+  HelloTrade's log names the mail and the reason ("no money message: ...").
 - `sold`: posted only when the merchant took the item (the bag slot changed and the money rose); money by `GetMoney()`
   before and after. An item not sold gives a `refused` message with its id and why (the producer's UI error and its
   skipped slots), so the app tells a refused item from a skipped one.
@@ -252,8 +268,41 @@ header and the messages, with no chunk and flag 128, until no command runs, the 
 message has shown in 3 frames; then the area is hidden: nothing is drawn, so no presence marker and no square over the game's UI. Every result is a `result` message as well as the header's
 last `seq` and result. A result given while the area is hidden (no presence marker: `off`, `none`) is kept as a message, at most the 16
 newest; when mode is on again they are drawn first, each in 3 frames, before the `mode` command's own `ok`. So the
-header alone never has to carry a hidden answer. A buy that ends in the tail has its `result` message (units and
+header alone never has to carry a hidden answer. With `strip scan on`, a scan's transfer (below) can draw while the area would otherwise be hidden: its frames carry the kept messages too, so such an answer can be drawn there first. A buy that ends in the tail has its `result` message (units and
 total) drawn in the tail, so the app gets it before the area is hidden.
+
+**The scan with mode off** (HelloTrade 0.4.9; the trading session, 4 Dec 2026, from the owner: the market store takes
+the scan from the strip, so `/trade/scan` must complete soon after the scan ends, with no typed command). With mode off
+the strip's ticker stops, so a new scan waited for the next `mode on`. With the saved setting `strip scan on` (`/ht strip
+scan on|off`, `HelloTradeDB.settings.scan`; off by default) and mode off:
+- A hidden strip looks every 0.2 s for HelloForever's complete scan (`HelloForeverDB.auction`, `done`) whose `at` is
+  not the carousel's scan id and is not being built. One is found: the strip draws again.
+- It draws while that scan is built (500 items a frame; frames with no scan chunk meanwhile: an older scan's chunks would publish the older scan), and then until the new
+  cut's chunks have been drawn twice (2 rounds; a new geometry is a new cut, 2 rounds again):
+  frames with flag 128 (not trader mode), the header, the messages and the scan's chunks only (no owned-list chunk). A
+  message over the 128-byte reserve leaves a frame with no chunk, as in trader mode. Then the area hides again, as
+  after the tail. The reader takes a chunk in any frame (flag 1 or 128): it needs no change.
+- A new geometry (bits, squares, place) is read when the strip draws. One typed after the rounds, with the area hidden,
+  takes effect at the next transfer (a newer scan, the repeat round) or at mode on: the new cut's 2 rounds go then.
+- Rounds drawn in trader mode count too: a scan already sent twice is not sent again at mode off. A load (a `/reload`,
+  a login) starts with no scan in the carousel, so the saved scan goes again the same way.
+- While the scan is the newest, it goes one more round 300 s after its last chunk drawn, in any mode (so trader mode's
+  rounds push it back). HelloTrade cannot see the reader's state: a reader that started, or missed a chunk, after the
+  rounds (its capture can be away 4.5 to 10 s after a start or a band resize, section 9) completes the scan at the next
+  such round, when its capture holds for that round, with no typed command. A reader that holds the scan
+  already ignores these rounds: its time stays (section 8, "What a reader does with a chunk"). After a load the
+  session is new, so the reader's identity (session, scan id, cut) is new: it assembles the saved scan again and, once it
+  holds every chunk of that resend, `/trade/scan` gets a new `at` (until then it serves the earlier one); the scan id
+  names the scan (seen 4 Dec 2026, L22).
+- The timing at the default geometry (bits 9, 4,000 squares) for 7,313 items (about 115,000 bytes), estimated, with a
+  healthy capture stream (L22 measures it): the check, about 0.2 s; the build, 15 frames, about 1.5 s; one round, about 28 chunks at one a frame,
+  about 2.8 s; so `/trade/scan` complete about 4.5 s after the scan's end, at the first round's end. The second round
+  fills a chunk the reader missed. A smaller area is slower: at 2,000 squares the same scan needs at least 57 chunks,
+  about 5.7 s a round; at bits 6 and 1,000 squares at least 222 chunks, about 22 s a round.
+- The watch costs a timer call 5 times a second for the session, the setting off too: while the strip draws it tests
+  one value; idle, it reads a few table fields.
+- While it draws, its cost is trader mode's (one frame each 0.1 s), and its squares cover the game's UI there as in
+  trader mode. So it is a setting for the trading machine (the MacBook Pro), off on a machine a person plays (the mini).
 
 **The scan's chunks.** The scan's bytes are items sorted by id, each one: id, units, lowest price, units at the lowest,
 the count of further levels (0 to 4), each further level (price above the one before, units), the vendor price (0 when
@@ -377,6 +426,6 @@ presence marker in the band, the 4,000-square 9-bit target and the tail, checked
   under 30 s; the game keeps at least 30 fps with the house open. The 0.2 s holds in the steady state. After a reader
   start or a band resize (a new capture stream: first frames have taken 4.5 to 10 s under load) the trade block is
   ready when its age in `/state` is under 0.5 s; the app sends no trade command before that.
-- Off trader mode, nothing is drawn (after the header-only tail of 414 section 4) and the reader spends nothing on the area beyond the presence marker.
+- Off trader mode, nothing is drawn (after the header-only tail of 414 section 4), except a scan's transfer with `strip scan on` (section 8, "The scan with mode off"), and the reader spends nothing on the area beyond the presence marker.
 - The owned list (format 2, section 8): at the default area, a new owned list of at most 2 chunks whole in the reader
   within 2 s of its first chunk with no capture missed, the scan's targets above still met; at smaller areas both measured and reported.

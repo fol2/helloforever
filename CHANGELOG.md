@@ -2,6 +2,469 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.5 — 2026-12-06 (the auction request sent once more when no list came)
+
+**Fixed** (`docs/SCHEMA.md`, "Auction-house depth"). The trading session reports three of its last eight slots lost
+(5 Dec 23:18; 6 Dec 06:18 and 08:48). At each, the client logged `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError`):
+at 23:18 in an earlier save of `auctionVisits`, at 06:18:04 in HelloTrade's log, at 08:48:07 in `HelloForeverDB.auctionVisits` (saved 08:51:37). The 23:18 and 08:48 visits record no list. At 08:48 the request and the error have the same
+time, 08:48:07, so the save cannot order them. Now, with no list 30 s after the request and the house still open, the request is sent once more, once a visit,
+and its time is recorded (`retried`). The error names no request, so the retry looks only at whether a list came.
+
+**Install.** `Snapshot.lua`, `Core.lua` (the version constants) and the `.toc`'s version line change.
+
+## HelloTrade 0.4.35 — 2026-12-06 (`mail` asks the client to check the inbox when no update came)
+
+**Added** (414 section 15.18). Live on 6 Dec 2026 the first `mail` after the addon loaded saw 0 mails and no inbox
+update in 15 s (seqs 1824, 1843 and 1913, each `noanswer` with why 35); a retry after the trading session's batch
+opened the mailbox again counted the mails. Why the first open sent no update is not measured. The client's own mail
+UI (`Blizzard_MailFrame/MailFrame.lua`) calls `CheckInbox` at each open when `C_Mail.CanCheckInbox()` allows and no
+request of its own is queued or in progress. Now a
+`mail` whose first tick finds no update since the mailbox opened reads `C_Mail.CanCheckInbox()` once and logs it; when
+the client says it can, it calls `CheckInbox()` once. A read or a call that raises is logged and changes nothing else.
+
+**Logged.** Right after "waits for an inbox update": "the client can check the inbox: asks it", "the client can check
+the inbox in S s: does not ask", "the client's inbox check is unreadable" or "the client can check the inbox: the call
+was refused".
+
+**Install.** Only `HelloTrade.lua` and the `.toc`'s version line change.
+
+## HelloTrade 0.4.34 — 2026-12-06 (`mail item` finds a purchase's mail with no header link)
+
+**Fixed** (414 section 6, `mail`). The trading session reports four `mail item ID` commands on 6 Dec 2026 (seqs 1826,
+1827, 1828, 1838), each `ok` with nothing taken, for items it had bought. No log of those seqs was saved (the last save
+came before them), so their cause is inferred, not measured. `mail item` matched only the header's first-item link,
+and live on 5 Dec 2026 a purchase's header gave none; whether those mails were in view is not known. Now a header
+with no link at all is matched by any attachment's id (`GetInboxItem`). A header link still decides alone, also one
+of another kind than an item. An attachment read that raises or gives a secret value is unreadable, never an error
+of a mail command, at the match and at the take (which read the attachments again).
+
+**Logged.** The mails `mail item` passes in a tick (one line), then the mail it matches, each with the link and the
+first attachment as read; the match's take logs "takes mail I" as the next line. The inbox count line gives the
+client's total too. "auction channel ready" only after something waited on the channel: the saved log at 04:18:58
+held 270 such lines of its 500.
+
+**Install.** Only `HelloTrade.lua` and the `.toc`'s version line change.
+
+## HelloLink 0.23.1.4 and the reader — 2026-12-06 (keyboard focus gains for an app reader)
+
+**Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). The focus bit is read once a frame, so a box
+opened and closed between two frames is not seen, and a key typed into it could be taken for a game key. Format 3
+now has a gains section (id 6, 1 byte) after the focus section: how many times an edit box gained the keyboard,
+counted at every update of the game, modulo 256, from 0 at each load. A span the addon cannot watch counts one: an
+update the client cannot answer, the strip turned on again, more than 0.5 s with no update. The focus byte now comes
+from the same update's read. The reader gives the count as the `focus` group's `gains`, and refuses a gains section
+not of 1 byte or not right after the focus section. A box opened and closed inside one update is not seen.
+
+**Install.** The addon's `.toc` changes only its version line, so `Strip.lua` can go in while the game runs. The
+reader needs a new build on each Mac, by the written procedure. A reader before this one skips the section.
+
+## HelloTrade 0.4.33 — 2026-12-06 (`destroy` reads the vendor value as `sell` does)
+
+**Changed** (414 section 15.20). The trading session reports that `sell 5530` ended with why 2 and `destroy 5530 34 0 1`
+with why 37. Why 2 is `sell`'s own skip of a slot the client marks `hasNoValue`; `destroy` read `GetItemInfo`'s sell
+price instead, which the trading session reports as 125 c. Now `destroy` reads the found slot's `hasNoValue`, as
+`sell` does: a stack `sell` skips is one `destroy` takes, and one `sell` tries to sell is refused with why 37. Why 36 is no
+longer used by `destroy`. Every other check and the proof at 1 s stand.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
+## HelloLink 0.23.1.3 and the reader — 2026-12-06 (keyboard focus for an app reader)
+
+**Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). An app reader that records the player's own
+movement keys must know when a key goes into an edit box instead. The state's chat bit (8192) covers the chat only.
+Format 3 now has a focus section (id 5, 1 byte): 1 while any edit box has the keyboard
+(`GetCurrentKeyBoardFocus()`), else 0. With no answer from the client the frame has no focus section: not known.
+The reader gives it as the state's `"focus": {"box": 0 or 1}` and refuses a focus section not of 1 byte. A reader
+before this one skips the section; an addon before this one sends none.
+
+**Install.** The addon's `.toc` changes only its version line, so `Strip.lua` can go in while the game runs. The
+reader needs a new build on each Mac, by the written procedure.
+
+## HelloTrade 0.4.32 — 2026-12-06 (`destroy` one whole stack by item key)
+
+**Added** (414 section 15.20). The trading session asked for a way to destroy an item the vendor will not buy (its
+`sell 5530` was refused with why 2). `destroy ITEM LEVEL SUFFIX COUNT` destroys one whole stack of exactly that item
+key and count, by the stack's GUID (`C_Item.DeleteItem`), only for an item with no vendor value; a larger stack is
+never split. Its result comes at 1 s, from the bags: the GUID gone and the count fallen by COUNT. Whether the client
+lets an addon's slash command make that call is live check L43.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
+## HelloTrade 0.4.31 — 2026-12-06 (each owned update logged with its times)
+
+**Changed** (414 section 14.3). `owned` is held 10 s by design: `OWNED_AUCTIONS_UPDATED` names no request. The trading session
+reports two `owned` in each post row of its 00:18 batch of 6 Dec 2026, each `ok` 10 s after it was sent (seq 1564,
+00:21:45 to 00:21:55; seq 1567, 00:22:05 to 00:22:15). Each update now goes to `HelloTradeDB.log` with
+its time since the last `owned` call, the last `post` call and the last throttled message response. One slot's log
+shows when the updates come, so a shorter end can be designed on evidence (live check L42). Nothing else changes.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
+## HelloForever 0.23.4 — 2026-12-06 (the auction list read cheaper, and its cost recorded)
+
+**Changed** (`docs/SCHEMA.md`, "Auction-house depth"). The owner asked for the scan saved about 1 s after the server's
+list. In the 00:18 slot of 6 Dec 2026 the read of 401,563 listings took 6 s. Each listing is now read straight, with
+no table a listing. With scan fast on, the list is read for 200 ms of CPU a frame (10,000 listings a frame when the
+client gives no CPU clock). A complete scan records the read's CPU time and frames, so the next scan shows where the time goes (`plan/01` section 18).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` files can go in while the game runs.
+
+## HelloTrade 0.4.30 — 2026-12-05 (`search` and `price`: their item's results update wakes their look)
+
+**Changed** (414 sections 15.1 and 15.7). The owner asked for a decision cycle of under 0.3 s a search. In the one
+logged case (seq 1509) the item's results update came 0.16 s after the call, but `search ITEM` and `price ITEM` looked
+at the client's state only every 0.2 s, which added up to 0.2 s. Now, while one runs, it also looks at once at each of
+its item's `COMMODITY_SEARCH_RESULTS_UPDATED`. The update only wakes the same look: the client's state decides, as before. Inside the 10 s
+deadline, an update wakes the look at once: when the client's state then ends the command (for `price`, an update
+in a frame after the call's, and the results held), it ends there; else the next look decides (live check L41).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
+## HelloForever 0.23.3 — 2026-12-05 (scan fast on the trading machine without a typed line)
+
+**Changed** (`docs/SCHEMA.md`, "Auction-house depth"). With `/hello scan fast` never typed, scan fast is on while
+HelloTrade's `strip scan on` is, the trading machine's setting. The trading session's app sends only HelloTrade's
+commands, so it cannot type a `/hello` line. `/hello scan fast on|off` still sets it either way.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` files can go in while the game runs.
+
+## HelloTrade 0.4.29 — 2026-12-05 (`search` and `price`: no query while the item's data is not held)
+
+**Changed** (414 section 15.1). The trading session's records: 59 of 158 searches since 3 Dec ended `noanswer` at
+10 s. One logged case (seq 1508): the bare key had item level 0, and no throttled message was recorded after the
+query; the retry with item level 1 had a throttled message and the item's results update 0.16 s after its call. How
+many of the 59 this explains is not known (live check L40). Now, when the bare key has item level 0 and `C_Item.GetItemInfo`
+gives nothing (which asks the client for the data), `search ITEM` and `price ITEM` send nothing and end at once with
+a `not done` (why 36) and `refused`, so the app can try again within a second. The query stays in the slash command's
+own key press. With item level 0 and the data held, the query goes as before; each such query logs a line (live check L40).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
+## HelloForever 0.23.2 — 2026-12-05 (`/hello scan fast`: the auction scan asked at the open)
+
+**Added** (`docs/SCHEMA.md`, "Auction-house depth"). The setting `/hello scan fast on|off`, off by default. On: the
+replicate request goes 2 s after the house opens, with no wait for 10 quiet seconds of browse results, and the list is
+read 10,000 listings a frame. Why: on the MacBook Pro, 5 Dec 2026, the request came 64 to 71 s after the open, the
+server's list 53 to 95 s after the request, and the read took 8 to 10 s. The trading machine has no Auctionator browse
+to protect (the trading session). The server's time is not ours to change. Off, nothing changes.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` files can go in while the game runs.
+
+## HelloTrade 0.4.28 — 2026-12-05 (`mail money`: only the money mails)
+
+**Added** (414 section 6, `mail`). The trading session asked for it: the bag slots are the trade's binding limit, and
+an expired auction's items can wait in the mailbox until they are posted again. `/ht <seq> mail money` takes only the
+mails whose header shows money and no item, one at a time, with the same money messages as `mail`. It passes every
+mail with an item (an expired or cancelled auction, a purchase, an item with money, a COD mail) and a mail with
+neither; they stay in the inbox. Its takes need no bag room, so it never stops "full".
+
+**Changed: two code comments.** The 0.4.27 wait's comment now says that no update and 0 mails at 5 s is inferred, not
+measured; the `not done` helper's comment lists verb 10 `mail` and why 35 (#578's review).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
+## HelloLink 0.23.1.2 — 2026-12-05 (object 28 tells a gossip, the bank and a flight map; the probe asks the interact key)
+
+**Added to object 28 (`window`)** (#571, `docs/STRIP.md` section 6): `gossip`, `bank` and `taxi`, each `{"npc",
+"at"}` while its window is open: the NPC's creature id, and the client's clock of the first frame update after the
+open event. A walk that ends at an NPC can now see that the NPC's window opened. The other keys do not change.
+
+**Added to `/hlink probe api`** (the format-2 line `hunter`): the keys bound to "interact with target" and the
+`SoftTargetInteract` setting, to learn whether this client can interact with an NPC that is not targeted.
+
+## HelloTrade 0.4.27 — 2026-12-05 (`mail` with no inbox: `noanswer`, why 35)
+
+**Changed** (414 section 15.18). The trading session's records, 5 Dec 2026: two `mail` commands sent soon after the
+mailbox opened after a long idle (14:20:58, 14:51:05) ended `ok` at 5.5 s with nothing taken. The inbox held mails
+(the analysis lane's ledger). 0.4.26 waited at most 5 s for an inbox update, then went on with what the inbox showed.
+Now, when no update came by 5 s and the inbox shows 0 mails, `mail` waits on. An update by 15 s after the command:
+it counts and takes as before. No update by then: a `not done` message (verb 10 `mail`, id 0, why 35), then
+`noanswer`; nothing is taken. The app can tell this `noanswer` from a pending call's (10 s), where a take can be in
+flight. An inbox that shows 1 mail or more at 5 s goes on as before.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
+## HelloTrade 0.4.26 — 2026-12-05 (send, vendor and sell by item key)
+
+**Install: the `.toc`'s Notes line stays as in 0.4.25.** The version line is then the `.toc`'s only change. So the
+`.lua` files can go in while the game runs (`docs/code-standards.md`, This machine).
+
+**The owner's correction (5 Dec 2026).** Items sent to another account's character go with no confirmation. Money
+gets the client's confirmation. A send with money then waits for a person. The 5 s limit is for the proof too. When a person
+accepts and the proof comes before the 5 s end, the result is `sent`, then `ok`. When the 5 s end comes first, the send
+ends `noanswer`, why 32. The draft stays as it is.
+
+**Added: `send NAME COPPER [ITEM LEVEL SUFFIX]...` (414 section 15.19).** Mails up to 12 whole stacks, each found by
+its item key, and money to another character, all in the slash command. A draft the player made in the send form
+(an item, money or COD) is refused (why 33); HelloTrade never sends or clears it. After the attaches each attachment
+slot must show its piece (else `failed`, why 34, and the mail is cleared), and the client's postage
+(`GetSendMailPrice()`) must fit the purse (else `refused`, why 30, and the mail is cleared); COD is set to 0. The
+result `sent` (a new kind 21) comes once the purse fell by exactly the money and that postage and the pieces left
+their slots. `sent` proves the send, not the delivery. Once `SendMail` was called, an end with no proof (5 s, the
+mailbox closed, or the client asked a person to confirm, why 32) is `noanswer`, and the draft is left as it is: the
+mail may have gone. `failed` with the mail cleared comes only before `SendMail`. `MAIL_SEND_SUCCESS` and
+`MAIL_FAILED` name no mail: they are only logged. New `refused` whys 28 to 30 and 33, `not done` verb 8 and whys 32
+and 34. The first gate's postage (30 copper a piece) is a guess: live check L34.
+
+**Added: `vendor` (414 section 15.19).** Selects the open gossip window's vendor option (icon 132060, a guess: live
+check L35) and ends `ok` once the merchant shows (also inside the select call: one result only), else `failed` at
+3 s. Every option goes to the log. No such option: `refused`, why 31.
+
+**Added: `sell ITEM LEVEL SUFFIX` (414 section 15.19).** Sells only the unlocked pieces of that item key; the read
+before each sale checks the key again. A key read that raises skips its slot with a log line. `sell ITEM` and
+`sell list` do not change.
+
+## HelloTrade 0.4.25 — 2026-12-05 (a commodity in the gear form refused)
+
+**Fixed: a gear-form `search` of a commodity waited 10 s for results that never come (414 section 15.1).** Live on 5
+Dec 2026 `search 10308 60 0` (a commodity) got only the item's commodity results, ended `noanswer` at 10 s, and its
+retry was `busy`. A gear-form search of an item the client knows as a commodity is now `refused` at once (`not done`,
+verb 5, why 27), nothing sent; one whose item the client learns is a commodity while it waits ends `refused` at that
+item's commodity results.
+
+## HelloTrade 0.4.24 — 2026-12-05 (the inbox wait in the log)
+
+**Changed: `mail` logs its wait for a mailbox update and its count (414 section 15.18).** Live on 5 Dec 2026
+`mail` seq 1084 went `pending` at 06:21:39 and took its mail at 06:21:40 with no fall-back line, but 0.4.23 logged
+no wait, so its log could not tell live check L32 whether the inbox was empty at the first tick. `mail` now logs
+once "waits for an inbox update (the inbox shows N)" and, when it counts, "counts the inbox: N mails, T s after the
+command".
+
+## HelloTrade 0.4.23 — 2026-12-05 (the inbox counted after a mailbox update)
+
+**Fixed: `mail` could end `ok` before a mailbox update (414 section 15.18).** Live on 5 Dec 2026 a `mail` ended `ok`
+0.63 s after it was sent, with no mail taken; a sale mail came later (the cause is not measured). `mail` read the
+inbox's count when it started, and a count of 0 then ended it at the first tick. It now counts the inbox at its first
+tick after a `MAIL_INBOX_UPDATE` since the mailbox opened; with no update, at its first tick 5 s or more after the
+command it goes on with what the inbox shows, with a log line.
+
+## HelloTrade 0.4.22 — 2026-12-05 (a taken item's row before the mail command ends)
+
+**Fixed: a last mail's item could get no `mail taken` row (414 section 15.17).** Live on 5 Dec 2026 a `mail` run
+took 13 items and gave 12 rows. The trading session infers, and the code allows, that the bags showed the last item
+after the command had ended, so the next run counted it as already held. Before each take of a mail with items,
+`mail` now reads its attachments (`GetInboxItem`). Its two normal ends (no mail left; `first N` reached) end `ok` only
+once the bags have shown them, or at the item deadline (the first tick that passes the command's waits 5 s or more
+after the last take); its other stops (COD, full bags, closed, a cancel) do not wait. Log lines name the items it
+waits for and those still not shown.
+
+## HelloTrade 0.4.21 — 2026-12-05 (an invoice's item id from the mail's attachment)
+
+**Fixed: a purchase invoice gave item id 0 (414 section 15.16).** Live on 5 Dec 2026 (seq 1045) a purchase's header
+gave no first-item link and its name gave no id, so its `invoice` message gave item 0. The
+item id now comes from the header's link, else the mail's first attachment (`GetInboxItem`), else the name, else 0.
+For a purchase, bid is the amount paid; the client's mail frame shows no buyout for it (live: buyout equalled the count).
+
+## HelloTrade 0.4.20 — 2026-12-05 (the invoice of an auction-house mail)
+
+**Added: an `invoice` message for each auction-house mail `mail` takes (414 section 15.16, kind 20).** A sale mail's
+`mail taken` gives the money only, so the app could not tell which lot it paid for. At the take of a mail with an
+invoice, HelloTrade now posts its type (buyer, seller, seller_temp_invoice), item id (by the header's link, else by
+name, else 0), count, bid, buyout, deposit, cut and the item name, before that mail's `mail taken` messages. The
+reader passes kind 20 on raw.
+
+## HelloTrade 0.4.19 — 2026-12-04 (`bag ... bind`: a bag that binds when equipped)
+
+**Added: `bag ITEM [SLOT] bind` (414 section 15.15).** A bag that binds when equipped does not go in at once: the
+client asks first (`EQUIP_BIND_CONFIRM`) and holds it on the cursor, and HelloTrade's put-back cancelled that. Live on
+4 Dec 2026 a reagent bag gave `failed` with why 24 and no client error. Now, with no `bind` word, the end says why 26
+(the client asks to bind it). With `bind`, HelloTrade accepts in the same hardware event, as the client's own
+`EQUIP_BIND` dialog does (`EquipPendingItem`); the bag is then bound to the character.
+
+## HelloTrade 0.4.18 — 2026-12-04 (a failed `bag` or `empty` says why in the strip)
+
+**Changed: a `bag` or `empty` that ends `failed` sends a `not done` message first (414 section 15.14).** Its why
+names the step where the calls stopped (22 the place filled, 23 the client raised, 24 the put-down did not take, 25 the
+calls ran and the end did not see the move; 14 the cursor did not get it) and its error is the last client error
+(`UI_ERROR_MESSAGE`'s error type) seen while it ran, as information only. Before, the why was only in the log, which
+reaches the disk only at a `/reload`; the app needs no `/reload` now.
+
+## HelloTrade 0.4.17 — 2026-12-04 (`ownkeys ITEM`: the item keys of the own auctions)
+
+**Added: `ownkeys ITEM` (414 section 15.12, kind 19; #533).** The owned list gives each auction's item id only, and
+gear of one id comes with several suffixes. `ownkeys ITEM` reads the client's owned list and answers each own auction
+of that id with its auction id, level and suffix. The suffix of mail taken is not added: a known kind cannot gain a
+field without breaking the reader, and `keys ITEM` after a `mail` gives the pieces in the bags by key. Live check L29
+(`plan/06`).
+
+**Added: `cached ITEM` (414 section 15.13).** It answers `ok` when the client holds the item's data and `none` when it
+does not, for L27's uncached trial: the trading session has no free chat line for a `/dump`.
+
+## HelloTrade 0.4.16 — 2026-12-04 (the search probe log marks every bare query)
+
+**Fixed: a retry had no `probe query` marker (414 section 15.1).** Live on 4 Dec 2026 (L24) each retry after a
+`noanswer` sent its query with no marker: the client fills a bare key's item level once it holds the item's info, and
+HelloTrade took a key with a level for a gear key. A one-number `search` and a `price` now mark their query by the
+command. The `SendSearchQuery called` line gives the key's real level and suffix in place of a written 0.
+
+## HelloTrade 0.4.15 — 2026-12-04 (`mail` stops when the bags fill; `mail item ITEM`, `mail first N`)
+
+**Changed: `mail` stops cleanly when the bags fill (#531).** Before each take of a mail with items it reads the free
+slots of the general bags (not a profession bag or the reagent bag); when they cannot hold the mail's items it stops
+`ok` and leaves the rest, with `stop` "full" on the result in HelloTrade's own messages. A take within that room is
+never refused for room, so the client's inventory-full error is only logged.
+
+**Added: `mail item ITEM` and `mail first N` (#532).** The first takes only the mails whose first item is that id;
+the second stops after N takes. `mail` with no word is unchanged. Live check L28 (`plan/06`).
+
+## HelloTrade 0.4.14 — 2026-12-04 (`keys ITEM`: the item keys of the pieces in the bags)
+
+**Added: `keys ITEM` (414 section 15.11, kind 18).** A `post` of a piece that is not a commodity names the piece's
+level and suffix (15.10), and the trading session has no other source for a piece's suffix. `keys ITEM` reads the bags
+and answers a `keys` message: each distinct level and suffix of that id's pieces with its count and its locked count,
+by level then suffix, at most 12 of them (fewer when they would not fit the strip's message reserve), and how many there are. It is a read only: no house needed, and a running
+command does not stop it. The reader needs no change: it shows kind 18 as raw values in this order. Live check L27
+(`plan/06`).
+
+## HelloTrade 0.4.13 — 2026-12-04 (`post` of a piece that is not a commodity)
+
+**Added: posting gear and other pieces (414 section 15.10).** `post ITEM 1 BUYOUT DURATION LEVEL SUFFIX` lists a piece
+that is not a commodity with `PostItem`: one piece a command, the price as its buyout, no bid. The app names the
+piece it priced by its level and suffix, as the gear `search` does, so it never sells another piece of the same id. It
+is refused (`not done` why 20) below the vendor's price or when the client does not know that price yet, and (why 21)
+when no unlocked piece of the id has that key. The deposit,
+`posted` message and answers are a commodity post's. Why 3 now means only that the client does not know what the piece
+is. A commodity posts as before. The reader needs no change. Live check L26 (`plan/06`).
+
+## HelloTrade 0.4.12 — 2026-12-04 (`empty SLOT` and `bag ITEM SLOT`: replacing a bag)
+
+**Added: replacing a bag (414 section 15.9, kind 17).** The trading session replaces small bags with larger ones, but
+every bag slot already holds a bag, so `bag ITEM` had no empty slot to fill. A bag is now replaced with no swap.
+`empty SLOT` moves one thing out of the bag in that bag slot: its first item, else the bag itself, into the first empty
+slot of another general bag (never a profession bag or the reagent bag), in the command's own hardware event. It answers
+an `emptied` message (the item id moved, the items left, the bag now in the slot) before its result: `ok` once the
+thing is in its place and the server has taken the move, else `failed`. The app sends it again until the slot is
+empty. `bag ITEM SLOT` puts a bag into that empty bag slot; slot 5 takes a reagent bag. A bag in the slot gives
+`not done` why 16.
+
+**Changed: `bag ITEM` (414 section 15.2) runs as `empty` does.** Both forms of `bag` read the bag slot again just before
+`PutItemInBag` (a bag there: no put, never a swap), put their own bag back from the cursor only in their own hardware
+event, and end `ok` only when that slot holds this very bag (its GUID). A read that raises before any call gives one
+`failed` with nothing called. Each command touches the cursor only in its own hardware event, and only to put back
+its own thing. The reader needs no change: it shows kind 17 as raw values in this order.
+Live check L25 (`plan/06`).
+
+## HelloTrade 0.4.11 — 2026-12-04 (a log to time a search's results)
+
+**Added: the search probe log (414 section 15.1).** A one-number search sent 2 to 3 s after a buy or a `price` often
+ended `noanswer`, and its retry ended `ok` at once; whether the first query's answer came late or the retry loaded the
+results is open. Each query of a bare key (a one-number `search`, a `price`) writes a marker line (item, seq) before
+its call and opens a 30 s window in which the auction channel's events and each `COMMODITY_SEARCH_RESULTS_UPDATED` go to
+the log as `probe` lines with their time, closed by a `probe end` line with its cutoff; a one-number search's `noanswer` logs whether
+the client had the item's info and its results. Facts only: the log's reader times them, as no event names a request. No behaviour change. Live check L24 (`plan/06`).
+
+## HelloTrade 0.4.10 — 2026-12-04 (`bags`: the bag slots and their bags)
+
+**Added: `bags` (414 section 15.8, kind 16).** The trading session needs to know which bag is in each bag slot before
+it buys or equips a bag; the header gives only the free bag slots. `bags` reads the bag slots 1 to 5 (the reagent bag
+last) and answers a `bags` message, then `ok`: each slot's number, the item id of its bag (0: empty) and its slots. A
+read only: it needs no open house or mailbox, and a running command goes on. The reader needs no change: it shows
+kind 16 as raw values in this order. Live check L23 (`plan/06`).
+
+## HelloTrade 0.4.9 — 2026-12-04 (`strip scan on`: the scan's chunks with trader mode off)
+
+**Added: the scan with mode off (414-strip section 8, "The scan with mode off").** The market store takes the scan
+from the strip (`/trade/scan`), so the scan must reach the reader soon after it ends, with no typed command. With mode
+off the strip's ticker stopped, so a new scan waited for the next `mode on`. With the saved setting `strip scan on`
+(off by default) and mode off, a hidden strip looks for a new HelloForever scan every 0.2 s, then draws only to send
+it: frames with flag 128, the header, the messages and the scan's chunks only, 2 rounds; then it hides again, and the
+scan goes one more round 300 s after its last chunk, for a reader that started after it. While a newer
+scan builds, no chunk of the older one is drawn. After a load the saved scan goes again the
+same way. The reader needs no change. Meant for the trading machine: its squares
+cover the game's UI while it draws, as in trader mode. Live check L22 (`plan/06`). HelloTrade 0.4.8 was never released
+(#521, closed: its consumer was cancelled).
+
+## HelloTrade 0.4.7 — 2026-12-04 (`price ITEM`: a commodity's lowest price from fresh rows)
+
+**Added: `price ITEM` (414 section 15.7, kind 15).** The trading session posts unattended at the lowest unit price
+less 1 copper; `search ITEM` answers only `ok`. `price ITEM` always sends the commodity search (rows the client
+already holds may be old) and ends `ok` at the first look (each 0.2 s) after a `COMMODITY_SEARCH_RESULTS_UPDATED` for
+the item in a later frame than the command's, with the client holding its results. A `price` message comes first:
+the lowest unit price over the rows held (0 when none), the units at it, the character's own units at it, and every
+unit listed (`GetCommoditySearchResultsQuantity`). A non-commodity the client knows: `refused` with `not done` verb 6,
+why 3, nothing sent. `noanswer` at 10 s; `cancel` and mode off: `cancelled` with no `price` message. The rows stay
+with the client, so `buy ... upto` next counts them once the client also knows the item (else why 9, as before). The reader needs no change: it shows kind 15 as raw values in
+this order. `search ITEM` is unchanged. Live check L20 (`plan/06`).
+
+## HelloTrade 0.4.6 — 2026-12-03 (`hover`: what the mouse is over; the reader keeps it as state)
+
+**Added: `hover` (414 section 15.3, kind 14).** While trader mode is on, HelloTrade looks at what the mouse is over
+every 0.1 s: `what` 1 a unit (`UnitExists("mouseover")`); else, with `GameTooltip` shown, 2 a world object under the
+mouse now (the tooltip's primary info from the world cursor: a mailbox, a chair, a herb; a tooltip that fades after
+the mouse left the object is 0) or 3 the interface (a frame other than `UIParent` owns the tooltip); else 0 nothing.
+`text` is the tooltip's first line, at most 48 bytes and whole UTF-8 characters only, empty when `what` is 0, in
+combat or when the client marks the text secret (`issecretvalue`, asked before any string call). A look that raises
+counts as nothing, with one log line a load. A change posts a `hover` message, at most one each 200 ms (whole milliseconds); a
+change within 200 ms waits, and the newest state goes at the first look after. An unchanged state goes again each
+1 s, so a reader that missed it has it back within about 1 s. Only the newest `hover` is kept, in
+`HelloTrade.messages` and in the strip's queue, so hover changes push out no other message. Mode on posts the state at
+its first look 200 ms or more after the last message; mode off stops the looks. The app moves the mouse and waits for
+`hover` 2 `Mailbox` before its click (15.4). On the strip the body is seq 0, what, the text's byte count, then each
+byte as a varint (414-strip section 8); a new shared vector, `tests/vectors/trade/format2/hover_message.json`.
+
+**Reader: `trade.hover`.** The reader keeps the newest `hover` apart from its 64 messages: `/state`'s `trade.hover`
+has `number`, `what`, `text` (UTF-8), `at` and `age`, `null` before one and after a new session; a body outside the
+wire contract (what over 3, seq not 0, a byte count that does not match, over 48 bytes, not UTF-8) is dropped, and
+the hover's `age` is on the reader's monotonic clock, since a frame first carried it (it goes on while no frame
+comes, and a wall clock that moves changes nothing). Hover changes push out no `mail taken` or result. Replaces #515, whose hover was a
+one-off message a reader could miss for good. Live check L15 (plan/06). `HelloTrade.lua`, `Strip.lua`, the `.toc`'s
+version line and the reader (`trade_state.rs`) change.
+
+## HelloTrade 0.4.5 — 2026-12-03 (`mail` runs when the client refuses the Accept button's hook)
+
+**Fixed: 0.4.3's `mail` answered `unsupported` at once** (414 section 6, `mail`; the trading session, 3 Dec 2026
+20:25: `/ht 375 mail` gave `unsupported` in 0.7 s, where 0.3.3 took the mail at 18:23). `mail` ran only once six
+post-hooks were set: five plain mail calls and the Accept button's `C_SecureTransfer.TakeMailMoney`. Which one the
+client refused is not yet known (live check L19); the hypothesis is the Accept's, since Blizzard_SecureTransferUI's
+`.toc` says `UseSecureEnvironment: 1`. Now only the five plain calls' hooks are needed. When the Accept's hook is
+refused, HelloTrade cannot see when an Accept dialog ends, so `mail` opens none: a player's mail with money is left for
+a person, with a log line, and a dialog a person opens gets no flag. Sale and other mails are taken, and their money is
+reported by the mail's header as in 0.4.3. With the hook set, 0.4.3's behaviour is unchanged. Replaces #512 (its
+fallback could not tell when the dialog ended). `hover` (15.3) moves to 0.4.6. Only `HelloTrade.lua` and the `.toc`'s
+version line change.
+
+## HelloTrade 0.4.4 — 2026-12-03 (`buy ID QTY MAX upto` buys what is listed at or below MAX)
+
+**New: `buy ... upto`** (414 section 6; #506, asked by the trading session: "19 buy tries in 3 windows, 1 fill").
+`buy ID QTY MAX` is all or nothing: it answers `over` when the cheap level holds fewer than QTY units. With a fourth
+word `upto`, HelloTrade counts the units the client's commodity results list at or below MAX (less the character's own
+units), at most QTY, and buys that many: one `StartCommoditiesPurchase`, then the confirm in the price event. The
+quote's guard is unit ≤ MAX, total ≤ n × MAX and total ≤ the purse; a quote across two levels need not be unit × n.
+No unit at or below MAX gives `ok` with 0 units at once, with nothing sent. An item the client holds no results for
+gives `bad`, `not done` verb 3, why 15 (`search ITEM` first). `search ITEM` of a commodity the client knows now also loads its commodity results when the client holds none, and answers `ok` once it holds them (the review of #510). Live check L18. `hover` (15.3) moves to 0.4.5. Only
+`HelloTrade.lua` and the `.toc`'s version line change.
+
+## HelloTrade 0.4.3 — 2026-12-03 (`mail` reports each mail's money by the mail's header)
+
+**Fixed: `mail` missed the money of an auction-house sale** (414 section 6, `mail`; 414-strip section 8). Live on 3
+Dec 2026 a `mail` took its mails, and the purse rose by 13,114 copper, but no `mail taken` with money came. The purse
+rise came outside the command's looks at `GetMoney()`, so the purse-based report missed it. A mail's money is now
+reported by the mail's own header, not by the purse. A mail is known by its header's sender, subject and money, not by
+its row or the inbox's count. After a mail with money, the ticker takes the next mail only once one fewer mail like it
+shows money. Then a `mail taken` (item 0) gives the header's money with that mail's sender kind. A mail that still
+shows its money 5 s after the take, or after the first tick that sees the client free when it was busy, kept it: no money message, a log line. A close ends the
+command `closed`, also when the mailbox opens again before the next tick or a cancel comes first, and the mail taken
+last has no money message. No money message comes, with a log line, when another cause can explain the drop: a
+cancelled Accept dialog for that take, or one shown with no Accept seen; a mail alike an earlier take left unsettled in
+the last 10 minutes (each take's key is saved before the client's call, so a `/reload` keeps it); a mail call this
+addon did not make; another player's mail alike; a mail alike whose days left ran out (it can have expired); or a full inbox (a mail alike can have moved out of view). HelloTrade sees the client's mail calls and the Accept button's
+`C_SecureTransfer.TakeMailMoney` by post-hooks; only that Accept or the dialog's cancel ends its wait, and money
+arriving no longer does. The dialog is the take's only when it opens inside HelloTrade's own call (a person's dialog shows `seq` 0), and a drop first seen over 5 s after the client is free gives no money message. A dialog a person opens before the first `mail` is followed: its hooks are set as it shows. A hook the client refuses makes `mail` answer `unsupported`. The result's `money` stays the
+purse's change. `hover` (15.3) moves to 0.4.4. Only `HelloTrade.lua` and the `.toc`'s version line change. Replaces
+#499, #500 and #501 (each redesigned after two review rounds: a rise of one purse cannot say which mail paid; a
+fallback for a client with no hook, and a take's key saved only once it settled, let other money stand for a mail's). #505 closed after its round 1 because its test double had to fire the Accept dialog inside the take, as the client does. #507 closed after its design was accepted because a merge of main changed its locked test files; this PR carries the same files with the tests committed first.
+
+## HelloTrade 0.4.2 — 2026-12-03 (`search ITEM` lists a non-commodity's auctions with `gear on`)
+
+**Fixed: 0.4.0 had no search for a bag or a recipe** (414 section 15.1; asked by the trading session). Such an item is
+not a commodity, and its key has item level 0. 0.4.0 made the gear form need level 1 or more, and `search ITEM` refused
+a non-commodity, so no line listed its auctions. With `gear on`, `search ITEM` now lists them: `SendSearchQuery` for the
+bare key with a `search` request in flight, then `listing` messages and `ok` with the listings when that key's results
+come (before or after the client's item info), or `noanswer` after 10 s. A commodity still ends `ok` by the client's
+state. With `gear off` nothing changes: a non-commodity is `refused` (why 3). The bare key stays with this one form, so
+the gear form keeps level 1 or more. A listing search is `busy` while its key has a query not proven answered (HelloTrade's own, or the house
+frame's, seen by post-hooks), kept across a `/reload` and cleared when the house closes: results name no query. The post-hooks are set when the addon loads; a visit that began without them answers `unsupported`. A listing search of a key also waits 10 s after its last query and after an update no counted query explains. An update is a search's answer only once its query left the client's queue, and a cancelled search's request goes only with its own answer. Only `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloLink 0.23.1.1 — 2026-12-03 (the probe asks the character sheet and the pet's auras)
 
 **Added to `/hlink probe api`** (#489, `docs/STRIP.md` section 11): a `sheet` line (the player's and the pet's
@@ -37,6 +500,31 @@ last trade frame with a growing `age` and no word.
 **Changed: the first look at the game's window comes sooner.** On a display's stream while the window comes first,
 the reader looks at the window after 10 s, then 20 and 40 s, then every 60 s as before; a frame from the window starts
 the sequence again. After a game restart on 2 Dec 2026 the trade strip waited the full 60 s.
+
+## HelloTrade 0.4.0 — 2026-12-03 (search a commodity, bag)
+
+**Added: `/ht <seq> search ITEM` for a commodity** (`docs/specs/414.md`, section 15.1): one item id makes the
+client know the item, as the browse a person does before a buy, so a `buy` of it no longer meets why 9. When the
+client already has the item's key info, it ends at once and sends nothing; else it sends `SendSearchQuery` of the bare
+item key, sorted by price, in the command's own hardware event, and looks at `GetItemKeyInfo` every 0.2 s. It ends by
+that state, never by an event (its 10 s deadline first): `ok` a commodity; `refused` with `not done` (verb 5, why 3) not one; `noanswer` after
+10 s with nothing. Search results and the auction channel's events name an item, never a request, so nothing is
+credited to the command (the review of #498); it sends no price of its own (the buy's quote is the live price). The
+three-number gear form stays behind `gear on`, and now needs an item level of 1 or more: the bare key (level 0) is
+`search ITEM`'s alone, so its results, however late, are never a gear search's. The trading session asked for it on 3 Dec 2026 (live check L13).
+
+**Added: `/ht <seq> bag ITEM`** (section 15.2): the first bag of that item id in the bags goes into the first empty bag
+slot, as the client's own bag slot button does it (`C_Container.PickupContainerItem`, then `PutItemInBag`); the house
+need not be open. A `bagged` message (kind 13: item id, inventory id, bag slots before and after), then `ok` when the
+slot holds it (at the first `BAG_UPDATE_DELAYED` that shows it, else at 1 s), else `failed`. The cursor item is
+proved by its item GUID (`C_Item.GetItemGUID` of `C_Cursor.GetCursorItem()`, against the one read before the pickup): only its
+own bag is put back, never what the player holds. Before any equip: `refused` with `not done` verb 4, why 1 not in the
+bags, 10 no empty bag slot, 11 in combat, 12 not a bag, 13 the cursor already holds an item, 14 the pickup did not
+give the cursor the bag (the cursor then left as it is).
+
+The trade strip's header and the reader do not change: a reader keeps a message kind it does not know with its raw
+values. Section 15.3 (`hover`, kind 14, for the app's mouse) comes in 0.4.1. Only `HelloTrade.lua`, `Strip.lua` and
+the `.toc`'s version line change in the addon.
 
 ## HelloTrade 0.3.3 — 2026-12-03 (a buy's bad says why)
 
