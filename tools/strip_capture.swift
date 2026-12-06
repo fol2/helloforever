@@ -875,10 +875,11 @@ struct ShotsLayout {
 var timebase = mach_timebase_info_data_t()
 /// A copy of a whole-window sample's pixels, and its encoder. Runs in the capture handler, for a
 /// selected sample only, so the stream gets its surface back when the handler returns. (Live on
-/// 6 Dec 2026, a JPEG made by Core Image from the sample itself stopped the stream after 3 saved
-/// frames: the surfaces stayed held.)
+/// 6 Dec 2026, with JPEGs made by Core Image from the samples themselves, the stream stopped after
+/// 3 saved frames: the surfaces stayed held. Which object held them is not measured.) A failed
+/// copy gives an encoder of nil: the saver's `write` drop.
 func copyForJPEG(_ buffer: CVPixelBuffer) -> (Double) -> Encoded? {
-    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return { _ in nil } }
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddress(buffer) else { return { _ in nil } }
     let w = CVPixelBufferGetWidth(buffer)
@@ -886,7 +887,8 @@ func copyForJPEG(_ buffer: CVPixelBuffer) -> (Double) -> Encoded? {
     let stride = CVPixelBufferGetBytesPerRow(buffer)
     let bytes = Data(bytes: base, count: stride * h)
     let space = CVImageBufferGetColorSpace(buffer)?.takeUnretainedValue() ?? CGColorSpace(name: CGColorSpace.sRGB)!
-    return { scale in encodeJPEG(bytes, w, h, stride, space, scale) }
+    // the saver is a plain thread with no pool of its own: each encode drains its own objects
+    return { scale in autoreleasepool { encodeJPEG(bytes, w, h, stride, space, scale) } }
 }
 
 /// The JPEG of a copied whole-window sample (BGRA) at `scale`, quality 0.7. Runs on the saver's

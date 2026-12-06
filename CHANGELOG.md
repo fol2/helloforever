@@ -5,9 +5,10 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 ## The capture tool — 2026-12-06 (an order no longer stops the stream, #409)
 
 **Fixed** (`docs/specs/409.md`, section 6). Live on the mini, an order at `every` 20 stopped the window stream after
-3 saved frames in each tool: Core Image kept the stream's samples, the stream got no surface back, the strip fell to
-1.2 new frames a second, and the reader replaced the tool every 9 to 10 s. The capture handler now copies a selected
-sample's pixels, only when the saver takes it, and the saver encodes the copy with Core Graphics and ImageIO.
+3 saved frames in each tool (the JPEGs were made by Core Image from the stream's samples; which object kept the
+surfaces is not measured). The strip fell to 1.2 new frames a second, and the reader replaced the tool every 9 to 10 s.
+The capture handler now copies a selected sample's pixels, only when the saver takes it, and the saver encodes the
+copy with Core Graphics and ImageIO, in an autorelease pool of its own.
 
 ## The reader — 2026-12-06 (frames of the game's window from the strip's own stream, #409)
 

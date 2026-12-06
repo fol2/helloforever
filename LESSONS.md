@@ -18,10 +18,10 @@ Entry format (newest first):
 
 ## Entries
 
-### Hand a worker a copy of a capture sample, never the sample; a faked path is unproven until its live check
-- Cause: on 6 Dec 2026 #409's capture tool made each JPEG with Core Image from the stream's own sample. The CI double faked the encoder, so every check passed. Live on the mini, an order at `every` 20 stopped the window stream after 3 saved frames in each tool: the surfaces stayed held. The strip fell to 1.2 new frames a second, and the reader replaced the tool every 9 to 10 s.
-- Fix: the PR of branch `fix/409-saver-copy` (the handler copies a taken sample's pixels; Core Graphics and ImageIO encode the copy)
-- Done right: in a capture handler, copy what a worker needs and let the sample go before the handler returns; a test checks that the sample is let go. Name each path that a test double fakes as unproven in the PR, with the live check that proves it.
+### Hand a worker a copy of a capture sample, never the sample
+- Cause: on 6 Dec 2026 #409's capture tool made each JPEG with Core Image from the stream's own sample. The CI double faked the encoder, so every check passed. Live on the mini, an order at `every` 20 stopped the window stream after 3 saved frames in each tool: the surfaces stayed held (which object held them is not measured). The strip fell to 1.2 new frames a second, and the reader replaced the tool every 9 to 10 s.
+- Fix: #622 (the handler copies a taken sample's pixels; Core Graphics and ImageIO encode the copy)
+- Done right: in a capture handler, copy what a worker needs and let the sample go before the handler returns. A path that a test double fakes is unproven until its live check: name that check in the PR.
 - Seen: 1× (2026-12-06)
 
 ### Never state what the server does from the client's UI source; it shows what is sent, not what is sold
