@@ -2651,6 +2651,9 @@ do
   for k, v in pairs(key) do withFocus[k] = v end
   check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 2],
     frameHex(0x1234, withFocus, objs))
+  -- a row with no room for it: the frame leaves the focus section out (not known), never a stale 0 (review of #598)
+  check("format 3: a row too short for the focus section leaves it out",
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[1] / 2) == hexes[1])
   -- the event ring (section 6, section 3): the vector's three events, the counter at 42
   do
     local count = S2.ringCount

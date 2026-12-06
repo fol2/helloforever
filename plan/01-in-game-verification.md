@@ -307,3 +307,13 @@ the slot's `/reload`; the trading session sends its F8 time, its scan time, the 
       accepts a smaller or missing browse row.
 - [x] No search of the batch ends `noanswer` or `busy` where the slots before it had none. The trading session's
       report: 13 `price` and 1 `search` in the 00:18 batch, all `ok`; 0 `noanswer`, 0 `busy`.
+
+## 19. Keyboard focus for an app reader (HelloLink 0.23.1.3 and the reader, `docs/STRIP.md` section 8)
+
+With HelloLink 0.23.1.3's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
+state (`fast`):
+
+- [ ] With no edit box focused, `"focus": {"box": 0}`.
+- [ ] With the chat's box open, `"focus": {"box": 1}` and the state's chat bit 8192 set.
+- [ ] With the mailbox's recipient box focused (or the auction search box), `"focus": {"box": 1}` and the chat bit clear.
+- [ ] After the box loses focus (Escape or a click on the world), `"focus": {"box": 0}` again in the next frames.
