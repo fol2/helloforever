@@ -5,8 +5,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 ## HelloForever 0.23.5 — 2026-12-06 (the auction request sent once more when no list came)
 
 **Fixed** (`docs/SCHEMA.md`, "Auction-house depth"). Three of the trading session's last eight slots were lost: the
-client logged `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError`) 2 s after the auction request, and no list event
-came. Now, with no list 30 s after the request and the house still open, the request is sent once more, once a visit,
+client logged `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError`) after the auction request (on 6 Dec at 08:48, in the
+same second), and no list event came. Now, with no list 30 s after the request and the house still open, the request is sent once more, once a visit,
 and its time is recorded (`retried`). The error names no request, so the retry looks only at whether a list came.
 
 **Install.** `Snapshot.lua`, `Core.lua` (the version constants) and the `.toc`'s version line change.
