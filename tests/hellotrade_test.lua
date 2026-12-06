@@ -315,15 +315,17 @@ C_Container = api("C_Container", {
   end,
 })
 C_Mail = api("C_Mail", { IsCommandPending = function() return pending end })
-GetInboxNumItems = checked("GetInboxNumItems", function() return #inbox, #inbox end)
+-- inbox.hidden: mails the client holds but does not show (a full inbox): the second value only
+GetInboxNumItems = checked("GetInboxNumItems", function() return #inbox, #inbox + (inbox.hidden or 0) end)
 GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
   local m = inbox[i]
   return nil, 1, m.player and "Someone" or "Auction House", "subject", m.money or 0, m.cod or 0, 30, m.items,
-    false, false, false, m.player or false, false, m.count, m.id and not m.noLink and ("|Hitem:" .. m.id .. ":0|h") or nil
+    false, false, false, m.player or false, false, m.count, m.link or m.id and not m.noLink and ("|Hitem:" .. m.id .. ":0|h") or nil
 end)
 -- inbox[i].bagLate: the bags show its item that many s after the take (live, 5 Dec 2026: a row came after later
 -- mails' invoices, and a last mail's item got no row).
--- inbox[i] = { money, cod, items, count, id, player, late, keeps, noLink, attach }: attach: the id GetInboxItem
+-- inbox[i] = { money, cod, items, count, id, player, late, keeps, noLink, attach, link }: link: the header's link as given
+-- (another kind than an item's, for one). attach: the id GetInboxItem
 -- gives for the first attachment (default: id). noLink: the header gives no first-item link (live,
 -- 5 Dec 2026, a purchase: its invoice's item id was 0; GetInboxItem's id for such a mail is not measured yet).
 -- inbox[i] = { money, cod, items, count, id, player, late, keeps }: late: its money reaches GetMoney() that many s
@@ -419,8 +421,14 @@ end
 GetInboxInvoiceInfo = checked("GetInboxInvoiceInfo", function(i)   -- an invoice: the auction house's mail
   if inbox[i].invoice then return "seller", "Item", "Someone", 0, 0, 0, 0, 0, 0, 0, 1, false end
 end)
+-- inbox[i].attachments: { [slot] = id } in place of slot 1's `attach or id`; attachRaises: every read of it raises.
 GetInboxItem = checked("GetInboxItem", function(i, a)   -- an attachment: as the client's mail frame reads it
   local m = inbox[i]
+  if m.attachRaises then error("the client raised") end
+  if m.attachments then
+    if m.attachments[a] then return nil, m.attachments[a], nil, m.count or 1, nil, true, false end
+    return
+  end
   if a == 1 and (m.attach or m.id) then return nil, m.attach or m.id, nil, m.count or 1, nil, true, false end
 end)
 GetPhysicalScreenSize = checked("GetPhysicalScreenSize", function() return 1920, 1080 end)
