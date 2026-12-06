@@ -257,6 +257,9 @@ pub const FOCUS: u8 = 5;
 /// each update of the game, modulo 256. It comes right after the focus section (`unpack` refuses it anywhere else).
 pub const GAINS: u8 = 6;
 
+/// The rate section's id (HelloLink 0.23.1.5).
+pub const RATE: u8 = 7;
+
 /// The time section's milliseconds (`unpack` refuses one not of 2 bytes).
 pub fn time(bytes: &[u8]) -> u16 {
     u16::from_be_bytes([bytes[0], bytes[1]])

@@ -74,11 +74,16 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             };
             groups += 1;
         }
+        // the rate section (id 7, HelloLink 0.23.1.5) is the state's `rate` group, {"fps": n}
+        if !f["rate"].is_null() {
+            written["rate"] = json!({"fps": f["rate"]});
+            groups += 1;
+        }
         assert_eq!(Value::Object(state), written, "{name}");
         assert_eq!(
             frame.fast.len(),
             groups,
-            "{name}: all 16 groups, the time and the focus"
+            "{name}: all 16 groups, the time, the focus and the rate"
         );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],
@@ -89,6 +94,11 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             hellolink::rows::fast_json(&frame.fast)["focus"],
             written.get("focus").cloned().unwrap_or(Value::Null),
             "{name}: the focus in the state's JSON"
+        );
+        assert_eq!(
+            hellolink::rows::fast_json(&frame.fast)["rate"],
+            written.get("rate").cloned().unwrap_or(Value::Null),
+            "{name}: the rate in the state's JSON"
         );
     }
 }
