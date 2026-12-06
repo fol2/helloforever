@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.31 — 2026-12-06 (each owned update logged with its times)
+
+**Changed** (414 section 14.3). `owned` is held 10 s by design: `OWNED_AUCTIONS_UPDATED` names no request. The trading session
+reports two `owned` in each post row of its 00:18 batch of 6 Dec 2026, each `ok` 10 s after it was sent (seq 1564,
+00:21:45 to 00:21:55; seq 1567, 00:22:05 to 00:22:15). Each update now goes to `HelloTradeDB.log` with
+its time since the last `owned` call, the last `post` call and the last throttled message response. One slot's log
+shows when the updates come, so a shorter end can be designed on evidence (live check L42). Nothing else changes.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
 ## HelloForever 0.23.4 — 2026-12-06 (the auction list read cheaper, and its cost recorded)
 
 **Changed** (`docs/SCHEMA.md`, "Auction-house depth"). The owner asked for the scan saved about 1 s after the server's
