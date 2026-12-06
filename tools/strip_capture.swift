@@ -290,7 +290,7 @@ func holds(_ line: ArraySlice<UInt8>, _ part: [UInt8]) -> Bool {
 /// The saving of one tool (docs/specs/409.md, sections 4, 6 and 8): the control verbs, the
 /// selection, and the saver, one thread that holds at most one sample. Every reply carries its
 /// order; a reply goes through `say`. The control verbs come from one thread at a time.
-final class ShotsControl {
+final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     enum Phase { case idle, ready, on, stopping }
 
     let shotsMode: Bool
@@ -299,7 +299,7 @@ final class ShotsControl {
     let say: (String) -> Void
     let append: (Int32, [UInt8]) -> Int
     let hook: (SaverStep) -> Void
-    let schedule: (UInt64, @escaping () -> Void) -> Void
+    let schedule: (UInt64, @escaping @Sendable () -> Void) -> Void
 
     // all below are guarded by `m`
     let m = Monitor()
@@ -320,7 +320,7 @@ final class ShotsControl {
 
     init(shotsMode: Bool, pid: Int32, now: @escaping () -> UInt64, say: @escaping (String) -> Void,
          append: @escaping (Int32, [UInt8]) -> Int, hook: @escaping (SaverStep) -> Void,
-         schedule: @escaping (UInt64, @escaping () -> Void) -> Void) {
+         schedule: @escaping (UInt64, @escaping @Sendable () -> Void) -> Void) {
         self.shotsMode = shotsMode
         self.pid = pid
         self.now = now
