@@ -125,6 +125,10 @@ local literal = count("notDone%([^,]+,%s*%d+,%s*[^,]+,%s*%d+")
 check(count("notDone%(") == literal + 2, "HelloTrade.lua: a notDone call that is not literal (only its definition and failedWith may be)")
 check(count('kind = "not done"') == 2, "HelloTrade.lua: a not done message posted outside notDone and stopped")
 check(count("refuse%(") == count("refuse%([^,]+,[^,]+,[^,]+,%s*%d+%)") + 1, "HelloTrade.lua: a refuse call with a why that is not literal")
+check(count('kind = "refused"') == count('kind = "refused",[^}]-why = %d+') + 1,
+    "HelloTrade.lua: a refused message whose why is not literal (only refuse's own may be)")
+-- ACCEPTED limit (#616): STOPPED places each stop code under its verbs by hand; the test checks the set of codes, not
+-- which verb sets which, so a code moved from one stopped verb to another is not caught.
 -- kind 7: the verb whose function holds the call
 local verbAt = {}
 for pos, name in code:gmatch("()\n    (%l+) = function%(") do verbAt[#verbAt + 1] = { pos, name } end

@@ -1,5 +1,5 @@
 name	file	value	unit	bounds	section
-WAIT	HelloTrade/HelloTrade.lua	10	s	An auction request's answer (then noanswer); also the search and price look, busyKey's wait, the own-answer window of a search's results update and the gear-form refusal window	8; 15.1; 15.7
+WAIT	HelloTrade/HelloTrade.lua	10	s	An auction request's answer (then noanswer); also the search and price look, busyKey's recent-query check (an unproven query can keep a key busy longer), a search update's own-answer window and the gear-form refusal window	8; 15.1; 15.7
 WEDGE	HelloTrade/HelloTrade.lua	20	s	A throttled message sent with no response, or queued with none sent, before the channel reads wedged	9
 TAIL	HelloTrade/HelloTrade.lua	2	s	The header tail after the last result with mode off	4
 MAIL_TICK	HelloTrade/HelloTrade.lua	0.4	s	The mail ticker's period: one take at most each tick	6
@@ -23,7 +23,11 @@ KEYS_MAX	HelloTrade/HelloTrade.lua	12	rows	The most rows a keys or ownkeys messa
 RESERVE	HelloTrade/HelloTrade.lua	128	bytes	The strip's message reserve: one message's most bytes	414-strip 8
 MSG_MAX	HelloTrade/HelloTrade.lua	64	messages	The messages HelloTrade.messages keeps	11
 LIST_MAX	HelloTrade/HelloTrade.lua	1000	rows	The owned list's most rows in a snapshot	14.3
-AH_GATE	HelloForever/Snapshot.lua	900	s	A visit's first scan request waits until this long after the last request (a retry counts); the retry is not gated	docs/SCHEMA.md
+AH_GATE	HelloForever/Snapshot.lua	900	s	A visit opened less than this after the last request (a retry counts) skips its scan; the retry is not gated	docs/SCHEMA.md
 AH_RETRY	HelloForever/Snapshot.lua	30	s	No list after the request with the house open: the request is sent once more, once a visit	docs/SCHEMA.md
 AH_VISITS	HelloForever/Snapshot.lua	8	visits	The visits HelloForeverDB.auctionVisits keeps	docs/SCHEMA.md
 AH_ERRORS	HelloForever/Snapshot.lua	5	errors	The errors one visit keeps	docs/SCHEMA.md
+AH_FIRST	HelloForever/Snapshot.lua	20	s	Without scan fast: the soonest scan request after the open	docs/SCHEMA.md
+AH_QUIET	HelloForever/Snapshot.lua	10	s	Without scan fast: the request waits this long with no browse result	docs/SCHEMA.md
+AH_LAST	HelloForever/Snapshot.lua	150	s	Without scan fast: no request later than this after the open	docs/SCHEMA.md
+SHOWN	HelloTrade/Strip.lua	3	frames	A message stays in at least this many frames; a reader that misses them misses it	414-strip 6

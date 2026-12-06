@@ -29,7 +29,7 @@ Tab-separated, UTF-8, a header line, 15 columns. Parse by the header's names: a 
 | `message_kind` | The strip message kinds the outcome posts, joined by `+` (1 result, 7 refused, 11 not done, and so on: 414-strip section 8). A kind with `?` can come zero or more times (a search's listings, a mail's invoices and takes, a sale's `sold` and `refused`); a kind with no `?` always comes. |
 | `purse`, `bags`, `inbox`, `auctions`, `owned` | What the outcome can change: `none` (nothing that changes it was called), `may`, `yes`; a `+` or `-` gives the expected sign. `owned` is a snapshot made by this command; passive snapshots (`seq` 0) can come at any time. |
 | `maybe_done` | `y` where sections 8, 14.5 or 15.19 tell the app to treat the outcome as maybe done, and where this table is stricter (below). |
-| `resend` | `y`: the app may send the same command again at once. `n`: a result still follows, or the state may have changed. A row with any state cell not `none` is `n`; the test checks it. Then the app reads money, bags, the inbox and the owned list first. After that read, it never sends a `buy`, `bid`, `post`, `unpost`, `send` or `destroy` again for the same row (sections 6, 8, 14.5, 15.19). A new command is a new decision. A plain `mail`, `mail item` or `mail money` may run again: it takes what is left. A `mail first N` that ended early stays unresolved: N counts calls, and the strip does not give that count. |
+| `resend` | `y`: the app may send the same command again at once. `n`: a result still follows, or the state may have changed. A row with any state cell not `none` is `n`; the test checks it. Then the app reads money, bags, the inbox and the owned list first. After that read, it never sends a `buy`, `bid`, `post`, `unpost`, `send` or `destroy` again for the same row (sections 6, 8, 14.5, 15.19). A new command is a new decision. A plain `mail`, `mail item` or `mail money` may run again. It takes what is left. A `mail first N` stays unresolved after any take: N counts calls, and the strip does not give that count. Its why 35 comes before any take, so that one may be sent again. |
 | `section` | The 414 section that defines the row. |
 | `meaning` | One sentence, at most 120 characters. |
 
@@ -48,7 +48,8 @@ another add-on, so these rows are maybe done, with the state that may have chang
 
 - `bid failed`: `AUCTION_HOUSE_SHOW_ERROR` names no request (section 8 says this of a post and an unpost).
 - `buy ok`: `COMMODITY_PURCHASE_SUCCEEDED` names no request, and the result's units and total are the quote's. The
-  purse is not read. The app settles it by the purse and the mail.
+  purse is not read. The app settles it by the purse and the mail. A reader can miss the quote, so `buy ok` is one row:
+  the result's units tell a purchase (over 0) from an `upto` with nothing to buy (0).
 - `buy failed` and `buy noanswer` before the quote: a reader that may have missed the quote cannot tell them from the
   same results after the confirm.
 - `buy failed` after the confirm: `COMMODITY_PURCHASE_FAILED` names no request. O1 says such a
@@ -152,7 +153,7 @@ The table holds the code's behaviour. Each item is open until the spec is decide
    `sell`: a refused item is reported from `UI_ERROR_MESSAGE`. A sale that the client completes after the check is
    reported as why 1.
 4. **A person's Accept dialog pauses `mail`.** `mailTick()` L945-950 waits on `S.mailMoney`, which L2068 sets for any
-   dialog, also a person's (`mailSeq` 0); the wait can end the command `failed` at 60 s. Section 6 `mail`: a person's
+   dialog it can follow, also a person's (`mailSeq` 0; with the Accept hook refused, no flag is set); the wait can end the command `failed` at 60 s. Section 6 `mail`: a person's
    dialog "its Accept or cancel changes nothing for the running command", but also "the ticker waits while it is
    shown". The spec says both; the code waits on every dialog. This is a spec
    ambiguity, not a contradiction.
@@ -193,7 +194,7 @@ The table holds the code's behaviour. Each item is open until the spec is decide
    14.4 names only `ok`, `failed` and `noanswer`.
 6. `mail noanswer` after a pending client mail call (no why): takes may have happened. No spec rule on maybe done;
    marked n. Resend is n until the bags and the inbox are read (section 1).
-7. `buy`, `bid`, `send` and `destroy` `ok`: resend n. The action was made; another is a new decision.
+7. `buy`, `bid`, `send` and `destroy` `ok`: resend n. The action may have been made; another is a new decision.
 8. `destroy failed` and `destroy cancelled`: maybe done (section 8: "the stack may be gone"), resend n. A new
    `destroy` can find another stack with the same key and count.
 9. A `/reload`, logout or disconnect gives no result (section 8, last column), so no row; for a buy after its

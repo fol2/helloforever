@@ -35,13 +35,12 @@ buy	3	wedged	9	-	1	none	none	none	none	none	n	y	9	The auction channel is wedged;
 buy	3	bad	10	9	11+1	none	none	none	none	none	n	y	6; 14.4	The client gave no item key info for the item; nothing sent.
 buy	3	bad	10	3	11+1	none	none	none	none	none	n	y	6; 14.4	The item is not a commodity; nothing sent.
 buy	3	bad	10	15	11+1	none	none	none	none	none	n	y	6	buy ... upto: the client holds no commodity results for the item (send search ITEM first).
-buy	3	ok	1	-	1	none	none	none	none	none	n	y	6	buy ... upto: no listed unit at or below max: 0 units, total 0, nothing sent.
 buy	3	over	2	-	2+1	none	none	none	none	none	n	y	6	Quote unit above max, or total not unit x qty (upto: total above n x max); purchase cancelled.
 buy	3	money	3	-	2+1	none	none	none	none	none	n	y	6	Quote total above the purse; purchase cancelled.
 buy	3	failed	8	-	1	may-	none	may+	none	none	y	n	8; 14.4	COMMODITY_PRICE_UNAVAILABLE before a quote; a reader that may have missed a quote treats it as maybe bought.
 buy	3	noanswer	7	-	1	may-	none	may+	none	none	y	n	8	No quote in 10 s; a reader that may have missed a quote (3 frames) treats it as maybe bought.
 buy	3	cancelled	12	-	1	none	none	none	none	none	n	y	8	cancel or mode off in the quote wait; CancelCommoditiesPurchase called.
-buy	3	ok	1	-	2+1	may-	none	may+	none	none	y	n	6; 8; 15.16	COMMODITY_PURCHASE_SUCCEEDED (it names no request); units and total are the quote's, not a purse read.
+buy	3	ok	1	-	2?+1	may-	none	may+	none	none	y	n	6; 8; 15.16	A purchase (units over 0: maybe bought, units and total the quote's) or upto with 0 units (nothing sent).
 buy	3	failed	8	-	2+1	may-	none	may+	none	none	y	n	7; O1	COMMODITY_PURCHASE_FAILED after the confirm; it names no request, so maybe bought (O1 not proven live).
 buy	3	noanswer	7	-	2+1	may-	none	may+	none	none	y	n	6; 8	No answer in 10 s after the confirm (request 3): maybe bought; read money and bags first.
 bid	-	bad	10	-	1	none	none	none	none	none	n	y	6	Not two numbers; or a buyout below 1, or not that auction's exact buyout in the last search results.
@@ -151,9 +150,9 @@ send	8	failed	8	24	11+1	none	may-	none	none	none	y	n	15.19	The piece stayed on t
 send	8	failed	8	34	11+1	none	may-	none	none	none	y	n	15.19	An attachment slot does not show its piece; no SendMail; draft clear tried (it can stay).
 send	8	failed	8	23	11+1	none	may-	none	none	none	y	n	15.19	The client raised before SendMail; no SendMail; draft clear tried (it can stay).
 send	8	ok	1	-	21+1	yes-	may-	none	none	none	n	n	15.19	The purse fell by copper plus postage and no piece's slot holds it: sent (not delivered).
-send	8	noanswer	7	25	11+1	may-	may-	none	none	none	y	n	8; 15.19	No proof in 5 s, or the mailbox closed first: the mail may have gone; draft left.
-send	8	noanswer	7	32	11+1	may-	may-	none	none	none	y	n	15.19	The client asked a person to confirm and no proof came in 5 s; draft left.
-send	8	noanswer	7	23	11+1	may-	may-	none	none	none	y	n	15.19	SendMail raised: the mail may have gone; draft left.
+send	8	noanswer	7	25	11+1	may-	may-	none	none	none	y	n	8; 15.19	No proof in 5 s, or the mailbox closed first: the mail may have gone; the draft is not known.
+send	8	noanswer	7	32	11+1	may-	may-	none	none	none	y	n	15.19	The client asked a person to confirm; no proof in 5 s, or the mailbox closed first. The draft is not known.
+send	8	noanswer	7	23	11+1	may-	may-	none	none	none	y	n	15.19	SendMail raised: the mail may have gone; the draft is not known.
 vendor	9	bad	10	-	1	none	none	none	none	none	n	y	15.19	vendor takes no arguments.
 vendor	9	closed	5	-	1	none	none	none	none	none	n	y	15.19	No gossip window open.
 vendor	9	busy	4	-	1	none	none	none	none	none	n	y	15.19	A command runs.
