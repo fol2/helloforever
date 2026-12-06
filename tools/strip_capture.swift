@@ -839,16 +839,7 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
-// A closed pipe is an error on the write, not a death; a request to stop is a clean stop.
-signal(SIGPIPE, SIG_IGN)
 var stops: [DispatchSourceSignal] = []
-for number in [SIGTERM, SIGINT, SIGHUP] {
-    signal(number, SIG_IGN)
-    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-    source.setEventHandler { finish(0) }
-    source.resume()
-    stops.append(source)
-}
 
 /// The control verbs run here, one at a time; the back-stop's end too.
 let controlQueue = DispatchQueue(label: "control")
@@ -862,27 +853,10 @@ func readControl(_ control: ShotsControl) {
 }
 
 var arguments = CommandLine.arguments
-// `--shots` may come before or after the other options, never after the verb
-let verb = arguments.firstIndex { $0 == "list" || $0 == "stream" } ?? arguments.count
-let withShots = arguments[..<verb].contains("--shots")
-arguments = arguments[..<verb].filter { $0 != "--shots" } + arguments[verb...]
+var withShots = false
 var inDisplaySpace = false
-if arguments.count >= 3, arguments[1] == "--colour" {
-    guard ["srgb", "display"].contains(arguments[2]) else { fail("--colour: srgb or display, not \(arguments[2])") }
-    inDisplaySpace = arguments[2] == "display"
-    arguments.removeSubrange(1...2)
-}
 var windowOf: String?
-if arguments.count >= 3, arguments[1] == "--window" {
-    windowOf = arguments[2]
-    arguments.removeSubrange(1...2)
-}
-if withShots, windowOf == nil || inDisplaySpace {
-    fail("usage: --shots needs --window and the sRGB stream (docs/specs/409.md)")
-}
-mach_timebase_info(&timebase)
 var keep: [Any] = [] // the stream and its output must outlive the task that made them
-_ = CGMainDisplayID() // starts the window server's connection: a window's filter needs it (it asserts otherwise)
 
 // Streams `numbers` (display, x, y, width, height, frames a second, [count]) of `filter`: the
 // rectangle in pixels from the filter's top-left corner. `space`: the colour space each frame must
@@ -918,71 +892,105 @@ func start(filter: SCContentFilter, scale: CGFloat, numbers: [Int], space: CGCol
     if let code = noteStarted() { stopThenExit(stream, code) } // asked to leave during the start
 }
 
-Task {
-    do {
-        // a window may be on another Space or under another window: all windows are asked for then
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: windowOf == nil)
-        let displays = content.displays
-        if let name = windowOf {
-            if inDisplaySpace { fail("--window takes the sRGB stream only") }
-            let theirs = content.windows.filter { $0.owningApplication?.applicationName == name && $0.windowLayer == 0 && $0.frame.width > 0 && $0.frame.height > 0 }
-            guard let window = theirs.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
-                fail("no window of \(name) to capture", 3)
+// The program. Its statements sit in this function, called from one declaration at the end: a
+// build with -parse-as-library (the rules' test) allows no statement at the top level, not even
+// in a branch of #if that it leaves out.
+func runTool() {
+    // A closed pipe is an error on the write, not a death; a request to stop is a clean stop.
+    signal(SIGPIPE, SIG_IGN)
+    for number in [SIGTERM, SIGINT, SIGHUP] {
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+        source.setEventHandler { finish(0) }
+        source.resume()
+        stops.append(source)
+    }
+    // `--shots` may come before or after the other options, never after the verb
+    let verb = arguments.firstIndex { $0 == "list" || $0 == "stream" } ?? arguments.count
+    withShots = arguments[..<verb].contains("--shots")
+    arguments = arguments[..<verb].filter { $0 != "--shots" } + arguments[verb...]
+    if arguments.count >= 3, arguments[1] == "--colour" {
+        guard ["srgb", "display"].contains(arguments[2]) else { fail("--colour: srgb or display, not \(arguments[2])") }
+        inDisplaySpace = arguments[2] == "display"
+        arguments.removeSubrange(1...2)
+    }
+    if arguments.count >= 3, arguments[1] == "--window" {
+        windowOf = arguments[2]
+        arguments.removeSubrange(1...2)
+    }
+    if withShots, windowOf == nil || inDisplaySpace {
+        fail("usage: --shots needs --window and the sRGB stream (docs/specs/409.md)")
+    }
+    mach_timebase_info(&timebase)
+    _ = CGMainDisplayID() // starts the window server's connection: a window's filter needs it (it asserts otherwise)
+    Task {
+        do {
+            // a window may be on another Space or under another window: all windows are asked for then
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: windowOf == nil)
+            let displays = content.displays
+            if let name = windowOf {
+                if inDisplaySpace { fail("--window takes the sRGB stream only") }
+                let theirs = content.windows.filter { $0.owningApplication?.applicationName == name && $0.windowLayer == 0 && $0.frame.width > 0 && $0.frame.height > 0 }
+                guard let window = theirs.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
+                    fail("no window of \(name) to capture", 3)
+                }
+                let filter = SCContentFilter(desktopIndependentWindow: window)
+                let scale = CGFloat(filter.pointPixelScale)
+                let width = Int(window.frame.width * scale), height = Int(window.frame.height * scale)
+                if arguments.count == 2, arguments[1] == "list" {
+                    print("0 \(width) \(height)")
+                    exit(0)
+                }
+                let numbers = arguments.dropFirst(2).compactMap { Int($0) }
+                guard arguments.count >= 8, arguments[1] == "stream", numbers.count >= 6, numbers.count == arguments.count - 2,
+                      numbers[0] == 0, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
+                    fail("usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
+                }
+                var layout: ShotsLayout?
+                if withShots {
+                    guard bandInside(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4], width: width, height: height) else {
+                        fail("shots: band outside window", 1)
+                    }
+                    layout = ShotsLayout(window: WindowGeometry(pointsW: Double(window.frame.width), pointsH: Double(window.frame.height),
+                                                                scale: Double(scale), pixelsW: width, pixelsH: height),
+                                         x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4])
+                }
+                let control = ShotsControl(
+                    shotsMode: withShots, pid: getpid(), now: uptimeNs, say: say, append: posixAppend, hook: { _ in },
+                    schedule: { ms, run in
+                        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(ms))) { controlQueue.async(execute: run) }
+                    })
+                shotsControl = control
+                try await start(filter: filter, scale: scale, numbers: numbers, space: nil, layout: layout, control: control)
+                Thread.detachNewThread { readControl(control) } // the reader's control lines (#409)
+                return
             }
-            let filter = SCContentFilter(desktopIndependentWindow: window)
-            let scale = CGFloat(filter.pointPixelScale)
-            let width = Int(window.frame.width * scale), height = Int(window.frame.height * scale)
+            if displays.isEmpty, arguments.count >= 2, arguments[1] == "stream" {
+                fail("no display to capture (the displays may be asleep)", 3)
+            }
             if arguments.count == 2, arguments[1] == "list" {
-                print("0 \(width) \(height)")
+                for (index, display) in displays.enumerated() {
+                    let scale = Int(SCContentFilter(display: display, excludingWindows: []).pointPixelScale)
+                    print("\(index) \(display.width * scale) \(display.height * scale)")
+                }
                 exit(0)
             }
             let numbers = arguments.dropFirst(2).compactMap { Int($0) }
             guard arguments.count >= 8, arguments[1] == "stream", numbers.count >= 6, numbers.count == arguments.count - 2,
-                  numbers[0] == 0, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
-                fail("usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
+                  numbers[0] >= 0, numbers[0] < displays.count, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
+                fail("usage: strip_capture [--colour srgb|display] list | stream <display> <x> <y> <width> <height> <frames a second> [count]")
             }
-            var layout: ShotsLayout?
-            if withShots {
-                guard bandInside(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4], width: width, height: height) else {
-                    fail("shots: band outside window", 1)
-                }
-                layout = ShotsLayout(window: WindowGeometry(pointsW: Double(window.frame.width), pointsH: Double(window.frame.height),
-                                                            scale: Double(scale), pixelsW: width, pixelsH: height),
-                                     x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4])
-            }
-            let control = ShotsControl(
-                shotsMode: withShots, pid: getpid(), now: uptimeNs, say: say, append: posixAppend, hook: { _ in },
-                schedule: { ms, run in
-                    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(ms))) { controlQueue.async(execute: run) }
-                })
-            shotsControl = control
-            try await start(filter: filter, scale: scale, numbers: numbers, space: nil, layout: layout, control: control)
-            Thread.detachNewThread { readControl(control) } // the reader's control lines (#409)
-            return
+            let display = displays[numbers[0]]
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            try await start(filter: filter, scale: CGFloat(filter.pointPixelScale), numbers: numbers,
+                            space: inDisplaySpace ? CGDisplayCopyColorSpace(display.displayID) : nil)
+        } catch {
+            fail("capture failed: \(error.localizedDescription)")
         }
-        if displays.isEmpty, arguments.count >= 2, arguments[1] == "stream" {
-            fail("no display to capture (the displays may be asleep)", 3)
-        }
-        if arguments.count == 2, arguments[1] == "list" {
-            for (index, display) in displays.enumerated() {
-                let scale = Int(SCContentFilter(display: display, excludingWindows: []).pointPixelScale)
-                print("\(index) \(display.width * scale) \(display.height * scale)")
-            }
-            exit(0)
-        }
-        let numbers = arguments.dropFirst(2).compactMap { Int($0) }
-        guard arguments.count >= 8, arguments[1] == "stream", numbers.count >= 6, numbers.count == arguments.count - 2,
-              numbers[0] >= 0, numbers[0] < displays.count, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
-            fail("usage: strip_capture [--colour srgb|display] list | stream <display> <x> <y> <width> <height> <frames a second> [count]")
-        }
-        let display = displays[numbers[0]]
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-        try await start(filter: filter, scale: CGFloat(filter.pointPixelScale), numbers: numbers,
-                        space: inDisplaySpace ? CGDisplayCopyColorSpace(display.displayID) : nil)
-    } catch {
-        fail("capture failed: \(error.localizedDescription)")
     }
+    RunLoop.main.run()
 }
-RunLoop.main.run()
+
+let ran: Void = runTool()
 
 #endif
