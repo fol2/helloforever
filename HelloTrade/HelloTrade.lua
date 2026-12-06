@@ -950,7 +950,7 @@ local function mailTick()
     if c.first and c.taken >= c.first then return mailDone(c, now) end
     c.i = math.min(c.i, (GetInboxNumItems()))
     local from, subject, money, cod, items, canReply, link, _
-    local passed = c.only and {}   -- 0.4.34: the mails `mail item` passes in this tick, logged in one line
+    local passed, match = c.only and {}, nil   -- 0.4.34: `mail item`'s passes in this tick (one line) and its match
     while c.i >= 1 do   -- `mail item ID`: the mails of another item are passed, all in this tick
         _, _, from, subject, money, cod, _, items, _, _, _, canReply, _, _, link = GetInboxHeaderInfo(c.i)
         if c.moneyOnly then   -- 0.4.28 `mail money`: only a mail with money and no item; the others are passed
@@ -969,7 +969,7 @@ local function mailTick()
             local text = ("link %s, attachment %s"):format(byLink and tostring(byLink) or noLink and "none" or "other",
                 tostring(seen))
             if has then
-                log("mail %d: mail %d has item %d (%s)", c.seq, c.i, c.only, text)
+                match = ("mail %d: mail %d has item %d (%s)"):format(c.seq, c.i, c.only, text)
                 break
             end
             passed[#passed + 1] = ("%d (%s)"):format(c.i, text)
@@ -977,6 +977,7 @@ local function mailTick()
         c.i = c.i - 1
     end
     if passed and #passed > 0 then log("mail %d: passes %d mail(s): %s", c.seq, #passed, table.concat(passed, ", ")) end
+    if match then log("%s", match) end   -- after the passes: the next line is its take's (plan/06 L44)
     if c.i < 1 then return mailDone(c, now) end
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen

@@ -12,8 +12,8 @@ with no link at all is matched by any attachment's id (`GetInboxItem`). A header
 of another kind than an item. An attachment read that raises or gives a secret value is unreadable, never an error
 of a mail command, at the match and at the take (which read the attachments again).
 
-**Logged.** The mail `mail item` matches (its take then logs "takes mail I" in the same tick), and the mails it
-passes in a tick (one line), each with the link and the first attachment as read. The inbox count line gives the
+**Logged.** The mails `mail item` passes in a tick (one line), then the mail it matches, each with the link and the
+first attachment as read; the match's take logs "takes mail I" as the next line. The inbox count line gives the
 client's total too. "auction channel ready" only after something waited on the channel: the saved log at 04:18:58
 held 270 such lines of its 500.
 
