@@ -1,10 +1,10 @@
 // The capture stream for the live-state strip's reader (docs/specs/29.md, section 8).
 //
 // It captures a rectangle of one display many times a second and writes the pixels to its
-// standard output. It knows nothing of the strip's format: tools/hellolink_strip.py reads the
-// frames and does the rest. It keeps nothing: no file is written.
+// standard output. It knows nothing of the strip's format: the reader reads the frames and does
+// the rest. Without `--shots` it keeps nothing: no file is written.
 //
-//   strip_capture [--colour srgb|display] [--window <application name>] list | stream ...
+//   strip_capture [--colour srgb|display] [--window <application name>] [--shots] list | stream ...
 //       `--window`: the largest window of that application (the game: "Wow") at the normal window
 //       level (layer 0), not a display: a menu window of the game can be larger and is off the screen
 //       (4 Dec 2026, a layer-101 window of 2333 x 3057 points gave no frame). It
@@ -14,6 +14,8 @@
 //       `--colour display`: the pixels in the display's own colour space (docs/specs/232.md,
 //       part C), not in sRGB (the default). The stream then fails when a frame comes in
 //       another colour space.
+//       `--shots` (with `--window` only; docs/specs/409.md): the stream takes the whole window,
+//       cuts the rectangle (the band) from each sample, and can save JPEGs of the window (below).
 //   strip_capture list
 //       one line a display: index, width and height in pixels (no line when the displays
 //       are asleep)
@@ -21,21 +23,34 @@
 //       the rectangle, in pixels from the display's top-left corner; `count` frames, or
 //       without it until the reader closes the pipe
 //
-// Frames of the whole window on demand (#377; `--window` only): a line on the standard input,
-//   frames <frames a second> <scale> <until> <count> <folder>
-// starts a second stream of the same window, which writes each frame as `<folder>/<ms>.jpg`
-// (JPEG, quality 0.7, the window at `scale`; `ms`: the frame's display time on the Unix
-// clock, in milliseconds), until the Unix time `until` (ms) or `count` frames are written.
-// `stop` ends it; a new `frames` line replaces it; the end of the input ends it.
-//
 // A frame on the output: the four bytes "HLC1", the width and the height as 32-bit
 // little-endian numbers, then width * height * 4 bytes, blue green red alpha, rows from the
 // top. A frame comes when something in the rectangle changed, and once at the start.
+// With `--shots` a frame is "HLC2": a header of 32 bytes (the magic, width, height, flags,
+// display_ns, order), then the band's pixels as in HLC1. Flag bit 0 marks a layout record:
+// a sample that is not 1:1 pixels, width 0, height 0, no pixels.
+//
+// The control lines on the standard input (`--window` only; docs/specs/409.md, section 4):
+//   shots <every> <scale> <ms_left> <cap> <order> <dev> <ino> <dir>
+//   shots go <order>
+//   shots off <order>
+// The answers on the standard error: `shots: ready|on|off|refused|busy|write <order> ...`.
+// A `frames` line (#377, gone) is answered `control: frames is gone (#409)`.
 //
 // macOS shows other programs' windows only to a program with Screen Recording consent.
 //
 // Build: swiftc -O -swift-version 5 tools/strip_capture.swift -o <somewhere>/strip_capture
+// The rules only, with no Apple import (tests/strip_capture_rules_test.swift):
+//   swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift \
+//       tests/strip_capture_rules_test.swift -o <file>
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+#if canImport(ScreenCaptureKit) && !STRIP_RULES_TEST
 import CoreGraphics
 import CoreImage
 import CoreMedia
@@ -44,10 +59,613 @@ import Foundation
 import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
+#endif
+
+// MARK: - The rules (no Apple import: they build and run on Linux, docs/specs/409.md, section 10)
+
+/// A mutex with one condition.
+final class Monitor {
+    private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
+    private let condition = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
+
+    init() {
+        pthread_mutex_init(mutex, nil)
+        pthread_cond_init(condition, nil)
+    }
+
+    func lock() { pthread_mutex_lock(mutex) }
+    func unlock() { pthread_mutex_unlock(mutex) }
+    func wait() { pthread_cond_wait(condition, mutex) }
+    func signal() { pthread_cond_broadcast(condition) }
+
+    func with<T>(_ body: () -> T) -> T {
+        lock()
+        defer { unlock() }
+        return body()
+    }
+}
+
+final class ThreadBody {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+}
+
+/// Runs `run` on a thread of its own.
+func spawnThread(_ run: @escaping () -> Void) {
+    let box = Unmanaged.passRetained(ThreadBody(run)).toOpaque()
+#if canImport(Darwin)
+    var thread: pthread_t?
+    let made = pthread_create(&thread, nil, { raw in
+        Unmanaged<ThreadBody>.fromOpaque(raw).takeRetainedValue().run()
+        return nil
+    }, box)
+    if made == 0, let thread = thread { pthread_detach(thread) }
+#else
+    var thread = pthread_t()
+    let made = pthread_create(&thread, nil, { raw in
+        Unmanaged<ThreadBody>.fromOpaque(raw!).takeRetainedValue().run()
+        return nil
+    }, box)
+    if made == 0 { pthread_detach(thread) }
+#endif
+    precondition(made == 0, "no thread for the saver")
+}
+
+/// The host's uptime clock in ns: CLOCK_UPTIME_RAW on macOS, the clock of mach_absolute_time
+/// (docs/specs/409.md, section 9). On Linux (the rules' tests) the monotonic clock.
+func uptimeNs() -> UInt64 {
+#if canImport(Darwin)
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+#else
+    var now = timespec()
+    clock_gettime(CLOCK_MONOTONIC, &now)
+    return UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
+#endif
+}
+
+/// Ns of `ticks` of mach_absolute_time, with the ratio of mach_timebase_info; no overflow.
+func nanoseconds(ticks: UInt64, numer: UInt64, denom: UInt64) -> UInt64 {
+    ticks / denom * numer + ticks % denom * numer / denom
+}
+
+/// The window at the tool's start: its size in points, its backing scale, its size in pixels.
+struct WindowGeometry {
+    let pointsW: Double
+    let pointsH: Double
+    let scale: Double
+    let pixelsW: Int
+    let pixelsH: Int
+}
+
+/// The 1:1 check of one sample (docs/specs/409.md, section 3): only such a sample gives a band.
+func oneToOne(contentRect: (x: Double, y: Double, w: Double, h: Double), contentScale: Double,
+              scaleFactor: Double, bufferW: Int, bufferH: Int, window: WindowGeometry) -> Bool {
+    // the fields are floating point numbers from two APIs: equal within a thousandth
+    func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
+    return same(contentRect.x, 0) && same(contentRect.y, 0)
+        && same(contentRect.w, window.pointsW) && same(contentRect.h, window.pointsH)
+        && same(contentScale, 1) && same(scaleFactor, window.scale)
+        && bufferW == window.pixelsW && bufferH == window.pixelsH
+}
+
+/// Whether the band (pixels from the window's top-left corner) lies inside a buffer of that size.
+func bandInside(x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) -> Bool {
+    x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height
+}
+
+/// The 32-byte HLC2 header (docs/specs/409.md, section 5), little-endian.
+func hlc2Header(width: Int, height: Int, flags: UInt32, displayNs: UInt64, order: UInt64) -> [UInt8] {
+    var out = Array("HLC2".utf8)
+    func put<T: FixedWidthInteger>(_ value: T) {
+        withUnsafeBytes(of: value.littleEndian) { out.append(contentsOf: $0) }
+    }
+    put(UInt32(width))
+    put(UInt32(height))
+    put(flags)
+    put(displayNs)
+    put(order)
+    return out
+}
+
+struct ShotsLine: Equatable {
+    let every: Int
+    let scale: Double
+    let msLeft: UInt64
+    let cap: Int
+    let order: UInt64
+    let dev: UInt64
+    let ino: UInt64
+    let dir: String
+}
+
+enum Control: Equatable {
+    case shots(ShotsLine)
+    case go(UInt64)
+    case off(UInt64)
+    case frames
+    case unknown
+}
+
+/// One control line (docs/specs/409.md, section 4). `dir` comes last and may hold spaces.
+func parseControl(_ line: String) -> Control {
+    let words = line.split(separator: " ", maxSplits: 8, omittingEmptySubsequences: false).map(String.init)
+    if words.first == "frames" { return .frames }
+    guard words.first == "shots", words.count >= 3 else { return .unknown }
+    if words.count == 3, words[1] == "go" || words[1] == "off" {
+        guard let order = UInt64(words[2]), order > 0 else { return .unknown }
+        return words[1] == "go" ? .go(order) : .off(order)
+    }
+    guard words.count == 9, let every = Int(words[1]), (1...600).contains(every),
+          let scale = Double(words[2]), (0.25...1.0).contains(scale),
+          let msLeft = UInt64(words[3]), msLeft > 0, msLeft <= 1_800_000,
+          let cap = Int(words[4]), cap > 0,
+          let order = UInt64(words[5]), order > 0,
+          let dev = UInt64(words[6]), let ino = UInt64(words[7]), words[8].hasPrefix("/") else { return .unknown }
+    return .shots(ShotsLine(every: every, scale: scale, msLeft: msLeft, cap: cap, order: order,
+                            dev: dev, ino: ino, dir: words[8]))
+}
+
+/// A JPEG and its size in pixels.
+struct Encoded {
+    let bytes: [UInt8]
+    let w: Int
+    let h: Int
+}
+
+/// The saver's two places around the generation check (the tests block there).
+enum SaverStep { case beforeCheck, afterCheck }
+
+/// One write of `bytes` to `fd`: the count written, or -1.
+func posixAppend(_ fd: Int32, _ bytes: [UInt8]) -> Int {
+    bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+}
+
+/// One order's folder and its shots.jsonl, opened for one tool; closed when the last user lets go
+/// (a saver still blocked after a stop keeps them open).
+final class Recording {
+    let dir: Int32
+    let file: Int32
+
+    init(dir: Int32, file: Int32) {
+        self.dir = dir
+        self.file = file
+    }
+
+    deinit {
+        if file >= 0 { close(file) }
+        close(dir)
+    }
+}
+
+/// One selected sample, held by the saver.
+final class Job {
+    let gen: UInt64
+    let order: UInt64
+    let every: Int
+    let scale: Double
+    let displayNs: UInt64
+    let callbackNs: UInt64
+    let recording: Recording
+    var encode: ((Double) -> Encoded?)?
+
+    init(gen: UInt64, order: UInt64, every: Int, scale: Double, displayNs: UInt64, callbackNs: UInt64,
+         recording: Recording, encode: @escaping (Double) -> Encoded?) {
+        self.gen = gen
+        self.order = order
+        self.every = every
+        self.scale = scale
+        self.displayNs = displayNs
+        self.callbackNs = callbackNs
+        self.recording = recording
+        self.encode = encode
+    }
+}
+
+struct Drops {
+    var busy = 0
+    var noDisplayTime = 0
+    var exists = 0
+    var write = 0
+    var any: Bool { busy + noDisplayTime + exists + write > 0 }
+}
+
+enum Opened {
+    case ok(Recording, Int)
+    case refused(String)
+}
+
+func errorText() -> String { String(cString: strerror(errno)) }
+
+/// Whether `line` holds `part`.
+func holds(_ line: ArraySlice<UInt8>, _ part: [UInt8]) -> Bool {
+    guard line.count >= part.count else { return false }
+    var i = line.startIndex
+    while i + part.count <= line.endIndex {
+        if line[i..<(i + part.count)].elementsEqual(part) { return true }
+        i += 1
+    }
+    return false
+}
+
+/// The saving of one tool (docs/specs/409.md, sections 4, 6 and 8): the control verbs, the
+/// selection, and the saver, one thread that holds at most one sample. Every reply carries its
+/// order; a reply goes through `say`. The control verbs come from one thread at a time.
+final class ShotsControl {
+    enum Phase { case idle, ready, on, stopping }
+
+    let shotsMode: Bool
+    let pid: Int32
+    let now: () -> UInt64
+    let say: (String) -> Void
+    let append: (Int32, [UInt8]) -> Int
+    let hook: (SaverStep) -> Void
+    let schedule: (UInt64, @escaping () -> Void) -> Void
+
+    // all below are guarded by `m`
+    let m = Monitor()
+    var phase = Phase.idle
+    var gen: UInt64 = 0          // one more at each shots line and at each end: a stale job commits nothing
+    var order: UInt64 = 0
+    var every = 1
+    var scale = 0.5
+    var left = 0                 // the cap less the saved lines counted at the start
+    var deadline: UInt64 = 0     // the back-stop, on the uptime clock
+    var recording: Recording?
+    var eligible = 0
+    var selected = 0
+    var saved = 0
+    var drops = Drops()
+    var job: Job?
+    var saverBusy = false
+
+    init(shotsMode: Bool, pid: Int32, now: @escaping () -> UInt64, say: @escaping (String) -> Void,
+         append: @escaping (Int32, [UInt8]) -> Int, hook: @escaping (SaverStep) -> Void,
+         schedule: @escaping (UInt64, @escaping () -> Void) -> Void) {
+        self.shotsMode = shotsMode
+        self.pid = pid
+        self.now = now
+        self.say = say
+        self.append = append
+        self.hook = hook
+        self.schedule = schedule
+        if shotsMode { spawnThread { [self] in saverLoop() } }
+    }
+
+    var saverIdle: Bool { m.with { !saverBusy } }
+
+    func handle(_ line: String) {
+        switch parseControl(line) {
+        case .frames: say("control: frames is gone (#409)")
+        case .unknown: say("control: not understood: \(line)")
+        case .go(let order): go(order)
+        case .off(let order): stop(order, end: "off")
+        case .shots(let line): start(line)
+        }
+    }
+
+    /// The end of the input: as `shots off`, with end `input`.
+    func endInput() {
+        let open: UInt64? = m.with { phase == .ready || phase == .on ? order : nil }
+        if let open = open { stop(open, end: "input") }
+    }
+
+    /// SIGTERM: no end line; a saver before its generation check commits nothing.
+    func abandon() {
+        m.with {
+            gen += 1
+            phase = .idle
+            recording = nil
+        }
+    }
+
+    /// One eligible sample (from the capture handler, which never waits): the order when it is
+    /// selected, else 0. A selected sample goes to an idle saver, or counts as a drop.
+    func offer(displayNs: UInt64, callbackNs: UInt64, encode: @escaping (Double) -> Encoded?) -> UInt64 {
+        m.lock()
+        defer { m.unlock() }
+        guard phase == .on, now() < deadline, let recording = recording else { return 0 }
+        eligible += 1
+        guard (eligible - 1) % every == 0 else { return 0 }
+        selected += 1
+        if displayNs == 0 {
+            drops.noDisplayTime += 1
+        } else if saverBusy {
+            drops.busy += 1
+        } else {
+            job = Job(gen: gen, order: order, every: every, scale: scale, displayNs: displayNs,
+                      callbackNs: callbackNs, recording: recording, encode: encode)
+            saverBusy = true
+            m.signal()
+        }
+        return order
+    }
+
+    // --- The verbs ---
+
+    private func start(_ line: ShotsLine) {
+        guard shotsMode else { return say("shots: refused \(line.order) not started with --shots") }
+        guard m.with({ phase == .idle && !saverBusy }) else { return say("shots: busy \(line.order)") }
+        switch openFolder(line) {
+        case .refused(let reason):
+            say("shots: refused \(line.order) \(reason)")
+        case .ok(let recording, let counted):
+            let current: UInt64 = m.with {
+                gen += 1
+                phase = .ready
+                order = line.order
+                every = line.every
+                scale = line.scale
+                left = line.cap - counted
+                deadline = now() + line.msLeft * 1_000_000
+                self.recording = recording
+                eligible = 0
+                selected = 0
+                saved = 0
+                drops = Drops()
+                return gen
+            }
+            schedule(line.msLeft) { [self] in expire(current) }
+            say("shots: ready \(line.order)")
+        }
+    }
+
+    private func go(_ asked: UInt64) {
+        let started: (UInt64, Bool)? = m.with {
+            guard phase == .ready, order == asked else { return nil }
+            let full = left <= 0
+            phase = full ? .stopping : .on
+            return (now(), full)
+        }
+        guard let started = started else { return }
+        let (onNs, full) = started
+        say("shots: on \(asked) \(pid) \(onNs)")
+        if full { writeEnd("cap") }
+    }
+
+    /// The back-stop of the saving that `current` started.
+    private func expire(_ current: UInt64) {
+        let open: UInt64? = m.with { gen == current && (phase == .ready || phase == .on) ? order : nil }
+        if let open = open { stop(open, end: "until") }
+    }
+
+    /// Ends the saving of `asked`: waits at most 1 s for the saver; an end line only when it
+    /// finished in that second (docs/specs/409.md, section 6, Stop).
+    private func stop(_ asked: UInt64, end: String) {
+        let wasOn: Bool? = m.with {
+            guard phase == .ready || phase == .on, order == asked else { return nil }
+            let on = phase == .on
+            phase = .stopping
+            if !on {
+                gen += 1
+                phase = .idle
+                recording = nil
+            }
+            return on
+        }
+        guard let on = wasOn else { return }
+        guard on else { return say("shots: off \(asked)") }
+        let limit = uptimeNs() + 1_000_000_000
+        while !saverIdle, uptimeNs() < limit { usleep(2000) }
+        let late: Bool = m.with {
+            guard saverBusy else { return false }
+            gen += 1
+            phase = .idle
+            recording = nil
+            return true
+        }
+        if late { return say("shots: off \(asked)") }
+        writeEnd(end)
+    }
+
+    /// The summary and end lines, then `shots: off`. The caller set `.stopping` and owns the end.
+    private func writeEnd(_ end: String) {
+        let (recording, summary, endLine, ended): (Recording?, String?, String, UInt64) = m.with {
+            let through = now()
+            let summary = drops.any ? dropLine(order, drops, through) : nil
+            let endLine = "{\"order\": \(order), \"pid\": \(pid), \"end\": \"\(end)\", \"eligible\": \(eligible), "
+                + "\"selected\": \(selected), \"saved\": \(saved), \"through_ns\": \(through)}\n"
+            let held = self.recording
+            drops = Drops()
+            gen += 1
+            phase = .idle
+            self.recording = nil
+            return (held, summary, endLine, order)
+        }
+        if let recording = recording {
+            if let summary = summary { _ = appendLine(recording, summary) }
+            _ = appendLine(recording, endLine)
+        }
+        say("shots: off \(ended)")
+    }
+
+    private func dropLine(_ order: UInt64, _ d: Drops, _ through: UInt64) -> String {
+        "{\"order\": \(order), \"dropped\": {\"busy\": \(d.busy), \"no_display_time\": \(d.noDisplayTime), "
+            + "\"exists\": \(d.exists), \"write\": \(d.write)}, \"through_ns\": \(through)}\n"
+    }
+
+    /// One line in one write; a short or failed write is cut back to the last good offset.
+    private func appendLine(_ recording: Recording, _ text: String) -> Bool {
+        var st = stat()
+        let before: Int64 = fstat(recording.file, &st) == 0 ? Int64(st.st_size) : -1
+        let bytes = Array(text.utf8)
+        if append(recording.file, bytes) == bytes.count { return true }
+        if before >= 0 { _ = ftruncate(recording.file, off_t(before)) }
+        return false
+    }
+
+    // --- The folder (docs/specs/409.md, section 8) ---
+
+    /// The folder by its descriptor, checked by dev and ino; shots.jsonl in it, never made here;
+    /// stale .part files removed; a torn tail cut; the saved lines counted.
+    private func openFolder(_ line: ShotsLine) -> Opened {
+        let dir = open(line.dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard dir >= 0 else { return .refused("folder: \(errorText())") }
+        var st = stat()
+        guard fstat(dir, &st) == 0, UInt64(truncatingIfNeeded: st.st_dev) == line.dev,
+              UInt64(truncatingIfNeeded: st.st_ino) == line.ino else {
+            close(dir)
+            return .refused("folder changed")
+        }
+        let file = openat(dir, "shots.jsonl", O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK)
+        guard file >= 0 else {
+            let reason = "shots.jsonl: \(errorText())"
+            close(dir)
+            return .refused(reason)
+        }
+        let recording = Recording(dir: dir, file: file)
+        guard fstat(file, &st) == 0, Int(st.st_mode) & 0o170000 == 0o100000, st.st_nlink == 1 else {
+            return .refused("shots.jsonl: not a plain file with one link")
+        }
+        removeParts(dir)
+        guard let counted = cutTornTail(file) else { return .refused("shots.jsonl: \(errorText())") }
+        return .ok(recording, counted)
+    }
+
+    /// Deletes every `.*.hlshots.part` in the folder: only this tool makes such names.
+    private func removeParts(_ dir: Int32) {
+        let copy = dup(dir)
+        guard copy >= 0 else { return }
+        guard let list = fdopendir(copy) else {
+            close(copy)
+            return
+        }
+        defer { closedir(list) }
+        rewinddir(list)
+        while let entry = readdir(list) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+            }
+            if name.hasPrefix("."), name.hasSuffix(".hlshots.part") { _ = unlinkat(dir, name, 0) }
+        }
+    }
+
+    /// Cuts every byte after the last newline; the count of the lines with a `file` key, or nil.
+    private func cutTornTail(_ file: Int32) -> Int? {
+        var bytes: [UInt8] = []
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let offset = off_t(bytes.count)
+            let n = buffer.withUnsafeMutableBytes { pread(file, $0.baseAddress, $0.count, offset) }
+            if n < 0 { return nil }
+            if n == 0 { break }
+            bytes.append(contentsOf: buffer[0..<n])
+        }
+        let keep = (bytes.lastIndex(of: 10) ?? -1) + 1
+        if keep < bytes.count, ftruncate(file, off_t(keep)) != 0 { return nil }
+        let key = Array("\"file\"".utf8)
+        return bytes[0..<keep].split(separator: 10).filter { holds($0, key) }.count
+    }
+
+    // --- The saver (docs/specs/409.md, section 6) ---
+
+    private func saverLoop() {
+        while true {
+            m.lock()
+            while job == nil { m.wait() }
+            let held = job!
+            job = nil
+            m.unlock()
+            save(held)
+            m.with { saverBusy = false }
+        }
+    }
+
+    private func save(_ j: Job) {
+        // the drop counts since the last summary
+        let summary: String? = m.with {
+            guard j.gen == gen, drops.any else { return nil }
+            defer { drops = Drops() }
+            return dropLine(j.order, drops, now())
+        }
+        if let summary = summary { _ = appendLine(j.recording, summary) }
+        // 1: scale and encode, then let the buffer go
+        let encoded: Encoded? = {
+            let encode = j.encode
+            j.encode = nil
+            return encode?(j.scale)
+        }()
+        let dir = j.recording.dir
+        let name = "\(j.displayNs).jpg", part = ".\(j.displayNs).hlshots.part"
+        // 2: the .part, made new
+        guard let picture = encoded, writePart(dir, part, picture.bytes) else {
+            return drop(j) { $0.write += 1 }
+        }
+        // 3: a stale generation commits nothing
+        hook(.beforeCheck)
+        guard m.with({ j.gen == gen }) else {
+            _ = unlinkat(dir, part, 0)
+            return
+        }
+        hook(.afterCheck)
+        // 4: published with no overwrite
+        if linkat(dir, part, dir, name, 0) != 0 {
+            let exists = errno == EEXIST
+            _ = unlinkat(dir, part, 0)
+            return drop(j) { if exists { $0.exists += 1 } else { $0.write += 1 } }
+        }
+        _ = unlinkat(dir, part, 0)
+        // 5: the line commits the JPEG
+        let line = "{\"display_ns\": \(j.displayNs), \"callback_ns\": \(j.callbackNs), \"file\": \"\(name)\", "
+            + "\"w\": \(picture.w), \"h\": \(picture.h), \"every\": \(j.every), \"order\": \(j.order)}\n"
+        guard appendLine(j.recording, line) else {
+            _ = unlinkat(dir, name, 0)
+            say("shots: write \(j.order)")
+            let own: Bool = m.with {
+                guard j.gen == gen else { return false }
+                drops.write += 1
+                guard phase == .on else { return false }
+                phase = .stopping
+                return true
+            }
+            if own { writeEnd("write") }
+            return
+        }
+        let full: Bool = m.with {
+            guard j.gen == gen else { return false }
+            saved += 1
+            guard saved >= left, phase == .on else { return false }
+            phase = .stopping
+            return true
+        }
+        if full { writeEnd("cap") }
+    }
+
+    private func drop(_ j: Job, _ count: (inout Drops) -> Void) {
+        m.with { if j.gen == gen { count(&drops) } }
+    }
+
+    /// The JPEG under its .part name, made with O_EXCL in the folder.
+    private func writePart(_ dir: Int32, _ part: String, _ bytes: [UInt8]) -> Bool {
+        let fd = openat(dir, part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
+        guard fd >= 0 else { return false }
+        var done = 0
+        while done < bytes.count {
+            let n = bytes[done...].withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            if n <= 0 { break }
+            done += n
+        }
+        let closed = close(fd) == 0
+        if done < bytes.count || !closed {
+            _ = unlinkat(dir, part, 0)
+            return false
+        }
+        return true
+    }
+}
+
+// MARK: - The capture (macOS only)
+
+#if canImport(ScreenCaptureKit) && !STRIP_RULES_TEST
 
 func fail(_ message: String, _ code: Int32 = 1) -> Never {
     FileHandle.standardError.write((message + "\n").data(using: .utf8)!)
     exit(code)
+}
+
+/// One line on the standard error, in one write.
+func say(_ message: String) {
+    let bytes = Array((message + "\n").utf8)
+    _ = bytes.withUnsafeBytes { write(2, $0.baseAddress, $0.count) }
 }
 
 // Every way out stops the stream first, so that nothing is left for the system's capture
@@ -57,11 +675,12 @@ let gate = NSLock()
 var live: SCStream?      // set before the start is asked for
 var started = false      // the start came back
 var leaving: Int32?      // the exit code, once somebody asked to leave
+var shotsControl: ShotsControl?   // `--window`: the control verbs and the saver (#409)
 
 // Asks for the stop and returns: the stop's answer, or two seconds, ends the program. The
 // caller may be the frames queue, which must not be held.
 func stopThenExit(_ stream: SCStream, _ code: Int32) {
-    endShots(nil)
+    shotsControl?.abandon()
     DispatchQueue.global().asyncAfter(deadline: .now() + 2) { exit(code) } // a stop that hangs
     stream.stopCapture { _ in exit(code) }
 }
@@ -88,6 +707,8 @@ func asked() -> Int32? {
 }
 
 func finish(_ code: Int32) {
+    // SIGTERM or a closed pipe: no end line, and a saver before its check commits nothing
+    shotsControl?.abandon()
     gate.lock()
     let first = leaving == nil
     if first { leaving = code }
@@ -101,21 +722,56 @@ func finish(_ code: Int32) {
     DispatchQueue.global().asyncAfter(deadline: .now() + 4) { exit(code) }
 }
 
+/// With `--shots`: the window at the start and the band in its pixels.
+struct ShotsLayout {
+    let window: WindowGeometry
+    let x: Int, y: Int, w: Int, h: Int
+}
+
+var timebase = mach_timebase_info_data_t()
+let jpegContext = CIContext()
+
+/// The JPEG of a whole-window sample at `scale`, quality 0.7. Runs on the saver's thread.
+func encodeJPEG(_ buffer: CVPixelBuffer, _ scale: Double) -> Encoded? {
+    let w = Int(Double(CVPixelBufferGetWidth(buffer)) * scale)
+    let h = Int(Double(CVPixelBufferGetHeight(buffer)) * scale)
+    guard w > 0, h > 0 else { return nil }
+    let image = CIImage(cvPixelBuffer: buffer).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    guard let picture = jpegContext.createCGImage(image, from: CGRect(x: 0, y: 0, width: w, height: h)) else { return nil }
+    let data = NSMutableData()
+    guard let file = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
+        return nil
+    }
+    CGImageDestinationAddImage(file, picture, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+    guard CGImageDestinationFinalize(file) else { return nil }
+    return Encoded(bytes: [UInt8](data as Data), w: w, h: h)
+}
+
 final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
     var left: Int
     let out = FileHandle.standardOutput
     /// With `--colour display`: the display's colour space, which each frame must carry.
     let space: CGColorSpace?
+    /// With `--shots`: the whole window comes, and the band is cut from it.
+    let layout: ShotsLayout?
+    let control: ShotsControl?
 
-    init(count: Int, space: CGColorSpace?) { left = count; self.space = space }
+    init(count: Int, space: CGColorSpace?, layout: ShotsLayout?, control: ShotsControl?) {
+        left = count
+        self.space = space
+        self.layout = layout
+        self.control = control
+    }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         // Only whole frames: a sample can be an idle or a blank notice with no new picture.
         guard asked() == nil else { return }     // leaving: no frame after the last one
         guard type == .screen, sample.isValid,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let raw = attachments.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
+              let info = attachments.first,
+              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
               let buffer = sample.imageBuffer else { return }
+        if let layout = layout { return shotsSample(info, buffer, layout) }
         if let space = space {
             let carried = CVBufferCopyAttachment(buffer, kCVImageBufferCGColorSpaceKey, nil)
             guard let carried = carried, CFEqual(carried, space) else {
@@ -136,8 +792,42 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
         for y in 0..<height {
             data.append(Data(bytes: base + y * stride, count: width * 4))
         }
+        send(data)
+    }
+
+    /// A sample of the whole window (`--shots`): the 1:1 check, the selection, then the band in
+    /// HLC2, or a layout record (docs/specs/409.md, sections 3 and 5).
+    func shotsSample(_ info: [SCStreamFrameInfo: Any], _ buffer: CVPixelBuffer, _ layout: ShotsLayout) {
+        let ticks = (info[.displayTime] as? NSNumber)?.uint64Value ?? 0
+        let displayNs = ticks == 0 ? 0 : nanoseconds(ticks: ticks, numer: UInt64(timebase.numer), denom: UInt64(timebase.denom))
+        let rect = (info[.contentRect] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
+        let contentScale = (info[.contentScale] as? NSNumber)?.doubleValue ?? 0
+        let scaleFactor = (info[.scaleFactor] as? NSNumber)?.doubleValue ?? 0
+        guard let rect = rect,
+              oneToOne(contentRect: (x: Double(rect.origin.x), y: Double(rect.origin.y),
+                                     w: Double(rect.width), h: Double(rect.height)),
+                       contentScale: contentScale, scaleFactor: scaleFactor,
+                       bufferW: CVPixelBufferGetWidth(buffer), bufferH: CVPixelBufferGetHeight(buffer),
+                       window: layout.window) else {
+            return send(Data(hlc2Header(width: 0, height: 0, flags: 1, displayNs: displayNs, order: 0)), counts: false)
+        }
+        let order = control?.offer(displayNs: displayNs, callbackNs: uptimeNs()) { scale in encodeJPEG(buffer, scale) } ?? 0
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        var data = Data(capacity: 32 + layout.w * layout.h * 4)
+        data.append(contentsOf: hlc2Header(width: layout.w, height: layout.h, flags: 0, displayNs: displayNs, order: order))
+        for y in layout.y..<(layout.y + layout.h) {
+            data.append(Data(bytes: base + y * stride + layout.x * 4, count: layout.w * 4))
+        }
+        send(data)
+    }
+
+    /// One record on the pipe, whole; a strip frame counts against `count`.
+    func send(_ data: Data, counts: Bool = true) {
         do { try out.write(contentsOf: data) } catch { return finish(0) } // the reader closed the pipe
-        if left > 0 {
+        if counts, left > 0 {
             left -= 1
             if left == 0 { finish(0) }
         }
@@ -160,146 +850,22 @@ for number in [SIGTERM, SIGINT, SIGHUP] {
     stops.append(source)
 }
 
-// --- Frames of the whole window on demand (#377) ---
+/// The control verbs run here, one at a time; the back-stop's end too.
+let controlQueue = DispatchQueue(label: "control")
 
-var windowFilter: SCContentFilter?   // set with `--window`: the frames take the same window
-var windowPixels = CGSize.zero
-let shotsGate = NSLock()             // guards the three below
-var shots: SCStream?
-var shotsOutput: Shots?
-var shotsRun = 0                     // one more at each start: a timer ends only its own run
-
-func say(_ message: String) {
-    FileHandle.standardError.write((message + "\n").data(using: .utf8)!)
-}
-
-/// Milliseconds of `ticks` of the host's clock (mach_absolute_time).
-func milliseconds(_ ticks: UInt64) -> Double {
-    var base = mach_timebase_info_data_t()
-    mach_timebase_info(&base)
-    return Double(ticks) * Double(base.numer) / Double(base.denom) / 1e6
-}
-
-/// Whether `run` is the frames stream that runs now, and the program is not leaving: checked
-/// before each frame is written and again before it is renamed, so that a stop takes effect at
-/// once (a frame in flight is dropped).
-func shotsLive(_ run: Int) -> Bool {
-    shotsGate.lock()
-    let live = shots != nil && shotsRun == run
-    shotsGate.unlock()
-    return live && asked() == nil
-}
-
-func unixMilliseconds() -> Double { Date().timeIntervalSince1970 * 1000 }
-
-final class Shots: NSObject, SCStreamOutput {
-    let folder: URL, count: Int, run: Int, until: Double
-    var written = 0
-    let context = CIContext()
-
-    init(folder: URL, count: Int, run: Int, until: Double) {
-        self.folder = folder; self.count = count; self.run = run; self.until = until
-    }
-
-    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard written < count, shotsLive(run), unixMilliseconds() < until, type == .screen, sample.isValid,
-              let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let raw = attachments.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
-              let buffer = sample.imageBuffer else { return }
-        // the frame's display time on the Unix clock: now, less the frame's age on the host clock
-        var ms = unixMilliseconds()
-        let now = mach_absolute_time()
-        if let shown = attachments.first?[.displayTime] as? UInt64, shown <= now {
-            ms -= milliseconds(now - shown)
-        }
-        let image = CIImage(cvPixelBuffer: buffer)
-        guard let picture = context.createCGImage(image, from: image.extent) else { return }
-        let name = String(Int64(ms.rounded()))
-        let final = folder.appendingPathComponent("\(name).jpg")
-        let part = folder.appendingPathComponent(".\(name)-\(run).jpg.part") // one run's own
-        guard let file = CGImageDestinationCreateWithURL(part as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return }
-        CGImageDestinationAddImage(file, picture, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
-        // written whole, then renamed: a reader of the folder never sees half a file; a frame of
-        // the same millisecond already there is kept
-        guard CGImageDestinationFinalize(file), shotsLive(run),
-              !FileManager.default.fileExists(atPath: final.path),
-              rename(part.path, final.path) == 0 else {
-            try? FileManager.default.removeItem(at: part)
-            return
-        }
-        written += 1
-        if written >= count { endShots(run) }
-    }
-}
-
-/// Ends the frames stream of `run` (nil: whichever runs).
-func endShots(_ run: Int?) {
-    shotsGate.lock()
-    guard run == nil || run == shotsRun, let stream = shots else { shotsGate.unlock(); return }
-    shots = nil
-    shotsOutput = nil
-    shotsGate.unlock()
-    stream.stopCapture { _ in }
-}
-
-/// Starts frames to end at `until` (Unix ms), in place of any that run.
-func startShots(fps: Int, scale: Double, until: Double, count: Int, folder: URL) {
-    guard let filter = windowFilter else { return say("frames: the window only (--window)") }
-    endShots(nil)
-    let seconds = (until - unixMilliseconds()) / 1000
-    guard seconds > 0, asked() == nil else { return } // past its end, or the program is leaving
-    let configuration = SCStreamConfiguration()
-    configuration.width = max(2, Int(windowPixels.width * scale))
-    configuration.height = max(2, Int(windowPixels.height * scale))
-    configuration.pixelFormat = kCVPixelFormatType_32BGRA
-    configuration.colorSpaceName = CGColorSpace.sRGB
-    configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
-    configuration.showsCursor = false
-    configuration.queueDepth = 3
-    shotsGate.lock()
-    shotsRun += 1
-    let run = shotsRun
-    let output = Shots(folder: folder, count: count, run: run, until: until)
-    let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
-    do {
-        try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "shots"))
-    } catch {
-        shotsGate.unlock()
-        return say("frames: \(error.localizedDescription)")
-    }
-    shots = stream
-    shotsOutput = output
-    shotsGate.unlock()
-    stream.startCapture { error in
-        if let error = error {
-            say("frames: \(error.localizedDescription)")
-            endShots(run)
-        }
-    }
-    DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { endShots(run) }
-}
-
-/// The reader's control lines: `frames <fps> <scale> <until, Unix ms> <count> <folder>` or
-/// `stop`. The end of the input (the reader left, or an older reader that gives none) ends any
-/// frames.
-func readControl() {
+/// The reader's control lines. The end of the input (the reader left) ends any saving.
+func readControl(_ control: ShotsControl) {
     while let line = readLine() {
-        let words = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: false).map(String.init)
-        if words == ["stop"] {
-            endShots(nil)
-        } else if words.count == 6, words[0] == "frames", let fps = Int(words[1]), (1...5).contains(fps),
-                  let scale = Double(words[2]), (0.25...1.0).contains(scale),
-                  let until = Double(words[3]), until - unixMilliseconds() <= 1_805_000,
-                  let count = Int(words[4]), count > 0, words[5].hasPrefix("/") {
-            startShots(fps: fps, scale: scale, until: until, count: count,
-                       folder: URL(fileURLWithPath: words[5], isDirectory: true))
-        } else {
-            say("control: not understood: \(line)")
-        }
+        controlQueue.sync { control.handle(line) }
     }
-    endShots(nil)
+    controlQueue.sync { control.endInput() }
 }
+
 var arguments = CommandLine.arguments
+// `--shots` may come before or after the other options, never after the verb
+let verb = arguments.firstIndex { $0 == "list" || $0 == "stream" } ?? arguments.count
+let withShots = arguments[..<verb].contains("--shots")
+arguments = arguments[..<verb].filter { $0 != "--shots" } + arguments[verb...]
 var inDisplaySpace = false
 if arguments.count >= 3, arguments[1] == "--colour" {
     guard ["srgb", "display"].contains(arguments[2]) else { fail("--colour: srgb or display, not \(arguments[2])") }
@@ -311,18 +877,31 @@ if arguments.count >= 3, arguments[1] == "--window" {
     windowOf = arguments[2]
     arguments.removeSubrange(1...2)
 }
+if withShots, windowOf == nil || inDisplaySpace {
+    fail("usage: --shots needs --window and the sRGB stream (docs/specs/409.md)")
+}
+mach_timebase_info(&timebase)
 var keep: [Any] = [] // the stream and its output must outlive the task that made them
 _ = CGMainDisplayID() // starts the window server's connection: a window's filter needs it (it asserts otherwise)
 
 // Streams `numbers` (display, x, y, width, height, frames a second, [count]) of `filter`: the
 // rectangle in pixels from the filter's top-left corner. `space`: the colour space each frame must
-// carry (`--colour display`), or nil for sRGB.
-func start(filter: SCContentFilter, scale: CGFloat, numbers: [Int], space: CGColorSpace?) async throws {
+// carry (`--colour display`), or nil for sRGB. `layout` (`--shots`): the whole window instead,
+// at its size in pixels, with one more surface in the queue for the saver's held sample.
+func start(filter: SCContentFilter, scale: CGFloat, numbers: [Int], space: CGColorSpace?,
+           layout: ShotsLayout? = nil, control: ShotsControl? = nil) async throws {
     let configuration = SCStreamConfiguration()
-    configuration.sourceRect = CGRect(x: CGFloat(numbers[1]) / scale, y: CGFloat(numbers[2]) / scale,
-                                      width: CGFloat(numbers[3]) / scale, height: CGFloat(numbers[4]) / scale)
-    configuration.width = numbers[3]
-    configuration.height = numbers[4]
+    if let layout = layout {
+        configuration.width = layout.window.pixelsW
+        configuration.height = layout.window.pixelsH
+        configuration.queueDepth = 4
+    } else {
+        configuration.sourceRect = CGRect(x: CGFloat(numbers[1]) / scale, y: CGFloat(numbers[2]) / scale,
+                                          width: CGFloat(numbers[3]) / scale, height: CGFloat(numbers[4]) / scale)
+        configuration.width = numbers[3]
+        configuration.height = numbers[4]
+        configuration.queueDepth = 3
+    }
     configuration.pixelFormat = kCVPixelFormatType_32BGRA
     // With no name, ScreenCaptureKit gives the display's own colour space (seen on 22 Nov
     // 2026: the frames carry the space that CGDisplayCopyColorSpace gives). A display's
@@ -330,8 +909,7 @@ func start(filter: SCContentFilter, scale: CGFloat, numbers: [Int], space: CGCol
     if space == nil { configuration.colorSpaceName = CGColorSpace.sRGB }
     configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(numbers[5]))
     configuration.showsCursor = false
-    configuration.queueDepth = 3
-    let frames = Frames(count: numbers.count > 6 ? numbers[6] : 0, space: space)
+    let frames = Frames(count: numbers.count > 6 ? numbers[6] : 0, space: space, layout: layout, control: control)
     let stream = SCStream(filter: filter, configuration: configuration, delegate: frames)
     try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
     keep = [stream, frames]
@@ -361,12 +939,25 @@ Task {
             let numbers = arguments.dropFirst(2).compactMap { Int($0) }
             guard arguments.count >= 8, arguments[1] == "stream", numbers.count >= 6, numbers.count == arguments.count - 2,
                   numbers[0] == 0, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
-                fail("usage: strip_capture --window <application> list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
+                fail("usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
             }
-            windowFilter = filter
-            windowPixels = CGSize(width: width, height: height)
-            try await start(filter: filter, scale: scale, numbers: numbers, space: nil)
-            Thread.detachNewThread(readControl) // the reader's control lines (#377)
+            var layout: ShotsLayout?
+            if withShots {
+                guard bandInside(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4], width: width, height: height) else {
+                    fail("shots: band outside window", 1)
+                }
+                layout = ShotsLayout(window: WindowGeometry(pointsW: Double(window.frame.width), pointsH: Double(window.frame.height),
+                                                            scale: Double(scale), pixelsW: width, pixelsH: height),
+                                     x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4])
+            }
+            let control = ShotsControl(
+                shotsMode: withShots, pid: getpid(), now: uptimeNs, say: say, append: posixAppend, hook: { _ in },
+                schedule: { ms, run in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(ms))) { controlQueue.async(execute: run) }
+                })
+            shotsControl = control
+            try await start(filter: filter, scale: scale, numbers: numbers, space: nil, layout: layout, control: control)
+            Thread.detachNewThread { readControl(control) } // the reader's control lines (#409)
             return
         }
         if displays.isEmpty, arguments.count >= 2, arguments[1] == "stream" {
@@ -393,3 +984,5 @@ Task {
     }
 }
 RunLoop.main.run()
+
+#endif
