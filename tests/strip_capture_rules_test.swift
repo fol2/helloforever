@@ -119,7 +119,93 @@ func has(_ line: String, _ part: String) -> Bool {
 }
 
 /// A line the walker can parse: one JSON object.
-func parses(_ line: String) -> Bool { line.hasPrefix("{") && line.hasSuffix("}") && !has(line, "\n") }
+/// A strict decoder of the manifests' JSON: one object of strings, whole numbers and objects,
+/// no duplicate key, nothing after it.
+indirect enum JSON: Equatable {
+    case number(Int64)
+    case string(String)
+    case object([String: JSON])
+}
+
+final class JSONReader {
+    let b: [UInt8]
+    var i = 0
+
+    init(_ text: String) { b = Array(text.utf8) }
+
+    func space() { while i < b.count, b[i] == 32 { i += 1 } }
+
+    func string() -> String? {
+        guard i < b.count, b[i] == 34 else { return nil }
+        i += 1
+        var out: [UInt8] = []
+        while i < b.count, b[i] != 34 {
+            if b[i] == 92 || b[i] < 32 { return nil }
+            out.append(b[i])
+            i += 1
+        }
+        guard i < b.count else { return nil }
+        i += 1
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    func number() -> JSON? {
+        let start = i
+        if i < b.count, b[i] == 45 { i += 1 }
+        let digits = i
+        while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
+        guard i > digits else { return nil }
+        return Int64(String(decoding: b[start..<i], as: UTF8.self)).map { .number($0) }
+    }
+
+    func value() -> JSON? {
+        space()
+        guard i < b.count else { return nil }
+        if b[i] == 123 { return object().map { .object($0) } }
+        if b[i] == 34 { return string().map { .string($0) } }
+        return number()
+    }
+
+    func object() -> [String: JSON]? {
+        guard i < b.count, b[i] == 123 else { return nil }
+        i += 1
+        var out: [String: JSON] = [:]
+        space()
+        if i < b.count, b[i] == 125 {
+            i += 1
+            return out
+        }
+        while true {
+            space()
+            guard let key = string() else { return nil }
+            space()
+            guard i < b.count, b[i] == 58 else { return nil }
+            i += 1
+            guard let v = value(), out[key] == nil else { return nil }
+            out[key] = v
+            space()
+            guard i < b.count else { return nil }
+            if b[i] == 44 {
+                i += 1
+                continue
+            }
+            if b[i] == 125 {
+                i += 1
+                return out
+            }
+            return nil
+        }
+    }
+}
+
+func json(_ line: String) -> [String: JSON]? {
+    let reader = JSONReader(line)
+    guard let out = reader.object() else { return nil }
+    reader.space()
+    return reader.i == reader.b.count ? out : nil
+}
+
+func parses(_ line: String) -> Bool { json(line) != nil }
 
 func ms() -> UInt64 { uptimeNs() / 1_000_000 }
 
@@ -163,19 +249,41 @@ final class Rig {
     let m = Monitor()
     var replies: [String] = []
     var scheduled: [() -> Void] = []
+    var scheduledMs: [UInt64] = []
     var clock: UInt64 = 1_000_000_000
+    var tick: UInt64 = 0          // added to the fake clock at each read
     var realClock = true
+    var probe = false             // offer a sample from inside the `shots: on` write
+    var probed: UInt64?
     var control: ShotsControl!
 
     init(shotsMode: Bool = true,
          append: @escaping (Int32, [UInt8]) -> Int = posixAppend,
+         cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) },
          hook: @escaping (SaverStep) -> Void = { _ in }) {
         control = ShotsControl(
             shotsMode: shotsMode, pid: 4242,
-            now: { [unowned self] in self.m.with { self.realClock ? uptimeNs() : self.clock } },
-            say: { [unowned self] line in self.m.with { self.replies.append(line) } },
+            now: { [unowned self] in
+                self.m.with {
+                    if self.realClock { return uptimeNs() }
+                    let t = self.clock
+                    self.clock += self.tick
+                    return t
+                }
+            },
+            say: { [unowned self] line in
+                let probing: Bool = self.m.with {
+                    self.replies.append(line)
+                    return self.probe && line.hasPrefix("shots: on ")
+                }
+                if probing {
+                    let order = self.offer(1)
+                    self.m.with { self.probed = order }
+                }
+            },
             append: append, hook: hook,
-            schedule: { [unowned self] _, run in self.m.with { self.scheduled.append(run) } })
+            schedule: { [unowned self] ms, run in self.m.with { self.scheduledMs.append(ms); self.scheduled.append(run) } },
+            cut: cut)
     }
 
     var said: [String] { m.with { replies } }
@@ -238,6 +346,12 @@ enum RulesTest {
         blockedAfter()
         deadlineAndInput()
         folderChecks()
+        deadlineAtReceipt()
+        onBeforeSelection()
+        oneFrameFails()
+        summaryKeepsCounts()
+        cutFails()
+        blockedFinalWrite()
         print("== \(checks) checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -256,6 +370,10 @@ enum RulesTest {
         check(!ok(0, 0, 1727), "1:1: contentRect width not the window's points refused")
         check(!ok(0, 0, 1728, 1116), "1:1: contentRect height not the window's points refused")
         check(!ok(contentScale: 0.5), "1:1: contentScale not 1 refused")
+        check(!ok(contentScale: 0.9995), "1:1: contentScale near 1 refused (no tolerance)")
+        check(!ok(contentScale: 1.0005), "1:1: contentScale just over 1 refused (no tolerance)")
+        check(!ok(scaleFactor: 1.9995), "1:1: scaleFactor near the backing scale refused (no tolerance)")
+        check(ok(0.0004, 0, 1728.0004), "1:1: contentRect within 0.001 of the window's points taken (points from pixels)")
         check(!ok(scaleFactor: 1), "1:1: scaleFactor not the start's backing scale refused")
         check(!ok(bw: 3455), "1:1: buffer width not the window's pixels refused")
         check(!ok(bh: 2233), "1:1: buffer height not the window's pixels refused")
@@ -268,6 +386,12 @@ enum RulesTest {
         check(!bandInside(x: -1, y: 0, w: 10, h: 8, width: 3456, height: 2234), "band: a negative x refused")
         check(!bandInside(x: 0, y: -1, w: 10, h: 8, width: 3456, height: 2234), "band: a negative y refused")
         check(!bandInside(x: 0, y: 0, w: 0, h: 8, width: 3456, height: 2234), "band: an empty band refused")
+        check(!bandInside(x: Int.max, y: 0, w: 10, h: 8, width: 3456, height: 2234), "band: x Int.max refused, no trap")
+        check(!bandInside(x: 1, y: 0, w: Int.max, h: 8, width: 3456, height: 2234), "band: width Int.max refused, no trap")
+        check(!bandInside(x: 0, y: Int.max, w: 10, h: 8, width: 3456, height: 2234), "band: y Int.max refused, no trap")
+        check(!bandInside(x: 0, y: 1, w: 10, h: Int.max, width: 3456, height: 2234), "band: height Int.max refused, no trap")
+        check(json("{\"a\": 1}{\"b\": 2}") == nil && json("{\"a\": 1,}") == nil && json("{\"a\": 1, \"a\": 2}") == nil
+              && json("{\"a\": {\"b\": 2}, \"c\": \"d\"}") != nil, "the test's JSON decoder refuses two records, a trailing comma, a twice-named key")
     }
 
     // HLC2's 32-byte header (section 5); display_ns from ticks (section 9)
@@ -559,6 +683,141 @@ enum RulesTest {
         let timers2 = rig2.m.with { rig2.scheduled }
         timers2.first?()
         check(endLines(dir2).count == 1, "input: a late back-stop of an ended saving does nothing")
+    }
+
+    // the deadline is fixed at the receipt of `shots`; a go past it starts nothing (round 1 of #617)
+    static func deadlineAtReceipt() {
+        let dir = recording()
+        let rig = Rig()
+        rig.m.with {
+            rig.realClock = false
+            rig.tick = 200_000_000   // 200 ms at each read of the clock
+        }
+        rig.shots(dir, msLeft: 1000)
+        let ms = rig.m.with { rig.scheduledMs }
+        check(ms.count == 1 && ms[0] < 1000, "deadline: the back-stop gets the time left after the preparation (\(ms))")
+
+        let dir2 = recording()
+        let late = Rig()
+        late.m.with { late.realClock = false }
+        late.shots(dir2, msLeft: 1000)
+        late.m.with { late.clock += 1_000_000_000 }
+        late.control.handle("shots go 7")
+        check(!late.said.contains { $0.hasPrefix("shots: on") }, "deadline: a go past the deadline gives no shots: on")
+        check(late.saidLine("shots: off 7"), "deadline: a go past the deadline ends the saving")
+        check(late.offer(300) == 0 && endLines(dir2).isEmpty, "deadline: no selection and no end line after it")
+    }
+
+    // `shots: on` is written before selection starts
+    static func onBeforeSelection() {
+        let dir = recording()
+        let rig = Rig()
+        rig.m.with { rig.probe = true }
+        rig.start(dir)
+        check(rig.m.with { rig.probed } == 0, "on: a sample during the shots: on write is not selected")
+        check(rig.save(500) == 7, "on: a sample after the shots: on write is selected")
+        rig.control.handle("shots off 7")
+        let end = json(endLines(dir).first ?? "")
+        check(end?["eligible"] == .number(1) && end?["selected"] == .number(1), "on: the end line counts only the sample after on")
+    }
+
+    // one frame's append fails; the writes after it succeed: end write, totals reconciled
+    static func oneFrameFails() {
+        let dir = recording()
+        let once = Monitor()
+        var left = 1
+        let rig = Rig(append: { fd, bytes in
+            let failNow: Bool = once.with {
+                guard left > 0, has(String(decoding: bytes, as: UTF8.self), "\"file\": \"200.jpg\"") else { return false }
+                left -= 1
+                return true
+            }
+            return failNow ? -1 : posixAppend(fd, bytes)
+        })
+        rig.start(dir)
+        rig.save(100)
+        rig.save(200)
+        check(rig.idle() && rig.saidLine("shots: write 7") && rig.saidLine("shots: off 7"), "one failure: shots: write, then shots: off")
+        check(!exists(dir + "/200.jpg"), "one failure: its JPEG is removed")
+        let all = lines(dir)
+        check(all.allSatisfy(parses), "one failure: every line decodes (\(all))")
+        let end = json(endLines(dir).first ?? "")
+        check(end?["end"] == .string("write") && end?["saved"] == .number(1) && end?["selected"] == .number(2),
+              "one failure: the end line says write, 1 saved of 2 selected")
+        check(dropLines(dir).count == 1 && field(dropLines(dir)[0], "write") == 1 && 1 + dropsTotal(dir) == 2,
+              "one failure: the drop write is counted; saved + drops = selected")
+    }
+
+    // a summary that does not commit keeps its counts for the next one
+    static func summaryKeepsCounts() {
+        let dir = recording()
+        let blocker = Blocker()
+        let once = Monitor()
+        var left = 1
+        let rig = Rig(append: { fd, bytes in
+            let failNow: Bool = once.with {
+                guard left > 0, has(String(decoding: bytes, as: UTF8.self), "\"dropped\"") else { return false }
+                left -= 1
+                return true
+            }
+            return failNow ? bytes.withUnsafeBytes { write(fd, $0.baseAddress, 5) } : posixAppend(fd, bytes)
+        }, hook: { step in if step == .beforeCheck { blocker.block() } })
+        rig.start(dir)
+        _ = rig.offer(1000)
+        check(waitFor(3000) { blocker.reached }, "summary: the saver holds the first sample")
+        check(rig.offer(1001) == 7, "summary: a busy drop while it is held")
+        blocker.release()
+        check(waitFor(3000) { rig.saidLine("shots: off 7") }, "summary: a failed summary ends the saving")
+        let all = lines(dir)
+        check(all.allSatisfy(parses), "summary: the short summary is cut; every line decodes (\(all))")
+        let end = json(endLines(dir).first ?? "")
+        check(end?["end"] == .string("write") && end?["saved"] == .number(1) && end?["selected"] == .number(2),
+              "summary: the end line says write, 1 saved of 2 selected")
+        check(1 + dropsTotal(dir) == 2 && dropLines(dir).reduce(0) { $0 + (field($1, "busy") ?? 0) } == 1,
+              "summary: the busy drop is kept and committed later; saved + drops = selected")
+    }
+
+    // a cut that fails after a short write: no line after it
+    static func cutFails() {
+        let dir = recording()
+        let failing = Monitor()
+        var fail = false
+        let rig = Rig(append: { fd, bytes in
+            failing.with { fail } ? bytes.withUnsafeBytes { write(fd, $0.baseAddress, 10) } : posixAppend(fd, bytes)
+        }, cut: { fd, offset in failing.with { fail } ? -1 : ftruncate(fd, off_t(offset)) })
+        rig.start(dir)
+        rig.save(100)
+        let before = readFile(dir + "/shots.jsonl") ?? ""
+        failing.with { fail = true }
+        rig.save(200)
+        failing.with { fail = false }
+        check(rig.idle() && rig.saidLine("shots: write 7") && rig.saidLine("shots: off 7"), "cut fails: shots: write, then shots: off")
+        let after = readFile(dir + "/shots.jsonl") ?? ""
+        check(after.hasPrefix(before) && after.utf8.count == before.utf8.count + 10,
+              "cut fails: nothing is appended after the torn bytes (no summary, no end line)")
+        check(rig.offer(300) == 0, "cut fails: no selection after it")
+    }
+
+    // a final write that blocks: shots off still returns within 1.2 s
+    static func blockedFinalWrite() {
+        let dir = recording()
+        let blocker = Blocker()
+        let rig = Rig(append: { fd, bytes in
+            if has(String(decoding: bytes, as: UTF8.self), "\"end\": ") { blocker.block() }
+            return posixAppend(fd, bytes)
+        })
+        rig.start(dir)
+        rig.save(100)
+        let t0 = ms()
+        rig.control.handle("shots off 7")
+        let took = ms() - t0
+        check(took < 1200, "final write blocked: shots off returns within 1.2 s (\(took) ms)")
+        check(rig.saidLine("shots: off 7"), "final write blocked: shots: off is said")
+        check(blocker.reached && endLines(dir).isEmpty, "final write blocked: no end line by then")
+        rig.shots(dir, order: 8)
+        check(rig.saidLine("shots: busy 8"), "final write blocked: a new shots meanwhile gets busy")
+        blocker.release()
+        check(rig.idle() && lines(dir).allSatisfy(parses), "final write blocked: released, every line decodes")
     }
 
     // the folder by dev and ino; shots.jsonl must be a plain file with one link (section 8)
