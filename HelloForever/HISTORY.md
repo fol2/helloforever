@@ -833,11 +833,11 @@ section 8).
 
 - `Snapshot.lua`: when no list event has come 30 s after the request and the house is still open, HelloForever calls
   `C_AuctionHouse.ReplicateItems()` once more, once a visit, and records its time (`retried` in `auctionVisits`). The
-  15-minute gate then counts from the retry. Why: on 6 Dec 2026 (06:18 and 08:48 on the MacBook Pro, and on 5 Dec at
-  23:18) the client logged `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError` in the client's `Enum.AuctionHouseError`)
-  2 s after the request and no list event came, and the trading session's slot was lost; the visits of 6 Dec
-  from 06:48 to 08:18 got their list 15 to 16 s after the request (35 s at 00:18, `plan/01`
-  section 18). The error names no request, so the retry looks only at whether a list came, never at the error. Not
+  15-minute gate then counts from the retry. Why: the trading session reports its slots of 5 Dec 23:18 and 6 Dec 06:18 and 08:48
+  lost on the MacBook Pro. At each, the client logged `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError` in the client's
+  `Enum.AuctionHouseError`): at 23:18 in an earlier save of `auctionVisits`, at 06:18:04 in HelloTrade's log, at 08:48:07 in `HelloForeverDB.auctionVisits` (saved 08:51:37). The 23:18 and 08:48 visits record no list. At 08:48 the request and
+  the error have the same time, 08:48:07, 2 s after the open; the save cannot order them. The visits of 6 Dec from
+  06:48 to 08:18 got their list 15 to 16 s after the request (35 s at 00:18, `plan/01` section 18). The error names no request, so the retry looks only at whether a list came, never at the error. Not
   known: whether the server's own gate counts a refused request. A list or an error after `retried` does not tell
   which request it answers.
 
