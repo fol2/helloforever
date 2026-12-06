@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.33 — 2026-12-06 (`destroy` reads the vendor value as `sell` does)
+
+**Changed** (414 section 15.20). The trading session reports that `sell 5530` ended with why 2 and `destroy 5530 34 0 1`
+with why 37. Why 2 is `sell`'s own skip of a slot the client marks `hasNoValue`; `destroy` read `GetItemInfo`'s sell
+price instead, which the trading session reports as 125 c. Now `destroy` reads the found slot's `hasNoValue`, as
+`sell` does: a stack `sell` skips is one `destroy` takes, and one `sell` tries to sell is refused with why 37. Why 36 is no
+longer used by `destroy`. Every other check and the proof at 1 s stand.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
 ## HelloLink 0.23.1.3 and the reader — 2026-12-06 (keyboard focus for an app reader)
 
 **Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). An app reader that records the player's own

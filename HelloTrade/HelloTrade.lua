@@ -1349,7 +1349,7 @@ local VERBS = {
         end)
     end,
     -- 15.20 (0.4.32): one whole stack of exactly that item key and count, by its GUID (C_Item.DeleteItem, restricted:
-    -- in this hardware event), for an item with no vendor value only. ok at 1 s when no bag slot holds that GUID and
+    -- in this hardware event), for an item with no vendor value only. 0.4.33: the vendor value is the slot's hasNoValue, as for `sell`. ok at 1 s when no bag slot holds that GUID and
     -- the item's count fell by COUNT; else failed.
     destroy = function(seq, a)
         local id, lvl, sfx, count = nums(a, 4, 15)
@@ -1358,9 +1358,6 @@ local VERBS = {
         if type(C_Item.DeleteItem) ~= "function" then return "unsupported" end
         return guarded("destroy", seq, function()
             if InCombatLockdown() then return notDone(seq, 11, id, 11) end
-            local sell = select(11, C_Item.GetItemInfo(id))
-            if sell == nil then return notDone(seq, 11, id, 36) end   -- the client does not hold the item's data
-            if sell > 0 then return notDone(seq, 11, id, 37) end      -- a vendor value: sell it, never destroy it
             local at
             for bag = 0, BAGS do
                 for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -1370,6 +1367,9 @@ local VERBS = {
                 end
             end
             if not at then return notDone(seq, 11, id, 38) end   -- no whole stack of that key and count: never a split
+            -- a vendor value by the slot's hasNoValue, as `sell` reads it (0.4.33): `sell` tries to sell it; a stack `sell` skips
+            -- (why 2) is one `destroy` takes, whatever GetItemInfo's price
+            if not C_Container.GetContainerItemInfo(at[1], at[2]).hasNoValue then return notDone(seq, 11, id, 37) end
             if CursorHasItem() then return notDone(seq, 11, id, 13) end   -- never while the player holds something
             local guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(at[1], at[2]))
             if not guid or guid == "" then return notDone(seq, 11, id, 14) end   -- no identity to prove it by
