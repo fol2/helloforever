@@ -289,9 +289,10 @@ the slot's `/reload`; the trading session sends its F8 time, its scan time, the 
 `noanswer` or `busy` of that slot. The mock client checked the logic; only the game shows the times and the costs.
 
 - [x] The visit with a request: `asked` 2 to 4 s after `opened` (server time). 6 Dec 2026, the 00:18 slot (0.23.3,
-      the MacBook Pro's `auctionVisits`, saved at the trading session's F9 00:18:55): `opened` 00:18:00, `asked`
-      00:18:02. The visit before it (23:48, scan fast not yet loaded): `asked` 59 s after `opened`.
-- [x] `listed` − `asked`: 35 s (00:18:02 to 00:18:37), in the range of the visits before it. `saved` − `read`: 6 s
+      the MacBook Pro's `auctionVisits`, saved at the trading session's F9, which its report gives as 00:18:55): `opened`
+      00:18:00, `asked` 00:18:02. The visit before it in the same `auctionVisits` (scan fast not yet loaded): `opened`
+      23:48:03, `asked` 23:49:02, 59 s later.
+- [x] `listed` − `asked`: 35 s (00:18:02 to 00:18:37), shorter than the 53 to 95 s of the 4 visits before it. `saved` − `read`: 6 s
       (00:18:37 to 00:18:43) against their 8 to 10 s. `n` 401,563. The read is now the part after the server's list:
       0.23.4 reads it cheaper and records its CPU time and frames (`ms`, `frames`); the next scan with it shows them.
 - [x] The scan is saved whole: `HelloForeverDB.auction.done` true, `at` 00:18:43 = `saved`, 401,563 listings, 0

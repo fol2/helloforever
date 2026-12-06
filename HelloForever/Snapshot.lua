@@ -1999,9 +1999,9 @@ local AH_FIRST, AH_QUIET, AH_LAST = 20, 10, 150 -- ask 20 s after the open at th
 local AH_BATCH, AH_LEVELS = 2000, 5 -- listings read a frame; price levels saved an item
 -- 0.23.2 `/hello scan fast on` (the trading machine, no Auctionator browse to protect): the request at the first look,
 -- 2 s after the open. The 15-minute gate is the same. 0.23.4: the list read for AH_FAST_MS of the client's CPU clock a
--- frame (0.23.2 read 10,000 listings a frame: 6 s for ~405,000 on 6 Dec), looked at every AH_LOOK listings.
-local AH_FAST_MS, AH_LOOK = 200, 500
-local clock = _G.debugprofilestop or function() return 0 end   -- ms
+-- frame (0.23.2 read 10,000 listings a frame: 6 s for 401,563 on 6 Dec), looked at every AH_LOOK listings; AH_FAST
+-- listings a frame when the client gives no `debugprofilestop`.
+local AH_FAST_MS, AH_LOOK, AH_FAST = 200, 500, 10000   -- AH_FAST: listings a frame when the client has no CPU clock
 -- 0.23.3: on unless set off when HelloTrade's `strip scan on` (HelloTradeDB.settings.scan) marks the trading machine: its
 -- app cannot type a `/hello` line. `/hello scan fast on|off` sets it either way. HelloTrade's save is read by rawget only.
 local function scanFast()
@@ -2040,7 +2040,8 @@ local function saveDepth(visit, acc, n)
         items[id] = concat(parts, ";")
     end
     visit.log.saved = serverNow()
-    visit.log.ms, visit.log.frames = floor(acc.ms + 0.5), acc.frames   -- 0.23.4: the read's CPU time (ms) and frames
+    visit.log.frames = acc.frames   -- 0.23.4: the read's frames and CPU time (ms; none without the client's clock)
+    if acc.ms then visit.log.ms = floor(acc.ms + 0.5) end
     _G.HelloForeverDB.auction = {
         v = 1, at = visit.log.saved, asked = visit.asked, npc = visit.npc,
         faction = call(UnitFactionGroup, "player"), realm = call(GetRealmName),
@@ -2051,7 +2052,7 @@ end
 -- One frame's listings, from i up to stop (and, with a budget, until the client's CPU clock shows it spent): only the
 -- three values used, read straight, no table a listing (0.23.4; the old read made one of 19 slots for each of ~405,000).
 -- acc.at names the listing being read, so a listing that raises is known (readDepth skips it).
-local function readSome(get, i, stop, acc, budget)
+local function readSome(get, i, stop, acc, budget, clock)
     local start = budget and clock()
     while i < stop do
         acc.at = i
@@ -2079,14 +2080,17 @@ end
 local function readDepth(visit, i, n, acc)
     if ah ~= visit then return end  -- the house closed: keep the previous complete scan
     local fast = scanFast()
-    local t0 = clock()
-    local ok, j = pcall(readSome, _G.C_AuctionHouse.GetReplicateItemInfo, i, fast and n or min(n, i + AH_BATCH), acc,
-        fast and AH_FAST_MS)
+    local clock = _G.debugprofilestop   -- ms, read each frame; nil: no time budget and no `ms`
+    local timed = fast and clock ~= nil
+    local stop = timed and n or min(n, i + (fast and AH_FAST or AH_BATCH))
+    local t0 = clock and clock()
+    local ok, j = pcall(readSome, _G.C_AuctionHouse.GetReplicateItemInfo, i, stop, acc, timed and AH_FAST_MS or nil, clock)
     if not ok then   -- that listing raised: skipped, as before; the next frame goes on after it
         acc.skipped = acc.skipped + 1
         j = acc.at + 1
     end
-    acc.ms, acc.frames = acc.ms + (clock() - t0), acc.frames + 1
+    acc.frames = acc.frames + 1
+    acc.ms = clock and acc.ms and acc.ms + (clock() - t0) or nil   -- a frame with no clock: no `ms` for the scan
     i = j
     if i < n then
         ns.After(0, function() readDepth(visit, i, n, acc) end)

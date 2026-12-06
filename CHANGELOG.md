@@ -6,8 +6,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 **Changed** (`docs/SCHEMA.md`, "Auction-house depth"). The owner asked for the scan saved about 1 s after the server's
 list. In the 00:18 slot of 6 Dec 2026 the read of 401,563 listings took 6 s. Each listing is now read straight, with
-no table a listing. With scan fast on, the list is read for 200 ms of CPU a frame. Each visit records the read's CPU
-time and frames, so the next scan shows where the time goes (`plan/01` section 18).
+no table a listing. With scan fast on, the list is read for 200 ms of CPU a frame (10,000 listings a frame when the
+client gives no CPU clock). A complete scan records the read's CPU time and frames, so the next scan shows where the time goes (`plan/01` section 18).
 
 **Install.** The `.toc` changes only its version line, so the `.lua` files can go in while the game runs.
 

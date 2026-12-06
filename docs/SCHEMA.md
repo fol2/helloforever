@@ -530,7 +530,7 @@ has come for 10 s, 20 s after the open at the soonest and 150 s at the latest, a
 the last request at the soonest. A visit with no request, or one that ends while the list is
 read, leaves the stored scan as it is. A house with no listings saves a complete scan with
 `listings = 0` and no items. HelloForever reads the list on the first
-`REPLICATE_ITEM_LIST_UPDATE` after its own request, 2,000 listings a frame. With `settings.scanFast` true (0.23.2, `/hello scan fast on`; 0.23.3: when not set, true while HelloTrade's `strip scan on`, `HelloTradeDB.settings.scan`), the request goes 2 s after the open with no wait for the browse to stop, and the list is read for 200 ms of the client's CPU clock (`debugprofilestop`) a frame, looked at every 500 listings (0.23.4; 0.23.2 read 10,000 listings a frame); the 15-minute gate is the same. Each listing is read straight: its count, buyout and item id, with one `pcall` a frame (0.23.4).
+`REPLICATE_ITEM_LIST_UPDATE` after its own request, 2,000 listings a frame. With `settings.scanFast` true (0.23.2, `/hello scan fast on`; 0.23.3: when not set, true while HelloTrade's `strip scan on`, `HelloTradeDB.settings.scan`), the request goes 2 s after the open with no wait for the browse to stop, and the list is read for 200 ms of the client's CPU clock (`debugprofilestop`) a frame, looked at every 500 listings (0.23.4; 0.23.2 read 10,000 listings a frame, as 0.23.4 does when the client gives no `debugprofilestop`); the 15-minute gate is the same. Each listing is read straight: its count, buyout and item id, with one `pcall` a frame (0.23.4).
 
 ### Each visit's steps (0.21.1, #424)
 
@@ -551,8 +551,9 @@ HelloForeverDB.auctionVisits = {
 - `listed`: the first of those events HelloForever saw after the request. No `listed`: it saw no list event after
   its request.
 - `read`, `n`: when the read began and the list's count then.
-- `ms`, `frames` (0.23.4): the read's CPU time in ms (`debugprofilestop`, our read and the client's calls in it) and the
-  frames it took. `saved` − `read` less `ms` is the time between the frames.
+- `ms`, `frames` (0.23.4): written only when a complete scan is saved. `frames`: the frames the read took. `ms`: the
+  sum of each frame's read time in ms (`debugprofilestop`: HelloForever's read and the client's calls in it); none
+  when the client gives no `debugprofilestop` (then scan fast reads 10,000 listings a frame).
 - `saved`: the scan's `at`. `closed`: `AUCTION_HOUSE_CLOSED`. `ended` (0.21.2): the visit ended by a reload or a
   logout with the house open (`PLAYER_LOGOUT`). A visit with neither ended before 0.21.2 could record it.
 - `throttle` (0.21.2): after the request, the counts of the client's `AUCTION_HOUSE_THROTTLED_*` events by kind:

@@ -834,7 +834,8 @@ section 8).
 - `Snapshot.lua`: each listing is read straight (only its count, buyout and item id), with one `pcall` a frame, not
   a `pcall` and a table of 19 slots a listing. A listing that raises is skipped, as before. With scan fast on, the
   list is read for 200 ms of the client's CPU clock (`debugprofilestop`) a frame, looked at every 500 listings, not
-  10,000 listings a frame. Each visit records the read's CPU time (`ms`) and its frames (`frames`). Why: the owner
+  10,000 listings a frame (still 10,000 when the client gives no `debugprofilestop`). A complete scan records the
+  read's frames (`frames`) and CPU time (`ms`, none without that clock). Why: the owner
   asked for the scan saved about 1 s after the server's list. On 6 Dec 2026 (00:18 slot, scan fast on) the read of
   401,563 listings took 6 s (`read` 00:18:37, `saved` 00:18:43); before it, 8 s at 2,000 a frame. With the JIT off, a
   stub list of 405,000 took 0.196 s the old way and 0.048 s the new way; the client's own call is not in that

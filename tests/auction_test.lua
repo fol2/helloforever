@@ -343,18 +343,46 @@ ns.settings.scanFast, HelloTradeDB = nil, nil
 advance(1000)
 listings = {}
 for i = 1, 3000 do listings[i] = { 2589, 1, 100 } end
-local get16 = C_AuctionHouse.GetReplicateItemInfo
-C_AuctionHouse.GetReplicateItemInfo = function(i) if i == 1500 then error("the client raised") end return get16(i) end
+local get16, calls16 = C_AuctionHouse.GetReplicateItemInfo, {}
+C_AuctionHouse.GetReplicateItemInfo = function(i)
+  calls16[#calls16 + 1] = i
+  if i == 1500 then error("the client raised") end
+  return get16(i)
+end
 fire("AUCTION_HOUSE_SHOW")
 advance(21)
 fire("REPLICATE_ITEM_LIST_UPDATE")
+check("a listing that raises: its frame stops there (listings 0 to 1,500 asked)", #calls16 == 1501
+  and calls16[1501] == 1500)
 advance(1)
+check("... the next frame starts after it, at 1,501; listing 1,500 is asked once", calls16[1502] == 1501
+  and #calls16 == 3000)
 local c16 = HelloForeverDB.auction
 check("a listing that raises: skipped; the other 2,999 read", c16.done == true and c16.listings == 3000 and c16.skipped == 1)
 local u16 = 0
 for _, s in pairs(c16.items) do u16 = u16 + tonumber(s:match("^(%d+),")) end
 check("... every other unit counted once", u16 == 2999)
 C_AuctionHouse.GetReplicateItemInfo = get16
+fire("AUCTION_HOUSE_CLOSED")
+
+-- 17. 0.23.4: scan fast on a client with no `debugprofilestop`: 10,000 listings a frame, as 0.23.2; no `ms`.
+advance(1000)
+ns.settings.scanFast = true
+local clock17 = _G.debugprofilestop
+_G.debugprofilestop = nil
+listings = {}
+for i = 1, 25000 do listings[i] = { 2589, 1, 100 } end
+local reads17, get17 = 0, C_AuctionHouse.GetReplicateItemInfo
+C_AuctionHouse.GetReplicateItemInfo = function(i) reads17 = reads17 + 1; return get17(i) end
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+check("no CPU clock, scan fast: 10,000 listings in the first frame", reads17 == 10000)
+advance(1)
+local v17 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("... the whole list saved in 3 frames, no `ms`", HelloForeverDB.auction.listings == 25000 and v17.frames == 3
+  and v17.ms == nil)
+C_AuctionHouse.GetReplicateItemInfo, _G.debugprofilestop, ns.settings.scanFast = get17, clock17, nil
 fire("AUCTION_HOUSE_CLOSED")
 
 ns.settings.scanFast, HelloTradeDB = nil, nil
