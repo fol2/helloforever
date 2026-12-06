@@ -271,9 +271,14 @@ pub fn fast3(section: &[u8]) -> Result<Fast, String> {
 pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
     let (f, _dropped) = three::unpack(data)?;
     let mut fast = fast3(f.section(three::FAST).ok_or("no fast section")?)?;
-    // the focus section (HelloLink 0.23.1.3): the state's `focus` group, {"box": 0 or 1}; none when not known
+    // the focus section (HelloLink 0.23.1.3): the state's `focus` group, {"box": 0 or 1}; none when not known;
+    // with the gains section (0.23.1.4), {"box": b, "gains": g}
     if let Some(b) = f.section(three::FOCUS) {
-        fast.push(("focus", Some(vec![("box", u32::from(b[0]))])));
+        let mut fields = vec![("box", u32::from(b[0]))];
+        if let Some(g) = f.section(three::GAINS) {
+            fields.push(("gains", u32::from(g[0])));
+        }
+        fast.push(("focus", Some(fields)));
     }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {

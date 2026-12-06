@@ -331,6 +331,16 @@ focus section not of 1 byte, and gives it as a group of the state's `fast`: `"fo
 without it (an addon before 0.23.1.3, or not known) has no `focus` group: a program that must know there is no
 edit box treats that as not known. A reader that does not know id 5 skips it.
 
+**The gains section** (format 3, section id 6, HelloLink 0.23.1.4): 1 byte, how many times an edit box gained the
+keyboard, modulo 256. The addon counts it at every update of the game, not only when it builds a frame: an update
+with a box focused after one with none counts one. A box opened and closed between two frames therefore still moves
+the count, which the focus bit alone cannot show. An update the client cannot answer (the call missing, failing or
+secret) after one it answered counts one too, as a box may have opened then. It comes right after the focus
+section and only with it, and is left out with it. The reference reader refuses a gains section not of 1 byte, and
+adds it to the `focus` group: `"focus": {"box": 0, "gains": 17}`. A frame without it has no `gains`: a program that
+must know no box opened between two frames treats that as not known. A key pressed between two frames went to the
+game only if both frames say `box` 0 and the same `gains`. A reader that does not know id 6 skips it.
+
 ### Format 3 with the computed palette (the digit 1)
 
 `docs/specs/232.md`, part C, "The computed palette", and section 6 are the contract. The

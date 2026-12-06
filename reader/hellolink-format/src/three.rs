@@ -179,6 +179,9 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == FOCUS && bytes.len() != 1 {
                     return Err("a focus section not of 1 byte".into());
                 }
+                if id == GAINS && bytes.len() != 1 {
+                    return Err("a gains section not of 1 byte".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -246,6 +249,10 @@ pub const TIME: u8 = 4;
 /// (`GetCurrentKeyBoardFocus()` not nil), else 0. A frame without it: not known (an older addon, or
 /// the client could not say).
 pub const FOCUS: u8 = 5;
+
+/// The gains section's id (HelloLink 0.23.1.4): 1 byte, how many times an edit box gained the keyboard, counted
+/// each update of the game, modulo 256. It comes with the focus section.
+pub const GAINS: u8 = 6;
 
 /// The time section's milliseconds (`unpack` refuses one not of 2 bytes).
 pub fn time(bytes: &[u8]) -> u16 {

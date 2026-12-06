@@ -854,6 +854,10 @@ do
         if focus and state.focus then   -- the focus section (id 5, HelloLink 0.23.1.3), before the time section
             bytes[m + 1], bytes[m + 2], bytes[m + 3] = 5, 1, state.focus
             m = m + 3
+            if state.gains then   -- the gains section (id 6, HelloLink 0.23.1.4) with it
+                bytes[m + 1], bytes[m + 2], bytes[m + 3] = 6, 1, state.gains
+                m = m + 3
+            end
         end
         if ms then
             bytes[m + 1], bytes[m + 2] = 4, 2
@@ -878,7 +882,7 @@ do
         return to + 2
     end
     -- The frame (build3). With `fit`, the bytes the row has room for, a frame too long for it first leaves out
-    -- the focus section (0.23.1.3; not in HEAD3): the reader then has no focus, not known, never a stale 0.
+    -- the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
     -- Then a ring too long for it keeps its newest events and its counter: the reader says the rest lost, and
     -- the fast state still goes.
     -- When even the counter alone does not fit (a full directory on a short row), the frame has no
@@ -1344,6 +1348,21 @@ ns.Strip2.noteDrawn = function()
     S2.drawnSeq, S2.drawnClock, S2.drawnAt = seq, c and c.clock, S2.frameNow   -- the update's monotonic clock
     if p then S2.drawnMap, S2.drawnX, S2.drawnY = p.map, p.x, p.y else S2.drawnMap, S2.drawnX, S2.drawnY = nil, nil, nil end
 end
+-- Keyboard focus gains (section 6 of format 3, HelloLink 0.23.1.4), for an app reader: each update of the game, a
+-- box that gains the keyboard (none before, one now) counts one, mod 256, so a box opened and closed between two strip
+-- frames is still seen. An update the client cannot answer (missing, failing, secret) after a known one counts one
+-- too: a box may have opened then.
+local focusPrev, focusGains = false, 0
+local function focusTick()
+    local ok, box = read("GetCurrentKeyBoardFocus")
+    local now
+    if ok then now = box ~= nil end
+    if (now == true and focusPrev ~= true) or (now == nil and focusPrev ~= nil) then
+        focusGains = (focusGains + 1) % 256
+    end
+    focusPrev = now
+end
+
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
     position = {}, purse = {}, hand = {} }
 local xyValues, enchantValues = {}, {}
@@ -1404,6 +1423,7 @@ local function sample()
     -- or secret: nil, so the frame has no focus section (not known), and the state group is not touched.
     local okFocus, box = read("GetCurrentKeyBoardFocus")
     state.focus = okFocus and (box ~= nil and 1 or 0) or nil
+    state.gains = focusGains
 
     if okTarget and hasTarget then
         local tl, name, class = num(get("UnitLevel", "target")), get("UnitName", "target"), get("UnitClassification", "target")
@@ -3725,6 +3745,7 @@ local function onUpdate(_, elapsed)
     if not db or not db.on then return end
     local now = clock()
     ns.Strip2.stampWindows(now)   -- #571: a window's open time
+    focusTick()   -- every update, not only a frame's (0.23.1.4)
     elapsed = elapsed or 0
     sinceLevels, sinceSlow = sinceLevels + elapsed, sinceSlow + elapsed
     if sinceLevels >= 0.05 or lastBody == nil then
