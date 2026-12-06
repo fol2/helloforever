@@ -310,7 +310,6 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     struct Finish {
         let gen: UInt64
         let end: String
-        let sayOff: Bool
     }
 
     let shotsMode: Bool
@@ -339,6 +338,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     var job: Job?                // a held frame
     var finishing: Finish?       // a pending end
     var running = false          // the saver works on a task
+    var saverSaysOff = false     // the saver ends the saving itself (cap, write) and no stop waits on it
+    var failedWrite = false      // a line of this saving did not commit: the end is `write`
     var saverBusy: Bool { job != nil || finishing != nil || running }
 
     init(shotsMode: Bool, pid: Int32, now: @escaping () -> UInt64, say: @escaping (String) -> Void,
@@ -370,7 +371,7 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
 
     /// The end of the input: as `shots off`, with end `input`.
     func endInput() {
-        let open: UInt64? = m.with { phase == .ready || phase == .on ? order : nil }
+        let open: UInt64? = m.with { phase == .ready || phase == .on || phase == .stopping ? order : nil }
         if let open = open { stop(open, end: "input") }
     }
 
@@ -436,6 +437,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
                 selected = 0
                 saved = 0
                 drops = Drops()
+                saverSaysOff = false
+                failedWrite = false
                 return gen
             }
             // the back-stop gets the time left after the folder's preparation
@@ -475,7 +478,7 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
                 phase = full ? .stopping : .on
                 return true
             }
-            if begun, full { endOnSaver(current, end: "cap", order: asked) }
+            if begun, full { endOnSaver(current, end: "cap", order: asked, queue: true) }
         }
     }
 
@@ -488,16 +491,22 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     private enum StopStep {
         case now(Recording?)
         case wait(UInt64)
+        case join(UInt64)
     }
 
-    /// Ends the saving of `asked` (docs/specs/409.md, section 6, Stop).
+    /// Ends the saving of `asked` (docs/specs/409.md, section 6, Stop). When the saver already
+    /// ends it (the cap, a failed write), the stop joins that end, with the same bound of 1 s.
     private func stop(_ asked: UInt64, end: String) {
         let step: StopStep? = m.with {
-            guard phase == .ready || phase == .on, order == asked else { return nil }
+            guard phase == .ready || phase == .on || phase == .stopping, order == asked else { return nil }
             if phase == .ready {
                 gen += 1
                 phase = .idle
                 return .now(takeRecording())
+            }
+            if phase == .stopping {
+                saverSaysOff = false   // this stop says it, in time
+                return .join(gen)
             }
             phase = .stopping
             return .wait(gen)
@@ -505,18 +514,22 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         switch step {
         case nil: return
         case .now?: say("shots: off \(asked)")   // no on, so no end line
-        case .wait(let current)?: endOnSaver(current, end: end, order: asked)
+        case .wait(let current)?: endOnSaver(current, end: end, order: asked, queue: true)
+        case .join(let current)?: endOnSaver(current, end: end, order: asked, queue: false)
         }
     }
 
-    /// The end of a saving on the saver's thread, after its frame in hand. The whole of it, the
-    /// summary and the end line included, gets at most 1 s. When it misses that second, the
-    /// generation goes stale: no end line, as for a frame blocked before its check. `shots: off`
-    /// comes in both cases.
-    private func endOnSaver(_ current: UInt64, end: String, order asked: UInt64) {
-        m.with {
-            finishing = Finish(gen: current, end: end, sayOff: false)
-            m.signal()
+    /// The end of a saving on the saver's thread, after its frame in hand (`queue`), or one that
+    /// the saver runs already. The whole of it, the summary and the end line included, gets at
+    /// most 1 s. When it misses that second, the generation goes stale: no end line, as for a
+    /// frame blocked before its check. `shots: off` comes in both cases, once.
+    private func endOnSaver(_ current: UInt64, end: String, order asked: UInt64, queue: Bool) {
+        if queue {
+            m.with {
+                saverSaysOff = false
+                finishing = Finish(gen: current, end: end)
+                m.signal()
+            }
         }
         let limit = uptimeNs() + 1_000_000_000
         while m.with({ gen == current }), uptimeNs() < limit { usleep(2000) }
@@ -536,20 +549,25 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     }
 
     /// One line in one write. A short or failed write is cut back to the last good offset; when
-    /// the cut fails too, the recording takes no more line.
-    private func appendLine(_ recording: Recording, _ text: String) -> Bool {
+    /// the cut fails too, the recording takes no more line. With `current` (a final write: the
+    /// summary or the end line of a stop), a line that is written after its generation went stale
+    /// (the stop missed its second) is cut back the same way: the recording stays incomplete.
+    private func appendLine(_ recording: Recording, _ text: String, current: UInt64? = nil) -> Bool {
         guard !recording.broken else { return false }
         var st = stat()
         let before: Int64 = fstat(recording.file, &st) == 0 ? Int64(st.st_size) : -1
         let bytes = Array(text.utf8)
-        if append(recording.file, bytes) == bytes.count { return true }
+        let whole = append(recording.file, bytes) == bytes.count
+        let stale = whole && current.map { c in m.with { gen != c } } == true
+        if whole && !stale { return true }
         if before < 0 || cut(recording.file, before) != 0 { recording.broken = true }
         return false
     }
 
     /// The drop summary of generation `current`, when a count is not 0. The counts leave `drops`
-    /// only when their line is committed. False when the line did not commit.
-    private func commitSummary(_ recording: Recording, _ current: UInt64) -> Bool {
+    /// only when their line is committed. False when the line did not commit. `final`: a summary
+    /// of a stop, cut back when it lands after its generation went stale.
+    private func commitSummary(_ recording: Recording, _ current: UInt64, final: Bool = false) -> Bool {
         var sent = Drops()
         let text: String? = m.with {
             guard gen == current, drops.any else { return nil }
@@ -557,7 +575,7 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
             return dropLine(order, drops, now())
         }
         guard let line = text else { return true }
-        guard appendLine(recording, line) else { return false }
+        guard appendLine(recording, line, current: final ? current : nil) else { return false }
         m.with { if gen == current { drops = drops.less(sent) } }
         return true
     }
@@ -642,24 +660,33 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     }
 
     /// The summary and the end line of `f`'s generation, then idle. A stale generation writes
-    /// nothing. The end line comes only after its summary committed, so the totals agree.
+    /// nothing, and a final line that lands after its generation went stale is cut back. The end
+    /// line comes only after its summary committed, so the totals agree. Its end is `write` when
+    /// a line of this saving did not commit. A final line that does not commit gives
+    /// `shots: write`. `shots: off` comes from here only when no stop waits on this end.
     private func finish(_ f: Finish) {
         let held: Recording? = m.with { gen == f.gen ? recording : nil }
-        if let recording = held, commitSummary(recording, f.gen) {
-            let line: String? = m.with {
-                guard gen == f.gen else { return nil }
-                return "{\"order\": \(order), \"pid\": \(pid), \"end\": \"\(f.end)\", \"eligible\": \(eligible), "
-                    + "\"selected\": \(selected), \"saved\": \(saved), \"through_ns\": \(now())}\n"
+        var committed = true
+        if let recording = held {
+            committed = commitSummary(recording, f.gen, final: true)
+            if committed {
+                let line: String? = m.with {
+                    guard gen == f.gen else { return nil }
+                    let end = failedWrite ? "write" : f.end
+                    return "{\"order\": \(order), \"pid\": \(pid), \"end\": \"\(end)\", \"eligible\": \(eligible), "
+                        + "\"selected\": \(selected), \"saved\": \(saved), \"through_ns\": \(now())}\n"
+                }
+                committed = line.map { appendLine(recording, $0, current: f.gen) } ?? false
             }
-            if let line = line { _ = appendLine(recording, line) }
         }
-        let ended: (UInt64, Recording?)? = m.with {
+        if !committed, let current = m.with({ gen == f.gen ? self.order : nil }) { say("shots: write \(current)") }
+        let ended: (UInt64, Bool, Recording?)? = m.with {
             guard gen == f.gen else { return nil }
             gen += 1
             phase = .idle
-            return (order, takeRecording())
+            return (order, saverSaysOff, takeRecording())
         }
-        if f.sayOff, let ended = ended { say("shots: off \(ended.0)") }
+        if let ended = ended, ended.1 { say("shots: off \(ended.0)") }
     }
 
     private func save(_ j: Job) {
@@ -703,9 +730,10 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
             saved += 1
             guard saved >= left, phase == .on else { return false }
             phase = .stopping
+            saverSaysOff = true
             return true
         }
-        if full { return finish(Finish(gen: j.gen, end: "cap", sayOff: true)) }
+        if full { return finish(Finish(gen: j.gen, end: "cap")) }
         afterFrame(j)
     }
 
@@ -721,12 +749,14 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         let (current, own): (Bool, Bool) = m.with {
             guard j.gen == gen else { return (false, false) }
             if dropped { drops.write += 1 }
+            failedWrite = true
             guard phase == .on else { return (true, false) }
             phase = .stopping
+            saverSaysOff = true
             return (true, true)
         }
         if current { say("shots: write \(j.order)") }
-        if own { finish(Finish(gen: j.gen, end: "write", sayOff: true)) }
+        if own { finish(Finish(gen: j.gen, end: "write")) }
     }
 
     private func drop(_ j: Job, _ count: (inout Drops) -> Void) {
