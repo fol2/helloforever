@@ -52,7 +52,6 @@ import Glibc
 
 #if canImport(ScreenCaptureKit) && !STRIP_RULES_TEST
 import CoreGraphics
-import CoreImage
 import CoreMedia
 import CoreVideo
 import Foundation
@@ -387,8 +386,10 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
 
     /// One eligible sample (from the capture handler, which never waits on a file or a reply):
     /// the order when it is selected, else 0. A selected sample goes to an idle saver, or counts
-    /// as a drop.
-    func offer(displayNs: UInt64, callbackNs: UInt64, encode: @escaping (Double) -> Encoded?) -> UInt64 {
+    /// as a drop. `copy` runs only for the sample an idle saver takes, before this returns: the
+    /// saver gets the copy's encoder, never the stream's sample (a held sample stopped the
+    /// stream live, docs/specs/409.md section 6).
+    func offer(displayNs: UInt64, callbackNs: UInt64, copy: () -> (Double) -> Encoded?) -> UInt64 {
         m.lock()
         defer { m.unlock() }
         guard phase == .on, now() < deadline, let recording = recording else { return 0 }
@@ -401,7 +402,7 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
             drops.busy += 1
         } else {
             job = Job(gen: gen, order: order, every: every, scale: scale, displayNs: displayNs,
-                      callbackNs: callbackNs, recording: recording, encode: encode)
+                      callbackNs: callbackNs, recording: recording, encode: copy())
             m.signal()
         }
         return order
@@ -872,15 +873,39 @@ struct ShotsLayout {
 }
 
 var timebase = mach_timebase_info_data_t()
-let jpegContext = CIContext()
+/// A copy of a whole-window sample's pixels, and its encoder. Runs in the capture handler, for a
+/// selected sample only, so the stream gets its surface back when the handler returns. (Live on
+/// 6 Dec 2026, a JPEG made by Core Image from the sample itself stopped the stream after 3 saved
+/// frames: the surfaces stayed held.)
+func copyForJPEG(_ buffer: CVPixelBuffer) -> (Double) -> Encoded? {
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else { return { _ in nil } }
+    let w = CVPixelBufferGetWidth(buffer)
+    let h = CVPixelBufferGetHeight(buffer)
+    let stride = CVPixelBufferGetBytesPerRow(buffer)
+    let bytes = Data(bytes: base, count: stride * h)
+    let space = CVImageBufferGetColorSpace(buffer)?.takeUnretainedValue() ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    return { scale in encodeJPEG(bytes, w, h, stride, space, scale) }
+}
 
-/// The JPEG of a whole-window sample at `scale`, quality 0.7. Runs on the saver's thread.
-func encodeJPEG(_ buffer: CVPixelBuffer, _ scale: Double) -> Encoded? {
-    let w = Int(Double(CVPixelBufferGetWidth(buffer)) * scale)
-    let h = Int(Double(CVPixelBufferGetHeight(buffer)) * scale)
-    guard w > 0, h > 0 else { return nil }
-    let image = CIImage(cvPixelBuffer: buffer).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-    guard let picture = jpegContext.createCGImage(image, from: CGRect(x: 0, y: 0, width: w, height: h)) else { return nil }
+/// The JPEG of a copied whole-window sample (BGRA) at `scale`, quality 0.7. Runs on the saver's
+/// thread.
+func encodeJPEG(_ bytes: Data, _ width: Int, _ height: Int, _ stride: Int, _ space: CGColorSpace,
+                _ scale: Double) -> Encoded? {
+    let w = Int(Double(width) * scale)
+    let h = Int(Double(height) * scale)
+    let bgra = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    guard w > 0, h > 0, let provider = CGDataProvider(data: bytes as CFData),
+          let whole = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
+                              space: space, bitmapInfo: CGBitmapInfo(rawValue: bgra), provider: provider, decode: nil,
+                              shouldInterpolate: true, intent: .defaultIntent),
+          let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space.supportsOutput ? space : CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: bgra) else { return nil }
+    context.interpolationQuality = .high
+    context.draw(whole, in: CGRect(x: 0, y: 0, width: w, height: h))
+    guard let picture = context.makeImage() else { return nil }
     let data = NSMutableData()
     guard let file = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
         return nil
@@ -954,7 +979,7 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
                        window: layout.window) else {
             return send(Data(hlc2Header(width: 0, height: 0, flags: 1, displayNs: displayNs, order: 0)), counts: false)
         }
-        let order = control?.offer(displayNs: displayNs, callbackNs: uptimeNs()) { scale in encodeJPEG(buffer, scale) } ?? 0
+        let order = control?.offer(displayNs: displayNs, callbackNs: uptimeNs()) { copyForJPEG(buffer) } ?? 0
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
@@ -1004,7 +1029,7 @@ var keep: [Any] = [] // the stream and its output must outlive the task that mad
 // Streams `numbers` (display, x, y, width, height, frames a second, [count]) of `filter`: the
 // rectangle in pixels from the filter's top-left corner. `space`: the colour space each frame must
 // carry (`--colour display`), or nil for sRGB. `layout` (`--shots`): the whole window instead,
-// at its size in pixels, with one more surface in the queue for the saver's held sample.
+// at its size in pixels, with one more surface in the queue (the saver holds a copy, never a surface).
 func start(filter: SCContentFilter, scale: CGFloat, numbers: [Int], space: CGColorSpace?,
            layout: ShotsLayout? = nil, control: ShotsControl? = nil) async throws {
     let configuration = SCStreamConfiguration()
