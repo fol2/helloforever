@@ -82,6 +82,7 @@ IsFlying = function() return P.flying end
 IsFalling = function() return P.falling end
 UnitOnTaxi = function(u) return u == "player" and P.taxi or false end
 ChatEdit_GetActiveWindow = function() return P.chat end
+GetCurrentKeyBoardFocus = function() return P.focus end
 UnitIsAFK = function() return false end
 UnitGUID = function(u) if u == "player" then return "Player-1-0000ABCD" end if u == "target" then return T.guid end end
 UnitReaction = function(u, other) if u == "target" and other == "player" then return T.reaction end end
@@ -353,6 +354,24 @@ do
   local ms = tonumber(read({ dump() }):match('"time": {"ms": (%d+)}') or "")
   check("the frame carries the client's milliseconds (" .. tostring(ms) .. " at " .. now .. ")",
     ms and (math.floor(now * 1000) - ms) % 65536 < 1000)
+  -- keyboard focus (section 5, HelloLink 0.23.1.3), for an app reader: 1 while any edit box has the
+  -- keyboard (chat, the auction search, mail, a macro), else 0. Missing, failing or secret: no section,
+  -- so no `focus` group (not known), and the state group stays as it was.
+  local function focus() tick(0.1); return read({ dump() }):match('"focus": {"box": (%d+)}') end
+  P.focus = nil
+  check("no edit box with the keyboard: focus 0", focus() == "0")
+  P.focus = { name = "SendMailNameEditBox" }
+  check("an edit box with the keyboard (not the chat): focus 1, the chat bit still clear", focus() == "1"
+    and flags() == 128 + 2 + 1)
+  local realFocus = GetCurrentKeyBoardFocus
+  GetCurrentKeyBoardFocus = nil
+  check("without the client's function: no focus group; the state group still known", focus() == nil and flags() == 128 + 2 + 1)
+  GetCurrentKeyBoardFocus = function() error("no") end
+  check("a failing call: no focus group", focus() == nil)
+  GetCurrentKeyBoardFocus = function() return SECRET end
+  check("a secret answer: no focus group", focus() == nil)
+  GetCurrentKeyBoardFocus, P.focus = realFocus, nil
+  check("... and known again", focus() == "0")
 end
 local s1, s2 = 0, 0
 for c in ("Wetlands Crocolisk"):gmatch(".") do s1 = (s1 + c:byte()) % 255; s2 = (s2 + s1) % 255 end
@@ -2627,6 +2646,11 @@ do
   -- the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others
   check("format 3: the vector with the time section, byte for byte", frameHex(0x1234, key, objs, nil, nil, nil, 54919) == hexes[#hexes - 1],
     frameHex(0x1234, key, objs, nil, nil, nil, 54919))
+  -- the focus section (id 5, HelloLink 0.23.1.3): before the time section, which comes last
+  local withFocus = { focus = 1 }
+  for k, v in pairs(key) do withFocus[k] = v end
+  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 2],
+    frameHex(0x1234, withFocus, objs))
   -- the event ring (section 6, section 3): the vector's three events, the counter at 42
   do
     local count = S2.ringCount

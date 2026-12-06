@@ -24,7 +24,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 7);
+    assert_eq!(frames.len(), 8);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -61,6 +61,9 @@ fn the_hand_written_frames() {
         // the time section (id 4, HelloLink 2.8.0), when the vector has one
         let time = frame.section(three::TIME).map(three::time);
         assert_eq!(time, f["time"].as_u64().map(|t| t as u16), "{name}");
+        // the focus section (id 5, HelloLink 0.23.1.3), when the vector has one
+        let focus = frame.section(three::FOCUS).map(|b| b.to_vec());
+        assert_eq!(focus, f["focus"].as_u64().map(|v| vec![v as u8]), "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -255,4 +258,24 @@ fn an_action_of_kind_8_decodes_its_three_values() {
             .as_deref(),
         Some("an event cut short")
     );
+}
+
+#[test]
+fn a_focus_section_not_of_1_byte_is_refused() {
+    let fast = [0u8; 67];
+    let cases: [&[u8]; 2] = [&[], &[1, 0]];
+    for focus in cases {
+        let bytes = three::pack(
+            4711,
+            10,
+            1,
+            &[(FAST, &fast), (DIRECTORY, &[]), (three::FOCUS, focus)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            three::unpack(&bytes).map(|_| ()),
+            Err("a focus section not of 1 byte".to_string())
+        );
+    }
 }

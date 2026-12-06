@@ -58,22 +58,32 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             "position": {"map": 1435, "x": 30000, "y": 40000, "facing": 64}});
         // the time section (id 4, HelloLink 2.8.0) is the state's `time` group, {"ms": n}; a frame
         // without it (an older addon) has no such group
-        let groups = if f["time"].is_null() {
+        let mut groups = if f["time"].is_null() {
             16
         } else {
             written["time"] = json!({"ms": f["time"]});
             17
         };
+        // the focus section (id 5, HelloLink 0.23.1.3) is the state's `focus` group, {"box": 0 or 1}
+        if !f["focus"].is_null() {
+            written["focus"] = json!({"box": f["focus"]});
+            groups += 1;
+        }
         assert_eq!(Value::Object(state), written, "{name}");
         assert_eq!(
             frame.fast.len(),
             groups,
-            "{name}: all 16 groups, and the time"
+            "{name}: all 16 groups, the time and the focus"
         );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],
             written.get("time").cloned().unwrap_or(Value::Null),
             "{name}: the state's JSON"
+        );
+        assert_eq!(
+            hellolink::rows::fast_json(&frame.fast)["focus"],
+            written.get("focus").cloned().unwrap_or(Value::Null),
+            "{name}: the focus in the state's JSON"
         );
     }
 }
