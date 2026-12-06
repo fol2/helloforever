@@ -980,9 +980,8 @@ do
   advance(5.2)
   check("a mail that keeps its money: no money message; the next take waits up to 5 s", #calls == 1 and moneyMsgs(s) == "")
   advance(0.4)
-  check("... then the next mail; that money is never reported", calls[2] == "loot 1" and moneyMsgs(s) == "")
-  advance(0.4)
-  check("... ok with the other mail's money", res(s) == "ok" and moneyMsgs(s) == "100/1")
+  check("... then noanswer (0.4.37: a take with no effect), no next take; that money is never reported",
+    res(s) == "noanswer" and #calls == 1 and moneyMsgs(s) == "")
 end
 do
   local s = mailing(2)
