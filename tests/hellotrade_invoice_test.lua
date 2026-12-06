@@ -140,6 +140,19 @@ check("mail: wide numbers and a 48-byte UTF-8 name: the message fits 128 bytes, 
   and #E.message({ n = 1, kind = "invoice", seq = v.seq, type = 2, item = 0, count = 2 ^ 31, bid = big, buyout = big,
     deposit = big, cut = big, text = v.text .. "é" }) > 128)
 
+-- 0.4.34 (review of #604): the take reads the attachments again (the invoice's item id, the items the bags must
+-- show). A read that raises there is unreadable too: the mail is taken, the command ends ok, the next is not busy.
+for _, case in ipairs({ { "mail", false }, { "mail", true }, { "mail item 3662", false } }) do
+  reset()
+  fire("MAIL_SHOW")
+  inbox = { { items = 1, count = 2, id = 3662, noLink = case[2], attachRaises = true,
+    invoice = inv("buyer", "Purchase", 800, 800, 0, 0, 2) } }
+  s = ht(case[1])
+  advance(0.4 * 16)
+  check(("%s%s: attachment reads that raise at the take: taken, ok, the next command not busy"):format(case[1],
+    case[2] and " (no header link)" or ""), calls[1] == "loot 1" and res(s) == "ok" and res(ht("mail")) ~= "busy")
+end
+
 check("no addon error (invoice 0.4.20)", #errors == 0 and #violations == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
