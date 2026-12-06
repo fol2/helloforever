@@ -280,6 +280,10 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
         }
         fast.push(("focus", Some(fields)));
     }
+    // the rate section (HelloLink 0.23.1.5): the state's `rate` group, {"fps": n}; none when not known
+    if let Some(r) = f.section(three::RATE) {
+        fast.push(("rate", Some(vec![("fps", u32::from(r[0]))])));
+    }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {
         fast.push(("time", Some(vec![("ms", u32::from(three::time(t)))])));

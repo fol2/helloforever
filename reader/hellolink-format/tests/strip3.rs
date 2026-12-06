@@ -24,7 +24,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 9);
+    assert_eq!(frames.len(), 10);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -67,6 +67,9 @@ fn the_hand_written_frames() {
         // the gains section (id 6, HelloLink 0.23.1.4), when the vector has one
         let gains = frame.section(three::GAINS).map(|b| b.to_vec());
         assert_eq!(gains, f["gains"].as_u64().map(|v| vec![v as u8]), "{name}");
+        // the rate section (id 7, HelloLink 0.23.1.5), when the vector has one
+        let rate = frame.section(three::RATE).map(|b| b.to_vec());
+        assert_eq!(rate, f["rate"].as_u64().map(|v| vec![v as u8]), "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -316,4 +319,36 @@ fn a_gains_section_not_right_after_the_focus_section_is_refused() {
     ];
     let frame = three::pack(4711, 10, 1, right, None).unwrap();
     assert!(three::unpack(&frame).is_ok());
+}
+
+#[test]
+fn a_rate_section_not_of_1_byte_is_refused() {
+    let fast = [0u8; 67];
+    let cases: [&[u8]; 2] = [&[], &[58, 0]];
+    for bytes in cases {
+        let frame = three::pack(
+            4711,
+            10,
+            1,
+            &[(FAST, &fast), (DIRECTORY, &[]), (three::RATE, bytes)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            three::unpack(&frame).map(|_| ()),
+            Err("a rate section not of 1 byte".to_string())
+        );
+    }
+    // in its place, after the focus and gains sections and before the time section: read
+    let right: &[(u8, &[u8])] = &[
+        (FAST, &fast),
+        (DIRECTORY, &[]),
+        (three::FOCUS, &[1]),
+        (three::GAINS, &[7]),
+        (three::RATE, &[58]),
+        (three::TIME, &[0, 1]),
+    ];
+    let frame = three::pack(4711, 10, 1, right, None).unwrap();
+    let (got, _) = three::unpack(&frame).unwrap();
+    assert_eq!(got.section(three::RATE), Some(&[58u8][..]));
 }
