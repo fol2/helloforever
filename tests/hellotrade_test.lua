@@ -1629,7 +1629,8 @@ do
   check("gear off answers ok; nothing is traced after it", res(ht("gear off")) == "ok" and HelloTrade.GEAR == false)
   local n1 = #HelloTradeDB.log
   fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
-  check("gear off: the channel is not traced", #HelloTradeDB.log == n1)
+  -- 0.4.36: inside the open's 30 s window the event is an `open` line (tests/hellotrade_openlog_test.lua), never `L1`
+  check("gear off: the channel is not traced", table.concat(HelloTradeDB.log, "\n", n1 + 1):find("L1 ", 1, true) == nil)
   check("gear takes on or off only", res(ht("gear")) == "bad" and res(ht("gear maybe")) == "bad")
   ht("gear on")
   load()

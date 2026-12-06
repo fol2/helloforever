@@ -94,10 +94,15 @@ end
 local PROBE = 30
 local win   -- the window: { close = GetTime() it closes at, ended = its end line written }; nil before the first
 local function probing() return win ~= nil and not win.ended and GetTime() < win.close end
+-- 0.4.36 (15.1, the house-open log): for OPEN s after each AUCTION_HOUSE_SHOW the four channel events below go to the
+-- log as `open`. Live on 6 Dec 2026 an open at 21:51:51 got no owned update at all, and the log held no channel event.
+-- SYSTEM_READY (about twice a second, 0.4.34) and the search events stay out: the window's lines are for the channel.
+local OPEN, openUntil = 30, -math.huge
+local OPEN_EVENTS = { AUCTION_HOUSE_THROTTLED_MESSAGE_SENT = true, AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = true,
+    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = true, AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = true }
 local function trace(name, extra)
-    if H.GEAR or probing() then
-        log("%s %s t=%.3f%s", H.GEAR and "L1" or "probe", name, GetTime(), extra and (" " .. tostring(extra)) or "")
-    end
+    local tag = H.GEAR and "L1" or probing() and "probe" or OPEN_EVENTS[name] and GetTime() < openUntil and "open"
+    if tag then log("%s %s t=%.3f%s", tag, name, GetTime(), extra and (" " .. tostring(extra)) or "") end
 end
 -- Its end line, once a window: `at` is the cutoff (nothing after it was logged), `t` when the line was written.
 local function endWindow(w)
@@ -1803,11 +1808,14 @@ ON = {
     end,
     AUCTION_HOUSE_SHOW = function()
         S.house = true
+        openUntil = GetTime() + OPEN
+        log("house open t=%.3f", GetTime())
         covered = hookErr == nil   -- a visit is followed only when every hook was set before it began (15.1)
         if not covered then hookErr = hookSearch() end   -- for the next visit
     end,
     AUCTION_HOUSE_CLOSED = function()   -- the client drops its queries with the house (15.1)
         S.house, cancelQuote, covered = false, false, false
+        log("house closed t=%.3f", GetTime())
         db().searches, db().searchAt = {}, {}
         asked = nil   -- no update of a later visit answers it
         if cmd and cmd.verb == "search" then cmd.dropped = true end
