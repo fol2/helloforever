@@ -1351,16 +1351,25 @@ end
 -- Keyboard focus gains (section 6 of format 3, HelloLink 0.23.1.4), for an app reader: each update of the game, a
 -- box that gains the keyboard (none before, one now) counts one, mod 256, so a box opened and closed between two strip
 -- frames is still seen. An update the client cannot answer (missing, failing, secret) after a known one counts one
--- too: a box may have opened then.
-local focusPrev, focusGains = false, 0
-local function focusTick()
+-- too: a box may have opened then. So does a span the addon did not watch: the strip turned on again, or more than
+-- FOCUS_GAP s with no update (the strip hidden with the interface, a long hitch). `focusNow` is the last update's
+-- answer (true, false, or nil when not known); the frame's focus section is built from it, so box and gains come from
+-- one read.
+local FOCUS_GAP = 0.5
+local focusNow, focusAt, focusGains = nil, nil, 0
+local function focusGap()
+    focusGains, focusNow = (focusGains + 1) % 256, nil
+end
+local function focusTick(at)
+    if focusAt and at - focusAt > FOCUS_GAP then focusGap() end
+    focusAt = at
     local ok, box = read("GetCurrentKeyBoardFocus")
     local now
     if ok then now = box ~= nil end
-    if (now == true and focusPrev ~= true) or (now == nil and focusPrev ~= nil) then
+    if (now == true and focusNow ~= true) or (now == nil and focusNow ~= nil) then
         focusGains = (focusGains + 1) % 256
     end
-    focusPrev = now
+    focusNow = now
 end
 
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
@@ -1421,8 +1430,8 @@ local function sample()
     -- keyboard focus (section 5 of format 3, HelloLink 0.23.1.3), for an app reader: any edit box that has
     -- the keyboard (chat, the auction search, mail, a macro), not only the chat's. 1 or 0; missing, failing
     -- or secret: nil, so the frame has no focus section (not known), and the state group is not touched.
-    local okFocus, box = read("GetCurrentKeyBoardFocus")
-    state.focus = okFocus and (box ~= nil and 1 or 0) or nil
+    -- The last update's read (focusTick), not a second one: box and gains agree (0.23.1.4).
+    if focusNow == nil then state.focus = nil else state.focus = focusNow and 1 or 0 end
     state.gains = focusGains
 
     if okTarget and hasTarget then
@@ -3745,7 +3754,7 @@ local function onUpdate(_, elapsed)
     if not db or not db.on then return end
     local now = clock()
     ns.Strip2.stampWindows(now)   -- #571: a window's open time
-    focusTick()   -- every update, not only a frame's (0.23.1.4)
+    focusTick(now)   -- every update, not only a frame's (0.23.1.4)
     elapsed = elapsed or 0
     sinceLevels, sinceSlow = sinceLevels + elapsed, sinceSlow + elapsed
     if sinceLevels >= 0.05 or lastBody == nil then
@@ -4074,7 +4083,10 @@ function ns.StripSet(word, a, b)
     if word == "on" or word == "off" then
         local was = db.on
         db.on = word == "on"
-        if db.on and not was then ns.Strip2.unknownOpens() end   -- only off to on (review of #572, round 2)
+        if db.on and not was then   -- only off to on (review of #572, round 2)
+            ns.Strip2.unknownOpens()
+            focusGap()   -- the updates while off were not watched (0.23.1.4)
+        end
         if db.on then row:Show(); repaint() else row:Hide() end
         if ns.AssistStrip then ns.AssistStrip(db.on) end
     elseif word == "at" and tonumber(a) and tonumber(b) then

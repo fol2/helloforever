@@ -280,10 +280,40 @@ fn a_focus_or_gains_section_not_of_1_byte_is_refused() {
                 None,
             )
             .unwrap();
-            assert_eq!(
-                three::unpack(&frame).map(|_| ()),
-                Err(why.to_string())
-            );
+            assert_eq!(three::unpack(&frame).map(|_| ()), Err(why.to_string()));
         }
     }
+}
+
+#[test]
+fn a_gains_section_not_right_after_the_focus_section_is_refused() {
+    let fast = [0u8; 67];
+    let why = Err("a gains section not right after the focus section".to_string());
+    let alone: &[(u8, &[u8])] = &[(FAST, &fast), (DIRECTORY, &[]), (three::GAINS, &[7])];
+    let apart: &[(u8, &[u8])] = &[
+        (FAST, &fast),
+        (DIRECTORY, &[]),
+        (three::FOCUS, &[1]),
+        (three::TIME, &[0, 1]),
+        (three::GAINS, &[7]),
+    ];
+    let first: &[(u8, &[u8])] = &[
+        (FAST, &fast),
+        (DIRECTORY, &[]),
+        (three::GAINS, &[7]),
+        (three::FOCUS, &[1]),
+    ];
+    for sections in [alone, apart, first] {
+        let frame = three::pack(4711, 10, 1, sections, None).unwrap();
+        assert_eq!(three::unpack(&frame).map(|_| ()), why);
+    }
+    let right: &[(u8, &[u8])] = &[
+        (FAST, &fast),
+        (DIRECTORY, &[]),
+        (three::FOCUS, &[1]),
+        (three::GAINS, &[7]),
+        (three::TIME, &[0, 1]),
+    ];
+    let frame = three::pack(4711, 10, 1, right, None).unwrap();
+    assert!(three::unpack(&frame).is_ok());
 }
