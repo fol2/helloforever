@@ -24,7 +24,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 8);
+    assert_eq!(frames.len(), 9);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -64,6 +64,9 @@ fn the_hand_written_frames() {
         // the focus section (id 5, HelloLink 0.23.1.3), when the vector has one
         let focus = frame.section(three::FOCUS).map(|b| b.to_vec());
         assert_eq!(focus, f["focus"].as_u64().map(|v| vec![v as u8]), "{name}");
+        // the gains section (id 6, HelloLink 0.23.1.4), when the vector has one
+        let gains = frame.section(three::GAINS).map(|b| b.to_vec());
+        assert_eq!(gains, f["gains"].as_u64().map(|v| vec![v as u8]), "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -261,21 +264,26 @@ fn an_action_of_kind_8_decodes_its_three_values() {
 }
 
 #[test]
-fn a_focus_section_not_of_1_byte_is_refused() {
+fn a_focus_or_gains_section_not_of_1_byte_is_refused() {
     let fast = [0u8; 67];
     let cases: [&[u8]; 2] = [&[], &[1, 0]];
-    for focus in cases {
-        let bytes = three::pack(
-            4711,
-            10,
-            1,
-            &[(FAST, &fast), (DIRECTORY, &[]), (three::FOCUS, focus)],
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            three::unpack(&bytes).map(|_| ()),
-            Err("a focus section not of 1 byte".to_string())
-        );
+    for (id, why) in [
+        (three::FOCUS, "a focus section not of 1 byte"),
+        (three::GAINS, "a gains section not of 1 byte"),
+    ] {
+        for bytes in cases {
+            let frame = three::pack(
+                4711,
+                10,
+                1,
+                &[(FAST, &fast), (DIRECTORY, &[]), (id, bytes)],
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                three::unpack(&frame).map(|_| ()),
+                Err(why.to_string())
+            );
+        }
     }
 }

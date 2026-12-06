@@ -357,7 +357,11 @@ do
   -- keyboard focus (section 5, HelloLink 0.23.1.3), for an app reader: 1 while any edit box has the
   -- keyboard (chat, the auction search, mail, a macro), else 0. Missing, failing or secret: no section,
   -- so no `focus` group (not known), and the state group stays as it was.
-  local function focus() tick(0.1); return read({ dump() }):match('"focus": {"box": (%d+)}') end
+  local function focus()   -- box (a string) and gains (a number); the gains section comes with the focus section
+    tick(0.1)
+    local b, g = read({ dump() }):match('"focus": {"box": (%d+), "gains": (%d+)}')
+    return b, tonumber(g)
+  end
   P.focus = nil
   check("no edit box with the keyboard: focus 0", focus() == "0")
   P.focus = { name = "SendMailNameEditBox" }
@@ -372,6 +376,25 @@ do
   check("a secret answer: no focus group", focus() == nil)
   GetCurrentKeyBoardFocus, P.focus = realFocus, nil
   check("... and known again", focus() == "0")
+  -- gains (section 6, HelloLink 0.23.1.4): each update of the game, a box that gains the keyboard counts one, mod
+  -- 256, so a box opened and closed between two strip frames is still seen. A run of updates the client cannot answer
+  -- counts one, at its start. tick(0.01) is an update that builds no frame (the dwell is 0.1 s).
+  local _, g0 = focus()
+  tick(0.01); P.focus = { name = "ChatFrame1EditBox" }; tick(0.01); P.focus = nil; tick(0.01)
+  local b1, g1 = focus()
+  check("a box opened and closed between two frames: box 0, gains one more", b1 == "0" and g0 ~= nil and g1 == (g0 + 1) % 256)
+  P.focus = { name = "ChatFrame1EditBox" }
+  local b2, g2 = focus()
+  tick(0.01)
+  local b3, g3 = focus()
+  check("a box held open over frames counts once", b2 == "1" and g2 == (g1 + 1) % 256 and b3 == "1" and g3 == g2)
+  P.focus = nil
+  local _, g4 = focus()
+  GetCurrentKeyBoardFocus = function() error("no") end
+  tick(0.01); tick(0.01)
+  GetCurrentKeyBoardFocus = realFocus
+  local b5, g5 = focus()
+  check("a run the client cannot answer counts one, at its start", b5 == "0" and g5 == (g4 + 1) % 256)
 end
 local s1, s2 = 0, 0
 for c in ("Wetlands Crocolisk"):gmatch(".") do s1 = (s1 + c:byte()) % 255; s2 = (s2 + s1) % 255 end
@@ -2649,7 +2672,11 @@ do
   -- the focus section (id 5, HelloLink 0.23.1.3): before the time section, which comes last
   local withFocus = { focus = 1 }
   for k, v in pairs(key) do withFocus[k] = v end
-  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 2],
+  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 3],
+    frameHex(0x1234, withFocus, objs))
+  -- the gains section (id 6, HelloLink 0.23.1.4) after it
+  withFocus.gains = 7
+  check("format 3: the vector with the focus and gains sections, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 2],
     frameHex(0x1234, withFocus, objs))
   -- a row with no room for it: the frame leaves the focus section out (not known), never a stale 0 (review of #598)
   check("format 3: a row too short for the focus section leaves it out",

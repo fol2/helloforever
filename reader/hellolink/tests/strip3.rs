@@ -65,8 +65,13 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             17
         };
         // the focus section (id 5, HelloLink 0.23.1.3) is the state's `focus` group, {"box": 0 or 1}
+        // with the gains section (id 6, HelloLink 0.23.1.4), {"box": b, "gains": g}
         if !f["focus"].is_null() {
-            written["focus"] = json!({"box": f["focus"]});
+            written["focus"] = if f["gains"].is_null() {
+                json!({"box": f["focus"]})
+            } else {
+                json!({"box": f["focus"], "gains": f["gains"]})
+            };
             groups += 1;
         }
         assert_eq!(Value::Object(state), written, "{name}");
