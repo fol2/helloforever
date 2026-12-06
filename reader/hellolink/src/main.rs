@@ -29,7 +29,7 @@
 use hellolink::api::{Api, SEND_WAIT};
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::capture;
-use hellolink::follow::{WATCH_HELP, World, follow, parse_watch};
+use hellolink::follow::{WATCH_HELP, World, follow, live_stream, parse_watch};
 use hellolink::rows::rows_of_images;
 use hellolink::slots;
 use hellolink::{install, package};
@@ -178,6 +178,8 @@ fn run(args: &[String]) -> Result<(), String> {
                     api.keep_names(path)?;
                 }
                 world.frames = Arc::clone(&api.orders); // the frames order (#377)
+                // the stream keeps a frame's raw bytes only while GET /band asks (#409)
+                world.stream = live_stream(api.orders.want());
                 // a start is refused while the game does not run, before any manifest (#409)
                 api.orders.set_game(Box::new(move || {
                     capture::game_runs_for(program.as_deref()) == Ok(true)

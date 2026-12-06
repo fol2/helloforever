@@ -4,6 +4,7 @@
 //! `strip.jsonl`, written by a thread of its own. The tool saves the frames itself
 //! (tools/strip_capture.swift). Limits and names: docs/STRIP.md.
 
+use crate::bitmap::Want;
 use crate::capture::NO_GAME;
 use crate::rows::dumps;
 use crate::strip1::Frame;
@@ -13,9 +14,8 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -268,8 +268,8 @@ pub fn real_path(folder: &File) -> io::Result<PathBuf> {
 
 /// Makes `name` in the open folder, new and empty (O_EXCL, never through a link, never blocking
 /// on a FIFO), opened to append, and checks after the open that it is a regular file with one
-/// link.
-pub fn create_manifest(folder: &File, name: &str) -> Result<File, String> {
+/// link. Err is the HTTP code and the reason: 409 HOLDS for a name that is there already.
+pub fn create_manifest(folder: &File, name: &str) -> Result<File, (u16, String)> {
     let flags = OFlags::WRONLY
         | OFlags::APPEND
         | OFlags::CREATE
@@ -279,10 +279,13 @@ pub fn create_manifest(folder: &File, name: &str) -> Result<File, String> {
         | OFlags::CLOEXEC;
     let file = rustix::fs::openat(folder, name, flags, Mode::RUSR | Mode::WUSR)
         .map(File::from)
-        .map_err(|e| format!("{name}: {e}"))?;
-    let made = file.metadata().map_err(|e| format!("{name}: {e}"))?;
+        .map_err(|e| match e == rustix::io::Errno::EXIST {
+            true => (409, HOLDS.to_string()),
+            false => (400, format!("{name}: {e}")),
+        })?;
+    let made = file.metadata().map_err(|e| (400, format!("{name}: {e}")))?;
     if !made.is_file() || made.nlink() != 1 {
-        return Err(format!("{name}: not the regular file that was made"));
+        return Err((400, format!("{name}: not the regular file that was made")));
     }
     Ok(file)
 }
@@ -300,6 +303,8 @@ pub type Sink = Box<dyn Fn(File) -> Box<dyn Lines> + Send + Sync>;
 struct Live {
     given: Given,
     strip: SyncSender<Vec<u8>>,
+    /// The folder the reader opened, kept with the order (section 8): dropped at its end.
+    _folder: File,
 }
 
 struct Now {
@@ -320,11 +325,12 @@ pub struct Orders {
     resolve: Resolve,
     sink: Sink,
     game: Mutex<Game>,
-    /// The API is served (`--serve`): the last strip frame is kept for GET /band. Without it the
-    /// frame loop takes no lock for the band.
-    band_on: AtomicBool,
-    /// The last strip frame as received (GET /band).
-    band: Mutex<Option<Vec<u8>>>,
+    /// When GET /band last asked: a stream keeps raw bytes only within BAND_WANT_MS of it, and
+    /// the frame loop takes the band's lock only for a frame that has them.
+    want: Want,
+    /// The last strip frame as received (GET /band), swapped whole: a GET copies it outside
+    /// the lock.
+    band: Mutex<Option<Arc<Vec<u8>>>>,
 }
 
 impl Default for Orders {
@@ -343,7 +349,7 @@ impl Default for Orders {
             resolve: Box::new(real_path),
             sink: Box::new(|file| Box::new(file)),
             game: Mutex::new(Box::new(|| crate::capture::game_runs_for(None) == Ok(true))),
-            band_on: AtomicBool::new(false),
+            want: Want::default(),
             band: Mutex::new(None),
         }
     }
@@ -384,11 +390,6 @@ impl Orders {
     /// The game check at a start: `watch` gives the installed game's program; a test its own.
     pub fn set_game(&self, game: Game) {
         *self.game.lock().unwrap_or_else(|e| e.into_inner()) = game;
-    }
-
-    /// The last strip frame is kept for GET /band from now on (the API is served).
-    pub fn keep_band(&self) {
-        self.band_on.store(true, Ordering::Relaxed);
     }
 
     pub fn now(&self) -> f64 {
@@ -447,19 +448,15 @@ impl Orders {
         order.dir = real;
         let meta = folder.metadata().map_err(bad)?;
         let (dev, ino) = (meta.dev(), meta.ino());
-        if MANIFESTS
-            .iter()
-            .any(|name| rustix::fs::statat(&folder, *name, AtFlags::SYMLINK_NOFOLLOW).is_ok())
-        {
-            return Err((409, HOLDS.into()));
-        }
+        // the creates are the check: a manifest there (another start's too, made after any look
+        // at the folder) fails its O_EXCL create, and that is 409 `dir: holds a recording`
         let mut made = Vec::new();
         for name in MANIFESTS {
             match create_manifest(&folder, name) {
                 Ok(file) => made.push(file),
-                Err(why) => {
+                Err(refused) => {
                     remove(&folder, &MANIFESTS[..made.len()]);
-                    return Err((400, why));
+                    return Err(refused);
                 }
             }
         }
@@ -486,6 +483,7 @@ impl Orders {
         now.order = Some(Live {
             given,
             strip: writer,
+            _folder: folder,
         });
         (now.saving, now.dropped, now.reason) = (false, 0, None);
         Ok(status(&now))
@@ -531,6 +529,16 @@ impl Orders {
         self.lock().reason = Some(line.into());
     }
 
+    /// A tool's `shots:` line for order `id` (`shots: write`): kept as the reason only while
+    /// `id` is the order in force, checked under the lock that writes it (review of #618, round 2:
+    /// a replaced order's line is not the new one's reason).
+    pub fn note_for(&self, id: u64, line: &str) {
+        let mut now = self.lock();
+        if now.order.as_ref().is_some_and(|o| o.given.id == id) {
+            now.reason = Some(line.into());
+        }
+    }
+
     /// `saving` true at a tool's `shots: on` for the order in force; false at any end.
     pub fn set_saving(&self, id: u64, on: bool) {
         let mut now = self.lock();
@@ -551,21 +559,36 @@ impl Orders {
         }
     }
 
-    /// The last strip frame as received, for GET /band: kept only while the API is served
-    /// (`keep_band`); else dropped with no lock taken.
+    /// The last strip frame as received, for GET /band, from a frame that kept its raw bytes
+    /// (only within BAND_WANT_MS of a GET /band). The lock is held for the swap only.
     pub fn set_band(&self, bytes: Vec<u8>) {
-        if self.band_on.load(Ordering::Relaxed) {
-            *self.band.lock().unwrap_or_else(|e| e.into_inner()) = Some(bytes);
+        let old = self
+            .band
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(Arc::new(bytes));
+        drop(old); // the frame before is freed outside the lock
+    }
+
+    /// GET /band: the last strip frame as received. The first GET after BAND_WANT_MS without
+    /// one finds none (an old frame is dropped): from it on, frames keep their raw bytes.
+    pub fn band(&self) -> Option<Arc<Vec<u8>>> {
+        let asked = self.want.ask();
+        let mut band = self.band.lock().unwrap_or_else(|e| e.into_inner());
+        match asked {
+            true => band.clone(),
+            false => {
+                let old = band.take();
+                drop(band);
+                drop(old);
+                None
+            }
         }
     }
 
-    pub fn band(&self) -> Option<Vec<u8>> {
-        self.band.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    /// When GET /band last asked: a capture stream keeps raw bytes only within 5 s of it.
-    pub fn want(&self) -> crate::bitmap::Want {
-        crate::bitmap::Want::default()
+    /// When GET /band last asked, for the capture stream's reader thread.
+    pub fn want(&self) -> Want {
+        self.want.clone()
     }
 
     /// Runs `go` (the tool's `shots go`, which never waits) while order `id` is in force, under

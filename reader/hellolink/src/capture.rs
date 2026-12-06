@@ -4,7 +4,7 @@
 //! `screencapture`. A capture process is asked to stop (SIGTERM) before it is killed, so that
 //! it can close its capture stream, and no wait on a process is without a limit (#38).
 
-use crate::bitmap::{Bitmap, frames_from};
+use crate::bitmap::{Bitmap, Want, frames_from, frames_kept};
 use crate::strip1::{Row, read_row};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -1062,12 +1062,18 @@ pub struct Stream {
     code: Option<i32>,
     /// It was reaped when it ended by itself.
     reaped: bool,
-    /// At a close, its end is awaited after its input ends, before any signal (#409).
+    /// At every end that it did not make itself (a close, a bad record, a drop), its end is
+    /// awaited after its input ends, before any signal (#409): set by a `shots` line.
     eof_wait: bool,
 }
 
 impl Stream {
     pub fn start(command: &[String], idle: f64) -> Result<Stream, String> {
+        Stream::start_kept(command, idle, Want::default())
+    }
+
+    /// As `start`, its frames with their raw bytes while `want` is on (GET /band, #409).
+    pub fn start_kept(command: &[String], idle: f64, want: Want) -> Result<Stream, String> {
         let (mut proc, stdout) = Proc::start(command, false)?;
         proc.err.live = Some(Vec::new());
         let control = proc.child.stdin.take().map(writer);
@@ -1078,7 +1084,7 @@ impl Stream {
             let _done = done; // dropped when the thread ends
             let Some(stdout) = stdout else { return };
             // A send fails when the reader has left: the thread ends then.
-            for frame in frames_from(stdout) {
+            for frame in frames_kept(stdout, want) {
                 let item = match frame {
                     Ok(frame) => Item::Frame(frame),
                     Err(e) => Item::Bad(e),
@@ -1136,6 +1142,11 @@ impl Stream {
         let Some(control) = self.control.as_ref() else {
             return false;
         };
+        // a tool given a `shots` line may save from then on: every end of the stream, a bad
+        // record and a drop too, ends its input first (#409, review of #618, round 2)
+        if line.starts_with("shots ") {
+            self.eof_wait = true;
+        }
         match control.try_send(format!("{line}\n")) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => false,

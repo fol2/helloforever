@@ -15,7 +15,8 @@
 //!               order (or null), saving, strip_dropped and the reason
 //! POST /frames/start?every=&scale=&seconds=&cap=&dir=   a new order (409 with the capability
 //!               off or a folder that holds a recording); POST /frames/stop
-//! GET /band     the last strip frame as received, header and pixels (404 before one)
+//! GET /band     the last strip frame as received, header and pixels (404 before one; the
+//!               first GET after 5 s without one is 404 too: from it on, frames keep their bytes)
 //! ```
 //!
 //! Read-only but for the frames order, and for this computer only: it listens on 127.0.0.1,
@@ -248,7 +249,6 @@ impl Api {
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let orders = Arc::new(Orders::default());
-        orders.keep_band(); // GET /band: the last strip frame is kept only for the API (#409)
         let (p, s, o) = (Arc::clone(&present), Arc::clone(&stop), Arc::clone(&orders));
         let server = thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {
