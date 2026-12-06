@@ -559,6 +559,10 @@ HelloForeverDB.auctionVisits = {
 - `throttle` (0.21.2): after the request, the counts of the client's `AUCTION_HOUSE_THROTTLED_*` events by kind:
   `sent` (`MESSAGE_SENT`), `queued`, `dropped`, `response` (`MESSAGE_RESPONSE_RECEIVED`), `ready` (`SYSTEM_READY`); a
   kind that did not come has no key.
+- `retried` (0.23.5): the time of a second request, sent when no list event had come 30 s after the first and the
+  house was still open; once a visit. `asked` keeps the first request's time; the 15-minute gate
+  (`HelloForeverDB.auctionAsked`) counts from the second. No `retried`: a list came in time, the house closed, or the
+  client refused the call. `listed` and `throttle` do not tell which request they answer.
 - `errors` (0.21.2): each `AUCTION_HOUSE_SHOW_ERROR` of the visit, before the request too, at most 5:
   `{ at = <server time>, n = <the error's number> }`.
 - `nEnd` (0.21.2): for a request that was never read, the count `GetNumReplicateItems()` returned when the visit

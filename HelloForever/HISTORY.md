@@ -829,7 +829,18 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.23.4 — the auction list read cheaper, and its cost recorded (current)
+## v0.23.5 — the auction request sent once more when no list came (current)
+
+- `Snapshot.lua`: when no list event has come 30 s after the request and the house is still open, HelloForever calls
+  `C_AuctionHouse.ReplicateItems()` once more, once a visit, and records its time (`retried` in `auctionVisits`). The
+  15-minute gate then counts from the retry. Why: on 6 Dec 2026 (06:18 and 08:48 on the MacBook Pro, and on 5 Dec at
+  23:18) the server answered the request with `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError` in the client's
+  `Enum.AuctionHouseError`) 2 s after it and sent no list, and the trading session's slot was lost; the other visits
+  of 6 Dec got their list 15 to 16 s after the request. The error names no request, so the retry looks only at
+  whether a list came, never at the error. Not known: whether the server's own gate counts a refused request, and
+  whether the retry gets a list; the retry's `listed` or its errors say so.
+
+## v0.23.4 — the auction list read cheaper, and its cost recorded
 
 - `Snapshot.lua`: each listing is read straight (only its count, buyout and item id), with one `pcall` a frame, not
   a `pcall` and a table of 19 slots a listing. A listing that raises is skipped, as before. With scan fast on, the
