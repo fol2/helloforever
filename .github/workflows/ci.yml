@@ -57,6 +57,13 @@ jobs:
           export LD_LIBRARY_PATH="$lib" LUA_PATH="$root/usr/share/lua/5.1/?.lua;$root/usr/share/lua/5.1/?/init.lua;;" LUA_CPATH="$cmods/?.so;;"
           ls ~/lua-debs
           lua5.1 -v && luacheck --version
+      - name: Swift for the capture tool's rules (#409)
+        # The ubuntu-24.04 image has Swift (/usr/share/swift); its folder is put on the PATH in
+        # case the image leaves it out. No install, no cache: nothing to download.
+        if: matrix.group == 'rest'
+        run: |
+          command -v swiftc >/dev/null || echo /usr/share/swift/usr/bin >> "$GITHUB_PATH"
+          PATH=/usr/share/swift/usr/bin:$PATH swiftc --version
       - name: Keep the Rust reader's build between runs
         # one cache a group: `addon` keeps the release build only, `rust` the tests' build too
         if: matrix.group == 'addon' || matrix.group == 'rust'
@@ -88,3 +95,25 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_INCREMENTAL: "true"
         run: sh tests/run_all.sh ${{ matrix.group }}
+
+  capture-tool:
+    # The capture tool's Apple part builds only on macOS. This job builds it as the reader does
+    # (src/capture.rs: swiftc -O -swift-version 5), checks one refusal of the built tool that
+    # needs no screen, and runs the rules on macOS too (#409).
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the tool as the reader builds it
+        run: swiftc --version && swiftc -O -swift-version 5 tools/strip_capture.swift -o "$RUNNER_TEMP/strip_capture"
+      - name: The built tool refuses --shots without --window with usage (exit 1)
+        run: |
+          set +e
+          "$RUNNER_TEMP/strip_capture" --shots stream 0 0 0 10 4 60 2> "$RUNNER_TEMP/err"
+          code=$?
+          cat "$RUNNER_TEMP/err"
+          [ "$code" = 1 ] && grep -q '^usage:' "$RUNNER_TEMP/err"
+      - name: The capture tool's rules on macOS
+        run: |
+          swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o "$RUNNER_TEMP/strip_rules"
+          "$RUNNER_TEMP/strip_rules"

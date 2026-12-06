@@ -3,7 +3,7 @@
 # The Rust reader is built first (the addon test reads its frames with it); then every other
 # step runs at the same time, its checks and tests among them. Each step's output, time and result is printed when
 # all have ended; exit 1 if any failed.
-# Usage: sh tests/run_all.sh [group]   (lua5.1, luacheck, cargo, jq, gzip, unzip and zipinfo on PATH)
+# Usage: sh tests/run_all.sh [group]   (lua5.1, luacheck, cargo, swiftc, jq, gzip, unzip and zipinfo on PATH)
 # With a group (rust, addon, harness, rest) only that group's steps run: CI runs the groups on
 # machines of their own at once, because one machine's four processors were the limit.
 # `rust` checks the Rust reader (format, lint, its tests); `addon` builds it, for the steps that
@@ -80,6 +80,7 @@ step addon "HelloLink commands (/hlink send, /hlink probe depth, its floor rows 
 step addon "Live-state strip, format 3 (the addon's row, read by the Rust reader)" "lua5.1 tests/strip1_addon_test.lua '$T/row'"
 step addon "Live-state strip, its picture over a run and its memory a second" "lua5.1 tests/strip_perf_test.lua"
 step rest "The assistant's way in (what HelloLink takes from the slot file's assist part)" "lua5.1 tests/hellolink_assist_test.lua"
+step rest "The capture tool's rules (#409: swiftc -D STRIP_RULES_TEST, the tool's control, saver and checks)" "swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o '$T/strip_rules' && '$T/strip_rules'"
 step rest "Lint" "luacheck HelloForever HelloLink HelloTrade tests"
 step addon "Release checks (versions agree, changelog entry, TOC files exist)" "reader/target/release/hellolink package --check --no-tests"
 wait
