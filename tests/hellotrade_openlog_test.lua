@@ -34,6 +34,9 @@ check("... RESPONSE_RECEIVED: an `open` line with its time",
 check("... QUEUED and DROPPED: `open` lines", l:find("open AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED t=", 1, true) ~= nil
   and l:find("open AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED t=", 1, true) ~= nil)
 check("... no `probe` or `L1` line (no search, gear off)", l:find("probe ", 1, true) == nil and l:find("L1 ", 1, true) == nil)
+local nr = #HelloTradeDB.log
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+check("... SYSTEM_READY (about twice a second): no `open` line", since(nr):find("SYSTEM_READY", 1, true) == nil)
 
 -- 30 s after the open the window is closed: no line.
 advance(27)

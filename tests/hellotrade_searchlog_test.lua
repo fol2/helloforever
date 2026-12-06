@@ -136,7 +136,8 @@ s = ht("search 9 5 0")
 ht("gear off")
 n1 = #HelloTradeDB.log
 fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
-check("a gear key's query opens no window", #HelloTradeDB.log == n1 and since(n0):find("query t=", 1, true) == nil)
+-- 0.4.36: the open's own 30 s window logs the event as `open` (tests/hellotrade_openlog_test.lua); no `probe` line here
+check("a gear key's query opens no window", since(n1):find("probe ", 1, true) == nil and since(n0):find("query t=", 1, true) == nil)
 advance(10.2)
 check("... and its noanswer has no line", res(s) == "noanswer" and since(n0):find("noanswer:", 1, true) == nil)
 
