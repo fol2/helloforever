@@ -135,8 +135,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `GetCVar("SoftTargetInteract")`). `install-hf-lua.sh` with `HF_ADDON=HelloLink` copied `Probe.lua` and
     `Strip.lua`: the mini at 12:09:22 (its game closed); the MacBook Pro at 12:09:29 (`mbp-free.sh` free at
     12:09:28). On each Mac, the SHA-256 hashes of both files matched those at `3a58b3f`. The old files are kept under each Mac's
-    HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. (History for `Strip.lua` and the `.toc` line: 0.23.1.3 replaced
-    `Strip.lua` on both Macs on 6 Dec 2026, and its `.toc` line is the one that waits; `Probe.lua` is still 0.23.1.2's.)
+    HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. (History for `Strip.lua` and the `.toc` line: 0.23.1.3 and then 0.23.1.4
+    replaced `Strip.lua` on both Macs on 6 Dec 2026, and 0.23.1.4's `.toc` line is the one that waits; `Probe.lua` is still 0.23.1.2's.)
     Not yet seen running: `plan/01` section 17.
   - **4 Dec 2026, 20:33: the MacBook Pro's reader of main a59cf68 (supersedes that Mac's 3dae604 line below)** (#547:
     (history: superseded by 5d77141 on 6 Dec 2026 at 03:06:27)
@@ -150,7 +150,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     a59cf68ba3b72b574898857e3fa01c1238bf1aa6 --prebuilt` at 20:33:03 (the old one kept as `reader-previous-11`); `VERSION` read back
     a59cf68ba3b72b574898857e3fa01c1238bf1aa6. At 23:03:07 (`ps`, `/state`, the window list): the reader process 49837, started 22:24:23; the new tool `strip_capture-4b1dd9bfec124bea` streams `--window Wow stream 0 0 0
     1920 18 60`; `/state` `live`, `trade.age` 0.01 s, `trade.why` null; all the game's windows at layer 0. Its open
-    questions now stand under the 5d77141 entry above. The mini's reader was then unchanged: its `VERSION` read 3dae604
+    questions now stand under the 44212bf entry above. The mini's reader was then unchanged: its `VERSION` read 3dae604
     at 23:13:21 on 4 Dec.
   - **3 Dec 2026, 22:28: the reader of main 3dae604 (supersedes the f39ba34 reader line below)** (#516: `/state`'s
     (history: both Macs' readers superseded, the mini's by 5d77141 on 6 Dec 2026 at 02:58:42)
