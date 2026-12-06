@@ -4,8 +4,9 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 ## HelloTrade 0.4.31 — 2026-12-06 (each owned update logged with its times)
 
-**Changed** (414 section 14.3). The trading session's batch spends 20 s of a 33 s post row in two `owned` commands,
-each held 10 s by design: `OWNED_AUCTIONS_UPDATED` names no request. Each update now goes to `HelloTradeDB.log` with
+**Changed** (414 section 14.3). `owned` is held 10 s by design: `OWNED_AUCTIONS_UPDATED` names no request. The trading session
+reports two `owned` in each post row of its 00:18 batch of 6 Dec 2026, each `ok` 10 s after it was sent (seq 1564,
+00:21:45 to 00:21:55; seq 1567, 00:22:05 to 00:22:15). Each update now goes to `HelloTradeDB.log` with
 its time since the last `owned` call, the last `post` call and the last throttled message response. One slot's log
 shows when the updates come, so a shorter end can be designed on evidence (live check L42). Nothing else changes.
 
