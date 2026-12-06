@@ -30,6 +30,20 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 18:43: the mini's addons brought to main 4fbee23.** The trading session found the mini's
+    HelloTrade still 0.3.2 (the 3 Dec install below) while its batch used 0.4.x verbs, and no `trade.complete` in its
+    17:48 and 18:18 slots. Also stale: HelloForever 0.23.1 and HelloLink's `.toc` 0.23.1. The mini's game was closed
+    (this lane's game check by the executable's path, `closed`); the companion was told before. HelloTrade 0.4.35:
+    the whole folder from `git archive`, moved in at 18:43:55, the old one kept beside AddOns
+    (`HelloTrade-before-0.4.35-20261206T184355`). HelloForever 0.23.5: `install-hf-lua.sh mini` copied `Commands.lua`,
+    `Core.lua` and `Snapshot.lua` at 18:44:11 (backup `before-HelloForever-0.23.5-lua-20261206T184411`), after a copy of
+    each account's `HelloForever.lua` save (`sv-before-hf-0.23.5-…`); HelloLink's `.lua` were already 0.23.1.5's
+    (13:17:55, below). Both `.toc` files at 18:44:18 (backup `before-toc-20261206T1844…`). Every installed file's
+    SHA-256 equals the commit's (`HISTORY.md` not installed). The trading account's HelloTrade settings have no
+    `scan = true`, so with mode off no scan is drawn (`Strip.lua`, `transfer()`): the trading session sends
+    `strip scan on` once through its app. The reader found the trade area: at 17:48:49 `GET /state` gave a valid
+    header (format 2, 2 lines of 2,560 squares) with scan id 0. Live check: the next slot's `trade.complete`.
+
   - **6 Dec 2026, 15:33: the mini's reader 32d6190 with `--frames`** (#622: the capture tool copies a saved frame's
     pixels; `docs/specs/409.md` section 6). The live run is on the mini, not the MacBook Pro, by the owner's choice
     ("Sure use mini"): the MacBook Pro's load average was about 31, the mini's about 5, and the walker records on the
