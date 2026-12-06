@@ -4,7 +4,7 @@
 //! `screencapture`. A capture process is asked to stop (SIGTERM) before it is killed, so that
 //! it can close its capture stream, and no wait on a process is without a limit (#38).
 
-use crate::bitmap::{Bitmap, frames_from};
+use crate::bitmap::{Bitmap, Want, frames_from, frames_kept};
 use crate::strip1::{Row, read_row};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -25,6 +25,8 @@ pub const ONE_FRAME_WAIT: f64 = 15.0;
 pub const STREAM_PAUSES: [u64; 5] = [2, 4, 8, 16, 30];
 /// Seconds a capture process gets to stop by itself.
 pub const STOP_WAIT: f64 = 2.0;
+/// Seconds a `--shots` tool gets to end by itself once its input ended (#409, section 4).
+pub const EOF_WAIT: f64 = 1.2;
 /// How a process that was told to stop may end: by itself, SIGTERM, SIGKILL.
 pub const STOPPED: [i32; 3] = [0, -15, -9];
 /// Seconds `swiftc` gets to build the capture tool. Python waits without a limit (#38).
@@ -328,6 +330,9 @@ struct Pipe {
     rx: Receiver<Vec<u8>>,
     bytes: Vec<u8>,
     ended: bool,
+    /// With Some, the bytes since the last whole line too, for `lines` (#409: a stream's stderr
+    /// replies, read while it runs). At most MAX_KEPT bytes without a line end are kept.
+    live: Option<Vec<u8>>,
 }
 
 impl Pipe {
@@ -350,7 +355,23 @@ impl Pipe {
             rx,
             bytes: Vec::new(),
             ended: false,
+            live: None,
         }
+    }
+
+    /// The whole lines that came since the last call, without their line ends.
+    fn lines(&mut self) -> Vec<String> {
+        let Some(live) = self.live.as_mut() else {
+            return Vec::new();
+        };
+        let Some(last) = live.iter().rposition(|&b| b == b'\n') else {
+            return Vec::new();
+        };
+        let whole: Vec<u8> = live.drain(..=last).collect();
+        String::from_utf8_lossy(&whole)
+            .lines()
+            .map(str::to_string)
+            .collect()
     }
 
     /// Takes what came, until `end` at the latest (a child that writes without end cannot
@@ -361,6 +382,12 @@ impl Pipe {
                 Ok(chunk) => {
                     let room = MAX_KEPT.saturating_sub(self.bytes.len());
                     self.bytes.extend(&chunk[..room.min(chunk.len())]);
+                    if let Some(live) = self.live.as_mut() {
+                        if live.len() + chunk.len() > MAX_KEPT {
+                            live.clear(); // ponytail: a line longer than MAX_KEPT is lost
+                        }
+                        live.extend(&chunk);
+                    }
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => self.ended = true,
@@ -408,6 +435,8 @@ pub struct Ended {
     pub code: i32,
     /// Every thread that read its pipes has ended.
     pub threads_ended: bool,
+    /// The process was reaped (#409: a new tool starts only after the old one is gone).
+    pub reaped: bool,
 }
 
 impl Proc {
@@ -573,6 +602,7 @@ impl Proc {
             error,
             code,
             threads_ended,
+            reaped: status.is_some(),
         }
     }
 }
@@ -742,6 +772,7 @@ pub fn one_frame(command: &[String], wait: f64) -> Result<Option<Bitmap>, String
         error,
         code,
         threads_ended,
+        ..
     } = shot.ended(took || failed.is_some() || late);
     drop(kept);
     if !threads_ended {
@@ -1027,11 +1058,24 @@ pub struct Stream {
     frames: Option<Receiver<Item>>,
     idle: Duration,
     over: bool,
+    /// Its exit code once it ended by itself (#409).
+    code: Option<i32>,
+    /// It was reaped when it ended by itself.
+    reaped: bool,
+    /// At every end that it did not make itself (a close, a bad record, a drop), its end is
+    /// awaited after its input ends, before any signal (#409): set by a `shots` line.
+    eof_wait: bool,
 }
 
 impl Stream {
     pub fn start(command: &[String], idle: f64) -> Result<Stream, String> {
+        Stream::start_kept(command, idle, Want::default())
+    }
+
+    /// As `start`, its frames with their raw bytes while `want` is on (GET /band, #409).
+    pub fn start_kept(command: &[String], idle: f64, want: Want) -> Result<Stream, String> {
         let (mut proc, stdout) = Proc::start(command, false)?;
+        proc.err.live = Some(Vec::new());
         let control = proc.child.stdin.take().map(writer);
         let (tx, frames) = mpsc::sync_channel(8);
         let (done, pump) = mpsc::channel::<()>();
@@ -1040,7 +1084,7 @@ impl Stream {
             let _done = done; // dropped when the thread ends
             let Some(stdout) = stdout else { return };
             // A send fails when the reader has left: the thread ends then.
-            for frame in frames_from(stdout) {
+            for frame in frames_kept(stdout, want) {
                 let item = match frame {
                     Ok(frame) => Item::Frame(frame),
                     Err(e) => Item::Bad(e),
@@ -1058,12 +1102,37 @@ impl Stream {
             frames: Some(frames),
             idle: Duration::from_secs_f64(idle),
             over: false,
+            code: None,
+            reaped: false,
+            eof_wait: false,
         })
+    }
+
+    /// At the close, the tool's input ends first and its exit is awaited for EOF_WAIT s before
+    /// any signal (#409): a `--shots` tool then ends its saving with `end: input`; SIGTERM would
+    /// abandon it.
+    pub fn eof_first(&mut self) {
+        self.eof_wait = true;
     }
 
     /// The process's id.
     pub fn pid(&self) -> u32 {
         self.proc.child.id()
+    }
+
+    /// The whole lines of the tool's stderr that came since the last call (#409: its replies).
+    pub fn replies(&mut self) -> Vec<String> {
+        if !self.over {
+            self.proc
+                .err
+                .poll(Instant::now() + Duration::from_millis(5));
+        }
+        self.proc.err.lines()
+    }
+
+    /// The tool's exit code, once it ended by itself (#409: the fall-back to band-only).
+    pub fn code(&self) -> Option<i32> {
+        self.code
     }
 
     /// Hands one control line to the tool (#377: `frames ...` or `stop`); never waits. False when
@@ -1073,6 +1142,11 @@ impl Stream {
         let Some(control) = self.control.as_ref() else {
             return false;
         };
+        // a tool given a `shots` line may save from then on: every end of the stream, a bad
+        // record and a drop too, ends its input first (#409, review of #618, round 2)
+        if line.starts_with("shots ") {
+            self.eof_wait = true;
+        }
         match control.try_send(format!("{line}\n")) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => false,
@@ -1086,6 +1160,11 @@ impl Stream {
     /// Stops the process (`clean`: its output ended by itself) and its reader thread.
     fn finish(&mut self, clean: bool) -> Ended {
         self.over = true;
+        // its input ends first (the writer thread closes the stdin); with `eof_wait`, it gets
+        // EOF_WAIT s to end by itself
+        if self.control.take().is_some() && self.eof_wait && !clean {
+            let _ = wait_for(&mut self.proc.child, EOF_WAIT, false);
+        }
         // The process is stopped while the pipe is still read: a capture whose pipe closed
         // first could fail by itself on a write (a broken pipe), and that is not its failure.
         let stuck = self.proc.halt(!clean);
@@ -1096,11 +1175,28 @@ impl Stream {
     /// Leaves the stream: how its process ended, told to stop (SIGTERM or SIGKILL are code
     /// 0, its own failure is its code and stderr). None when the stream had already ended:
     /// its end was given by `next`.
-    pub fn close(mut self) -> Option<Ended> {
+    pub fn close(self) -> Option<Ended> {
+        self.close_reaped().0
+    }
+
+    /// As `close`, and whether the process was reaped (#409).
+    pub fn close_reaped(mut self) -> (Option<Ended>, bool) {
+        self.end()
+    }
+
+    /// As `close_reaped`, leaving the stream for `reap` (#409).
+    pub fn end(&mut self) -> (Option<Ended>, bool) {
         if self.over {
-            return None;
+            return (None, self.reaped);
         }
-        Some(self.finish(false))
+        let ended = self.finish(false);
+        let reaped = ended.reaped;
+        (Some(ended), reaped)
+    }
+
+    /// One more try to reap a process that `end` could not: true once it is reaped (or gone).
+    pub fn reap(&mut self) -> bool {
+        !matches!(self.proc.child.try_wait(), Ok(None))
     }
 }
 
@@ -1120,13 +1216,20 @@ impl Iterator for Stream {
             Item::Frame(frame) => Some(Ok(Some(frame))),
             Item::Bad(e) => {
                 let ended = self.finish(false);
+                self.reaped = ended.reaped;
                 Some(Err(match ended.threads_ended {
                     true => format!("bad output: {e}"),
                     false => format!("bad output: {e}; {}", ended.error),
                 }))
             }
             Item::End => {
-                let Ended { error, code, .. } = self.finish(true);
+                let Ended {
+                    error,
+                    code,
+                    reaped,
+                    ..
+                } = self.finish(true);
+                (self.code, self.reaped) = (Some(code), reaped);
                 match (code, error.is_empty()) {
                     (0, _) => None,
                     (_, true) => Some(Err(format!("exit {code}"))),

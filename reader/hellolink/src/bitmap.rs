@@ -3,8 +3,42 @@
 
 use crate::strip1::FINDER;
 use std::io::Read;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 const MAX_SIDE: i64 = 16384; // pixels; larger than any display
+
+/// How long a GET /band keeps the raw bytes of the frames that follow it (#409, section 11).
+pub const BAND_WANT_MS: u64 = 5000;
+
+/// When GET /band last asked for the last strip frame as received (#409, review of #618,
+/// round 2): within BAND_WANT_MS of it, a capture stream keeps each frame's raw bytes; else
+/// none is kept. Shared between the API and the stream's reader thread, read with an atomic.
+#[derive(Clone, Default)]
+pub struct Want(Arc<AtomicU64>);
+
+/// Milliseconds on a monotonic clock of the process, from 1 (0 is "never asked").
+fn ms_now() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+impl Want {
+    /// A GET /band: frames keep their raw bytes for BAND_WANT_MS from now. True when they did
+    /// already (the last ask was within BAND_WANT_MS).
+    pub fn ask(&self) -> bool {
+        let now = ms_now();
+        let before = self.0.swap(now, Ordering::Relaxed);
+        before != 0 && now.saturating_sub(before) < BAND_WANT_MS
+    }
+
+    /// Whether a frame read now keeps its raw bytes.
+    pub fn on(&self) -> bool {
+        let at = self.0.load(Ordering::Relaxed);
+        at != 0 && ms_now().saturating_sub(at) < BAND_WANT_MS
+    }
+}
 
 /// A bitmap as colours and colour digits, rows from the top.
 #[derive(Clone)]
@@ -13,6 +47,23 @@ pub struct Bitmap {
     pub height: usize,
     rgb: Vec<[u8; 3]>,
     digits: Vec<u8>,
+    /// What a capture stream sent with it (#409); None for a bitmap from a file.
+    head: Option<Head>,
+}
+
+/// Flag bit 0 of an `HLC2` header: a layout record (docs/specs/409.md, section 5).
+pub const LAYOUT: u32 = 1;
+
+/// What a capture stream sent with a frame (#409): which header, the `HLC2` header's fields, and,
+/// while GET /band asks (`frames_kept`), every byte as received (the header, then the pixels,
+/// alpha kept); else none.
+#[derive(Clone, Default)]
+pub struct Head {
+    pub hlc2: bool,
+    pub flags: u32,
+    pub display_ns: u64,
+    pub order: u64,
+    pub received: Vec<u8>,
 }
 
 fn u16_at(data: &[u8], at: usize) -> u32 {
@@ -111,6 +162,7 @@ impl Bitmap {
             height,
             rgb,
             digits,
+            head: None,
         }
     }
 
@@ -134,48 +186,109 @@ impl Bitmap {
     pub fn digit(&self, x: f64, y: f64) -> Option<u8> {
         self.index(x, y).map(|i| self.digits[i])
     }
+
+    /// What the capture stream sent with it (#409).
+    pub fn head(&self) -> Option<&Head> {
+        self.head.as_ref()
+    }
+
+    /// A layout record (#409): no pixels, never a frame of the row.
+    pub fn is_layout(&self) -> bool {
+        self.head.as_ref().is_some_and(|h| h.flags & LAYOUT != 0)
+    }
+
+    /// The bytes as received, once (GET /band).
+    pub fn take_received(&mut self) -> Option<Vec<u8>> {
+        self.head
+            .as_mut()
+            .map(|h| std::mem::take(&mut h.received))
+            .filter(|r| !r.is_empty())
+    }
 }
 
-/// Up to `n` bytes: fewer only at the end of the stream.
-fn read_up_to(pipe: &mut impl Read, n: usize) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
+/// Up to `n` more bytes read onto the end of `data`, with no copy: fewer only at the end of the
+/// stream.
+fn read_onto(pipe: &mut impl Read, data: &mut Vec<u8>, n: usize) -> Result<(), String> {
+    data.reserve_exact(n);
     pipe.take(n as u64)
-        .read_to_end(&mut out)
-        .map_err(|e| e.to_string())?;
-    Ok(out)
+        .read_to_end(data)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
-/// The next frame of a capture stream, None at its end.
-fn next_frame(pipe: &mut impl Read) -> Result<Option<Bitmap>, String> {
-    let head = read_up_to(pipe, 12)?;
-    if head.len() < 12 {
+/// One record of a capture pipe (docs/specs/409.md, section 5): `HLC1` (12 bytes of header) or
+/// `HLC2` (32 bytes: flags, display_ns and order too), then the pixels. A layout record (flag
+/// LAYOUT) has width and height 0 and no pixels: it is an item of its own, a bitmap of 0 x 0.
+fn next_frame(pipe: &mut impl Read, keep: bool) -> Result<Option<Bitmap>, String> {
+    let mut data = Vec::new();
+    read_onto(pipe, &mut data, 12)?;
+    if data.len() < 12 {
         return Ok(None);
     }
-    if &head[..4] != b"HLC1" {
-        return Err("not a capture frame".into());
+    let hlc2 = match &data[..4] {
+        b"HLC1" => false,
+        b"HLC2" => true,
+        _ => return Err("not a capture frame".into()),
+    };
+    let (width, height) = (u32_at(&data, 4) as usize, u32_at(&data, 8) as usize);
+    let mut head = Head {
+        hlc2,
+        ..Head::default()
+    };
+    if hlc2 {
+        read_onto(pipe, &mut data, 20)?;
+        if data.len() < 32 {
+            return Ok(None);
+        }
+        let u64_at = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+        (head.flags, head.display_ns, head.order) = (u32_at(&data, 12), u64_at(16), u64_at(24));
     }
-    let (width, height) = (u32_at(&head, 4) as usize, u32_at(&head, 8) as usize);
+    if head.flags & LAYOUT != 0 {
+        // read before the size check: a layout record has no size; one with a size is refused,
+        // as its pixels would put the pipe out of step
+        if (width, height) != (0, 0) {
+            return Err(format!("layout record with a size {width} x {height}"));
+        }
+        let mut layout = Bitmap::of(0, 0, Vec::new());
+        layout.head = Some(head);
+        return Ok(Some(layout));
+    }
     let side = 1..=MAX_SIDE as usize;
     if !side.contains(&width) || !side.contains(&height) {
         return Err(format!("bad frame size {width} x {height}"));
     }
-    let data = read_up_to(pipe, width * height * 4)?;
-    if data.len() < width * height * 4 {
+    let at = data.len();
+    read_onto(pipe, &mut data, width * height * 4)?; // in the same buffer: no copy (#409)
+    if data.len() < at + width * height * 4 {
         return Ok(None);
     }
-    Bitmap::from_bgra(width, height, &data).map(Some)
+    let mut bitmap = Bitmap::from_bgra(width, height, &data[at..])?;
+    if keep {
+        head.received = data; // GET /band asked lately: no raw bytes kept otherwise (#409)
+    }
+    bitmap.head = Some(head);
+    Ok(Some(bitmap))
 }
 
-/// The frames a capture stream writes (tools/strip_capture.swift): each "HLC1", width and
+/// The frames a capture stream writes (tools/strip_capture.swift): each "HLC1" or "HLC2" (#409), width and
 /// height as 32-bit little-endian numbers, then the pixels. Gives bitmaps until the stream
 /// ends; a frame cut short by the end is dropped; anything else is an error, and the last item.
-pub fn frames_from(mut pipe: impl Read) -> impl Iterator<Item = Result<Bitmap, String>> {
+pub fn frames_from(pipe: impl Read) -> impl Iterator<Item = Result<Bitmap, String>> {
+    frames_kept(pipe, Want::default())
+}
+
+/// As `frames_from`, each frame with its raw bytes (`Head::received`) while `want` is on: GET
+/// /band asked within BAND_WANT_MS (#409). A layout record keeps none.
+pub fn frames_kept(
+    mut pipe: impl Read,
+    want: Want,
+) -> impl Iterator<Item = Result<Bitmap, String>> {
     let mut done = false;
     std::iter::from_fn(move || {
         if done {
             return None;
         }
-        let next = next_frame(&mut pipe).transpose();
+        let next = next_frame(&mut pipe, want.on()).transpose();
         done = !matches!(next, Some(Ok(_)));
         next
     })

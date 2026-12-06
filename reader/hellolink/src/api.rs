@@ -11,8 +11,12 @@
 //! GET /trade/scan  the last complete trade scan (docs/plans/414-T2.md, step 7); 404 before one
 //! GET /trade/owned the newest complete owned list (docs/specs/414-strip.md, section 8); with
 //!               ?seq=N the newest held list an `owned` command of that seq made; 404 without one
-//! GET /frames   the order for frames of the game's window (#377, src/frames.rs), or null
-//! POST /frames/start?fps=&scale=&seconds=&cap=&dir=   a new order; POST /frames/stop
+//! GET /frames   the frames of the game's window (#409, src/frames.rs): the capability, the
+//!               order (or null), saving, strip_dropped and the reason
+//! POST /frames/start?every=&scale=&seconds=&cap=&dir=   a new order (409 with the capability
+//!               off or a folder that holds a recording); POST /frames/stop
+//! GET /band     the last strip frame as received, header and pixels (404 before one; the
+//!               first GET after 5 s without one is 404 too: from it on, frames keep their bytes)
 //! ```
 //!
 //! Read-only but for the frames order, and for this computer only: it listens on 127.0.0.1,
@@ -22,7 +26,7 @@
 //! keeps nothing on disk.
 //! HTTP/1.0, as Python's server: one request a connection.
 
-use crate::frames::{Order, Orders};
+use crate::frames::Orders;
 use crate::rows::dumps;
 use crate::trade_state::{OwnedList, Scan, owned_json, scan_json};
 use crate::watch::KEY_OLD;
@@ -535,6 +539,7 @@ fn answer(out: &mut TcpStream, code: u16, kind: &str, body: &[u8]) -> io::Result
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         501 => "Not Implemented",
         _ => "Service Unavailable",
     };
@@ -599,14 +604,21 @@ fn serve(
         }
         let status = match route {
             "/frames/stop" => orders.stop(),
-            _ => match Order::parse(query) {
-                Ok(order) => orders.start(order),
-                Err(why) => {
-                    return answer(&mut out, 400, "text/plain", format!("{why}\n").as_bytes());
+            _ => match orders.start(query) {
+                Ok(status) => status,
+                Err((code, why)) => {
+                    return answer(&mut out, code, "text/plain", format!("{why}\n").as_bytes());
                 }
             },
         };
         return answer(&mut out, 200, "application/json", dumps(&status).as_bytes());
+    }
+    // the last strip frame as received, header and pixels, alpha kept (#409, section 11)
+    if route == "/band" {
+        return match orders.band() {
+            Some(band) => answer(&mut out, 200, "application/octet-stream", &band),
+            None => answer(&mut out, 404, "text/plain", b"no strip frame yet\n"),
+        };
     }
     if route == "/frames" {
         return answer(

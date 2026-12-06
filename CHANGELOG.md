@@ -2,6 +2,26 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-06 (frames of the game's window from the strip's own stream, #409)
+
+**Changed** (`docs/specs/409.md`; `docs/STRIP.md`, "Frames of the game's window on demand"). The second stream of
+#377 is gone: the reader never sends `frames` or `stop`. `watch --frames` (off by default) gives the game window's
+capture tool `--shots`; an order of `POST /frames/start` (`every`, `scale`, `seconds`, `cap`, `dir`) then goes to that
+tool by `shots`, `shots go` and `shots off`, each with the order's identity. `fps` is refused (400). An order to a
+reader without `--frames` answers 409, and so does a folder that holds a recording. The start makes `shots.jsonl`
+and `strip.jsonl` in the folder; the reader writes a line in `strip.jsonl` for each strip frame of the order, from a
+thread of its own. `GET /frames` gives `capability`, `order`, `saving`, `strip_dropped` and `reason`. New:
+`GET /band`, the last strip frame as received (a stream keeps raw bytes only within 5 s of a `GET /band`). The reader reads `HLC1` and `HLC2` frames, and counts a layout
+record as a failed read (`layout`); a layout record never starts an order. A tool that refuses `--shots` turns the
+capability off for the run, and the reader runs band-only on the same rectangle. A start while the game does not run
+answers 409 before it makes any manifest. The folder is opened once, and its real path, its identity and the
+manifests all come from that descriptor (a new dependency: `rustix` 1.1.6, MIT or Apache-2.0). No new tool starts
+until the old `--shots` tool is reaped; a band-only tool restarts as before. From the tool's first `shots` line, every
+end of its stream (a close, Ctrl-C, a bad record) ends its input first, so that it can end its saving.
+
+**Install.** The reader only. Pair it with a capture tool that takes `--shots` before a run with `--frames`; without
+`--frames` the reader runs the band-only tool as before.
+
 ## HelloLink 0.23.1.5 and the reader — 2026-12-06 (the game's frame rate for a reader)
 
 **Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). Spec #409's live baseline (`docs/specs/409.md`

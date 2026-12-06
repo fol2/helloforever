@@ -95,19 +95,30 @@ impl Recorder {
             .write_all(format!("{{{}}}\n", parts.join(",")).as_bytes())
     }
 
-    /// Takes what read_row returned for a capture at time `now`.
-    pub fn note(&mut self, row: Option<&Row>, now: f64) -> io::Result<()> {
+    /// A line's time: `t`, and `at` on the first line (the run's anchor, docs/specs/398.md).
+    fn start(&mut self, now: f64) -> Vec<(&'static str, Value)> {
         let first = self.t0.is_none();
         let t0 = *self.t0.get_or_insert(now);
         let mut out = vec![("t", json!(round3(now - t0)))];
-        // the run's time anchor: the Unix time of its first capture (docs/specs/398.md)
         if first {
             out.push(("at", json!(round3((self.unix)()))));
         }
+        out
+    }
+
+    /// A capture with no frame and no row, with its reason (`no row`; #409: `layout`).
+    pub fn missed(&mut self, why: &str, now: f64) -> io::Result<()> {
+        let mut out = self.start(now);
+        out.push(("why", json!(why)));
+        self.line(&out)
+    }
+
+    /// Takes what read_row returned for a capture at time `now`.
+    pub fn note(&mut self, row: Option<&Row>, now: f64) -> io::Result<()> {
         let Some(row) = row else {
-            out.push(("why", json!("no row")));
-            return self.line(&out);
+            return self.missed("no row", now);
         };
+        let mut out = self.start(now);
         if row.frame.is_some() {
             if row.raw != self.frame {
                 self.frame = row.raw.clone();

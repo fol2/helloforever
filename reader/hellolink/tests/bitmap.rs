@@ -102,3 +102,91 @@ fn a_screenshot_is_handed_on_and_deleted() {
         "a screenshot that cannot be deleted is an error, not a success ({got:?})"
     );
 }
+
+// --- #409: the pipe's two headers, HLC1 and HLC2, and the layout record ---
+
+#[path = "common/mod.rs"]
+mod common;
+
+/// One record of a capture pipe: `magic`, width, height, and for HLC2 flags, display_ns and order.
+fn record(magic: &[u8; 4], width: u32, height: u32, extra: Option<(u32, u64, u64)>) -> Vec<u8> {
+    let mut out = magic.to_vec();
+    out.extend(width.to_le_bytes());
+    out.extend(height.to_le_bytes());
+    if let Some((flags, display_ns, order)) = extra {
+        out.extend(flags.to_le_bytes());
+        out.extend(display_ns.to_le_bytes());
+        out.extend(order.to_le_bytes());
+    }
+    out
+}
+
+#[test]
+fn hlc2_decodes_as_hlc1_and_a_layout_record_is_its_own_item() {
+    use common::{LEVELS, WIDE, capture, frame};
+    use hellolink::bitmap::{Want, frames_from, frames_kept};
+    use hellolink::strip1::read_row;
+    let mut pixels = capture(4711, 4, LEVELS, &frame(7), None, WIDE);
+    // an alpha byte that is not 255: kept as received, never read for the row
+    pixels[3] = 200;
+    let mut one = record(b"HLC1", WIDE as u32, 4, None);
+    one.extend(&pixels);
+    let mut two = record(
+        b"HLC2",
+        WIDE as u32,
+        4,
+        Some((0, 123_456_789, 1_765_031_234_567)),
+    );
+    two.extend(&pixels);
+    let layout = record(b"HLC2", 0, 0, Some((1, 0, 0)));
+    let pipe: Vec<u8> = [one.clone(), layout.clone(), two.clone(), one.clone()].concat();
+    let items: Vec<_> = frames_from(&pipe[..]).collect();
+    assert_eq!(items.len(), 4, "four records, four items ({items:?})");
+    let items: Vec<_> = items.into_iter().map(Result::unwrap).collect();
+    let row = |i: usize| read_row(&items[i], None).and_then(|r| r.frame);
+    assert!(row(0).is_some(), "HLC1 still decodes");
+    assert_eq!(
+        row(2),
+        row(0),
+        "HLC2 gives the same frame as HLC1 of the same pixels"
+    );
+    assert_eq!(row(3), row(0), "and the pipe stays in step after it");
+    assert!(
+        !items[0].is_layout() && !items[0].head().unwrap().hlc2,
+        "an HLC1 frame is no layout record"
+    );
+    assert!(
+        items[1].is_layout() && (items[1].width, items[1].height) == (0, 0),
+        "a layout record is an item of its own, with no pixels"
+    );
+    let head = items[2].head().unwrap();
+    assert_eq!(
+        (head.hlc2, head.flags, head.display_ns, head.order),
+        (true, 0, 123_456_789, 1_765_031_234_567),
+        "the HLC2 header's fields travel with the bitmap"
+    );
+    // review of #618, round 2: no raw bytes kept on any bitmap unless GET /band asked lately
+    assert!(
+        items.iter().all(|i| i.head().unwrap().received.is_empty()),
+        "no GET /band: no bitmap keeps its raw bytes"
+    );
+    let want = Want::default();
+    assert!(!want.on(), "never asked: off");
+    assert!(!want.ask(), "the first ask finds no frame kept");
+    assert!(want.on(), "on for 5 s from the ask");
+    let items: Vec<_> = frames_kept(&pipe[..], want).map(Result::unwrap).collect();
+    let head = items[2].head().unwrap();
+    assert_eq!(head.received, two, "every byte as received, alpha kept");
+    let mut taken = items[0].clone();
+    assert_eq!(
+        taken.take_received(),
+        Some(one),
+        "HLC1's bytes as received too"
+    );
+    assert_eq!(taken.take_received(), None, "taken once");
+    let bad = record(b"HLC2", 2, 1, Some((1, 0, 0)));
+    assert!(
+        frames_from(&bad[..]).next().unwrap().is_err(),
+        "a layout record with a size is refused: the pipe would lose its step"
+    );
+}
