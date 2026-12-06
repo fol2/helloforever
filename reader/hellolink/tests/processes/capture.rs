@@ -924,3 +924,23 @@ fn a_stream_gives_its_stderr_lines_as_they_come_and_keeps_its_exit_code() {
     );
     assert_eq!(stream.code(), Some(1), "and its exit code is kept");
 }
+
+#[test]
+fn a_shots_stream_closes_the_tools_input_before_any_signal() {
+    // a tool that ends its saving at the end of its input, as #617 does (`end: input`), and says
+    // which came first: the end of its input or SIGTERM
+    let script = "trap 'echo term >&2; exit 0' TERM; cat >/dev/null; echo eof >&2";
+    let mut stream = Stream::start(&words(&["sh", "-c", script]), 0.1).unwrap();
+    stream.eof_first();
+    let began = Instant::now();
+    let ended = stream.close().unwrap();
+    assert!(
+        ended.error.contains("eof") && !ended.error.contains("term"),
+        "the input's end first: the tool ends by itself ({:?})",
+        ended.error
+    );
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "within the 1.2 s that the end of the input is given"
+    );
+}

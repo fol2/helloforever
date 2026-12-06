@@ -1097,6 +1097,9 @@ impl Stream {
         })
     }
 
+    /// The tool's stdin is closed first at a close, and its end awaited (#409). RED STUB.
+    pub fn eof_first(&mut self) {}
+
     /// The process's id.
     pub fn pid(&self) -> u32 {
         self.proc.child.id()

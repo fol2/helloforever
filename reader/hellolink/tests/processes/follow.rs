@@ -10,7 +10,7 @@ use crate::common::*;
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::capture::{Colour, Found, GAME_WINDOW_INDEX, NO_GAME, Screencapture, Unrun, look};
 use hellolink::follow::{
-    Args, Capture, Frames, Halt, NoProcess, TRADE_ON_DISPLAY, World, follow, parse_watch,
+    Args, Capture, Frames, Halt, NoProcess, Reap, TRADE_ON_DISPLAY, World, follow, parse_watch,
 };
 use hellolink::frames::{OLD_TOOL, Orders};
 use hellolink::strip1::{read_row, row_colours};
@@ -1765,8 +1765,12 @@ struct Tape {
     answer: bool,
     /// ... but never `shots: off` (a tool that does not confirm its stop).
     deaf_to_off: bool,
-    /// A tool's close says that it could not be reaped.
-    unreaped: bool,
+    /// Tries of the reap after a tool's close that fail before one succeeds (0: reaped at once).
+    unreaped: usize,
+    /// The next control lines that the tool refuses (its queue is full).
+    refuse: usize,
+    /// The clock when each tool's control line was taken.
+    sent_at: Vec<Vec<f64>>,
     /// The exit code of a tool that ended by itself.
     exit: Option<i32>,
 }
@@ -1780,6 +1784,7 @@ type Steps = Rc<RefCell<Box<dyn FnMut(usize, usize) -> Item>>>;
 /// A fake capture tool: `step(tool, n)` gives its n-th item; its control lines go on the tape.
 struct Fake {
     tape: Taped,
+    clock: Shared,
     tool: usize,
     n: usize,
     step: Steps,
@@ -1797,13 +1802,27 @@ impl Capture for Fake {
     fn close(self: Box<Self>) -> Result<(), Halt> {
         Ok(())
     }
-    fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, bool) {
-        let reaped = !self.tape.borrow().unreaped;
-        (Ok(()), reaped)
+    fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, Option<Reap>) {
+        if self.tape.borrow().unreaped == 0 {
+            return (Ok(()), None);
+        }
+        let tape = self.tape.clone();
+        let reap: Reap = Box::new(move || {
+            let mut t = tape.borrow_mut();
+            t.unreaped -= 1;
+            t.unreaped == 0
+        });
+        (Ok(()), Some(reap))
     }
     fn control(&mut self, line: &str) -> bool {
         let mut t = self.tape.borrow_mut();
+        if t.refuse > 0 {
+            t.refuse -= 1;
+            return false;
+        }
+        let at = *self.clock.lock().unwrap();
         t.lines[self.tool].push(line.to_string());
+        t.sent_at[self.tool].push(at);
         if t.answer {
             let words: Vec<&str> = line.split(' ').collect();
             let reply = match words[..] {
@@ -1878,6 +1897,7 @@ impl Rig {
         let clock: Shared = Arc::new(Mutex::new(0.0));
         let c = Arc::clone(&clock);
         let orders = change(Orders::default().clock(Box::new(move || *c.lock().unwrap())));
+        orders.set_game(Box::new(|| true)); // the game runs at each POST of these tests
         Rig {
             hands: Hands {
                 clock,
@@ -1933,6 +1953,7 @@ impl Rig {
         });
         let size = self.size.clone();
         w.window_size = Box::new(move |_| Some(size.get()));
+        let clock = Arc::clone(&self.hands.clock);
         let tape = self.hands.tape.clone();
         let boxed: Box<dyn FnMut(usize, usize) -> Item> = Box::new(step);
         let step: Steps = Rc::new(RefCell::new(boxed));
@@ -1942,10 +1963,12 @@ impl Rig {
                 t.commands.push(command.to_vec());
                 t.lines.push(vec![]);
                 t.replies.push(vec![]);
+                t.sent_at.push(vec![]);
                 t.commands.len() - 1
             };
             Box::new(Fake {
                 tape: tape.clone(),
+                clock: Arc::clone(&clock),
                 tool,
                 n: 0,
                 step: step.clone(),
@@ -2205,6 +2228,8 @@ fn a_tool_that_refuses_shots_turns_the_capability_off_and_runs_band_only() {
     ] {
         let rig = Rig::new();
         let (_, dir) = rig.order("refuses", "");
+        // a new search would give another band: the band-only tool takes the same one
+        *rig.widths.borrow_mut() = vec![1280, 1000];
         rig.hands.tape.borrow_mut().exit = Some(1);
         let text = why.to_string();
         rig.run(
@@ -2222,6 +2247,15 @@ fn a_tool_that_refuses_shots_turns_the_capability_off_and_runs_band_only() {
                 && commands[0].contains(&"--shots".to_string())
                 && !commands[1].contains(&"--shots".to_string()),
             "the next tool is band-only ({commands:?})"
+        );
+        assert_eq!(
+            left_and_width(&commands[1]),
+            left_and_width(&commands[0]),
+            "on the same source and rectangle, with no new search ({commands:?})"
+        );
+        assert!(
+            rig.out.events().iter().any(|e| e["kind"] == "state"),
+            "and its strip frame is decoded"
         );
         let status = rig.hands.orders.status();
         assert_eq!(status["capability"], false, "off for the rest of the run");
@@ -2264,7 +2298,9 @@ fn the_start_steps_of_an_order() {
     rig.run(&["--json", "--frames"], GAME_WINDOW_INDEX, move |_, n| {
         s.borrow_mut().push((h.lines(0).len(), h.saving()));
         match n {
-            0 | 1 => Some(Ok(None)), // idle turns before the first frame
+            0 => Some(Ok(None)), // an idle turn before the first frame
+            1 => layout(),       // a layout record opens no gate: it is no strip frame
+            1 => Some(Ok(None)), // idle turns before the first frame
             2..=4 => hlc2(n as u32, 0, 0),
             5 => hlc2(5, order, 1005),
             6 => hlc2(6, order, 0),           // no display time: no line
@@ -2298,7 +2334,7 @@ fn the_start_steps_of_an_order() {
         [
             (0, false),
             (0, false),
-            (0, false), // no shots before an HLC2 frame
+            (0, false), // no shots after the layout record: none before a pixel-bearing HLC2
             (1, false), // shots after it; ready not yet seen
             (2, false), // go after ready; on not yet seen
             (2, true),  // saving at on
@@ -2574,6 +2610,11 @@ fn the_reader_ends_the_saving_at_its_own_end() {
         [format!("shots go {order}"), format!("shots off {order}")],
         "shots off at the order's end on the reader's clock ({lines:?})"
     );
+    let off_at = rig.hands.tape.borrow().sent_at[0][2];
+    assert!(
+        (5.0..=5.25).contains(&off_at),
+        "sent at the end (5 s), within one frame (0.25 s): not at the restart ({off_at})"
+    );
     assert_eq!(rig.hands.orders.status()["saving"], false);
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -2673,24 +2714,40 @@ fn a_planned_restart_stops_the_saving_and_the_next_tool_gets_the_same_order() {
 }
 
 #[test]
-fn a_tool_that_cannot_be_reaped_ends_the_order() {
+fn a_tool_that_is_not_reaped_ends_the_order_and_the_next_waits_for_its_reap() {
     let rig = Rig::new();
     let (_, dir) = rig.order("unreaped", "");
     {
         let mut t = rig.hands.tape.borrow_mut();
         t.answer = true;
-        t.unreaped = true;
+        t.unreaped = 3; // reaped at the third try after the close
     }
+    let h = rig.hands.clone();
+    let times = Rc::new(RefCell::new(Vec::<f64>::new()));
+    let t = times.clone();
     rig.run(
         &["--json", "--frames"],
         GAME_WINDOW_INDEX,
-        |tool, n| match (tool, n) {
+        move |tool, n| match (tool, n) {
             (0, 0..=3) => hlc2(n as u32 % 2 + 1, 0, 0),
-            (0, _) => None,
-            (_, 0..=2) => hlc2(n as u32 % 2 + 1, 0, 0),
+            (0, _) => {
+                t.borrow_mut().push(h.now()); // the stream ends: a restart
+                None
+            }
+            (_, 0) => {
+                t.borrow_mut().push(h.now()); // the next tool's first item
+                hlc2(1, 0, 0)
+            }
+            (_, 1..=2) => hlc2(n as u32 % 2 + 1, 0, 0),
             _ => stop(),
         },
     );
+    let times = times.borrow();
+    assert!(
+        times.len() == 2 && times[1] - times[0] >= 3.0,
+        "no new tool until the old one is reaped: a try each second ({times:?})"
+    );
+    assert_eq!(rig.hands.tape.borrow().unreaped, 0, "every try was made");
     let status = rig.hands.orders.status();
     assert_eq!(
         (
@@ -2761,24 +2818,190 @@ fn a_blocked_strip_writer_leaves_the_frame_loop_advancing() {
 
 #[test]
 fn the_last_strip_frame_is_kept_as_received_for_get_band() {
-    let rig = Rig::new();
     let mut px = pixels(1);
     px[3] = 200; // an alpha byte that is not 255
     let sent = record_of(&px, Some((0, 99)));
-    let given = sent.clone();
+    let band = |keep: bool| {
+        let rig = Rig::new();
+        if keep {
+            rig.hands.orders.keep_band(); // the API is served (--serve)
+        }
+        let given = sent.clone();
+        rig.run(
+            &["--json", "--frames"],
+            GAME_WINDOW_INDEX,
+            move |_, n| match n {
+                0 => Some(Ok(Some(parsed(&given)))),
+                1 => layout(),
+                _ => stop(),
+            },
+        );
+        rig.hands.orders.band()
+    };
+    assert!(
+        band(false).is_none(),
+        "no API: the frame's bytes are not kept"
+    );
+    assert!(
+        band(true) == Some(sent.clone()),
+        "the header and the pixels as received, alpha kept; a layout record does not replace it"
+    );
+}
+
+#[test]
+fn the_tools_own_end_of_the_saving_ends_it_for_that_tool() {
+    let rig = Rig::new();
+    let (order, dir) = rig.order("own-off", "every=600&seconds=60");
+    rig.hands.tape.borrow_mut().answer = true;
+    let h = rig.hands.clone();
+    let seen = Rc::new(RefCell::new(Vec::<bool>::new()));
+    let s = seen.clone();
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| match (tool, n) {
+            (0, 0..=2) => hlc2(n as u32 % 2 + 1, 0, 0), // shots, go, on
+            (0, 3) => {
+                s.borrow_mut().push(h.saving());
+                h.reply(0, &format!("shots: off {order}")); // at its cap: no stop was asked
+                hlc2(2, 0, 0)
+            }
+            (0, 4..=7) => {
+                if n == 4 {
+                    s.borrow_mut().push(h.saving());
+                }
+                hlc2(n as u32 % 2 + 1, 0, 0)
+            }
+            (0, _) => None, // a restart
+            (_, 0..=3) => hlc2(n as u32 % 2 + 1, 0, 0),
+            _ => stop(),
+        },
+    );
+    assert_eq!(
+        *seen.borrow(),
+        [true, false],
+        "saving until the tool's own off"
+    );
+    let lines = rig.hands.lines(0);
+    assert!(
+        lines.len() == 2 && lines[1] == format!("shots go {order}"),
+        "that tool gets no shots for the order again, and no off at the restart ({lines:?})"
+    );
+    let next = rig.hands.lines(1);
+    assert!(
+        next.len() >= 2
+            && shots_words(&next[0]).4 == order
+            && next[1] == format!("shots go {order}"),
+        "a new tool resumes the order while its time remains ({next:?})"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_off_that_the_tool_could_not_take_goes_before_the_next_shots() {
+    let rig = Rig::new();
+    let (a, dir_a) = rig.order("pending-off-a", "");
+    let dir_b = fresh("pending-off-b");
+    rig.hands.tape.borrow_mut().answer = true;
+    let h = rig.hands.clone();
+    let b = Rc::new(Cell::new(0));
+    let (bb, db) = (b.clone(), dir_b.clone());
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| match (tool, n) {
+            (0, 0..=2) => hlc2(n as u32 % 2 + 1, 0, 0), // A: shots, go, on
+            (0, 3) => {
+                let given = h.orders.start(&format!("dir={}", db.display())).unwrap();
+                bb.set(given["order"]["order"].as_u64().unwrap());
+                h.tape.borrow_mut().refuse = 1; // the tool's queue is full: A's off is not taken
+                hlc2(2, 0, 0)
+            }
+            (0, 4..=6) => hlc2(n as u32 % 2 + 1, 0, 0),
+            _ => stop(),
+        },
+    );
+    let (b, lines) = (b.get(), rig.hands.lines(0));
+    assert!(
+        lines.len() == 5
+            && shots_words(&lines[0]).4 == a
+            && lines[1] == format!("shots go {a}")
+            && lines[2] == format!("shots off {a}")
+            && shots_words(&lines[3]).4 == b
+            && lines[4] == format!("shots go {b}"),
+        "A's off is kept and sent again, before B's shots ({lines:?})"
+    );
+    fs::remove_dir_all(&dir_a).unwrap();
+    fs::remove_dir_all(&dir_b).unwrap();
+}
+
+#[test]
+fn an_on_that_comes_during_a_planned_restart_gets_its_tool_line() {
+    let rig = Rig::new();
+    let (order, dir) = rig.order("late-on", "");
+    let h = rig.hands.clone();
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| match (tool, n) {
+            (0, 0) => hlc2(1, 0, 0), // shots
+            (0, 1) => {
+                h.reply(0, &format!("shots: ready {order}")); // go
+                hlc2(2, 0, 0)
+            }
+            (0, _) => {
+                // the stream ends before the reader reads the tool's on, then its off
+                h.reply(0, &format!("shots: on {order} 4242 7"));
+                h.reply(0, &format!("shots: off {order}"));
+                None
+            }
+            (_, 0..=1) => hlc2(n as u32 + 1, 0, 0),
+            _ => stop(),
+        },
+    );
+    rig.hands.orders.stop();
+    assert!(
+        lines_of(&dir.join("strip.jsonl"), 1).contains(&json!({"tool": 4242, "on_ns": 7})),
+        "the tool that started saving is in strip.jsonl"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_write_failure_is_the_reason_only_for_its_own_order() {
+    let rig = Rig::new();
+    let (order, dir) = rig.order("write", "");
+    rig.hands.tape.borrow_mut().answer = true;
+    let h = rig.hands.clone();
+    let seen = Rc::new(RefCell::new(Vec::<Value>::new()));
+    let s = seen.clone();
     rig.run(
         &["--json", "--frames"],
         GAME_WINDOW_INDEX,
         move |_, n| match n {
-            0 => Some(Ok(Some(parsed(&given)))),
-            1 => layout(),
+            0..=2 => hlc2(n as u32 % 2 + 1, 0, 0), // shots, go, on
+            3 => {
+                h.reply(0, &format!("shots: write {}", order - 1)); // a replaced order's
+                hlc2(2, 0, 0)
+            }
+            4 => {
+                s.borrow_mut().push(h.orders.status()["reason"].clone());
+                h.reply(0, &format!("shots: write {order}"));
+                hlc2(1, 0, 0)
+            }
+            5 => {
+                s.borrow_mut().push(h.orders.status()["reason"].clone());
+                hlc2(2, 0, 0)
+            }
             _ => stop(),
         },
     );
-    assert!(
-        rig.hands.orders.band() == Some(sent),
-        "the header and the pixels as received, alpha kept; a layout record does not replace it"
+    assert_eq!(
+        *seen.borrow(),
+        [Value::Null, json!(format!("shots: write {order}"))],
+        "another order's write line is ignored; its own is the reason"
     );
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 // --- the trade area (docs/plans/414-T2.md, steps 1 to 4) ---

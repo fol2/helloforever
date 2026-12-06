@@ -492,6 +492,14 @@ fn frames_refusals_start_stop_and_status() {
         "an order to a reader with the capability off is refused, with its reason"
     );
     api.orders.set_capability(true);
+    api.orders.set_game(Box::new(|| false));
+    let (code, body) = ask(port, "POST", &format!("/frames/start?dir={d}"), &[]);
+    assert_eq!(
+        (code, body.trim()),
+        (409, hellolink::capture::NO_GAME),
+        "a start while the game is closed is refused, with the old reason"
+    );
+    api.orders.set_game(Box::new(|| true)); // the game runs from here on
     for route in ["/frames/start", "/frames/stop"] {
         let (code, _) = ask(
             port,

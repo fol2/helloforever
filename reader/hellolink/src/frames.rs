@@ -6,10 +6,11 @@
 
 use crate::rows::dumps;
 use crate::strip1::Frame;
+use rustix::fs::{Mode, OFlags};
 use serde_json::{Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Mutex, MutexGuard};
@@ -35,30 +36,6 @@ pub const STRIP_LINES: usize = 64;
 
 /// The two manifests of an order's folder (section 8).
 const MANIFESTS: [&str; 2] = ["shots.jsonl", "strip.jsonl"];
-
-/// The open(2) flags that std does not name. ACCEPTED: written here, as the crate takes no
-/// libc (and no unsafe code); a target not listed does not build.
-#[cfg(target_os = "macos")]
-mod flags {
-    pub const DIRECTORY: i32 = 0x0010_0000;
-    pub const NOFOLLOW: i32 = 0x0100;
-    pub const NONBLOCK: i32 = 0x0004;
-}
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-mod flags {
-    pub const DIRECTORY: i32 = 0o40000;
-    pub const NOFOLLOW: i32 = 0o100000;
-    pub const NONBLOCK: i32 = 0o4000;
-}
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-mod flags {
-    pub const DIRECTORY: i32 = 0o200000;
-    pub const NOFOLLOW: i32 = 0o400000;
-    pub const NONBLOCK: i32 = 0o4000;
-}
 
 /// One order's parameters (section 4), checked.
 #[derive(Clone, Debug, PartialEq)]
@@ -176,9 +153,9 @@ pub struct Given {
 impl Given {
     /// The tool's `shots` line at `now` on the reader's clock: every, scale, ms left, cap, order,
     /// dev, ino, and the folder last (it may hold spaces).
-    pub fn shots(&self, now: f64) -> String {
+    pub fn shots(&self, now: f64) -> Option<String> {
         let left = ((self.until - now) * 1000.0).round().max(0.0) as u64;
-        format!(
+        Some(format!(
             "shots {} {} {left} {} {} {} {} {}",
             self.order.every,
             self.order.scale,
@@ -187,7 +164,7 @@ impl Given {
             self.dev,
             self.ino,
             self.order.dir.display()
-        )
+        ))
     }
 }
 
@@ -245,24 +222,49 @@ pub fn strip_writer(mut out: Box<dyn Lines>) -> SyncSender<Vec<u8>> {
     tx
 }
 
-/// Makes `name` in `dir`, new and empty (O_EXCL, never through a link, never blocking on a
-/// FIFO), opened to append, and checks after the open that it is a regular file with one link,
-/// at the path it was made at.
-pub fn create_manifest(dir: &Path, name: &str) -> Result<File, String> {
-    let path = dir.join(name);
-    let file = OpenOptions::new()
-        .append(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(flags::NOFOLLOW | flags::NONBLOCK)
-        .open(&path)
+/// Opens the folder at `path` for an order: a folder only (O_DIRECTORY), never through a link
+/// (O_NOFOLLOW), and never blocking on a FIFO at the name (O_NONBLOCK).
+pub fn open_folder(path: &Path) -> Result<File, String> {
+    let flags =
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    rustix::fs::open(path, flags, Mode::empty())
+        .map(File::from)
+        .map_err(|e| format!("dir: {}: {e}", path.display()))
+}
+
+/// The real path of an open folder, from its descriptor: F_GETPATH on macOS, /proc on Linux.
+pub fn real_path(folder: &File) -> io::Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let path = rustix::fs::getpath(folder)?;
+        Ok(PathBuf::from(std::ffi::OsString::from_vec(
+            path.into_bytes(),
+        )))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use std::os::fd::AsRawFd;
+        fs::read_link(format!("/proc/self/fd/{}", folder.as_raw_fd()))
+    }
+}
+
+/// Makes `name` in the open folder, new and empty (O_EXCL, never through a link, never blocking
+/// on a FIFO), opened to append, and checks after the open that it is a regular file with one
+/// link.
+pub fn create_manifest(folder: &File, name: &str) -> Result<File, String> {
+    let flags = OFlags::WRONLY
+        | OFlags::APPEND
+        | OFlags::CREATE
+        | OFlags::EXCL
+        | OFlags::NOFOLLOW
+        | OFlags::NONBLOCK
+        | OFlags::CLOEXEC;
+    let file = rustix::fs::openat(folder, name, flags, Mode::RUSR | Mode::WUSR)
+        .map(File::from)
         .map_err(|e| format!("{name}: {e}"))?;
     let made = file.metadata().map_err(|e| format!("{name}: {e}"))?;
-    let there = fs::symlink_metadata(&path).map_err(|e| format!("{name}: {e}"))?;
-    if !made.is_file()
-        || made.nlink() != 1
-        || (made.dev(), made.ino()) != (there.dev(), there.ino())
-    {
+    if !made.is_file() || made.nlink() != 1 {
         return Err(format!("{name}: not the regular file that was made"));
     }
     Ok(file)
@@ -270,9 +272,10 @@ pub fn create_manifest(dir: &Path, name: &str) -> Result<File, String> {
 
 /// Seconds on the reader's monotonic clock.
 pub type Clock = Box<dyn Fn() -> f64 + Send + Sync>;
-/// The real path of a folder the reader opened (macOS: F_GETPATH; here the path's links
-/// resolved, then checked against the open folder).
-pub type Resolve = Box<dyn Fn(&Path) -> io::Result<PathBuf> + Send + Sync>;
+/// The real path of a folder the reader opened (`real_path`; a test's).
+pub type Resolve = Box<dyn Fn(&File) -> io::Result<PathBuf> + Send + Sync>;
+/// Whether the game runs, asked at a start (#409, section 4).
+pub type Game = Box<dyn Fn() -> bool + Send + Sync>;
 /// Where an order's `strip.jsonl` lines go, from the file made for them.
 pub type Sink = Box<dyn Fn(File) -> Box<dyn Lines> + Send + Sync>;
 
@@ -317,7 +320,7 @@ impl Default for Orders {
                 band: None,
             }),
             clock: Box::new(move || start.elapsed().as_secs_f64()),
-            resolve: Box::new(|path| path.canonicalize()),
+            resolve: Box::new(real_path),
             sink: Box::new(|file| Box::new(file)),
         }
     }
@@ -365,6 +368,12 @@ impl Orders {
         now
     }
 
+    /// The game check at a start (a test's). RED STUB.
+    pub fn set_game(&self, _game: Game) {}
+
+    /// The last strip frame is kept for GET /band (the API is served). RED STUB.
+    pub fn keep_band(&self) {}
+
     pub fn set_capability(&self, on: bool) {
         self.lock().capability = on;
     }
@@ -389,7 +398,8 @@ impl Orders {
         }
         let mut made = Vec::new();
         for name in MANIFESTS {
-            made.push(create_manifest(&order.dir, name).map_err(|why| (400, why))?);
+            let folder = open_folder(&order.dir).map_err(|why| (400, why))?;
+            made.push(create_manifest(&folder, name).map_err(|why| (400, why))?);
         }
         let strip = made.pop().expect("two manifests");
         // the folder again: still the one checked, with the manifests in it
@@ -423,14 +433,9 @@ impl Orders {
     /// code), so the check is made again after them.
     fn check_folder(&self, dir: &Path) -> Result<(u64, u64), (u16, String)> {
         let bad = |e: io::Error| (400, format!("dir: {e}"));
-        let open = OpenOptions::new()
-            .read(true)
-            .custom_flags(flags::DIRECTORY | flags::NOFOLLOW)
-            .open(dir)
-            .map_err(bad)?
-            .metadata()
-            .map_err(bad)?;
-        let real = (self.resolve)(dir).map_err(bad)?;
+        let folder = open_folder(dir).map_err(|why| (400, why))?;
+        let open = folder.metadata().map_err(bad)?;
+        let real = (self.resolve)(&folder).map_err(bad)?;
         let named = fs::symlink_metadata(&real).map_err(bad)?;
         if !open.is_dir() || (open.dev(), open.ino()) != (named.dev(), named.ino()) {
             return Err((

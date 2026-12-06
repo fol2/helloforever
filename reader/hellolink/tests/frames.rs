@@ -3,15 +3,17 @@
 //! no stream here: `follow`'s part is in tests/processes/follow.rs, the routes in
 //! tests/processes/api.rs.
 
+use hellolink::capture::NO_GAME;
 use hellolink::frames::{
-    FPS_GONE, HOLDS, Lines, OFF, Order, Orders, create_manifest, strip_line, strip_writer,
+    FPS_GONE, HOLDS, Lines, OFF, Order, Orders, create_manifest, open_folder, real_path,
+    strip_line, strip_writer,
 };
 use hellolink::strip1::Frame;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 /// A new empty folder outside any git checkout (the order refuses one inside).
@@ -40,6 +42,7 @@ fn on(clock: &Arc<Mutex<f64>>) -> Orders {
     let c = Arc::clone(clock);
     let orders = Orders::default().clock(Box::new(move || *c.lock().unwrap()));
     orders.set_capability(true);
+    orders.set_game(Box::new(|| true)); // the game runs
     orders
 }
 
@@ -174,7 +177,7 @@ fn an_order_makes_two_fresh_manifests_and_its_status() {
         "the folder's st_dev and st_ino are kept"
     );
     assert_eq!(
-        now.shots(103.0),
+        now.shots(103.0).unwrap(),
         format!(
             "shots 30 0.5 7000 20 {id} {} {} {}",
             meta.dev(),
@@ -182,6 +185,15 @@ fn an_order_makes_two_fresh_manifests_and_its_status() {
             dir.display()
         ),
         "the tool's line: every, scale, ms left, cap, order, dev, ino, the folder last"
+    );
+    assert!(
+        now.shots(109.9999).unwrap().contains(" 1 20 "),
+        "ms left rounded up: never 0 while the order is in force"
+    );
+    assert_eq!(
+        now.shots(110.0),
+        None,
+        "none at the end: the order has ended"
     );
     *clock.lock().unwrap() = 109.9;
     assert!(orders.current().is_some(), "in force before its end");
@@ -234,6 +246,11 @@ fn a_folder_that_holds_a_recording_is_refused_and_two_folders_stay_apart() {
         Err((409, HOLDS.to_string())),
         "a reuse of the first folder is refused"
     );
+    assert_eq!(
+        orders.status()["reason"],
+        HOLDS,
+        "an HTTP refusal is the reason"
+    );
     fs::remove_file(a.join("strip.jsonl")).unwrap();
     assert_eq!(
         orders.start(&format!("dir={}", a.display())),
@@ -245,13 +262,45 @@ fn a_folder_that_holds_a_recording_is_refused_and_two_folders_stay_apart() {
 }
 
 #[test]
-fn a_manifest_is_made_fresh_and_never_through_a_link_or_a_fifo() {
+fn the_folder_is_opened_never_through_a_link_and_never_blocks() {
+    let dir = fresh("folder");
+    let inner = dir.join("inner");
+    fs::create_dir(&inner).unwrap();
+    std::os::unix::fs::symlink(&inner, dir.join("link")).unwrap();
+    assert!(open_folder(&inner).is_ok(), "a folder is opened");
+    assert!(
+        open_folder(&dir.join("link")).is_err(),
+        "a symbolic link to a folder is refused (O_NOFOLLOW)"
+    );
+    fs::write(dir.join("file"), "x").unwrap();
+    assert!(
+        open_folder(&dir.join("file")).is_err(),
+        "a file is refused (O_DIRECTORY)"
+    );
+    let fifo = dir.join("fifo");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success(), "mkfifo");
+    let began = Instant::now();
+    assert!(open_folder(&fifo).is_err(), "a FIFO is refused");
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "at once: a FIFO with no writer never holds the open (O_NONBLOCK)"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_manifest_is_made_fresh_in_the_open_folder() {
     let dir = fresh("manifest");
+    let folder = open_folder(&dir).unwrap();
     let outside = dir.join("outside.txt");
     fs::write(&outside, "kept").unwrap();
     std::os::unix::fs::symlink(&outside, dir.join("strip.jsonl")).unwrap();
     assert!(
-        create_manifest(&dir, "strip.jsonl").is_err(),
+        create_manifest(&folder, "strip.jsonl").is_err(),
         "a symbolic link is refused"
     );
     assert_eq!(
@@ -261,62 +310,133 @@ fn a_manifest_is_made_fresh_and_never_through_a_link_or_a_fifo() {
     );
     fs::hard_link(&outside, dir.join("shots.jsonl")).unwrap();
     assert!(
-        create_manifest(&dir, "shots.jsonl").is_err(),
+        create_manifest(&folder, "shots.jsonl").is_err(),
         "a hard link is refused"
     );
-    let fifo = dir.join("fifo.jsonl");
-    let made = std::process::Command::new("mkfifo")
-        .arg(&fifo)
-        .status()
-        .unwrap();
-    assert!(made.success(), "mkfifo");
-    let began = Instant::now();
     assert!(
-        create_manifest(&dir, "fifo.jsonl").is_err(),
-        "a FIFO is refused"
-    );
-    assert!(
-        began.elapsed() < Duration::from_secs(1),
-        "at once: a FIFO with no reader never holds the open"
-    );
-    assert!(
-        create_manifest(&dir, "new.jsonl").is_ok(),
+        create_manifest(&folder, "new.jsonl").is_ok(),
         "a fresh name is made"
     );
     assert!(
-        create_manifest(&dir, "new.jsonl").is_err(),
+        fs::symlink_metadata(dir.join("new.jsonl"))
+            .unwrap()
+            .is_file(),
+        "in the folder that was opened"
+    );
+    assert!(
+        create_manifest(&folder, "new.jsonl").is_err(),
         "never twice (O_EXCL)"
     );
     fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
-fn a_folder_replaced_after_its_check_is_refused() {
-    let dir = fresh("replaced");
-    let moved = dir.with_file_name(format!("hl409-replaced-moved-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&moved);
+fn the_checkout_rule_applies_to_the_opened_folder_s_real_path() {
+    let dir = fresh("checkout");
     let clock = Arc::new(Mutex::new(0.0));
-    let (d, m) = (dir.clone(), moved.clone());
-    // the resolver stands in for F_GETPATH (CI runs on Linux): it replaces the folder after the
-    // reader opened it, as a racing program would, then gives the path
-    let orders = on(&clock).resolver(Box::new(move |path: &Path| {
-        fs::rename(&d, &m)?;
-        fs::create_dir(&d)?;
-        path.canonicalize()
+    // the resolver stands in for a folder that a parent's change put into a checkout after the
+    // query was checked
+    let orders = on(&clock).resolver(Box::new(|_: &fs::File| {
+        Ok::<_, io::Error>(PathBuf::from(env!("CARGO_MANIFEST_DIR")))
     }));
     let got = orders.start(&format!("dir={}", dir.display()));
     assert!(
-        matches!(&got, Err((400, _))),
-        "a folder replaced after it was opened is refused ({got:?})"
+        matches!(&got, Err((400, why)) if why.contains("git checkout")),
+        "refused by the folder's real path ({got:?})"
     );
-    for folder in [&dir, &moved] {
+    assert!(
+        fs::read_dir(&dir).unwrap().next().is_none(),
+        "and no manifest is made"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_folder_moved_after_its_open_gets_the_manifests_where_it_is() {
+    let dir = fresh("moved");
+    let moved = dir.with_file_name(format!("hl409-moved-there-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&moved);
+    let clock = Arc::new(Mutex::new(0.0));
+    let (d, m) = (dir.clone(), moved.clone());
+    // a racing program moves the folder after the reader opened it, and puts another at its name
+    let orders = on(&clock).resolver(Box::new(move |folder: &fs::File| {
+        fs::rename(&d, &m)?;
+        fs::create_dir(&d)?;
+        real_path(folder)
+    }));
+    let status = orders.start(&format!("dir={}", dir.display())).unwrap();
+    assert!(
+        fs::read_dir(&dir).unwrap().next().is_none(),
+        "none in the folder now at the name"
+    );
+    for name in ["shots.jsonl", "strip.jsonl"] {
         assert!(
-            fs::read_dir(folder).unwrap().next().is_none(),
-            "and no manifest is made in either folder"
+            moved.join(name).is_file(),
+            "{name} in the folder that was opened"
         );
     }
+    assert_eq!(
+        status["order"]["dir"],
+        moved.display().to_string(),
+        "the order names the opened folder's real path"
+    );
     fs::remove_dir_all(&dir).unwrap();
     fs::remove_dir_all(&moved).unwrap();
+}
+
+#[test]
+fn a_start_while_the_game_is_closed_is_refused_before_any_manifest() {
+    let dir = fresh("no-game");
+    let clock = Arc::new(Mutex::new(0.0));
+    let orders = on(&clock);
+    orders.set_game(Box::new(|| false));
+    assert_eq!(
+        orders.start(&format!("dir={}", dir.display())),
+        Err((409, NO_GAME.to_string()))
+    );
+    assert!(
+        fs::read_dir(&dir).unwrap().next().is_none(),
+        "no manifest: the folder stays free for a retry"
+    );
+    assert_eq!(orders.status()["reason"], NO_GAME);
+    orders.set_game(Box::new(|| true));
+    assert!(
+        orders.start(&format!("dir={}", dir.display())).is_ok(),
+        "the same folder once the game runs"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_start_that_the_fall_back_overtakes_is_refused_and_leaves_no_manifest() {
+    let dir = fresh("overtaken");
+    let clock = Arc::new(Mutex::new(0.0));
+    let cell: Arc<OnceLock<Weak<Orders>>> = Arc::default();
+    let c = Arc::clone(&cell);
+    // the capability goes off while the start makes its files (the tool refused --shots)
+    let orders = Arc::new(on(&clock).sink(Box::new(move |file: fs::File| {
+        if let Some(orders) = c.get().and_then(Weak::upgrade) {
+            orders.off("the capture tool refused --shots");
+        }
+        let lines: Box<dyn Lines> = Box::new(file);
+        lines
+    })));
+    cell.set(Arc::downgrade(&orders)).ok();
+    assert_eq!(
+        orders.start(&format!("dir={}", dir.display())),
+        Err((409, OFF.to_string()))
+    );
+    assert!(
+        fs::read_dir(&dir).unwrap().next().is_none(),
+        "its manifests are removed"
+    );
+    let status = orders.status();
+    assert_eq!(
+        (status["order"].clone(), status["reason"].clone()),
+        (Value::Null, json!("the capture tool refused --shots")),
+        "no order; the fall-back's reason is kept"
+    );
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A writer whose second write is short and whose third fails; what it holds is shared.
@@ -417,11 +537,47 @@ fn a_strip_line_of_a_frame() {
 }
 
 #[test]
-fn the_band_is_kept_as_received() {
+fn the_band_is_kept_as_received_only_for_the_api() {
     let orders = Orders::default();
+    orders.set_band(vec![1, 2, 3, 200]);
+    assert_eq!(orders.band(), None, "no API (no --serve): nothing is kept");
+    orders.keep_band();
     assert_eq!(orders.band(), None, "no band before a strip frame");
     orders.set_band(vec![1, 2, 3, 200]);
     assert_eq!(orders.band(), Some(vec![1, 2, 3, 200]));
+}
+
+/// A writer whose writes are all short and whose cut fails; it counts its writes.
+struct Uncut(Arc<Mutex<usize>>);
+
+impl Lines for Uncut {
+    fn write_line(&mut self, data: &[u8]) -> io::Result<usize> {
+        *self.0.lock().unwrap() += 1;
+        Ok(data.len() - 1)
+    }
+    fn cut(&mut self, _len: u64) -> io::Result<()> {
+        Err(io::Error::other("read-only file system"))
+    }
+}
+
+#[test]
+fn a_failed_cut_stops_the_writer() {
+    let writes = Arc::new(Mutex::new(0));
+    let tx = strip_writer(Box::new(Uncut(Arc::clone(&writes))));
+    let end = Instant::now() + Duration::from_secs(5);
+    let mut stopped = false;
+    while Instant::now() < end {
+        if tx.send(b"{\"n\": 1}\n".to_vec()).is_err() {
+            stopped = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        stopped && *writes.lock().unwrap() == 1,
+        "no line after a torn tail that could not be cut ({} writes)",
+        writes.lock().unwrap()
+    );
 }
 
 /// A writer that never returns until the test lets it go.
