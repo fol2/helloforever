@@ -1998,8 +1998,10 @@ local AH_FIRST, AH_QUIET, AH_LAST = 20, 10, 150 -- ask 20 s after the open at th
 -- within the 240 s after which the companion reloads)
 local AH_BATCH, AH_LEVELS = 2000, 5 -- listings read a frame; price levels saved an item
 -- 0.23.2 `/hello scan fast on` (the trading machine, no Auctionator browse to protect): the request at the first look,
--- 2 s after the open, and AH_FAST listings read a frame. The 15-minute gate is the same.
-local AH_FAST = 10000
+-- 2 s after the open. The 15-minute gate is the same. 0.23.4: the list read for AH_FAST_MS of the client's CPU clock a
+-- frame (0.23.2 read 10,000 listings a frame: 6 s for ~405,000 on 6 Dec), looked at every AH_LOOK listings.
+local AH_FAST_MS, AH_LOOK = 200, 500
+local clock = _G.debugprofilestop or function() return 0 end   -- ms
 -- 0.23.3: on unless set off when HelloTrade's `strip scan on` (HelloTradeDB.settings.scan) marks the trading machine: its
 -- app cannot type a `/hello` line. `/hello scan fast on|off` sets it either way. HelloTrade's save is read by rawget only.
 local function scanFast()
@@ -2038,6 +2040,7 @@ local function saveDepth(visit, acc, n)
         items[id] = concat(parts, ";")
     end
     visit.log.saved = serverNow()
+    visit.log.ms, visit.log.frames = floor(acc.ms + 0.5), acc.frames   -- 0.23.4: the read's CPU time (ms) and frames
     _G.HelloForeverDB.auction = {
         v = 1, at = visit.log.saved, asked = visit.asked, npc = visit.npc,
         faction = call(UnitFactionGroup, "player"), realm = call(GetRealmName),
@@ -2045,13 +2048,15 @@ local function saveDepth(visit, acc, n)
     }
 end
 
-local function readDepth(visit, i, n, acc)
-    if ah ~= visit then return end  -- the house closed: keep the previous complete scan
-    local get = _G.C_AuctionHouse.GetReplicateItemInfo
-    local stop = min(n, i + (scanFast() and AH_FAST or AH_BATCH))
+-- One frame's listings, from i up to stop (and, with a budget, until the client's CPU clock shows it spent): only the
+-- three values used, read straight, no table a listing (0.23.4; the old read made one of 19 slots for each of ~405,000).
+-- acc.at names the listing being read, so a listing that raises is known (readDepth skips it).
+local function readSome(get, i, stop, acc, budget)
+    local start = budget and clock()
     while i < stop do
-        local t = callAll(get, i)  -- count [3], buyout of the whole listing [10], item id [17]
-        local count, buyout, id = t and t[3], t and t[10], t and t[17]
+        acc.at = i
+        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id = get(i)
+        if isSecret(count) or isSecret(buyout) or isSecret(id) then id = nil end
         if type(id) ~= "number" or type(count) ~= "number" or count <= 0 or type(buyout) ~= "number" then
             acc.skipped = acc.skipped + 1  -- a secret or missing value
         elseif buyout <= 0 then        -- a listing with no buyout (bid only)
@@ -2066,7 +2071,23 @@ local function readDepth(visit, i, n, acc)
             levels[unit] = (levels[unit] or 0) + count
         end
         i = i + 1
+        if budget and i % AH_LOOK == 0 and clock() - start >= budget then break end
     end
+    return i
+end
+
+local function readDepth(visit, i, n, acc)
+    if ah ~= visit then return end  -- the house closed: keep the previous complete scan
+    local fast = scanFast()
+    local t0 = clock()
+    local ok, j = pcall(readSome, _G.C_AuctionHouse.GetReplicateItemInfo, i, fast and n or min(n, i + AH_BATCH), acc,
+        fast and AH_FAST_MS)
+    if not ok then   -- that listing raised: skipped, as before; the next frame goes on after it
+        acc.skipped = acc.skipped + 1
+        j = acc.at + 1
+    end
+    acc.ms, acc.frames = acc.ms + (clock() - t0), acc.frames + 1
+    i = j
     if i < n then
         ns.After(0, function() readDepth(visit, i, n, acc) end)
     else
@@ -2171,7 +2192,7 @@ ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
     if type(n) ~= "number" then return end
     ah.reading = true
     ah.log.read, ah.log.n = serverNow(), n
-    readDepth(ah, 0, n, { items = {}, skipped = 0, bidOnly = 0 })
+    readDepth(ah, 0, n, { items = {}, skipped = 0, bidOnly = 0, ms = 0, frames = 0 })
 end)
 
 ----------------------------------------------------------------------
