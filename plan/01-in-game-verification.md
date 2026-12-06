@@ -333,3 +333,13 @@ has no `gains`). Seen so far: the MacBook Pro's `/state`, about 04:00 on 6 Dec 2
       `focus.gains` unchanged.
 - [ ] Press Enter, type a letter, press Enter, faster than a frame if the hands allow: `focus.gains` is one more after
       it, and `focus.box` is 0 before and after.
+
+## 20. The game's frame rate on the strip (HelloLink 0.23.1.5 and the reader, `docs/STRIP.md` section 8)
+
+With HelloLink 0.23.1.5's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
+state (`fast`). Spec #409's live baseline (`docs/specs/409.md` section 11) reads the game's frame rate here.
+
+- [ ] `"rate": {"fps": n}` is there, and `n` is within 1 of the game's own frame-rate display (Ctrl+R) at the same time.
+- [ ] The rate group moves with the game's frame rate: lower the game's foreground frame-rate limit (System, Advanced), and `fps`
+      falls to the cap within 2 s; set it back, and `fps` rises again.
+- [ ] `fps` changes at most once a second: read `/state` several times inside one second.

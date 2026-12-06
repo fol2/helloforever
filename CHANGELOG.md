@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.5 and the reader — 2026-12-06 (the game's frame rate for a reader)
+
+**Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). Spec #409's live baseline (`docs/specs/409.md`
+section 11) needs the game's frame rate from the strip, never from saved data. Format 3 now has a rate section (id 7,
+1 byte): the game's frame rate as `GetFramerate()` gave it at the back-off's read, once a second, floored, at most
+255. It is the latest read, so it can be up to 1 s old. With no read yet, or with the call missing, failing or secret,
+the frame has no rate section: not known, never 0. A frame too long for its row leaves the rate section out first,
+before the focus section. The reader gives it as the state's `"rate": {"fps": 58}` and refuses a rate section not of
+1 byte. A reader before this one skips the section; an addon before this one sends none.
+
+**Install.** The addon's `.toc` changes only its version line, so `Strip.lua` can go in while the game runs. The
+reader needs a new build on each Mac, by the written procedure.
+
 ## HelloForever 0.23.5 — 2026-12-06 (the auction request sent once more when no list came)
 
 **Fixed** (`docs/SCHEMA.md`, "Auction-house depth"). The trading session reports three of its last eight slots lost
