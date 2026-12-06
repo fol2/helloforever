@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.4 — 2026-12-06 (the auction list read cheaper, and its cost recorded)
+
+**Changed** (`docs/SCHEMA.md`, "Auction-house depth"). The owner asked for the scan saved about 1 s after the server's
+list. In the 00:18 slot of 6 Dec 2026 the read of 401,563 listings took 6 s. Each listing is now read straight, with
+no table a listing. With scan fast on, the list is read for 200 ms of CPU a frame (10,000 listings a frame when the
+client gives no CPU clock). A complete scan records the read's CPU time and frames, so the next scan shows where the time goes (`plan/01` section 18).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` files can go in while the game runs.
+
 ## HelloTrade 0.4.30 — 2026-12-05 (`search` and `price`: their item's results update wakes their look)
 
 **Changed** (414 sections 15.1 and 15.7). The owner asked for a decision cycle of under 0.3 s a search. In the one

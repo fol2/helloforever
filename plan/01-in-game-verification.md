@@ -281,21 +281,29 @@ form; only the game says that the events come and that `UnitGUID("npc")` names t
 - [ ] The probe's `hunter` line (`HelloLinkDB.probe`, read only, after the next logout): `GetBindingKey("INTERACTTARGET")`
       and `GetCVar("SoftTargetInteract")`; post both on #571 and send them to the walker session.
 
-## 18. The auction scan asked at the open (HelloForever 0.23.2, `/hello scan fast`)
+## 18. The auction scan asked at the open (HelloForever 0.23.2, `/hello scan fast`; 0.23.4)
 
 On the MacBook Pro only, with 0.23.3's `.lua` loaded (the trading session's slot `/reload`): scan fast is on there by
 HelloTrade's `strip scan on` (no line to type). One slot, the trading session's batch as usual. Read `HelloForeverDB.auctionVisits` after
 the slot's `/reload`; the trading session sends its F8 time, its scan time, the strip's place row time and any search
 `noanswer` or `busy` of that slot. The mock client checked the logic; only the game shows the times and the costs.
 
-- [ ] The visit with a request: `asked` 2 to 4 s after `opened` (server time).
-- [ ] `listed` − `asked` (the server's time) against the 53 to 95 s of the 4 visits before it, `saved` − `read`
-      against their 8 to 10 s, and `n`.
-- [ ] The scan is saved whole (`HelloForeverDB.auction.done`, its `at` = `saved`), and the strip's place row comes
-      a few seconds after `saved`.
+- [x] The visit with a request: `asked` 2 to 4 s after `opened` (server time). 6 Dec 2026, the 00:18 slot (0.23.3,
+      the MacBook Pro's `auctionVisits`, saved at the trading session's F9, which its report gives as 00:18:55): `opened`
+      00:18:00, `asked` 00:18:02. The visit before it in the same `auctionVisits` (scan fast not yet loaded): `opened`
+      23:48:03, `asked` 23:49:02, 59 s later.
+- [x] `listed` − `asked`: 35 s (00:18:02 to 00:18:37), shorter than the 53 to 95 s of the 4 visits before it. `saved` − `read`: 6 s
+      (00:18:37 to 00:18:43) against their 8 to 10 s. `n` 401,563. The read is now the part after the server's list:
+      0.23.4 reads it cheaper and records its CPU time and frames (`ms`, `frames`); the next scan with it shows them.
+- [x] The scan is saved whole: `HelloForeverDB.auction.done` true, `at` 00:18:43 = `saved`, 401,563 listings, 0
+      skipped. The trading session's report: the strip's place row at 00:18:43 (7,352 items), its scan time 53.8 s
+      from its F8 at 00:18:01 (140 s before).
+- [ ] 0.23.4, the next scan with it: `ms` and `frames`, and `saved` − `read` against the 6 s above. The owner's target:
+      the scan saved about 1 s after the server's list.
 - [ ] The cost of a frame of 10,000 reads: not measured by these steps. Before the setting goes on a machine a person
       plays, measure the game's frame time during the read (the client's own frame rate; the reader's captures are
       not it).
 - [ ] Auctionator's browse in that slot: `TimeOfLastBrowseScan` (its save) still moves or not. The trading session
       accepts a smaller or missing browse row.
-- [ ] No search of the batch ends `noanswer` or `busy` where the slots before it had none.
+- [x] No search of the batch ends `noanswer` or `busy` where the slots before it had none. The trading session's
+      report: 13 `price` and 1 `search` in the 00:18 batch, all `ok`; 0 `noanswer`, 0 `busy`.
