@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.3 and the reader — 2026-12-06 (keyboard focus for an app reader)
+
+**Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). An app reader that records the player's own
+movement keys must know when a key goes into an edit box instead. The state's chat bit (8192) covers the chat only.
+Format 3 now has a focus section (id 5, 1 byte): 1 while any edit box has the keyboard
+(`GetCurrentKeyBoardFocus()`), else 0. With no answer from the client the frame has no focus section: not known.
+The reader gives it as the state's `"focus": {"box": 0 or 1}` and refuses a focus section not of 1 byte. A reader
+before this one skips the section; an addon before this one sends none.
+
+**Install.** The addon's `.toc` changes only its version line, so `Strip.lua` can go in while the game runs. The
+reader needs a new build on each Mac, by the written procedure.
+
 ## HelloTrade 0.4.32 — 2026-12-06 (`destroy` one whole stack by item key)
 
 **Added** (414 section 15.20). The trading session asked for a way to destroy an item the vendor will not buy (its

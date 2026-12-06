@@ -319,6 +319,15 @@ and so does its `seq`. The reference reader refuses a time section not of 2 byte
 a group of the state's `fast`: `"time": {"ms": 54919}`. A frame without it (an addon before 2.8.0)
 has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.md`, section 6).
 
+**The focus section** (format 3, section id 5, HelloLink 0.23.1.3): keyboard focus for an app reader. 1 byte:
+1 while any edit box has the keyboard (`GetCurrentKeyBoardFocus()` is not nil: the chat, the auction search, mail,
+a macro, a note), else 0. It differs from the state's chat bit 8192, which is the chat's box only. It comes after
+the event ring and before the time section. When the client cannot say (the call missing, failing or secret), the
+frame has no focus section: not known, never 0. The state group is not touched. The reference reader refuses a
+focus section not of 1 byte, and gives it as a group of the state's `fast`: `"focus": {"box": 1}`. A frame
+without it (an addon before 0.23.1.3, or not known) has no `focus` group: a program that must know there is no
+edit box treats that as not known. A reader that does not know id 5 skips it.
+
 ### Format 3 with the computed palette (the digit 1)
 
 `docs/specs/232.md`, part C, "The computed palette", and section 6 are the contract. The
@@ -432,7 +441,7 @@ More lanes are more room, not more squares painted: the chunk stays at most 128 
 budget, spec 232, section 4 B), so at the full width of a display a frame fits lane 1 and the lanes
 under it stay empty. The lanes fill only when the row is narrow (a game window, or the row placed
 far to the right). Before a chunk, a row keeps room for the rest of the frame at its longest
-(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1); when its place, size and lanes leave no byte for a chunk, no
+(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1, 234 with the focus section since 0.23.1.3); when its place, size and lanes leave no byte for a chunk, no
 object reaches a reader, and the addon says so while the strip is on (since HelloLink 1.25.0): in
 the reply to any `/hlink strip <setting>` and in the settings window. Seen on 22 Nov 2026 on a 2560-pixel display:
 at `/hlink strip at 2400 0` and 6 bits, 4 lanes held no frame at all; at `2300 0` they held a
