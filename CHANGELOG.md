@@ -2,12 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
-## HelloTrade 0.4.33 — 2026-12-06 (`destroy ... force`: an item the merchant refuses)
+## HelloTrade 0.4.33 — 2026-12-06 (`destroy` reads the vendor value as `sell` does)
 
-**Changed** (414 section 15.20). The trading session reports that the merchant refused item 5530 (its `sell` ended
-with why 2) while the client gives it a sell price of 125 c, so `destroy` refused it with why 37. `force` as an
-optional fifth word, `destroy ITEM LEVEL SUFFIX COUNT force`, now lifts that one check. Every other check and the
-proof at 1 s stand.
+**Changed** (414 section 15.20). The trading session reports that `sell 5530` ended with why 2 and `destroy 5530 34 0 1`
+with why 37. Why 2 is `sell`'s own skip of a slot the client marks `hasNoValue`; `destroy` read `GetItemInfo`'s sell
+price instead, which the trading session reports as 125 c. Now `destroy` reads the found slot's `hasNoValue`, as
+`sell` does: a stack `sell` skips is one `destroy` takes, and one `sell` sells is refused with why 37. Why 36 is no
+longer used by `destroy`. Every other check and the proof at 1 s stand.
 
 **Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
 
