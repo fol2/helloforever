@@ -1349,9 +1349,11 @@ local VERBS = {
         end)
     end,
     -- 15.20 (0.4.32): one whole stack of exactly that item key and count, by its GUID (C_Item.DeleteItem, restricted:
-    -- in this hardware event), for an item with no vendor value only. ok at 1 s when no bag slot holds that GUID and
+    -- in this hardware event), for an item with no vendor value only. 0.4.33: `force` as a fifth word lifts that guard alone. ok at 1 s when no bag slot holds that GUID and
     -- the item's count fell by COUNT; else failed.
     destroy = function(seq, a)
+        local force = #a == 5 and a[5] == "force"   -- 0.4.33: lifts why 37 alone (the merchant may refuse it)
+        if force then a[5] = nil end
         local id, lvl, sfx, count = nums(a, 4, 15)
         if not id or id < 1 or count < 1 then return "bad" end
         if cmd then return "busy" end
@@ -1360,7 +1362,7 @@ local VERBS = {
             if InCombatLockdown() then return notDone(seq, 11, id, 11) end
             local sell = select(11, C_Item.GetItemInfo(id))
             if sell == nil then return notDone(seq, 11, id, 36) end   -- the client does not hold the item's data
-            if sell > 0 then return notDone(seq, 11, id, 37) end      -- a vendor value: sell it, never destroy it
+            if sell > 0 and not force then return notDone(seq, 11, id, 37) end   -- a vendor value: sell it, unless forced
             local at
             for bag = 0, BAGS do
                 for slot = 1, C_Container.GetContainerNumSlots(bag) do
