@@ -30,23 +30,40 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **6 Dec 2026, 02:58 and 03:06: both readers of main 5d77141** (#598: the focus section, keyboard focus for an app
+  - **6 Dec 2026, 03:57: both readers of main 44212bf** (#601: the gains section, keyboard focus gains for an app
     reader; `docs/STRIP.md` section 8). Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
+    request (the gains field: "Until it lands, keys stay off."). The mini: "app closed (mini)" (the companion, app closed
+    03:57:00; its game closed), `install-reader.sh mini 44212bf --prebuilt` (the main checkout at that commit) installed
+    at 03:57:07, `VERSION` read back equal, the old one kept as `reader-previous-20`; the app started the reader at
+    03:57:15 (`ps`). The MacBook Pro: "app closed (MacBook Pro)" (03:57:23), `mbp-free.sh` free at 03:57:27, installed
+    at 03:57:29, `VERSION` equal, the old one kept as `reader-previous-13`; the reader started at 03:57:36 (`ps`); about
+    04:00 its `/state` gave `"focus": {"box": 0, "gains": 9}` (that Mac's game had loaded HelloLink 0.23.1.4). Not yet
+    seen: a gain between two frames with `box` 0 on both, nor `"box": 1` (`plan/01` section 19). The mini's `/state`
+    with `gains` is not yet read: its game was closed at the install (the companion, 03:57:00); by the companion's
+    report of about 03:58 it sends the mini's `/state` focus when the owner next starts the game. Still open from a59cf68's record (44212bf keeps its layer-0 filter): what opens the
+    game's off-screen menu window, and whether one caused the 4 Dec 18:19:22 fall-back to display 0; and the check that
+    the reader still reads the game's window while such a menu window is open (a live one has not been seen since the
+    fix).
+  - **6 Dec 2026, 03:43: HelloLink 0.23.1.4's `Strip.lua` on both Macs** (main 44212bf, #601). `install-hf-lua.sh`
+    with `HF_ADDON=HelloLink`: the mini at 03:43:14 (backup `before-HelloLink-0.23.1.4-lua-20261206T034314`); the
+    MacBook Pro at 03:43:15 (`mbp-free.sh` free at 03:43:14; backup `before-HelloLink-0.23.1.4-lua-20261206T034315`).
+    Each SHA-256 (`724b4789738da8cd...`) matched that at `44212bf`. The `.toc` version line (0.23.1.4) waits for each
+    game's close; the `.lua` loads at its next `/reload`. The MacBook Pro's game had loaded it by about 04:00.
+  - **6 Dec 2026, 02:58 and 03:06: both readers of main 5d77141** (#598: the focus section, keyboard focus for an app
+    reader; `docs/STRIP.md` section 8). (history: 44212bf replaced both at 03:57:07 and 03:57:29) Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
     request ("Use the written procedure"), the MacBook Pro held from 02:56:48. The mini: "app closed (mini)" (the
     companion, app closed 02:58:27), no reader running (`pgrep`), `install-reader.sh mini 5d77141 --prebuilt` (the main
     checkout at that commit) installed at 02:58:42, `VERSION` read back equal, the old one kept as `reader-previous-19`;
     the app started the reader at 02:58:51 (`ps`); `/state` answered with a moving `time.ms`. The MacBook Pro: "app
     closed (MacBook Pro)" (app closed 03:06:18), `mbp-free.sh` free at 03:06:25, installed at 03:06:27, `VERSION` equal,
     the old one kept as `reader-previous-12`; the reader started at 03:06:38 (`ps`); `/state` `live`, age 0.03 s, with
-    `"focus": {"box": 0}` (that Mac's game had loaded HelloLink 0.23.1.3). Not yet seen: `"box": 1` (`plan/01` section 19).
-    Still open from a59cf68's record (5d77141 keeps its layer-0 filter): what opens the game's off-screen menu window,
-    and whether one caused the 4 Dec 18:19:22 fall-back to display 0; and the check that the reader still reads the
-    game's window while such a menu window is open (a live one has not been seen since the fix).
+    `"focus": {"box": 0}` (that Mac's game had loaded HelloLink 0.23.1.3). Its open checks moved to 44212bf's record.
   - **6 Dec 2026, 01:48 and 01:59: HelloLink 0.23.1.3's `Strip.lua` on both Macs** (main 5d77141, #598).
+    (history: 0.23.1.4 replaced this file at 03:43:14 and 03:43:15)
     `install-hf-lua.sh` with `HF_ADDON=HelloLink`: the mini at 01:48:39 (backup
     `before-HelloLink-0.23.1.3-lua-20261206T014839`); the MacBook Pro at 01:59:21 (`mbp-free.sh` free at 01:59:18;
     backup `before-HelloLink-0.23.1.3-lua-20261206T015921`). Each SHA-256 (`d2be4f81e44057f7...`) matched that at
-    `5d77141`. The `.toc` version line (0.23.1.3) waits for each game's close; the `.lua` loads at its next `/reload`.
+    `5d77141`. The `.toc` version line to install at each game's close is now 0.23.1.4's.
   - **6 Dec 2026, 02:54: HelloTrade 0.4.33's `.lua` on the MacBook Pro** (main ad92237, #599, 414 section 15.20).
     `mbp-free.sh` found the machine free at 02:54:05 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
     `HelloTrade.lua` at 02:54:07. Its SHA-256 (`b2985893fae209a1...`) matched that at `ad92237`. Backup
@@ -119,8 +136,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `GetCVar("SoftTargetInteract")`). `install-hf-lua.sh` with `HF_ADDON=HelloLink` copied `Probe.lua` and
     `Strip.lua`: the mini at 12:09:22 (its game closed); the MacBook Pro at 12:09:29 (`mbp-free.sh` free at
     12:09:28). On each Mac, the SHA-256 hashes of both files matched those at `3a58b3f`. The old files are kept under each Mac's
-    HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. (History for `Strip.lua` and the `.toc` line: 0.23.1.3 replaced
-    `Strip.lua` on both Macs on 6 Dec 2026, and its `.toc` line is the one that waits; `Probe.lua` is still 0.23.1.2's.)
+    HelloLink backups as `before-HelloLink-0.23.1.2-lua-<time>`. (History for `Strip.lua` and the `.toc` line: 0.23.1.3 and then 0.23.1.4
+    replaced `Strip.lua` on both Macs on 6 Dec 2026, and 0.23.1.4's `.toc` line is the one that waits; `Probe.lua` is still 0.23.1.2's.)
     Not yet seen running: `plan/01` section 17.
   - **4 Dec 2026, 20:33: the MacBook Pro's reader of main a59cf68 (supersedes that Mac's 3dae604 line below)** (#547:
     (history: superseded by 5d77141 on 6 Dec 2026 at 03:06:27)
@@ -134,7 +151,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     a59cf68ba3b72b574898857e3fa01c1238bf1aa6 --prebuilt` at 20:33:03 (the old one kept as `reader-previous-11`); `VERSION` read back
     a59cf68ba3b72b574898857e3fa01c1238bf1aa6. At 23:03:07 (`ps`, `/state`, the window list): the reader process 49837, started 22:24:23; the new tool `strip_capture-4b1dd9bfec124bea` streams `--window Wow stream 0 0 0
     1920 18 60`; `/state` `live`, `trade.age` 0.01 s, `trade.why` null; all the game's windows at layer 0. Its open
-    questions now stand under the 5d77141 entry above. The mini's reader was then unchanged: its `VERSION` read 3dae604
+    questions now stand under the 44212bf entry above. The mini's reader was then unchanged: its `VERSION` read 3dae604
     at 23:13:21 on 4 Dec.
   - **3 Dec 2026, 22:28: the reader of main 3dae604 (supersedes the f39ba34 reader line below)** (#516: `/state`'s
     (history: both Macs' readers superseded, the mini's by 5d77141 on 6 Dec 2026 at 02:58:42)
