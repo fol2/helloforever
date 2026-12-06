@@ -30,6 +30,31 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 15:33: the mini's reader 32d6190 with `--frames`** (#622: the capture tool copies a saved frame's
+    pixels; `docs/specs/409.md` section 6). Built with `build-reader-mbp.sh` under the companion's `mbp-run.sh` at its
+    request (15:18 to 15:33). "app closed (mini)" 15:33:25; `install-reader.sh mini 32d6190 --prebuilt` installed at
+    15:33:31, `VERSION` equal, the old one kept as `reader-previous-22`. The companion makes the marker
+    `frames-on`, by which its app passes `--frames`. The reader with it started at 15:56:28 (`ps`); `GET /frames`
+    capability true. The MacBook Pro still runs cf65564 without `--frames` (below); 32d6190 goes there at a free
+    window.
+    Section 11 on the mini, live, the character still in the game (its 15:38 run is void: an iOS Simulator booted
+    at 15:37 to 15:39 and the load average rose to 343):
+    - Step 1, cf65564 (14:44 to 14:57): new frames a second A 8.90, B 9.02, A' 8.91; 0 seq missed; no gap over
+      0.5 s; no failed read or `layout` failure. The game's frame rate by minute: A 51.5, 52.0, 52.5; B 49.0, 49.5,
+      49.9; A' 51.9, 50.0, 52.0. B is 4.80 to 4.95 % under A in each minute (the limit is 5 %): a pass by a small
+      margin. CPU: the tool 3.2 %, the reader 2.7 %, `replayd` 3.1 to 3.2 % in all three.
+    - Step 2, cf65564 (14:59): failed. In each tool the stream stopped after 3 saved frames; 13 tools in 120 s,
+      39 JPEGs; the strip fell to 1.17 frames a second, with gaps up to 8.2 s. #622 fixed it.
+    - Step 2, 32d6190 (15:52:00 to 15:54:00, `every` 20, `scale` 0.5): one tool, 288 selected and 288 saved, its end
+      line present; the strip 8.89 frames a second (8.97 the minute before), no gap, 0 seq missed; 287 of 288 joins
+      usable; `callback_ns - display_ns` 0.49 to 9.43 ms.
+    - Step 3 (15:51:06 on, 15:56:00 off, 15:56:53 on): every band decodes; every alpha byte is equal. The squares
+      are 1 pixel on the mini, so (b) and (d) check nothing there. The crop: the aligned pairs have 1488 and 2399
+      equal pixels, against 300 to 851 when one band is shifted by 1 or 2 pixels; off and off, on and on (other
+      times) give 1220 and 1279.
+    - Step 4 (`every` 1, `scale` 1.0, 30 s, reported only): 425 of 1412 saved, the rest busy drops; the strip 8.97
+      frames a second, no gap.
+    Next: 32d6190 on the MacBook Pro; a later PR makes the capability the default, with these numbers.
   - **6 Dec 2026, 13:56: both readers of main cf65564** (#618, #617: frames of the game's window from the strip's own
     stream, `docs/specs/409.md`; #619, #620: the rate section). The frames capability is off: neither command line has
     `--frames`, so the strip's path is as before; `GET /frames` answers `"capability": false`. A live build, at the
