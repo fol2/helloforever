@@ -311,10 +311,11 @@ the slot's `/reload`; the trading session sends its F8 time, its scan time, the 
       whether `listed`, `read` and `saved` follow and when, or more `errors` after `retried`, and `nEnd`. A list after
       `retried` does not tell which request it answers. Also the first visit after it within 15 minutes of `retried`:
       `skip` "gate" is HelloForever's own gate, not the server's.
-- [ ] 0.23.5, a visit with `retried` and a list: whether a second list event comes while the first list is read
-      (`lists` 2 or more after `retried`, with `listed` before `read`). The read takes the count at its start and
-      reads on: if the client replaces the list during the read, the saved scan could mix two lists. Seen: decide then
-      whether the read needs a guard.
+- [ ] 0.23.5, a visit with `retried` and a list (scan fast on, and one with it off): whether the client replaces the
+      list while it is read. The read takes the count at its start and reads on, so a list replaced between frames
+      could mix two lists in one saved scan (a mock client does). The visit log cannot show it: `lists` counts the
+      whole visit and `listed` is the first event only. A check needs each list event's time against `read` and
+      `saved`, which is not recorded yet; decide on a guard only after that is measured.
 
 ## 19. Keyboard focus for an app reader (HelloLink 0.23.1.4 and the reader 44212bf, `docs/STRIP.md` section 8)
 

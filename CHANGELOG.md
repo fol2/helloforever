@@ -9,7 +9,7 @@ client logged `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError`) 2 s after the auct
 came. Now, with no list 30 s after the request and the house still open, the request is sent once more, once a visit,
 and its time is recorded (`retried`). The error names no request, so the retry looks only at whether a list came.
 
-**Install.** Only `Snapshot.lua` and the `.toc`'s version line change.
+**Install.** `Snapshot.lua`, `Core.lua` (the version constants) and the `.toc`'s version line change.
 
 ## HelloTrade 0.4.35 — 2026-12-06 (`mail` asks the client to check the inbox when no update came)
 
