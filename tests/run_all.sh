@@ -57,6 +57,7 @@ step harness "HelloTrade 0.4.22: a taken item's row before the mail command ends
 step harness "HelloTrade 0.4.23: the mail command counts the inbox once the client has sent it" "lua5.1 tests/hellotrade_inbox_test.lua"
 step harness "HelloTrade 0.4.25: a gear-form search of a commodity is refused" "lua5.1 tests/hellotrade_gearcommodity_test.lua"
 step harness "HelloTrade 0.4.26: send, vendor and sell by item key" "lua5.1 tests/hellotrade_send_test.lua"
+step harness "HelloTrade 0.4.32: destroy one stack by item key, count and GUID" "lua5.1 tests/hellotrade_destroy_test.lua"
 step harness "HelloTrade 0.4.31: each owned update logged with its times" "lua5.1 tests/hellotrade_ownedlog_test.lua"
 step harness "HelloTrade 0.4.30: search and price end at their item's results update" "lua5.1 tests/hellotrade_searchfast_test.lua"
 step harness "HelloTrade 0.4.29: search and price send their query once the client holds the item's data" "lua5.1 tests/hellotrade_searchkey_test.lua"
