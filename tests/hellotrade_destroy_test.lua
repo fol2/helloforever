@@ -15,7 +15,9 @@ local function inSlash(name) if not hw then violations[#violations + 1] = name .
 
 -- Item keys by slot: levels["bag:slot"] = { level, suffix }. GUIDs: the item tables' own names. price[id]: the sell
 -- price (default 7); notHeld[id]: the client does not hold the item's data. d.keep: DeleteItem takes nothing away;
--- d.raise: it raises. held: the cursor holds an item.
+-- d.raise: it raises; d.refill: a new stack of the item comes in its place; d.other: it takes another stack (the slot
+-- named) instead; d.blank: the stack has a blank GUID; d.armed: a 1 s timer was armed when it was called. held: the cursor
+-- holds an item.
 local levels, price, notHeld, d, held = {}, {}, {}, {}, false
 addTo("C_AuctionHouse", C_AuctionHouse, "GetItemKeyFromItem", function(loc)
   local l = levels[loc.bagID .. ":" .. loc.slotIndex] or {}
@@ -23,7 +25,9 @@ addTo("C_AuctionHouse", C_AuctionHouse, "GetItemKeyFromItem", function(loc)
     battlePetSpeciesID = 0 }
 end)
 local function guidOf(t) return t and tostring(t) or "" end
-addTo("C_Item", C_Item, "GetItemGUID", function(loc) return guidOf(bags[loc.bagID] and bags[loc.bagID][loc.slotIndex]) end)
+addTo("C_Item", C_Item, "GetItemGUID", function(loc)
+  if d.blank then return "" end
+  return guidOf(bags[loc.bagID] and bags[loc.bagID][loc.slotIndex]) end)
 local info0 = C_Item.GetItemInfo
 addTo("C_Item", C_Item, "GetItemInfo", function(id)
   if notHeld[id] then return end
@@ -34,11 +38,14 @@ end)
 addTo("C_Item", C_Item, "DeleteItem", function(guid)
   inSlash("DeleteItem")
   rec("delete " .. guid)
+  for _, x in ipairs(timers) do if not x.cancelled and x.at == now + 1 then d.armed = true end end
   if d.raise then error("the client raised") end
   if d.keep then return end
+  if d.other then bags[0][d.other] = nil; return end
   for b, slots in pairs(bags) do
     for s, t in pairs(slots) do if guidOf(t) == guid then slots[s] = nil end end
   end
+  if d.refill then bags[0][d.refill] = item(5530, 1) end
 end)
 CursorHasItem = checked("CursorHasItem", function() return held end)
 local function start(stacks)   -- mode on, a fresh install; stacks: { [bag] = { [slot] = item } }
@@ -54,8 +61,8 @@ start({ [0] = { [2] = item(5530, 1) } })
 levels["0:2"] = { 1, 0 }
 t = bags[0][2]
 s = ht("destroy 5530 1 0 1")
-check("destroy: pending, DeleteItem with that stack's GUID, in the slash command", res(s) == "pending"
-  and calls[#calls] == "delete " .. guidOf(t) and #violations == 0)
+check("destroy: pending, DeleteItem with that stack's GUID, in the slash command, its 1 s end armed first",
+  res(s) == "pending" and calls[#calls] == "delete " .. guidOf(t) and #violations == 0 and d.armed == true)
 advance(1.1)
 check("... ok at 1 s: the stack is gone", res(s) == "ok" and bags[0][2] == nil)
 check("... a log line", table.concat(HelloTradeDB.log, "\n"):find(("destroy %d: item 5530 x1"):format(s), 1, true) ~= nil)
@@ -79,6 +86,12 @@ local locked = item(5530, 1)
 locked.isLocked = true
 check("a locked stack: why 38", refused({ [0] = { [2] = locked } }, "destroy 5530 1 0 1") == 38)
 check("no such item in the bags: why 38", refused({ [0] = {} }, "destroy 5530 1 0 1") == 38)
+local other = item(5531, 1)
+check("another item of that key and count: why 38", refused({ [0] = { [2] = other } }, "destroy 5530 1 0 1") == 38)
+check("another suffix: why 38", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
+  function() levels["0:2"] = { 1, 5 } end) == 38)
+check("a blank GUID: why 14", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
+  function() d.blank = true end) == 14)
 check("the item's data not held: why 36", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
   function() notHeld[5530] = true end) == 36)
 check("the cursor holds an item: why 13", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1",
@@ -87,12 +100,12 @@ check("in combat: why 11", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5
   function() combat = true end) == 11)
 
 -- Two stacks of that key and count: only the first is deleted.
-start({ [0] = { [2] = item(5530, 1), [5] = item(5530, 1) } })
-levels["0:2"], levels["0:5"] = { 1, 0 }, { 1, 0 }
-t = bags[0][5]
+start({ [0] = { [2] = item(5530, 1), [3] = item(5530, 1) } })
+levels["0:2"], levels["0:3"] = { 1, 0 }, { 1, 0 }
+t = bags[0][3]
 s = ht("destroy 5530 1 0 1")
 advance(1.1)
-check("two such stacks: the first deleted, the second stays, ok", res(s) == "ok" and bags[0][2] == nil and bags[0][5] == t
+check("two such stacks: the first deleted, the second stays, ok", res(s) == "ok" and bags[0][2] == nil and bags[0][3] == t
   and #calls == 1)
 
 -- The client takes nothing away: failed at 1 s. DeleteItem raises: failed at 1 s, a log line.
@@ -109,6 +122,39 @@ s = ht("destroy 5530 1 0 1")
 advance(1.1)
 check("DeleteItem raises: failed at 1 s, logged", res(s) == "failed"
   and table.concat(HelloTradeDB.log, "\n"):find("the client raised", 1, true) ~= nil)
+
+-- Each half of the proof alone is not enough: the GUID gone but a new stack of the item in its place (the count did
+-- not fall); the count fell but the GUID still held (another stack went).
+start({ [0] = { [2] = item(5530, 1) } })
+levels["0:2"] = { 1, 0 }
+d.refill = 4
+s = ht("destroy 5530 1 0 1")
+advance(1.1)
+check("the GUID gone, the count not fallen: failed", res(s) == "failed" and bags[0][2] == nil)
+start({ [0] = { [2] = item(5530, 1), [3] = item(5530, 1) } })
+levels["0:2"], levels["0:3"] = { 1, 0 }, { 2, 0 }
+d.other = 3
+s = ht("destroy 5530 1 0 1")
+advance(1.1)
+check("the count fallen, the GUID still held: failed", res(s) == "failed" and bags[0][2] ~= nil)
+
+-- cancel and mode off: cancelled; its 1 s end never ends a later command.
+for _, how in ipairs({ "cancel", "mode off" }) do
+  start({ [0] = { [2] = item(5530, 1), [3] = item(5530, 1) } })
+  levels["0:2"], levels["0:3"] = { 1, 0 }, { 1, 0 }
+  s = ht("destroy 5530 1 0 1")
+  ht(how)
+  local cancelled = res(s) == "cancelled"
+  if how == "mode off" then ht("mode on") end
+  advance(0.5)
+  d.keep = true
+  local s2 = ht("destroy 5530 1 0 1")
+  advance(0.6)
+  local open = res(s2) == "pending"
+  advance(0.5)
+  check("destroy, " .. how .. ": cancelled; at the first one's 1 s the next still runs; it ends at its own",
+    cancelled and open and res(s2) == "failed")
+end
 
 -- A command running: busy. Bad arguments: bad.
 start({ [0] = { [2] = item(5530, 1) } })
