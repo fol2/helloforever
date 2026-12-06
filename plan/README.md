@@ -64,12 +64,18 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `before-HelloLink-0.23.1.3-lua-20261206T014839`); the MacBook Pro at 01:59:21 (`mbp-free.sh` free at 01:59:18;
     backup `before-HelloLink-0.23.1.3-lua-20261206T015921`). Each SHA-256 (`d2be4f81e44057f7...`) matched that at
     `5d77141`. The `.toc` version line to install at each game's close is now 0.23.1.4's.
+  - **6 Dec 2026, 04:54: HelloTrade 0.4.34's `.lua` on the MacBook Pro** (main 27306cc, #605, 414 section 6 `mail`).
+    `mbp-free.sh` found the machine free at 04:54:08 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
+    `HelloTrade.lua` at 04:54:09. Its SHA-256 (`3e63aed89313a464...`) matched that at `27306cc`. Backup
+    `before-HelloTrade-0.4.34-lua-20261206T045409`. The `.toc` version line (0.4.34) waits for the game's close; the
+    `.lua` loads at the next `/reload` (the trading session's 05:18 cycle). Live check `plan/06` L44. 0.4.34 keeps
+    0.4.33's `destroy`, so `plan/06` L43 stands: its log line and an addon-error check are not yet reported.
   - **6 Dec 2026, 02:54: HelloTrade 0.4.33's `.lua` on the MacBook Pro** (main ad92237, #599, 414 section 15.20).
+    (history: 0.4.34 replaced this file at 04:54:09)
     `mbp-free.sh` found the machine free at 02:54:05 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
     `HelloTrade.lua` at 02:54:07. Its SHA-256 (`b2985893fae209a1...`) matched that at `ad92237`. Backup
-    `before-HelloTrade-0.4.33-lua-20261206T025407`. The `.toc` version line (0.4.33) waits for the game's close. It ran:
-    `plan/06` L43's `destroy` at 03:21:56 gave `ok` (the trading session's report); the log line and an addon-error
-    check are not yet reported.
+    `before-HelloTrade-0.4.33-lua-20261206T025407`. It ran: `plan/06` L43's `destroy` at 03:21:56 gave `ok` (the
+    trading session's report); L43's open items moved to 0.4.34's entry.
   - **6 Dec 2026, 01:29: HelloTrade 0.4.32's `.lua` on the MacBook Pro** (main 2e458a2, #596, 414 section 15.20).
     (history: 0.4.33 replaced this file at 02:54:07)
     `mbp-free.sh` found the machine free at 01:29:21 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
