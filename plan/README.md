@@ -40,11 +40,11 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     The build gave one `unused_imports` warning on macOS that Linux CI does not show; its source line is not yet located. The mini:
     "app closed (mini)" (13:55:31; its game closed), `install-reader.sh mini cf65564 --prebuilt` installed at
     13:55:35, `VERSION` equal, the old one kept as `reader-previous-21`; the reader started at 13:55:41 (`ps`),
-    `waiting` (no game). Neither machine's reader was sampled during the build. The MacBook Pro: "app closed (MacBook Pro)" (13:55:56), `mbp-free.sh` free at 13:56:02,
+    `waiting` (no game, so no frame age). Neither machine's reader was sampled during the build. The MacBook Pro: "app closed (MacBook Pro)" (13:55:56), `mbp-free.sh` free at 13:56:02,
     installed at 13:56:04, `VERSION` equal, the old one kept as `reader-previous-14`; the reader started at 13:56:17
     (`ps`), `live` at 13:56:53 (the companion); this lane's later `/state` read `live`, age 0.08 s. Next: the live baseline of `docs/specs/409.md` section 11 on the MacBook Pro (in a window
-    the companion picks, with a `/reload` first so that HelloLink 0.23.1.5 loads); `--frames` on the mini only after it
-    passes. The 44212bf entry below is history.
+    the companion picks, with a `/reload` first so that HelloLink 0.23.1.5 loads); `--frames` on the mini only after section 11's live
+    steps 1 to 3 pass (the walker does not call `/frames` before that, section 11; the full-rate run is reported only). The 44212bf entry below is history.
   - **6 Dec 2026, 13:17 and 13:24: HelloLink 0.23.1.5's `Strip.lua` on both Macs** (main cf65564, #619 and #620: the
     rate section, the game's frame rate in the strip). `HF_ADDON=HelloLink install-hf-lua.sh`: the mini at 13:17:55,
     the MacBook Pro at 13:24:15 (after `mbp-free.sh`); each SHA-256 read back equal; the old files in the HelloLink
@@ -66,8 +66,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - **6 Dec 2026, 03:43: HelloLink 0.23.1.4's `Strip.lua` on both Macs** (main 44212bf, #601). `install-hf-lua.sh`
     with `HF_ADDON=HelloLink`: the mini at 03:43:14 (backup `before-HelloLink-0.23.1.4-lua-20261206T034314`); the
     MacBook Pro at 03:43:15 (`mbp-free.sh` free at 03:43:14; backup `before-HelloLink-0.23.1.4-lua-20261206T034315`).
-    Each SHA-256 (`724b4789738da8cd...`) matched that at `44212bf`. The `.toc` version line (0.23.1.4; history: 0.23.1.5's
-    line now waits instead) waits for each game's close; the `.lua` loads at its next `/reload`. The MacBook Pro's game had loaded it by about 04:00.
+    Each SHA-256 (`724b4789738da8cd...`) matched that at `44212bf`. The `.toc` version line (0.23.1.4) was to wait for each
+    game's close (history: 0.23.1.5's line is the one that waits now); the `.lua` loads at its next `/reload`. The MacBook Pro's game had loaded it by about 04:00.
   - **6 Dec 2026, 02:58 and 03:06: both readers of main 5d77141** (#598: the focus section, keyboard focus for an app
     reader; `docs/STRIP.md` section 8). (history: 44212bf replaced both at 03:57:07 and 03:57:29) Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
     request ("Use the written procedure"), the MacBook Pro held from 02:56:48. The mini: "app closed (mini)" (the
