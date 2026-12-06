@@ -7,7 +7,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Added** (414 section 15.18). Live on 6 Dec 2026 the first `mail` after the addon loaded saw 0 mails and no inbox
 update in 15 s (seqs 1824, 1843 and 1913, each `noanswer` with why 35); a retry after the trading session's batch
 opened the mailbox again counted the mails. Why the first open sent no update is not measured. The client's own mail
-UI (`Blizzard_MailFrame/MailFrame.lua`) calls `CheckInbox` at each open when `C_Mail.CanCheckInbox()` allows. Now a
+UI (`Blizzard_MailFrame/MailFrame.lua`) calls `CheckInbox` at each open when `C_Mail.CanCheckInbox()` allows and no
+request of its own is queued or in progress. Now a
 `mail` whose first tick finds no update since the mailbox opened reads `C_Mail.CanCheckInbox()` once and logs it; when
 the client says it can, it calls `CheckInbox()` once. A read or a call that raises is logged and changes nothing else.
 
