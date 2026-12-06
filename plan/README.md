@@ -30,6 +30,25 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 13:56: both readers of main cf65564** (#618, #617: frames of the game's window from the strip's own
+    stream, `docs/specs/409.md`; #619, #620: the rate section). The frames capability is off: neither command line has
+    `--frames`, so the strip's path is as before; `GET /frames` answers `"capability": false`. A live build, at the
+    companion's request ("reader cf65564 route = live build on the MacBook Pro under mbp-run.sh, at background
+    priority"), a departure from `docs/code-standards.md` (The MacBook Pro, Builds there): `build-reader-mbp.sh` from
+    13:18:10 to 13:55:04, the compilers paused by `mbp-run.sh` from 13:47:16 to 13:54:18 for a slot. The MacBook Pro's
+    reader read `live` before (13:18:06, age 0.11) and after (13:55:14, age 0.05); it was not sampled during the build.
+    The build gave one `unused_imports` warning on macOS that Linux CI does not show; it is not yet found. The mini:
+    "app closed (mini)" (13:55:31; its game closed), `install-reader.sh mini cf65564 --prebuilt` installed at
+    13:55:35, `VERSION` equal, the old one kept as `reader-previous-21`; the reader started at 13:55:41 (`ps`),
+    `waiting` (no game). The MacBook Pro: "app closed (MacBook Pro)" (13:55:56), `mbp-free.sh` free at 13:56:02,
+    installed at 13:56:04, `VERSION` equal, the old one kept as `reader-previous-14`; the reader started at 13:56:17
+    (`ps`), `live` at 13:56:53. Next: the live baseline of `docs/specs/409.md` section 11 on the MacBook Pro (in a window
+    the companion picks, with a `/reload` first so that HelloLink 0.23.1.5 loads); `--frames` on the mini only after it
+    passes. The 44212bf entry below is history.
+  - **6 Dec 2026, 13:17 and 13:24: HelloLink 0.23.1.5's `Strip.lua` on both Macs** (main cf65564, #619 and #620: the
+    rate section, the game's frame rate in the strip). `HF_ADDON=HelloLink install-hf-lua.sh`: the mini at 13:17:55,
+    the MacBook Pro at 13:24:15 (after `mbp-free.sh`); each SHA-256 read back equal; the old files in the HelloLink
+    backups folder. It loads at each game's next `/reload`; the `.toc`'s version line goes in at the next close.
   - **6 Dec 2026, 03:57: both readers of main 44212bf** (#601: the gains section, keyboard focus gains for an app
     reader; `docs/STRIP.md` section 8). Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
     request (the gains field: "Until it lands, keys stay off."). The mini: "app closed (mini)" (the companion, app closed
