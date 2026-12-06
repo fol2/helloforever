@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.32 — 2026-12-06 (`destroy` one whole stack by item key)
+
+**Added** (414 section 15.20). The trading session asked for a way to destroy an item the vendor will not buy (its
+`sell 5530` was refused with why 2). `destroy ITEM LEVEL SUFFIX COUNT` destroys one whole stack of exactly that item
+key and count, by the stack's GUID (`C_Item.DeleteItem`), only for an item with no vendor value; a larger stack is
+never split. Its result comes at 1 s, from the bags: the GUID gone and the count fallen by COUNT. Whether the client
+lets an addon's slash command make that call is live check L43.
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
 ## HelloTrade 0.4.31 — 2026-12-06 (each owned update logged with its times)
 
 **Changed** (414 section 14.3). `owned` is held 10 s by design: `OWNED_AUCTIONS_UPDATED` names no request. The trading session

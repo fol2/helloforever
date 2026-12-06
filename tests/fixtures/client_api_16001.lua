@@ -285,6 +285,13 @@ functions = {
   },
   -- HelloTrade 0.4.26 (`send`, `vendor`, 414 section 15.19): ItemDocumentation (IsBound) and GossipInfoDocumentation
   -- (GetOptions, SelectOption) at the mirror commit (d9c22e3).
+  -- HelloTrade 0.4.32 (`destroy`, 414 section 15.20): ItemDocumentation (DeleteItem) at the forever branch of the
+  -- public UI source mirror (Gethe/wow-ui-source, read 6 Dec 2026): restricted, its GUID argument AllowedWhenUntainted.
+  ["C_Item.DeleteItem"] = {
+    args = { { "itemGUID", "WOWGUID", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = true, secretArguments = "AllowedWhenUntainted",
+  },
   ["C_Item.IsBound"] = {
     args = { { "itemLocation", "ItemLocation", false } },
     returns = { { "isBound", "bool", false } },

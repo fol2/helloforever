@@ -657,7 +657,7 @@ local function refuse(seq, id, count, why)
     return "refused"
 end
 
--- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty, 8 send, 9 vendor, 10 mail; why 1 to 27, 32, 34 to 36 (15); error 0 unless the server's.
+-- A `not done` message (14.4): verb 1 post, 2 unpost, 3 buy, 4 bag, 5 search, 6 price, 7 empty, 8 send, 9 vendor, 10 mail, 11 destroy; why 1 to 27, 32, 34 to 38 (15); error 0 unless the server's.
 local function notDone(seq, verb, id, why, err)
     post({ kind = "not done", seq = seq, verb = verb, id = id, why = why, error = err or 0 })
     log("%d not done: verb %d, id %s, why %d, error %d", seq, verb, tostring(id), why, err or 0)
@@ -1345,6 +1345,54 @@ local VERBS = {
                 cmd = nil
                 return notDone(seq, 4, id, 14)
             end
+            return "pending"
+        end)
+    end,
+    -- 15.20 (0.4.32): one whole stack of exactly that item key and count, by its GUID (C_Item.DeleteItem, restricted:
+    -- in this hardware event), for an item with no vendor value only. ok at 1 s when no bag slot holds that GUID and
+    -- the item's count fell by COUNT; else failed.
+    destroy = function(seq, a)
+        local id, lvl, sfx, count = nums(a, 4, 15)
+        if not id or id < 1 or count < 1 then return "bad" end
+        if cmd then return "busy" end
+        if type(C_Item.DeleteItem) ~= "function" then return "unsupported" end
+        return guarded("destroy", seq, function()
+            if InCombatLockdown() then return notDone(seq, 11, id, 11) end
+            local sell = select(11, C_Item.GetItemInfo(id))
+            if sell == nil then return notDone(seq, 11, id, 36) end   -- the client does not hold the item's data
+            if sell > 0 then return notDone(seq, 11, id, 37) end      -- a vendor value: sell it, never destroy it
+            local at
+            for bag = 0, BAGS do
+                for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                    local i = not at and C_Container.GetContainerItemInfo(bag, slot)
+                    if i and i.itemID == id and not i.isLocked and i.stackCount == count
+                        and hasKey(ItemLocation:CreateFromBagAndSlot(bag, slot), lvl, sfx) then at = { bag, slot } end
+                end
+            end
+            if not at then return notDone(seq, 11, id, 38) end   -- no whole stack of that key and count: never a split
+            if CursorHasItem() then return notDone(seq, 11, id, 13) end   -- never while the player holds something
+            local guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(at[1], at[2]))
+            if not guid or guid == "" then return notDone(seq, 11, id, 14) end   -- no identity to prove it by
+            local c = { seq = seq, verb = "destroy", phase = "destroy", item = id, before = bagCount(id) }
+            cmd = c
+            C_Timer.After(BAG_WAIT, function()   -- its 1 s end armed before the call (rule 10)
+                if cmd ~= c then return end
+                local ok, gone = pcall(function()
+                    for bag = 0, BAGS do
+                        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                            if C_Container.GetContainerItemInfo(bag, slot)
+                                and C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bag, slot)) == guid then
+                                return false
+                            end
+                        end
+                    end
+                    return bagCount(id) == c.before - count
+                end)
+                finish(ok and gone and "ok" or "failed")
+            end)
+            local ok, err = pcall(C_Item.DeleteItem, guid)
+            log("destroy %d: item %d x%d, bag %d slot %d%s", seq, id, count, at[1], at[2],
+                ok and "" or ("; the client raised: " .. tostring(err)))
             return "pending"
         end)
     end,
