@@ -40,7 +40,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     the old one kept as `reader-previous-12`; the reader started at 03:06:38 (`ps`); `/state` `live`, age 0.03 s, with
     `"focus": {"box": 0}` (that Mac's game had loaded HelloLink 0.23.1.3). Not yet seen: `"box": 1` (`plan/01` section 19).
     Still open from a59cf68's record (5d77141 keeps its layer-0 filter): what opens the game's off-screen menu window,
-    and whether one caused the 4 Dec 18:19:22 fall-back to display 0.
+    and whether one caused the 4 Dec 18:19:22 fall-back to display 0; and the check that the reader still reads the
+    game's window while such a menu window is open (a live one has not been seen since the fix).
   - **6 Dec 2026, 01:48 and 01:59: HelloLink 0.23.1.3's `Strip.lua` on both Macs** (main 5d77141, #598).
     `install-hf-lua.sh` with `HF_ADDON=HelloLink`: the mini at 01:48:39 (backup
     `before-HelloLink-0.23.1.3-lua-20261206T014839`); the MacBook Pro at 01:59:21 (`mbp-free.sh` free at 01:59:18;
@@ -55,7 +56,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     (history: 0.4.33 replaced this file at 02:54:07)
     `mbp-free.sh` found the machine free at 01:29:21 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
     copied `HelloTrade.lua` at 01:29:23. Its SHA-256 (`a0c5f3595609bcfa...`) matched that at `2e458a2`. The old file is in the MacBook Pro's HelloLink backups, as
-    `before-HelloTrade-0.4.32-lua-20261206T012923`. `plan/06` L43 stays open.
+    `before-HelloTrade-0.4.32-lua-20261206T012923`.
   - **6 Dec 2026, 00:54: HelloTrade 0.4.31's `.lua` on the MacBook Pro** (main c500304, #594, 414 section 14.3).
     (history: 0.4.32 replaced this file at 01:29:23 and keeps its log of each owned update, so `plan/06` L42 stands)
     `mbp-free.sh` found the machine free at 00:54:09 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
