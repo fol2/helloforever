@@ -387,5 +387,75 @@ fire("AUCTION_HOUSE_CLOSED")
 
 ns.settings.scanFast, HelloTradeDB = nil, nil
 
+-- 18. 0.23.5: a request with no list 30 s after it is sent once more, once a visit. Live on 6 Dec 2026 (06:18, 08:48)
+-- the server answered the request with AUCTION_HOUSE_SHOW_ERROR 10 (DatabaseError) 2 s after it and sent no list; the
+-- other visits got their list 15 to 16 s after the request. The error names no request, so the retry looks only at
+-- whether a list came.
+advance(1000)
+ns.settings.scanFast = true
+listings = { { 2589, 2, 100 } }
+local asks18 = asks
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+check("scan fast: the request at 2 s", asks == asks18 + 1)
+local v18 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+local asked18 = v18.asked
+fire("AUCTION_HOUSE_SHOW_ERROR", 10)
+advance(29.9)
+check("no list: no second request before 30 s", asks == asks18 + 1 and v18.retried == nil)
+advance(0.2)
+check("no list 30 s after the request: one more request, logged with its time", asks == asks18 + 2
+  and v18.retried == asked18 + 30)
+check("... the 15-minute gate starts again from it", HelloForeverDB.auctionAsked == v18.retried)
+check("... the first request's time is kept", v18.asked == asked18)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+check("... its list is read and saved", v18.listed ~= nil and HelloForeverDB.auction.listings == 1
+  and HelloForeverDB.auction.at == v18.saved)
+advance(120)
+check("... once a visit: no third request", asks == asks18 + 2)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- A list within 30 s: no second request.
+advance(1000)
+asks18 = asks
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+advance(16)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(60)
+local w18 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("a list 16 s after the request: no second request", asks == asks18 + 1 and w18.retried == nil)
+fire("AUCTION_HOUSE_CLOSED")
+
+-- The house closed before 30 s: no second request (nor in the next visit, within the gate).
+advance(1000)
+asks18 = asks
+fire("AUCTION_HOUSE_SHOW")
+advance(10)
+fire("AUCTION_HOUSE_CLOSED")
+advance(60)
+check("the house closed before 30 s: no second request", asks == asks18 + 1)
+fire("AUCTION_HOUSE_SHOW")
+advance(60)
+check("... a new visit 70 s later: the gate, no request", asks == asks18 + 1
+  and HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits].skip == "gate")
+fire("AUCTION_HOUSE_CLOSED")
+
+-- A second request the client refuses (it raises): no `retried`, no error.
+advance(1000)
+asks18 = asks
+local replicate18 = C_AuctionHouse.ReplicateItems
+fire("AUCTION_HOUSE_SHOW")
+advance(2)
+C_AuctionHouse.ReplicateItems = function() error("the client refused") end
+advance(31)
+local x18 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("a second request that raises: no `retried`, the gate from the first", x18.retried == nil
+  and HelloForeverDB.auctionAsked == x18.asked)
+C_AuctionHouse.ReplicateItems = replicate18
+fire("AUCTION_HOUSE_CLOSED")
+ns.settings.scanFast = nil
+
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
