@@ -336,6 +336,7 @@ local prompted   -- the player's mail whose gold waits for the Accept dialog: th
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
   local m = inbox[i]
+  if m.inert then return end   -- 0.4.37: the client does nothing at the take: no item, no money, the mail stays
   if m.full then return fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end   -- 0.4.15: the client refuses: bags full
   if m.fullLate then   -- the same refusal, its error 0.1 s after the call returns
     timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end }
@@ -979,9 +980,8 @@ do
   advance(5.2)
   check("a mail that keeps its money: no money message; the next take waits up to 5 s", #calls == 1 and moneyMsgs(s) == "")
   advance(0.4)
-  check("... then the next mail; that money is never reported", calls[2] == "loot 1" and moneyMsgs(s) == "")
-  advance(0.4)
-  check("... ok with the other mail's money", res(s) == "ok" and moneyMsgs(s) == "100/1")
+  check("... then noanswer (0.4.37: a take with no effect), no next take; that money is never reported",
+    res(s) == "noanswer" and #calls == 1 and moneyMsgs(s) == "")
 end
 do
   local s = mailing(2)

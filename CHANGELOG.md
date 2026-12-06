@@ -2,6 +2,23 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.37 — 2026-12-06 (a `mail` ends at the first take with no effect; the mailbox open and close in the log)
+
+**Changed** (414 section 15.18, "A take with no effect"). Live on 6 Dec 2026 a `mail`'s takes moved nothing, and the
+command went on through the inbox. Now the ticker takes the next mail only once the last take showed an effect: an
+item of its own in the bags, its money settled, or its Accept dialog cancelled or accepted (a mail with items and
+money needs one). At the first take with no effect within 5 s after the client was last busy (75 s after the take at
+most), the command posts a `not done` (verb 10, why 39) and ends `noanswer`, with a log line that names the mail.
+
+**Logged.** Each mailbox open and close: `mailbox open t=...` and `mailbox closed t=...`, with `GetTime()`.
+
+**Tests.** `tests/hellotrade_mailstop_test.lua` (new). Older checks that expected the ticker to go on after a mail that
+kept its money, or `ok` after an item the bags never showed, now expect `noanswer` (one wait-line check is gone)
+(`tests/hellotrade_test.lua`, `tests/hellotrade_mail_test.lua`, `tests/hellotrade_mail_rows_test.lua`). The test
+double gains `inert`: a take that does nothing.
+
+**Install.** Only `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloTrade 0.4.36 — 2026-12-06 (the house open and the channel's events after it in the log)
 
 **Logged** (414 section 15.1, "The house-open log"). Live on 6 Dec 2026 on the mini, two `owned` commands ended

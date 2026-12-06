@@ -123,6 +123,7 @@ mail	10	busy	4	-	1	none	none	none	none	none	n	y	6	A command runs.
 mail	10	unsupported	6	-	1	none	none	none	none	none	n	y	6	The client refused a hook on one of the five mail calls; nothing taken.
 mail	10	ok	1	-	20?+5?+1	may+	may+	may-	none	none	n	n	6; 15.17	Ended: no matching mail left, first N taken, or a stop at a COD mail or full bags (stop not on the strip).
 mail	10	noanswer	7	35	11+5?+1	none	none	none	none	none	n	y	15.18	No inbox update in 15 s and the inbox shows 0; nothing taken; a retry is safe.
+mail	10	noanswer	7	39	11+20?+5?+1	may+	may+	may-	none	none	n	n	15.18	No effect of a take (item, money, Accept) 5 s after the client was free, 75 s at most; earlier takes reported.
 mail	10	noanswer	7	-	20?+5?+1	may+	may+	may-	none	none	n	n	6	A client mail command stayed pending 10 s.
 mail	10	failed	8	-	20?+5?+1	may+	may+	may-	none	none	n	n	6	An Accept dialog stayed shown 60 s, or its own take opened one it cannot follow (0.4.5).
 mail	10	cancelled	12	-	20?+5?+1	may+	may+	may-	none	none	n	n	8	cancel or mode off; what was taken is reported.

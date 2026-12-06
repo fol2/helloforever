@@ -108,8 +108,9 @@ and 3 with different meanings.
 | 36 | 11 | The client does not hold the item's data | search, price (destroy in 0.4.32 only; the code no longer gives it for destroy) |
 | 37 | 11 | The stack has a vendor value | destroy |
 | 38 | 11 | No unlocked stack of exactly that key and count | destroy |
+| 39 | 11 | A take showed no effect (no item of its own in the bags, no money off the mail, no Accept cancelled or seen) within 5 s after the client was last free, and 75 s after the take at most | mail |
 
-Unused: none. Every number 1 to 38 is emitted by the current code (36 not for destroy).
+Unused: none. Every number 1 to 39 is emitted by the current code (36 not for destroy).
 
 Reused with two meanings: 1, 2 and 3 (kind 7 against kind 11); 14 (blank GUID against cursor not given the thing,
 both kind 11, same verbs); 3 inside kind 11 (not a commodity against status 0, not known, for post); 25 (a move not
@@ -118,7 +119,7 @@ and 32 end `noanswer` for send after `SendMail`. The app must key a why by (kind
 number alone.
 
 Results reused with a second meaning (spec-defined): `none` for `cached` (not cached; section 7: a cancel with
-nothing running); `noanswer` for `ownkeys` (list not whole, at once), `send` (5 s) and `mail` why 35 (15 s)
+nothing running); `noanswer` for `ownkeys` (list not whole, at once), `send` (5 s) and `mail` why 35 (15 s) and why 39 (5 s after a take)
 (section 7: no answer in 10 s).
 
 ## 3. Limits (`414-limits.tsv`)

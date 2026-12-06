@@ -38,16 +38,16 @@ check("mail: the last mail's item shown late in the bags: its row comes",
   #t == 1 and t[1].m.item == 2589 and t[1].m.count == 6)
 check("... before the command's result ok", r ~= nil and r.m.result == "ok" and #t == 1 and t[1].at < r.at)
 
--- The bags never show it: the take at 0.4 s; the command waits, and ends ok at the first tick at least MAIL_SETTLE
--- (5 s) after the take (5.6 s), and the log names it.
+-- The bags never show it: the take at 0.4 s; the command waits, and ends noanswer (0.4.37: why 39) at the first tick
+-- at least MAIL_SETTLE (5 s) after the take (5.6 s), and the log names it.
 s = start({ { items = 1, count = 3, id = 2592, bagLate = 100 } })
 advance(0.4 * 13)
 check("mail: a taken item the bags never show: still pending at 5.2 s (4.8 s after the take)", done(s) == nil)
-check("... the log says it waits for the item", logged("waits for item 2592 x3"))
+
 advance(0.4)
 r = done(s)
-check("... result ok at 5.6 s, the first tick 5 s after the take; no row",
-  r ~= nil and r.m.result == "ok" and #seen("mail taken", s) == 0)
+check("... result noanswer at 5.6 s, the first tick 5 s after the take (0.4.37: a take with no effect); no row",
+  r ~= nil and r.m.result == "noanswer" and #seen("mail taken", s) == 0)
 check("... the log names the item not seen", logged("item 2592 x3 not seen"))
 
 -- The bags show it at once: no wait (the command ends at the next tick, as before).

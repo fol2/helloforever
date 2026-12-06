@@ -37,7 +37,8 @@ table.remove(inbox, 1)   -- the letter goes: one mail fewer, the taken mail stil
 advance(0.4)
 check("another mail going is not the taken mail's money", mailMsgs(s) == "" and res(s) == "pending")
 advance(12)
-check("... the mail kept its money: ok, no money message", res(s) == "ok" and mailMsgs(s) == "")
+check("... the mail kept its money: noanswer (0.4.37: a take with no effect), no money message",
+  res(s) == "noanswer" and mailMsgs(s) == "")
 
 s = start({ { money = 200, invoice = true } })
 advance(0.4)
@@ -84,7 +85,7 @@ check("the mail still funded at the first free tick: no next take", #calls == 1)
 advance(4.4)
 check("... still none before 5 s from when the client was free", #calls == 1)
 advance(0.8)
-check("... then the next mail", calls[2] == "loot 1")
+check("... then noanswer (0.4.37: a take with no effect), no next take", res(s) == "noanswer" and #calls == 1)
 
 -- The Accept dialog: only its Accept (the button's TakeMailMoney call) or SECURE_TRANSFER_CANCEL ends its wait.
 s = start({ { money = 100, invoice = true }, { money = 200, player = true } })
@@ -164,7 +165,7 @@ advance(12)
 
 local s1 = start({ { money = 200, invoice = true, keeps = true } })
 advance(6.4)
-check("a sale that still shows its money is left unsettled", res(s1) == "ok" and mailMsgs(s1) == "")
+check("a sale that still shows its money is left unsettled (0.4.37: noanswer)", res(s1) == "noanswer" and mailMsgs(s1) == "")
 inbox[2] = { money = 200, invoice = true, keeps = true }   -- a new sale alike; the old one still holds its money
 local s2 = ht("mail")
 advance(0.4)
