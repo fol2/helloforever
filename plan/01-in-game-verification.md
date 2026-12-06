@@ -308,14 +308,19 @@ the slot's `/reload`; the trading session sends its F8 time, its scan time, the 
 - [x] No search of the batch ends `noanswer` or `busy` where the slots before it had none. The trading session's
       report: 13 `price` and 1 `search` in the 00:18 batch, all `ok`; 0 `noanswer`, 0 `busy`.
 
-## 19. Keyboard focus for an app reader (HelloLink 0.23.1.3 and the reader, `docs/STRIP.md` section 8)
+## 19. Keyboard focus for an app reader (HelloLink 0.23.1.4 and the reader 44212bf, `docs/STRIP.md` section 8)
 
-With HelloLink 0.23.1.3's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
-state (`fast`):
+With HelloLink 0.23.1.4's `Strip.lua` loaded and reader 44212bf (or a later main) on that Mac, on the reader's state
+(`fast`). Each check reads `focus.box` and `focus.gains` together; both must be there (a frame with no gains section
+has no `gains`). Seen so far: the MacBook Pro's `/state`, about 04:00 on 6 Dec 2026, `"focus": {"box": 0, "gains": 9}`
+(`plan/README.md`, Installed now).
 
-- [ ] With no edit box focused, `"focus": {"box": 0}`.
-- [ ] With the chat's box open, `"focus": {"box": 1}` and the state's chat bit 8192 set.
-- [ ] With the mailbox's recipient box focused (or the auction search box), `"focus": {"box": 1}` and the chat bit clear.
-- [ ] After the box loses focus (Escape or a click on the world), `"focus": {"box": 0}` again in the next frames.
-- [ ] HelloLink 0.23.1.4 and its reader: `"focus"` also has `gains`. Press Enter, type a letter, press Enter, faster
-      than a frame if the hands allow: `gains` is one more after it, and `box` is 0 before and after.
+- [x] With no edit box focused, `focus.box` 0 and `focus.gains` present (the MacBook Pro, about 04:00 on 6 Dec 2026).
+- [ ] With the chat's box open, `focus.box` 1, `focus.gains` one more than before it opened, and the state's chat bit
+      8192 set.
+- [ ] With the mailbox's recipient box focused (or the auction search box), `focus.box` 1, `focus.gains` one more, and
+      the chat bit clear.
+- [ ] After the box loses focus (Escape or a click on the world), `focus.box` 0 again in the next frames, and
+      `focus.gains` unchanged.
+- [ ] Press Enter, type a letter, press Enter, faster than a frame if the hands allow: `focus.gains` is one more after
+      it, and `focus.box` is 0 before and after.

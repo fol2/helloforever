@@ -38,8 +38,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     03:57:15 (`ps`). The MacBook Pro: "app closed (MacBook Pro)" (03:57:23), `mbp-free.sh` free at 03:57:27, installed
     at 03:57:29, `VERSION` equal, the old one kept as `reader-previous-13`; the reader started at 03:57:36 (`ps`); about
     04:00 its `/state` gave `"focus": {"box": 0, "gains": 9}` (that Mac's game had loaded HelloLink 0.23.1.4). Not yet
-    seen: a gain between two frames with `box` 0 on both, nor `"box": 1` (`plan/01` section 19); the mini gives no
-    `focus` until its game runs. Still open from a59cf68's record (44212bf keeps its layer-0 filter): what opens the
+    seen: a gain between two frames with `box` 0 on both, nor `"box": 1` (`plan/01` section 19). The mini's `/state`
+    with `gains` is not yet read: its game was closed at the install (the companion, 03:57:00); by the companion's
+    report of about 03:58 it sends the mini's `/state` focus when the owner next starts the game. Still open from a59cf68's record (44212bf keeps its layer-0 filter): what opens the
     game's off-screen menu window, and whether one caused the 4 Dec 18:19:22 fall-back to display 0; and the check that
     the reader still reads the game's window while such a menu window is open (a live one has not been seen since the
     fix).
