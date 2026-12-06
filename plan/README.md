@@ -30,11 +30,30 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 02:58 and 03:06: both readers of main 5d77141** (#598: the focus section, keyboard focus for an app
+    reader; `docs/STRIP.md` section 8). Built once with `build-reader-mbp.sh` under the companion's `mbp-run.sh`, at its
+    request ("Use the written procedure"), the MacBook Pro held from 02:56:48. The mini: "app closed (mini)" (the
+    companion, app closed 02:58:27), no reader running (`pgrep`), `install-reader.sh mini 5d77141 --prebuilt` (the main
+    checkout at that commit) installed at 02:58:42, `VERSION` read back equal, the old one kept as `reader-previous-19`;
+    the app started the reader at 02:58:51 (`ps`); `/state` answered with a moving `time.ms`. The MacBook Pro: "app
+    closed (MacBook Pro)" (app closed 03:06:18), `mbp-free.sh` free at 03:06:25, installed at 03:06:27, `VERSION` equal,
+    the old one kept as `reader-previous-12`; the reader started at 03:06:38 (`ps`); `/state` `live`, age 0.03 s, with
+    `"focus": {"box": 0}` (that Mac's game had loaded HelloLink 0.23.1.3). Not yet seen: `"box": 1` (`plan/01` section 19).
+  - **6 Dec 2026, 01:48 and 01:59: HelloLink 0.23.1.3's `Strip.lua` on both Macs** (main 5d77141, #598).
+    `install-hf-lua.sh` with `HF_ADDON=HelloLink`: the mini at 01:48:39 (backup
+    `before-HelloLink-0.23.1.3-lua-20261206T014839`); the MacBook Pro at 01:59:21 (`mbp-free.sh` free at 01:59:18;
+    backup `before-HelloLink-0.23.1.3-lua-20261206T015921`). Each SHA-256 (`d2be4f81e44057f7...`) matched that at
+    `5d77141`. The `.toc` version line (0.23.1.3) waits for each game's close; the `.lua` loads at its next `/reload`.
+  - **6 Dec 2026, 02:54: HelloTrade 0.4.33's `.lua` on the MacBook Pro** (main ad92237, #599, 414 section 15.20).
+    `mbp-free.sh` found the machine free at 02:54:05 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
+    `HelloTrade.lua` at 02:54:07. Its SHA-256 (`b2985893fae209a1...`) matched that at `ad92237`. Backup
+    `before-HelloTrade-0.4.33-lua-20261206T025407`. The `.toc` version line (0.4.33) waits for the game's close. Not
+    yet seen running: `plan/06` L43.
   - **6 Dec 2026, 01:29: HelloTrade 0.4.32's `.lua` on the MacBook Pro** (main 2e458a2, #596, 414 section 15.20).
+    (history: 0.4.33 replaced this file at 02:54:07; `plan/06` L43 stays open)
     `mbp-free.sh` found the machine free at 01:29:21 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
     copied `HelloTrade.lua` at 01:29:23. Its SHA-256 (`a0c5f3595609bcfa...`) matched that at `2e458a2`. The old file is in the MacBook Pro's HelloLink backups, as
-    `before-HelloTrade-0.4.32-lua-20261206T012923`. The `.toc` version line (0.4.32) waits for the game's close. The
-    `.lua` loads at the trading session's next `/reload`. Not yet seen running: `plan/06` L43.
+    `before-HelloTrade-0.4.32-lua-20261206T012923`. `plan/06` L43 stays open.
   - **6 Dec 2026, 00:54: HelloTrade 0.4.31's `.lua` on the MacBook Pro** (main c500304, #594, 414 section 14.3).
     (history: 0.4.32 replaced this file at 01:29:23 and keeps its log of each owned update, so `plan/06` L42 stands)
     `mbp-free.sh` found the machine free at 00:54:09 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
@@ -100,6 +119,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     game's close; the `.lua` loads at the game's next start or `/reload`. Not yet seen running: `plan/01`
     section 17.
   - **4 Dec 2026, 20:33: the MacBook Pro's reader of main a59cf68 (supersedes that Mac's 3dae604 line below)** (#547:
+    (history: superseded by 5d77141 on 6 Dec 2026 at 03:06:27)
     the capture tool's `--window` takes only the game's layer-0 windows). Before it, apart: the earlier reader
     (3dae604) read display 0 from 18:19:22 (`/state`'s `trade.why`), cause not measured; the game's window again at
     19:26:37 (the reader log); display 0 again from 19:49:39. At 19:51:09 the tool's window filter held a 2333 x 3057
@@ -113,6 +133,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     opens that menu window, whether one caused the 18:19:22 fall-back, and the fix against a live menu window. The
     mini's reader is unchanged: its `VERSION` read 3dae604 at 23:13:21.
   - **3 Dec 2026, 22:28: the reader of main 3dae604 (supersedes the f39ba34 reader line below)** (#516: `/state`'s
+    (history: both Macs' readers superseded, the mini's by 5d77141 on 6 Dec 2026 at 02:58:42)
     `trade.hover`, the newest `hover` kept apart from the 64 messages, its `age` on the monotonic clock) on both Macs,
     by the handshake; on the MacBook Pro before HelloTrade 0.4.6 (414 section 15.5). The companion chose the written procedure (route b,
     about 22:05). Built once on the MacBook Pro with `build-reader-mbp.sh` under `mbp-run.sh`, which paused the build for
