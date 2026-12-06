@@ -8,7 +8,7 @@ use crate::capture::{
     self, Colour, Found, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture, Stream, Unrun,
     capture_tool, interrupted,
 };
-use crate::frames::Orders;
+use crate::frames::{self, OLD_TOOL, Orders};
 use crate::plates::Plates;
 use crate::pulls::{self, Pulls};
 use crate::record::Recorder;
@@ -74,7 +74,7 @@ pub const WATCH_HELP: &str = "\
 usage: hellolink watch [-h] [--json] [--fps FPS] [--addons ADDONS] [--serve PORT]
                        [--capture CAPTURE] [--remember FILE] [--record FILE] [--pulls DIR]
                        [--plates DIR] [--names FILE]
-                       [--colour {srgb,display}] [--display]
+                       [--colour {srgb,display}] [--display] [--frames]
 
 Follows the row on screen and prints one line for each thing that is new, as
 tools/hellolink_strip.py watch does. Stops at Ctrl-C. Takes no picture while the game is
@@ -104,6 +104,10 @@ options:
   --display          capture the displays only, not the game's window (the default reads the
                      game's window first, so that another window over the game does not
                      hide the row; the owner, 23 Nov 2026)
+  --frames           let the local API order frames of the game's window (POST /frames/start,
+                     docs/STRIP.md); off by default. Needs a capture tool that takes --shots
+                     (#409); with an old one the reader runs band-only and says why in
+                     GET /frames
 ";
 
 /// The arguments after `watch`: `--name value` or `--name=value`, `--json`, and `-h` or
@@ -257,17 +261,28 @@ impl Iterator for Live {
 
 impl Capture for Live {
     fn close(self: Box<Self>) -> Result<(), Halt> {
-        match self.0.close() {
+        self.close_reaped().0
+    }
+    fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, bool) {
+        let (ended, reaped) = self.0.close_reaped();
+        let closed = match ended {
             Some(ended) if ended.code != 0 => Err(Halt::Failed(if ended.error.is_empty() {
                 format!("exit {}", ended.code)
             } else {
                 ended.error
             })),
             _ => Ok(()),
-        }
+        };
+        (closed, reaped)
     }
     fn control(&mut self, line: &str) -> bool {
         self.0.tell(line)
+    }
+    fn replies(&mut self) -> Vec<String> {
+        self.0.replies()
+    }
+    fn exit_code(&self) -> Option<i32> {
+        self.0.code()
     }
 }
 pub type ToolFn = Box<dyn FnMut(Option<&str>) -> Result<PathBuf, String>>;
@@ -432,6 +447,22 @@ fn whole_points([display, left, top, width, lines]: [i64; 5]) -> [i64; 5] {
     [display, x, y, right - x, bottom - y]
 }
 
+/// A window rectangle clamped to the window's `size` in pixels (#409, section 2): at 1 pixel a
+/// point, `whole_points` can pass an odd-width window by 1 pixel, and a `--shots` tool refuses a
+/// band outside the window. With no size, the rectangle as it is.
+fn clamp([display, left, top, width, lines]: [i64; 5], size: Option<(i64, i64)>) -> [i64; 5] {
+    let Some((w, h)) = size else {
+        return [display, left, top, width, lines];
+    };
+    [
+        display,
+        left,
+        top,
+        width.min(w - left).max(1),
+        lines.min(h - top).max(1),
+    ]
+}
+
 /// The rectangle a stream of the game's window needs for the trade area (docs/plans/414-T2.md,
 /// step 4): `rect`, the one in use, grown to the area's band at its largest, from x 0 to the
 /// window's `width` and from the window's top to the row's `top` (in the window) + 8 + ceil(4,000 /
@@ -556,6 +587,9 @@ impl Drop for Outlet {
 enum Left {
     /// A new search (or the stream ended).
     Search,
+    /// A new search with the band reset: LAYOUT_WAIT s of layout records and no strip frame
+    /// (#409, section 3).
+    Layout,
     /// One look at the game's window, from a display (#395).
     Look,
     /// The game's window again, on this larger rectangle: the trade area's band (docs/plans/414-T2.md, step 4).
@@ -592,7 +626,47 @@ struct Reader<'a> {
     /// Looks at the window since its last frame (#475): the next look waits 10 s x 2^n, at most
     /// WINDOW_AGAIN; a frame from the window sets it to 0.
     window_fails: i32,
+    /// The stream's tool and the order it was given (#409).
+    tool: Tool,
+    /// The window's size in pixels at the last `--shots` tool's start (#409, section 2).
+    started_size: Option<(i64, i64)>,
+    /// The window's size that the stream's band is clamped to (#409, section 2): a `--shots`
+    /// tool's; None for a band-only tool.
+    clamp: Option<(i64, i64)>,
 }
+
+/// A stream's tool, for the frames of the game's window (#409, section 4).
+#[derive(Default)]
+struct Tool {
+    /// It was started with `--shots`.
+    shots: bool,
+    /// It sent an `HLC2` frame: it takes `shots` now.
+    hlc2: bool,
+    /// The order it was given, and the last step of its start.
+    asked: Option<(u64, Step)>,
+    /// The order it was told `shots off`, until its `shots: off`.
+    closing: Option<u64>,
+}
+
+/// The steps of an order's start in a tool (#409, section 4).
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    /// `shots` sent; `shots: ready` not yet seen.
+    Sent,
+    /// `shots go` sent; `shots: on` not yet seen.
+    Go,
+    /// `shots: on` seen: it saves.
+    On,
+}
+
+/// Seconds of layout records with no strip frame before the stream is left (#409, section 3).
+const LAYOUT_WAIT: f64 = 3.0;
+
+/// Seconds a planned restart waits for `shots: off` (#409, section 4).
+const OFF_WAIT: f64 = 1.2;
+
+/// The stderr of a `--shots` tool whose band is outside the window (#409, section 2).
+const BAND_OUTSIDE: &str = "shots: band outside window";
 
 impl Reader<'_> {
     fn now(&mut self) -> f64 {
@@ -610,12 +684,17 @@ impl Reader<'_> {
     }
 
     /// None while the game runs; else why no picture may be taken (#348).
+    /// A failed check also ends the frames order in force, for good (#409, section 4).
     fn no_game(&mut self) -> Option<String> {
-        match (self.world.game)() {
+        let why = match (self.world.game)() {
             Ok(true) => None,
-            Ok(false) => Some(NO_GAME.into()),
+            Ok(false) => Some(NO_GAME.to_string()),
             Err(e) => Some(format!("{NO_GAME} (its process could not be checked: {e})")),
+        };
+        if let Some(why) = &why {
+            self.world.frames.end_now(why);
         }
+        why
     }
 
     /// While the game is not running: `waiting` with why, and a pause; true when it waited. The
@@ -760,6 +839,15 @@ impl Reader<'_> {
         if let Some(record) = &mut self.record {
             record.note(row.as_ref(), now).map_err(fatal)?;
         }
+        // a strip frame of a saving tool: its line in strip.jsonl, when its order is in force (#409)
+        if let Some(head) = bmp
+            .head()
+            .filter(|h| h.hlc2 && h.order != 0 && h.display_ns != 0)
+        {
+            let frame = row.as_ref().and_then(|r| r.frame.as_ref());
+            let line = frames::strip_line(head.display_ns, frame);
+            self.world.frames.strip(head.order, &line);
+        }
         if let Some(grid) = row
             .as_ref()
             .filter(|r| r.frame.is_some())
@@ -791,7 +879,7 @@ impl Reader<'_> {
         }
         // this rectangle showed the row decoded: it joins the band of the run
         self.band = Some(self.band.map_or(rect, |b| union(b, rect)));
-        let band = trade_band(rect, width, rect[2] + top, side);
+        let band = clamp(trade_band(rect, width, rect[2] + top, side), self.clamp);
         if band != rect {
             self.resize = Some(band);
         }
@@ -947,12 +1035,33 @@ impl Reader<'_> {
                 }
             };
             let window = rectangle[0] == crate::capture::GAME_WINDOW_INDEX;
+            // #409, section 2: with the capability on, a window's tool gets --shots; the window's
+            // size from the list comes first, for the band's reset and its clamp
+            let shots = window && self.world.frames.capability();
+            let size = match shots {
+                true => {
+                    let size = (self.world.window_size)(tool);
+                    // the list may take seconds: no stream for a game that ended meanwhile (#348)
+                    if self.no_game().is_some() {
+                        *place = Some(rectangle);
+                        continue;
+                    }
+                    if size.is_some() && size != self.started_size {
+                        self.band = None; // a window of another size: the search's band
+                        self.started_size = size;
+                    }
+                    size
+                }
+                false => None,
+            };
+            self.clamp = size;
             // the band of this run never shrinks, a new search included (step 4): the largest
             // window rectangle that showed the row decoded (a crop that never did is not kept)
             let rectangle = match (window, self.band) {
                 (true, Some(band)) => union(rectangle, band),
                 _ => rectangle,
             };
+            let rectangle = clamp(rectangle, size);
             if window
                 && searched.is_some()
                 && let Some(path) = &self.args.remember
@@ -966,12 +1075,20 @@ impl Reader<'_> {
             let source = match (window, searched) {
                 (true, Some(w)) => Some(w),
                 (true, None) => {
-                    let listed = (self.world.window_size)(tool).map(|(w, _)| w);
-                    // the list may take seconds: no stream for a game that ended meanwhile (#348)
-                    if self.no_game().is_some() {
-                        *place = Some(rectangle);
-                        continue;
+                    let listed = match shots {
+                        true => size, // listed above
+                        false => {
+                            let listed = (self.world.window_size)(tool);
+                            // the list may take seconds: no stream for a game that ended
+                            // meanwhile (#348)
+                            if self.no_game().is_some() {
+                                *place = Some(rectangle);
+                                continue;
+                            }
+                            listed
+                        }
                     }
+                    .map(|(w, _)| w);
                     if listed.is_none() {
                         self.note(
                             "the game's window was not listed: its trade area is read with the \
@@ -983,8 +1100,15 @@ impl Reader<'_> {
                 (false, _) => None,
             };
             let numbers = [display, left, upper, width, lines, self.args.fps];
-            let command = self.args.colour.stream(tool, &numbers);
+            let mut command = self.args.colour.stream(tool, &numbers);
+            if shots && let Some(at) = command.iter().position(|w| w == "--window") {
+                command.insert(at + 2, "--shots".into()); // after `--window Wow`
+            }
             let mut stream = (self.world.stream)(&command, 0.5);
+            self.tool = Tool {
+                shots,
+                ..Tool::default()
+            };
             self.view = source.map(|w| (rectangle, w));
             // a display reads no trade area: the block says why at once, as no frame will (#475)
             if self
@@ -1004,14 +1128,27 @@ impl Reader<'_> {
                 self.no_row(LOOKING_AGAIN, events, now)?;
                 self.waiting.0 = None; // said again at the next look
             }
+            // a planned restart ends the saving first (#409, section 4)
+            if read.is_ok() && self.tool.shots {
+                self.shots_off(&mut stream)?;
+            }
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
-            match (read, stream.close()) {
+            let (closed, reaped) = stream.close_reaped();
+            // a new tool starts only after the old one is gone; else the order ends (#409)
+            if self.tool.shots && !reaped {
+                self.world.frames.end_now(OLD_TOOL);
+            }
+            self.world.frames.set_saving(0, false);
+            self.tool = Tool::default(); // the frames and stderr of a closed tool are not read
+            match (read, closed) {
                 (Err(Halt::Failed(why)), Err(Halt::Failed(capture))) => {
                     return Err(Halt::Failed(format!("{why}; {capture}")));
                 }
                 (Err(halt), _) | (Ok(_), Err(halt)) => return Err(halt),
                 (Ok(Left::Search), Ok(())) => {}
+                // 3 s of layout records only: a new search, with the band reset (#409, section 3)
+                (Ok(Left::Layout), Ok(())) => self.band = None,
                 // the trade area's band: the window again on the larger rectangle, kept, through
                 // the loop's start, which checks the game first (step 4)
                 (Ok(Left::Resize(band)), Ok(())) => {
@@ -1043,15 +1180,33 @@ impl Reader<'_> {
         }
     }
 
-    /// Follows one stream until it ends or asks for a new search (Left::Search), or for one look at
-    /// the game's window (Left::Look: a display read for WINDOW_AGAIN s while the window comes
-    /// first), or for a larger band (Left::Resize), or fails. `window`: it is the game's window,
-    /// which alone takes the frames order (#377).
+    /// Follows one stream until it ends or asks for a new search (Left::Search, Left::Layout), or
+    /// for one look at the game's window (Left::Look: a display read for WINDOW_AGAIN s while the
+    /// window comes first), or for a larger band (Left::Resize), or fails. `window`: it is the
+    /// game's window.
     fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<Left, Halt> {
         let (began, mut answered) = (self.now(), false);
         let mut checked = began;
+        // #409, section 3: the last strip frame's time, and whether layout records came since
+        let (mut strip_at, mut layouts) = (began, false);
         while let Some(item) = stream.next() {
-            let frame = item?;
+            let mut frame = match item {
+                // a tool that refuses --shots before its first frame: band-only for the rest of
+                // the run, the reason kept (#409, section 2)
+                Err(Halt::Failed(why))
+                    if !answered
+                        && self.tool.shots
+                        && stream.exit_code() == Some(1)
+                        && (why.contains("usage:") || why.contains(BAND_OUTSIDE)) =>
+                {
+                    self.world.frames.off(&why);
+                    self.note(&format!(
+                        "the capture tool refused --shots: frames are off for this run ({why})"
+                    ))?;
+                    return Ok(Left::Search);
+                }
+                item => item?,
+            };
             let now = self.now();
             // the game's process every GAME_PAUSE s: the stream is left when the game has ended (#348)
             if now - checked >= GAME_PAUSE {
@@ -1059,6 +1214,31 @@ impl Reader<'_> {
                 if self.no_game().is_some() {
                     return Ok(Left::Search); // the search that follows waits for the game
                 }
+            }
+            if let Some(bmp) = frame.as_mut() {
+                self.tool.hlc2 |= bmp.head().is_some_and(|h| h.hlc2);
+                // GET /band: the last strip frame as received (a layout record is none)
+                if !bmp.is_layout()
+                    && let Some(bytes) = bmp.take_received()
+                {
+                    self.world.frames.set_band(bytes);
+                }
+            }
+            if self.tool.shots && self.shots(stream) {
+                return Ok(Left::Search); // the fresh game check failed: the search waits
+            }
+            // a layout record is a failed read with no frame (#409, section 3)
+            if frame.as_ref().is_some_and(Bitmap::is_layout) {
+                frame = None;
+                layouts = true;
+                if let Some(record) = &mut self.record {
+                    record.missed("layout", now).map_err(fatal)?;
+                }
+                if now - strip_at >= LAYOUT_WAIT {
+                    return Ok(Left::Layout);
+                }
+            } else if frame.is_some() {
+                (strip_at, layouts) = (now, false);
             }
             if !answered {
                 // Before its first frame a stream's silence is a slow start, not "nothing
@@ -1082,7 +1262,8 @@ impl Reader<'_> {
             }
             let events = self.feed(frame.as_ref(), now)?;
             if self.handle(events)? {
-                return Ok(Left::Search); // look for the row again
+                // look for the row again; after layout records only, with the band reset
+                return Ok(if layouts { Left::Layout } else { Left::Search });
             }
             // the band the trade area needs: the same source again, larger (step 4)
             if let Some(band) = self.resize.take() {
@@ -1097,6 +1278,96 @@ impl Reader<'_> {
             }
         }
         Ok(Left::Search)
+    }
+
+    /// A `--shots` tool's replies, then the command that the order in force needs (#409,
+    /// section 4). A reply for an order that the tool was not given is ignored. True when the
+    /// fresh game check failed: the order ended, and the stream is left.
+    fn shots(&mut self, stream: &mut Frames) -> bool {
+        let orders = Arc::clone(&self.world.frames);
+        for line in stream.replies() {
+            let Some(reply) = line.strip_prefix("shots: ") else {
+                continue;
+            };
+            let words: Vec<&str> = reply.split(' ').collect();
+            let order = words.get(1).and_then(|w| w.parse::<u64>().ok());
+            let number = |i: usize| words.get(i).and_then(|w| w.parse::<u64>().ok());
+            let step = self
+                .tool
+                .asked
+                .filter(|&(asked, _)| Some(asked) == order)
+                .map(|(_, step)| step);
+            match (words[0], step, order) {
+                ("ready", Some(Step::Sent), Some(order)) => {
+                    // a fresh game check; a failed one ends the order (no_game)
+                    if self.no_game().is_some() {
+                        self.tool.asked = None;
+                        if stream.control(&format!("shots off {order}")) {
+                            self.tool.closing = Some(order);
+                        }
+                        return true;
+                    }
+                    // the same order still in force, else the sync below sends `shots off`
+                    if orders.current().is_some_and(|g| g.id == order)
+                        && stream.control(&format!("shots go {order}"))
+                    {
+                        self.tool.asked = Some((order, Step::Go));
+                    }
+                }
+                ("on", Some(Step::Go), Some(order)) => {
+                    self.tool.asked = Some((order, Step::On));
+                    orders.set_saving(order, true);
+                    orders.strip(order, &json!({"tool": number(2), "on_ns": number(3)}));
+                }
+                ("off", _, Some(order)) if self.tool.closing == Some(order) => {
+                    self.tool.closing = None;
+                }
+                ("busy" | "refused", Some(_), Some(order)) => {
+                    self.tool.asked = None;
+                    orders.end(order, &line);
+                }
+                ("ready" | "on" | "off" | "busy" | "refused", _, _) => {} // not this order's
+                _ => orders.note(&line),
+            }
+        }
+        let current = orders.current();
+        // an order that ended, or was replaced: `shots off`, pending or confirmed
+        if let Some((asked, _)) = self.tool.asked
+            && current.as_ref().is_none_or(|g| g.id != asked)
+        {
+            self.tool.asked = None;
+            orders.set_saving(asked, false);
+            if stream.control(&format!("shots off {asked}")) {
+                self.tool.closing = Some(asked);
+            }
+        }
+        // an order in force that the tool was not given: `shots`, after its first HLC2 frame
+        if self.tool.asked.is_none()
+            && self.tool.hlc2
+            && let Some(given) = current
+            && stream.control(&given.shots(orders.now()))
+        {
+            self.tool.asked = Some((given.id, Step::Sent));
+        }
+        false
+    }
+
+    /// Before a planned restart (#409, section 4): `shots off` for the order the tool was given,
+    /// pending or confirmed, then at most OFF_WAIT s for its `shots: off`.
+    fn shots_off(&mut self, stream: &mut Frames) -> Result<(), Halt> {
+        if let Some((asked, _)) = self.tool.asked.take()
+            && stream.control(&format!("shots off {asked}"))
+        {
+            self.tool.closing = Some(asked);
+        }
+        let Some(closing) = self.tool.closing.take() else {
+            return Ok(());
+        };
+        let (off, end) = (format!("shots: off {closing}"), self.now() + OFF_WAIT);
+        while !stream.replies().contains(&off) && self.now() < end {
+            (self.world.sleep)(0.05)?;
+        }
+        Ok(())
     }
 
     fn keep(&mut self, path: &Path, place: [i64; 5]) -> Result<(), Halt> {
@@ -1238,8 +1509,14 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         resize: None,
         trade: TradeState::default(),
         window_fails: 0,
+        tool: Tool::default(),
+        started_size: None,
+        clamp: None,
     };
+    // the capability is fixed for the run; a tool that refuses --shots turns it off (#409)
+    reader.world.frames.set_capability(args.frames);
     let done = reader.run();
+    reader.world.frames.set_saving(0, false);
     // the pull open when the reader stops: its end was not seen
     if let Some(line) = reader.pulls.as_mut().and_then(Pulls::end) {
         reader.pull_done(&line);

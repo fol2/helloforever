@@ -637,48 +637,81 @@ command and a remembered -1, not a stubbed search. A window is taken in
 sRGB only: with `--colour display` the reader looks at the displays. Not seen yet: the window read
 while it is covered, on another Space or minimised (`plan/05`, the window-capture box).
 
-Frames of the game's window on demand (#377), for a program that needs to see the game, such as a
-test of movement. The reader's capture tool writes them from a second stream of the same window,
-in the same process as the strip's stream; on 29 Nov 2026 that left the strip's rate and gaps as
-they were (the measurement is on #377). Three routes of the local API:
+Frames of the game's window on demand (#409, `docs/specs/409.md`; it replaces the second stream
+of #377), for a program that needs to see the game, such as a test of movement. The strip's own
+stream saves them: the capture tool cuts the band from the same samples as before and, on an
+order, also saves every n-th sample of the whole window as a JPEG. There is no second stream.
 
-    curl -X POST 'http://127.0.0.1:8787/frames/start?fps=3&scale=0.5&seconds=600&dir=/abs/folder'
+- **The capability.** `watch --frames` turns it on for the reader's run; it is off by default.
+  With it off, the tool is today's band-only tool (`HLC1`) and an order answers 409. With it on,
+  the tool of the game's window gets `--shots` after `--window Wow`; a display's tool and the
+  search's one-frame probe never do. The band in the tool's arguments stays as before. Before a
+  `--shots` tool starts, the reader lists the window's size, clamps the band to it (at 1 pixel a
+  point an odd-width window was passed by 1 pixel) and, when the size changed since the last
+  tool's start, drops the run's retained band and takes the search's.
+- **Fall-back.** A `--shots` tool that ends before its first frame with exit 1 and `usage:` (an
+  old tool) or `shots: band outside window` turns the capability off for the rest of the run.
+  The reader keeps the reason for `GET /frames`, ends the order in force and runs band-only.
+- **The pipe.** A `--shots` tool writes `HLC2`: 32 bytes of header, little-endian (`HLC2`,
+  width, height, flags, `display_ns` (8), `order` (8)), then the pixels as in `HLC1`. Flag bit 0
+  is a layout record: width and height 0, no pixels. The reader counts it as a failed read
+  (`"why": "layout"` in `--record`) and it gives no frame. After 3 s of layout records and no strip
+  frame, the reader leaves the stream by its normal restart path and drops the retained band.
+
+Three routes of the local API, and one to check the band:
+
+    curl -X POST 'http://127.0.0.1:8787/frames/start?every=20&scale=0.5&seconds=600&dir=/abs/folder'
     curl -X POST http://127.0.0.1:8787/frames/stop
     curl http://127.0.0.1:8787/frames
+    curl http://127.0.0.1:8787/band > band.bin
 
-| Name | Default | Limits |
-|---|---|---|
-| `fps` | 3 | 1 to 5 frames a second |
-| `scale` | 0.5 | 0.25 to 1.0 of the window's size in pixels |
-| `seconds` | 600 | 1 to 1800 |
-| `cap` | `fps` × `seconds` | 1 to `fps` × `seconds` frames |
-| `dir` | none: it is needed | an absolute path of a folder that exists, not inside a git checkout (links resolved); `%XX` is decoded |
+| Name | Default | Limits | Meaning |
+|---|---|---|---|
+| `every` | 20 | 1 to 600 | every n-th sample that the tool can save, from its first after the saving starts (at 60 a second, 20 is about 3 a second) |
+| `scale` | 0.5 | 0.25 to 1.0 | the JPEG's size, as a part of the window's size in pixels |
+| `seconds` | 600 | 1 to 1800 | the order's length, from its acceptance on the reader's clock |
+| `cap` | `ceil(seconds × 60 / every)`, at least 1 | 1 to that | the most frames the order saves, over all its tools |
+| `dir` | none: it is needed | an absolute path of a folder that exists, not inside a git checkout (links resolved); `%XX` is decoded | the recording's folder |
 
-- Each frame is `<dir>/<ms>.jpg`: JPEG, quality 0.7, the whole window at `scale`. `ms` is the
-  frame's display time on the Unix clock in milliseconds (the clock of `started` in
-  `--record`'s header, which is in seconds). A frame is written as `.<ms>.jpg.part`, then renamed: a program
-  that reads the folder never sees half a file.
-- A start answers 200 and `{"order": {...}, "streaming": ...}`, with `until` (Unix ms) in the
-  order; a bad query answers 400 and the reason. A start replaces the order before it. A stop
-  always answers 200, also when nothing runs. `GET /frames` gives the order (or `null`) and
-  `streaming`: whether the order was given to a window stream that still runs (the tool may
-  have ended it at its cap: it does not say).
-- A POST with an `Origin` header is refused (403): a browser sends one with every POST from a
-  web page, so a page cannot start frames into a folder of its choice.
-- The order ends at its `until` or its `cap`, whichever comes first. Both the tool (it gets
-  `until` itself, and takes no frame after it) and the reader (`stop` once `until` passed) end
-  it. A stop takes effect at once: a frame in flight is dropped. Before it gives an order to a
-  stream, the reader checks again that the game runs. After a new search or a restart of
-  the stream, the reader gives the new stream the order again with the seconds left; the count
-  then starts again (ACCEPTED limit: the cap holds per stream).
-- The window only: the order is never given to a display's stream, and with no window stream
-  (`streaming` false) no frame comes. No picture while the game is not running (below): the
-  frames stream lives inside the strip's stream and ends with it.
-- The reader gives the tool control lines on its standard input:
-  `frames <fps> <scale> <until> <cap> <dir>` (`until` in Unix ms; the folder last: it may hold
-  spaces) and `stop`. The end of that input (the reader left) ends the frames too.
-- ACCEPTED limit (review of #384): the tool takes the largest layer-0 window of "Wow", as the strip's
-  stream does (#316, #547), not the window of the process that the game check found.
+- **Refusals.** 403 for a POST with an `Origin` header (a web page). 409 with the capability
+  off (`frames: off in this reader; start it with --frames (#409)`), and for a folder that
+  holds `shots.jsonl` or `strip.jsonl` (`dir: holds a recording`). 400 for `fps`
+  (`fps: gone, use every (#409)`) and any other bad query, with the reason.
+- **A start** answers 200 at once (it never waits for a frame) with the status below. The order's
+  identity `order` is the Unix time in ms at acceptance, above the last one, never 0. The start
+  creates the two manifests, new and empty, in the folder: `shots.jsonl` (the tool's) and
+  `strip.jsonl` (the reader's). One recording is one order and one folder.
+- **The end.** An order ends at the first of: its `seconds`, a stop, a new order, a
+  `shots: busy` or `shots: refused` reply, a failed game check (it never resumes when the game
+  returns), a fall-back, or an old tool that could not be reaped (`shots: old tool not gone`).
+  A stop always answers 200.
+- **`GET /frames`** gives `capability`, `order` (null, or the order with `order` and `until` in
+  Unix ms), `saving` (true from the tool's `shots: on` to the order's end), `strip_dropped` and
+  `reason` (the last refusal, fall-back, end, or `shots:` line of the tool that is not a step).
+- **`GET /band`** gives the last strip frame as received: its header and its BGRA pixels, alpha
+  kept (404 before one). It is for the live 1:1 check of `docs/specs/409.md`, section 11.
+- **The tool's control lines**, on its standard input, each with its order:
+  `shots <every> <scale> <ms_left> <cap> <order> <dev> <ino> <dir>` (the folder last: it may hold
+  spaces), `shots go <order>` and `shots off <order>`. Its replies on stderr:
+  `shots: ready|on|off|refused|busy <order> ...`. The reader sends `shots` after the tool's
+  first `HLC2` frame, and `shots go` after `shots: ready`, a fresh game check and a check that
+  the order is still in force. It ignores a reply for another order. A planned restart sends
+  `shots off <order>` and waits at most 1.2 s for `shots: off`; the next tool gets the same order
+  with the time left, and the tool keeps the cap by counting the saved lines.
+- **The files.** The tool writes `<display_ns>.jpg` and a line for each in `shots.jsonl`
+  (`docs/specs/409.md`, section 6). The reader writes one line in `strip.jsonl` for each strip
+  frame of the order in force with a display time,
+  `{"display_ns": 123456789012345, "session": 87, "seq": 4711, "time_ms": 54919}` (null
+  `session` and `seq` when the frame did not decode; `time_ms` wraps every 65.536 s), and a line
+  `{"tool": 4242, "on_ns": 123456700000000}` at each `shots: on`. A thread of its own writes them;
+  a line that finds its 64 places full is dropped and counted in `strip_dropped`. A short or
+  failed write is cut back to the last whole line. A program joins the two files by `display_ns`.
+- **The folder.** The reader opens it with `O_DIRECTORY | O_NOFOLLOW` and keeps its `st_dev` and
+  `st_ino`, which go to the tool. ACCEPTED (the crate has no unsafe code and no libc): the
+  real path comes from the path with its links resolved, checked against the open folder's
+  `st_dev` and `st_ino`, not from `F_GETPATH`; the manifests are made by path with `O_EXCL`,
+  `O_NOFOLLOW` and `O_NONBLOCK`, then checked (a regular file with one link, at that path), and
+  the folder is checked again.
 - The frames show other players' names: they are private. They stay in the caller's folder,
   never in a repository.
 

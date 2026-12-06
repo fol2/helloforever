@@ -159,12 +159,15 @@ impl Bitmap {
 
     /// A layout record (#409): no pixels, never a frame of the row.
     pub fn is_layout(&self) -> bool {
-        false
+        self.head.as_ref().is_some_and(|h| h.flags & LAYOUT != 0)
     }
 
     /// The bytes as received, once (GET /band).
     pub fn take_received(&mut self) -> Option<Vec<u8>> {
-        None
+        self.head
+            .as_mut()
+            .map(|h| std::mem::take(&mut h.received))
+            .filter(|r| !r.is_empty())
     }
 }
 
@@ -177,28 +180,59 @@ fn read_up_to(pipe: &mut impl Read, n: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The next frame of a capture stream, None at its end.
+/// One record of a capture pipe (docs/specs/409.md, section 5): `HLC1` (12 bytes of header) or
+/// `HLC2` (32 bytes: flags, display_ns and order too), then the pixels. A layout record (flag
+/// LAYOUT) has width and height 0 and no pixels: it is an item of its own, a bitmap of 0 x 0.
 fn next_frame(pipe: &mut impl Read) -> Result<Option<Bitmap>, String> {
-    let head = read_up_to(pipe, 12)?;
-    if head.len() < 12 {
+    let mut data = read_up_to(pipe, 12)?;
+    if data.len() < 12 {
         return Ok(None);
     }
-    if &head[..4] != b"HLC1" {
-        return Err("not a capture frame".into());
+    let hlc2 = match &data[..4] {
+        b"HLC1" => false,
+        b"HLC2" => true,
+        _ => return Err("not a capture frame".into()),
+    };
+    let (width, height) = (u32_at(&data, 4) as usize, u32_at(&data, 8) as usize);
+    let mut head = Head {
+        hlc2,
+        ..Head::default()
+    };
+    if hlc2 {
+        data.extend(read_up_to(pipe, 20)?);
+        if data.len() < 32 {
+            return Ok(None);
+        }
+        let u64_at = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+        (head.flags, head.display_ns, head.order) = (u32_at(&data, 12), u64_at(16), u64_at(24));
     }
-    let (width, height) = (u32_at(&head, 4) as usize, u32_at(&head, 8) as usize);
+    if head.flags & LAYOUT != 0 {
+        // read before the size check: a layout record has no size; one with a size is refused,
+        // as its pixels would put the pipe out of step
+        if (width, height) != (0, 0) {
+            return Err(format!("layout record with a size {width} x {height}"));
+        }
+        head.received = data;
+        let mut layout = Bitmap::of(0, 0, Vec::new());
+        layout.head = Some(head);
+        return Ok(Some(layout));
+    }
     let side = 1..=MAX_SIDE as usize;
     if !side.contains(&width) || !side.contains(&height) {
         return Err(format!("bad frame size {width} x {height}"));
     }
-    let data = read_up_to(pipe, width * height * 4)?;
-    if data.len() < width * height * 4 {
+    let at = data.len();
+    data.extend(read_up_to(pipe, width * height * 4)?);
+    if data.len() < at + width * height * 4 {
         return Ok(None);
     }
-    Bitmap::from_bgra(width, height, &data).map(Some)
+    let mut bitmap = Bitmap::from_bgra(width, height, &data[at..])?;
+    head.received = data;
+    bitmap.head = Some(head);
+    Ok(Some(bitmap))
 }
 
-/// The frames a capture stream writes (tools/strip_capture.swift): each "HLC1", width and
+/// The frames a capture stream writes (tools/strip_capture.swift): each "HLC1" or "HLC2" (#409), width and
 /// height as 32-bit little-endian numbers, then the pixels. Gives bitmaps until the stream
 /// ends; a frame cut short by the end is dropped; anything else is an error, and the last item.
 pub fn frames_from(mut pipe: impl Read) -> impl Iterator<Item = Result<Bitmap, String>> {

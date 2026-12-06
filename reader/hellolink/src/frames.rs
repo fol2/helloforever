@@ -1,57 +1,217 @@
-//! Frames of the game's window from the strip's own stream (#409, docs/specs/409.md).
-//! RED STUB: the interface only, so that the tests build and fail on their checks.
+//! Frames of the game's window from the strip's own stream (#409, docs/specs/409.md): the order
+//! that the local API takes (`POST /frames/start`, `/frames/stop`, `GET /frames`) and `follow`
+//! gives to a `--shots` capture tool, the order's folder and its two manifests, and the reader's
+//! `strip.jsonl`, written by a thread of its own. The tool saves the frames itself
+//! (tools/strip_capture.swift). Limits and names: docs/STRIP.md.
 
+use crate::rows::dumps;
 use crate::strip1::Frame;
 use serde_json::{Value, json};
-use std::fs::File;
-use std::io;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, SyncSender};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+/// Select every n-th eligible sample: the smallest, the default, the largest.
 pub const EVERY: (u32, u32, u32) = (1, 20, 600);
+/// The JPEG's size as a part of the window's: the smallest, the default, the largest.
 pub const SCALE: (f64, f64, f64) = (0.25, 0.5, 1.0);
+/// Seconds an order lasts: the smallest, the default, the largest.
 pub const SECONDS: (u32, u32, u32) = (1, 600, 1800);
+/// An order to a reader without `--frames` (409).
 pub const OFF: &str = "frames: off in this reader; start it with --frames (#409)";
+/// An order into a folder that holds `shots.jsonl` or `strip.jsonl` (409).
 pub const HOLDS: &str = "dir: holds a recording";
+/// An order with `fps` (400).
 pub const FPS_GONE: &str = "fps: gone, use every (#409)";
+/// A tool that could not be reaped before a restart ends the order with this.
 pub const OLD_TOOL: &str = "shots: old tool not gone";
+/// Lines `strip.jsonl`'s writer may hold; more are dropped and counted.
 pub const STRIP_LINES: usize = 64;
 
+/// The two manifests of an order's folder (section 8).
+const MANIFESTS: [&str; 2] = ["shots.jsonl", "strip.jsonl"];
+
+/// The open(2) flags that std does not name. ACCEPTED: written here, as the crate takes no
+/// libc (and no unsafe code); a target not listed does not build.
+#[cfg(target_os = "macos")]
+mod flags {
+    pub const DIRECTORY: i32 = 0x0010_0000;
+    pub const NOFOLLOW: i32 = 0x0100;
+    pub const NONBLOCK: i32 = 0x0004;
+}
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+mod flags {
+    pub const DIRECTORY: i32 = 0o40000;
+    pub const NOFOLLOW: i32 = 0o100000;
+    pub const NONBLOCK: i32 = 0o4000;
+}
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+mod flags {
+    pub const DIRECTORY: i32 = 0o200000;
+    pub const NOFOLLOW: i32 = 0o400000;
+    pub const NONBLOCK: i32 = 0o4000;
+}
+
+/// One order's parameters (section 4), checked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Order {
     pub every: u32,
     pub scale: f64,
     pub seconds: u32,
     pub cap: u32,
+    /// The folder with its links resolved.
     pub dir: PathBuf,
 }
 
+/// `%XX` decoded; `+` stays `+` (a path may hold one).
+fn decode(text: &str) -> Result<String, String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = text.get(i + 1..i + 3).ok_or("a % without two hex digits")?;
+            out.push(u8::from_str_radix(hex, 16).map_err(|_| "a % without two hex digits")?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "the query is not UTF-8".to_string())
+}
+
+fn number<T: std::str::FromStr + PartialOrd + Copy + std::fmt::Display>(
+    name: &str,
+    given: Option<&str>,
+    (low, default, high): (T, T, T),
+) -> Result<T, String> {
+    let Some(text) = given else {
+        return Ok(default);
+    };
+    let n: T = text
+        .parse()
+        .map_err(|_| format!("{name}: not a number: {text}"))?;
+    // written so that NaN, which compares false with everything, is refused too
+    if !(n >= low && n <= high) {
+        return Err(format!("{name}: {low} to {high}, not {text}"));
+    }
+    Ok(n)
+}
+
 impl Order {
-    pub fn parse(_query: &str) -> Result<Order, String> {
-        Err("stub".into())
+    /// From a query (`every=20&scale=0.5&seconds=600&cap=1800&dir=/a/b`): Err with the reason.
+    /// `dir` is needed: an absolute path of a folder that exists, not in a git checkout (links
+    /// resolved), with no control character (it goes to the tool in one line).
+    pub fn parse(query: &str) -> Result<Order, String> {
+        let mut given = std::collections::BTreeMap::new();
+        for pair in query.split('&').filter(|p| !p.is_empty()) {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            if name == "fps" {
+                return Err(FPS_GONE.into());
+            }
+            if !["every", "scale", "seconds", "cap", "dir"].contains(&name) {
+                return Err(format!("unknown: {name}"));
+            }
+            given.insert(name, decode(value)?);
+        }
+        let get = |name: &str| given.get(name).map(String::as_str);
+        let every = number("every", get("every"), EVERY)?;
+        let scale = number("scale", get("scale"), SCALE)?;
+        let seconds = number("seconds", get("seconds"), SECONDS)?;
+        // ceil(seconds x 60 / every), at least 1
+        let most = (seconds * 60).div_ceil(every).max(1);
+        let cap = number("cap", get("cap"), (1, most, most))?;
+        let dir = PathBuf::from(get("dir").ok_or("dir: needed")?);
+        if !dir.is_absolute() || dir.to_string_lossy().chars().any(char::is_control) {
+            return Err(format!("dir: an absolute path, not {}", dir.display()));
+        }
+        if !dir.is_dir() {
+            return Err(format!("dir: no folder at {}", dir.display()));
+        }
+        // the frames show other players' names: never into a git checkout, where a commit could
+        // take them (links resolved first)
+        let real = dir.canonicalize().map_err(|e| format!("dir: {e}"))?;
+        if real.to_string_lossy().chars().any(char::is_control) {
+            return Err(format!("dir: a control character in {}", real.display()));
+        }
+        if let Some(checkout) = real.ancestors().find(|a| a.join(".git").exists()) {
+            return Err(format!(
+                "dir: inside the git checkout {}",
+                checkout.display()
+            ));
+        }
+        Ok(Order {
+            every,
+            scale,
+            seconds,
+            cap,
+            dir: real,
+        })
     }
 }
 
+/// An order in force, as the reader gives it to a tool.
 #[derive(Clone, Debug)]
 pub struct Given {
+    /// Its identity: the Unix time in ms at acceptance, above the last one, never 0.
     pub id: u64,
     pub order: Order,
+    /// Its end on the reader's monotonic clock (`Orders::now`), and in Unix ms.
     pub until: f64,
     pub until_ms: u64,
+    /// The folder that the reader checked: its st_dev and st_ino (section 8).
     pub dev: u64,
     pub ino: u64,
 }
 
 impl Given {
-    pub fn shots(&self, _now: f64) -> String {
-        String::new()
+    /// The tool's `shots` line at `now` on the reader's clock: every, scale, ms left, cap, order,
+    /// dev, ino, and the folder last (it may hold spaces).
+    pub fn shots(&self, now: f64) -> String {
+        let left = ((self.until - now) * 1000.0).round().max(0.0) as u64;
+        format!(
+            "shots {} {} {left} {} {} {} {} {}",
+            self.order.every,
+            self.order.scale,
+            self.order.cap,
+            self.id,
+            self.dev,
+            self.ino,
+            self.order.dir.display()
+        )
     }
 }
 
-pub fn strip_line(_display_ns: u64, _frame: Option<&Frame>) -> Value {
-    Value::Null
+/// A strip frame's line in `strip.jsonl` (section 7): its display time, and the strip's session,
+/// seq and time section (`time_ms`, which wraps every 65.536 s), null where the frame did not
+/// decode or has no time section.
+pub fn strip_line(display_ns: u64, frame: Option<&Frame>) -> Value {
+    let ms = frame.and_then(|f| {
+        f.fast
+            .iter()
+            .find(|(name, _)| *name == "time")
+            .and_then(|(_, values)| values.as_ref())
+            .and_then(|values| values.iter().find(|(name, _)| *name == "ms"))
+            .map(|&(_, ms)| ms)
+    });
+    json!({
+        "display_ns": display_ns,
+        "session": frame.map(|f| f.session),
+        "seq": frame.map(|f| f.seq),
+        "time_ms": ms,
+    })
 }
 
+/// Where `strip.jsonl`'s lines go: one write a line, and a cut back to a length.
 pub trait Lines: Send {
     fn write_line(&mut self, data: &[u8]) -> io::Result<usize>;
     fn cut(&mut self, len: u64) -> io::Result<()>;
@@ -59,65 +219,313 @@ pub trait Lines: Send {
 
 impl Lines for File {
     fn write_line(&mut self, data: &[u8]) -> io::Result<usize> {
-        io::Write::write(self, data)
+        Write::write(self, data)
     }
     fn cut(&mut self, len: u64) -> io::Result<()> {
         self.set_len(len)
     }
 }
 
-pub fn strip_writer(_out: Box<dyn Lines>) -> SyncSender<Vec<u8>> {
-    mpsc::sync_channel(STRIP_LINES).0
+/// A thread that writes the lines it gets to `out`, and ends when every sender is dropped. A
+/// short or failed write is cut back to the end of the last whole line: a reader of the file
+/// never sees a torn line, and no newline is added.
+pub fn strip_writer(mut out: Box<dyn Lines>) -> SyncSender<Vec<u8>> {
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(STRIP_LINES);
+    thread::spawn(move || {
+        let mut good = 0;
+        for line in rx {
+            match out.write_line(&line) {
+                Ok(n) if n == line.len() => good += n as u64,
+                _ => {
+                    let _ = out.cut(good);
+                }
+            }
+        }
+    });
+    tx
 }
 
-pub fn create_manifest(_dir: &Path, _name: &str) -> Result<File, String> {
-    Err("stub".into())
+/// Makes `name` in `dir`, new and empty (O_EXCL, never through a link, never blocking on a
+/// FIFO), opened to append, and checks after the open that it is a regular file with one link,
+/// at the path it was made at.
+pub fn create_manifest(dir: &Path, name: &str) -> Result<File, String> {
+    let path = dir.join(name);
+    let file = OpenOptions::new()
+        .append(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(flags::NOFOLLOW | flags::NONBLOCK)
+        .open(&path)
+        .map_err(|e| format!("{name}: {e}"))?;
+    let made = file.metadata().map_err(|e| format!("{name}: {e}"))?;
+    let there = fs::symlink_metadata(&path).map_err(|e| format!("{name}: {e}"))?;
+    if !made.is_file()
+        || made.nlink() != 1
+        || (made.dev(), made.ino()) != (there.dev(), there.ino())
+    {
+        return Err(format!("{name}: not the regular file that was made"));
+    }
+    Ok(file)
 }
 
+/// Seconds on the reader's monotonic clock.
 pub type Clock = Box<dyn Fn() -> f64 + Send + Sync>;
+/// The real path of a folder the reader opened (macOS: F_GETPATH; here the path's links
+/// resolved, then checked against the open folder).
 pub type Resolve = Box<dyn Fn(&Path) -> io::Result<PathBuf> + Send + Sync>;
+/// Where an order's `strip.jsonl` lines go, from the file made for them.
 pub type Sink = Box<dyn Fn(File) -> Box<dyn Lines> + Send + Sync>;
 
-#[derive(Default)]
-pub struct Orders;
+/// The order in force and its writer.
+struct Live {
+    given: Given,
+    strip: SyncSender<Vec<u8>>,
+}
+
+struct Now {
+    capability: bool,
+    order: Option<Live>,
+    /// The last order's identity: the next one is above it.
+    last: u64,
+    saving: bool,
+    /// Lines of the order in force that found the writer's channel full.
+    dropped: u64,
+    reason: Option<String>,
+    /// The last strip frame as received (GET /band).
+    band: Option<Vec<u8>>,
+}
+
+/// The order now, shared by the API and `follow`.
+pub struct Orders {
+    now: Mutex<Now>,
+    clock: Clock,
+    resolve: Resolve,
+    sink: Sink,
+}
+
+impl Default for Orders {
+    fn default() -> Self {
+        let start = Instant::now();
+        Orders {
+            now: Mutex::new(Now {
+                capability: false,
+                order: None,
+                last: 0,
+                saving: false,
+                dropped: 0,
+                reason: None,
+                band: None,
+            }),
+            clock: Box::new(move || start.elapsed().as_secs_f64()),
+            resolve: Box::new(|path| path.canonicalize()),
+            sink: Box::new(|file| Box::new(file)),
+        }
+    }
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
 
 impl Orders {
-    pub fn clock(self, _clock: Clock) -> Orders {
+    /// With another clock (a test's).
+    pub fn clock(mut self, clock: Clock) -> Orders {
+        self.clock = clock;
         self
     }
-    pub fn resolver(self, _resolve: Resolve) -> Orders {
+
+    /// With another resolver (a test's: Linux has no F_GETPATH).
+    pub fn resolver(mut self, resolve: Resolve) -> Orders {
+        self.resolve = resolve;
         self
     }
-    pub fn sink(self, _sink: Sink) -> Orders {
+
+    /// With another place for `strip.jsonl`'s lines (a test's).
+    pub fn sink(mut self, sink: Sink) -> Orders {
+        self.sink = sink;
         self
     }
+
     pub fn now(&self) -> f64 {
-        0.0
+        (self.clock)()
     }
-    pub fn set_capability(&self, _on: bool) {}
+
+    /// The order in force: one past its end is ended here.
+    fn lock(&self) -> MutexGuard<'_, Now> {
+        let mut now = self.now.lock().unwrap_or_else(|e| e.into_inner());
+        if now
+            .order
+            .as_ref()
+            .is_some_and(|o| (self.clock)() >= o.given.until)
+        {
+            (now.order, now.saving) = (None, false);
+        }
+        now
+    }
+
+    pub fn set_capability(&self, on: bool) {
+        self.lock().capability = on;
+    }
+
     pub fn capability(&self) -> bool {
-        false
+        self.lock().capability
     }
-    pub fn start(&self, _query: &str) -> Result<Value, (u16, String)> {
-        Err((500, "stub".into()))
+
+    /// Takes an order in place of the one before, from its query: the status, or the HTTP code
+    /// and the reason. It answers at once: it never waits for a frame.
+    pub fn start(&self, query: &str) -> Result<Value, (u16, String)> {
+        if !self.capability() {
+            return Err((409, OFF.into()));
+        }
+        let order = Order::parse(query).map_err(|why| (400, why))?;
+        let (dev, ino) = self.check_folder(&order.dir)?;
+        if MANIFESTS
+            .iter()
+            .any(|name| fs::symlink_metadata(order.dir.join(name)).is_ok())
+        {
+            return Err((409, HOLDS.into()));
+        }
+        let mut made = Vec::new();
+        for name in MANIFESTS {
+            made.push(create_manifest(&order.dir, name).map_err(|why| (400, why))?);
+        }
+        let strip = made.pop().expect("two manifests");
+        // the folder again: still the one checked, with the manifests in it
+        if self.check_folder(&order.dir)? != (dev, ino) {
+            return Err((400, "dir: replaced during the start".into()));
+        }
+        let writer = strip_writer((self.sink)(strip));
+        let at = unix_ms();
+        let (clock, mut now) = (self.now(), self.lock());
+        let id = at.max(now.last + 1);
+        now.last = id;
+        let given = Given {
+            id,
+            until: clock + f64::from(order.seconds),
+            until_ms: at + u64::from(order.seconds) * 1000,
+            order,
+            dev,
+            ino,
+        };
+        now.order = Some(Live {
+            given,
+            strip: writer,
+        });
+        (now.saving, now.dropped, now.reason) = (false, 0, None);
+        Ok(status(&now))
     }
+
+    /// The folder opened (O_DIRECTORY, O_NOFOLLOW) and its real path from the resolver: its
+    /// st_dev and st_ino, when the path still names the folder that was opened. ACCEPTED: the
+    /// manifests are then made by path, not through the open folder (no openat without unsafe
+    /// code), so the check is made again after them.
+    fn check_folder(&self, dir: &Path) -> Result<(u64, u64), (u16, String)> {
+        let bad = |e: io::Error| (400, format!("dir: {e}"));
+        let open = OpenOptions::new()
+            .read(true)
+            .custom_flags(flags::DIRECTORY | flags::NOFOLLOW)
+            .open(dir)
+            .map_err(bad)?
+            .metadata()
+            .map_err(bad)?;
+        let real = (self.resolve)(dir).map_err(bad)?;
+        let named = fs::symlink_metadata(&real).map_err(bad)?;
+        if !open.is_dir() || (open.dev(), open.ino()) != (named.dev(), named.ino()) {
+            return Err((
+                400,
+                format!("dir: replaced after its check: {}", dir.display()),
+            ));
+        }
+        Ok((open.dev(), open.ino()))
+    }
+
+    /// Ends the order; nothing when there is none.
     pub fn stop(&self) -> Value {
-        self.status()
+        let mut now = self.lock();
+        (now.order, now.saving) = (None, false);
+        status(&now)
     }
+
+    /// The order in force.
     pub fn current(&self) -> Option<Given> {
-        None
+        self.lock().order.as_ref().map(|o| o.given.clone())
     }
-    pub fn end(&self, _id: u64, _why: &str) {}
-    pub fn end_now(&self, _why: &str) {}
-    pub fn off(&self, _why: &str) {}
-    pub fn note(&self, _line: &str) {}
-    pub fn set_saving(&self, _id: u64, _on: bool) {}
-    pub fn strip(&self, _id: u64, _line: &Value) {}
-    pub fn set_band(&self, _bytes: Vec<u8>) {}
+
+    /// Ends order `id` with `why` when it is in force.
+    pub fn end(&self, id: u64, why: &str) {
+        let mut now = self.lock();
+        if now.order.as_ref().is_some_and(|o| o.given.id == id) {
+            (now.order, now.saving, now.reason) = (None, false, Some(why.into()));
+        }
+    }
+
+    /// Ends the order in force, if any, with `why` (a failed game check, a tool not reaped).
+    pub fn end_now(&self, why: &str) {
+        let mut now = self.lock();
+        if now.order.is_some() {
+            (now.order, now.saving, now.reason) = (None, false, Some(why.into()));
+        }
+    }
+
+    /// The capability off for the rest of the run, with why: the order in force ends.
+    pub fn off(&self, why: &str) {
+        let mut now = self.lock();
+        now.capability = false;
+        (now.order, now.saving, now.reason) = (None, false, Some(why.into()));
+    }
+
+    /// A tool's `shots:` line that is no step of a start: kept as the reason.
+    pub fn note(&self, line: &str) {
+        self.lock().reason = Some(line.into());
+    }
+
+    /// `saving` true at a tool's `shots: on` for the order in force; false at any end.
+    pub fn set_saving(&self, id: u64, on: bool) {
+        let mut now = self.lock();
+        now.saving = on && now.order.as_ref().is_some_and(|o| o.given.id == id);
+    }
+
+    /// A line of `strip.jsonl` for order `id`: written only while that order is in force. It
+    /// never waits: a line that finds the writer's channel full is dropped and counted.
+    pub fn strip(&self, id: u64, line: &Value) {
+        let mut now = self.lock();
+        let Some(live) = now.order.as_ref().filter(|o| o.given.id == id) else {
+            return;
+        };
+        let bytes = format!("{}\n", dumps(line)).into_bytes();
+        let full = matches!(live.strip.try_send(bytes), Err(TrySendError::Full(_)));
+        if full {
+            now.dropped += 1;
+        }
+    }
+
+    pub fn set_band(&self, bytes: Vec<u8>) {
+        self.lock().band = Some(bytes);
+    }
+
     pub fn band(&self) -> Option<Vec<u8>> {
-        None
+        self.lock().band.clone()
     }
+
+    /// `GET /frames`.
     pub fn status(&self) -> Value {
-        json!({})
+        status(&self.lock())
     }
+}
+
+fn status(now: &Now) -> Value {
+    let order = now.order.as_ref().map(|o| {
+        let (g, order) = (&o.given, &o.given.order);
+        json!({"order": g.id, "until": g.until_ms, "every": order.every, "scale": order.scale,
+               "seconds": order.seconds, "cap": order.cap, "dir": order.dir.to_string_lossy()})
+    });
+    json!({
+        "capability": now.capability,
+        "order": order,
+        "saving": now.saving && now.order.is_some(),
+        "strip_dropped": now.dropped,
+        "reason": now.reason,
+    })
 }

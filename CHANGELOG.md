@@ -2,6 +2,21 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-06 (frames of the game's window from the strip's own stream, #409)
+
+**Changed** (`docs/specs/409.md`; `docs/STRIP.md`, "Frames of the game's window on demand"). The second stream of
+#377 is gone: the reader never sends `frames` or `stop`. `watch --frames` (off by default) gives the game window's
+capture tool `--shots`; an order of `POST /frames/start` (`every`, `scale`, `seconds`, `cap`, `dir`) then goes to that
+tool by `shots`, `shots go` and `shots off`, each with the order's identity. `fps` is refused (400). An order to a
+reader without `--frames` answers 409, and so does a folder that holds a recording. The start makes `shots.jsonl`
+and `strip.jsonl` in the folder; the reader writes a line in `strip.jsonl` for each strip frame of the order, from a
+thread of its own. `GET /frames` gives `capability`, `order`, `saving`, `strip_dropped` and `reason`. New:
+`GET /band`, the last strip frame as received. The reader reads `HLC1` and `HLC2` frames, and counts a layout
+record as a failed read (`layout`). A tool that refuses `--shots` turns the capability off for the run.
+
+**Install.** The reader only. Pair it with a capture tool that takes `--shots` before a run with `--frames`; without
+`--frames` the reader runs the band-only tool as before.
+
 ## HelloForever 0.23.5 — 2026-12-06 (the auction request sent once more when no list came)
 
 **Fixed** (`docs/SCHEMA.md`, "Auction-house depth"). The trading session reports three of its last eight slots lost
