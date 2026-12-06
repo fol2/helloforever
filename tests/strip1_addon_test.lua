@@ -2678,6 +2678,38 @@ do
   -- a row with no room for it: the frame leaves the focus section out (not known), never a stale 0 (review of #598)
   check("format 3: a row too short for the focus section leaves it out",
     frameHex(0x1234, withFocus, objs, nil, nil, #hexes[1] / 2) == hexes[1])
+  -- the trim order with an event ring (review of #619): a row 3 bytes short leaves only the rate section out, and the
+  -- focus, gains and the whole ring stay
+  do
+    local count = S2.ringCount
+    S2.ringCount = 42
+    local ring = { { now, 1, 2589, 3 }, { now, 4, 1234 }, { now, 7 } }
+    local noRate = {}
+    for k, v in pairs(withFocus) do noRate[k] = v end
+    noRate.rate = nil
+    local want = frameHex(0x1234, noRate, objs, nil, ring, nil, 54919)
+    local got = frameHex(0x1234, withFocus, objs, nil, ring, #want / 2, 54919)
+    check("format 3: a row 3 bytes short leaves the rate section out, the focus, gains and whole ring kept",
+      got == want and want:find("050101060107", 1, true) and want:find("030c2a", 1, true) ~= nil, got)
+    S2.ringCount = count
+  end
+  -- the rate section's fit is known before the chunk is packed (review of #619): a row with no room for it packs the
+  -- frame once, not a second time without it. Every write to the frame is counted.
+  do
+    local store, writes = {}, 0
+    local bytes = setmetatable({}, { __index = store, __newindex = function(_, k, v) writes = writes + 1; store[k] = v end })
+    local chunk = {}
+    for i = 1, 60 do chunk[i] = i end
+    local sending = { id = 26, version = 1, chunks = { chunk }, index = 1 }
+    local whole = S2.frame3({}, 4711, 10, 0x1234, withFocus, sending, objs, S2.IDS, nil, nil, 54919)
+    local n = S2.frame3(bytes, 4711, 10, 0x1234, withFocus, sending, objs, S2.IDS, nil, whole - 3, 54919)
+    local plain = {}
+    local m = S2.frame3(plain, 4711, 10, 0x1234, withFocus, sending, objs, S2.IDS, nil, whole - 3, 54919)
+    local same = n == m and n == whole - 3
+    for i = 1, n do same = same and store[i] == plain[i] end
+    check(("format 3: a row with no room for the rate section packs the frame once (%d writes for %d bytes)"):format(writes, n),
+      same and writes < n + n / 2)
+  end
   -- the event ring (section 6, section 3): the vector's three events, the counter at 42
   do
     local count = S2.ringCount
@@ -4870,7 +4902,7 @@ end
 
 -- The rate section (section 7, HelloLink 0.23.1.5), on a fresh load, last, so that its 3 bytes move no carousel above:
 -- the game's frame rate as GetFramerate() gave it at the back-off's read, once a second, floored, at most 255. With
--- the call missing, failing or secret the frame has no rate section and the reader no `rate` group: not known, never 0.
+-- the call missing, failing or secret, or a NaN or negative answer, the frame has no rate section and the reader no `rate` group: not known, never 0.
 do
   HelloLinkDB = nil
   ns, events, row = load()
@@ -4890,15 +4922,25 @@ do
   check("rate: and the next second's read is sent", rate(1.0) == "30")
   GetFramerate = function() return 300 end
   check("rate: 300 frames a second is 255", rate(1.0) == "255")
-  GetFramerate = function() error("no") end
-  local r1, s1 = rate(1.0)
-  check("rate: a failing call, no rate group", r1 == nil and has(s1, '"time": {"ms"'))
+  -- each read the addon cannot use, after a valid one: the cached rate goes, never a stale value (review of #619).
+  -- The secret case uses a secret number, so the issecretvalue guard drops it, not a type check.
   local realSecret = issecretvalue
-  issecretvalue = function(v) return v == SECRET or v == 61 end
-  GetFramerate = function() return 61 end
-  local r2, s2 = rate(1.0)
-  issecretvalue = realSecret
-  check("rate: a secret answer, no rate group", r2 == nil and has(s2, '"time": {"ms"'))
+  local bad = {
+    { "missing", nil },
+    { "failing", function() error("no") end },
+    { "secret", function() return 61 end },
+    { "NaN", function() return 0 / 0 end },
+    { "negative", function() return -5 end },
+  }
+  for _, case in ipairs(bad) do
+    GetFramerate = function() return 45 end
+    local known = rate(1.0)
+    GetFramerate = case[2]
+    issecretvalue = function(v) return v == SECRET or v == 61 end
+    local r, s = rate(1.0)
+    issecretvalue = realSecret
+    check(("rate: 45, then a %s read: no rate group"):format(case[1]), known == "45" and r == nil and has(s, '"time": {"ms"'), r)
+  end
   GetFramerate = function() return 45 end
   check("rate: ... and known again", rate(1.0) == "45")
   GetFramerate = nil

@@ -823,9 +823,11 @@ do
     -- chunk's own check is written here. `ids` objects go in the directory. `ring` (S2.ringNow)
     -- gives the event ring, after the directory, less its first `skip` events; without it the
     -- frame has none. `state.focus`, when known and `focus` is set, is the focus section (id 5, HelloLink 0.23.1.3).
-    -- `state.rate`, when known and `rate` is set, is the rate section (id 7, HelloLink 0.23.1.5). `ms`, when
+    -- `state.rate`, when known and `rate` is set, is the rate section (id 7, HelloLink 0.23.1.5), but only when the whole
+    -- frame with it fits `fit` (when given): that is known before the chunk is packed, so a row with no room for it
+    -- packs the frame once (review of #619). `ms`, when
     -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
-    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate)
+    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate, fit)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -863,7 +865,9 @@ do
                 m = m + 3
             end
         end
-        if rate and state.rate then   -- the rate section (id 7, HelloLink 0.23.1.5), before the time section
+        -- the bytes after the rate section: the time section, the fixed check, and the chunk (8 + its part) or its 0
+        local after = (ms and 4 or 0) + 2 + (sending and 8 + #sending.chunks[sending.index] or 1)
+        if rate and state.rate and (not fit or m + 3 + after <= fit) then   -- the rate section (id 7, 0.23.1.5), before the time section
             bytes[m + 1], bytes[m + 2], bytes[m + 3] = 7, 1, state.rate
             m = m + 3
         end
@@ -897,11 +901,12 @@ do
     -- When even the counter alone does not fit (a full directory on a short row), the frame has no
     -- ring; the next frame that has one says what came in between.
     function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
-        local skip, focus, rate = 0, state.focus ~= nil, state.rate ~= nil
-        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate)
-        while fit and len > fit and (rate or focus or ring) do
-            if rate then rate = false elseif focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
-            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate)
+        local skip, focus = 0, state.focus ~= nil
+        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, true, fit)
+        -- still too long: the rate section is already out (build3 left it out); it stays out as the rest is trimmed
+        while fit and len > fit and (focus or ring) do
+            if focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
+            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, false)
         end
         return len
     end
