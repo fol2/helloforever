@@ -156,6 +156,32 @@ for _, how in ipairs({ "cancel", "mode off" }) do
     cancelled and open and res(s2) == "failed")
 end
 
+-- 0.4.33: `force` as a fifth word lifts why 37 alone: the merchant may refuse an item the client prices (6 Dec 2026:
+-- 5530 at 125 c, `sell` refused why 2). Every other guard stands.
+start({ [0] = { [2] = item(5530, 1) } })
+levels["0:2"] = { 1, 0 }
+price[5530] = 125
+t = bags[0][2]
+s = ht("destroy 5530 1 0 1 force")
+check("force: a vendor value passes, DeleteItem with that stack's GUID", res(s) == "pending"
+  and calls[#calls] == "delete " .. guidOf(t) and #violations == 0)
+advance(1.1)
+check("... ok at 1 s", res(s) == "ok" and bags[0][2] == nil)
+check("force: a stack of 3 for a count of 1 is still why 38", refused({ [0] = { [2] = item(5530, 3) } },
+  "destroy 5530 1 0 1 force", function() price[5530] = 125 end) == 38)
+check("force: the item's data not held is still why 36", refused({ [0] = { [2] = item(5530, 1) } },
+  "destroy 5530 1 0 1 force", function() notHeld[5530] = true end) == 36)
+check("force: in combat is still why 11", refused({ [0] = { [2] = item(5530, 1) } }, "destroy 5530 1 0 1 force",
+  function() combat = true end) == 11)
+start({ [0] = { [2] = item(5530, 1) } })
+levels["0:2"] = { 1, 0 }
+local forceBad = true
+for _, line in ipairs({ "destroy 5530 1 0 1 forced", "destroy 5530 1 0 force", "destroy 5530 1 0 1 force force",
+  "destroy force 5530 1 0 1" }) do
+  if res(ht(line)) ~= "bad" then forceBad = false; out("  not bad: " .. line) end
+end
+check("force: only as the fifth word, spelt so: else bad", forceBad and #calls == 0)
+
 -- A command running: busy. Bad arguments: bad.
 start({ [0] = { [2] = item(5530, 1) } })
 levels["0:2"] = { 1, 0 }
