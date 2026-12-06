@@ -1,0 +1,609 @@
+// The capture tool's rules (docs/specs/409.md, section 11, "The tool's rules").
+//
+// Build and run, on Linux or macOS:
+//   swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST \
+//       tools/strip_capture.swift tests/strip_capture_rules_test.swift -o <file> && <file>
+// With STRIP_RULES_TEST the tool's source gives its rules only: no Apple import, no stream.
+// These checks use the tool's real control, saver, append, cut and stop code. Only the
+// encoder (a fixed JPEG-like byte run), the clock where named, the append call where named,
+// and a blocking double at the saver's two steps are fakes. Every wait has a limit.
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+var checks = 0
+var failures = 0
+
+func check(_ ok: Bool, _ name: String) {
+    checks += 1
+    if !ok {
+        failures += 1
+        print("FAIL: \(name)")
+    }
+}
+
+// --- Files ---
+
+func tempFolder() -> String {
+    let base = getenv("TMPDIR").map { String(cString: $0) } ?? "/tmp"
+    var template = Array((base.hasSuffix("/") ? base : base + "/").utf8CString.dropLast())
+    template.append(contentsOf: Array("strip_rules.XXXXXX".utf8CString))
+    guard let made = mkdtemp(&template) else { fatalError("no temporary folder") }
+    return String(cString: made)
+}
+
+func writeFile(_ path: String, _ text: String) {
+    let fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+    precondition(fd >= 0, "cannot write \(path)")
+    let bytes = Array(text.utf8)
+    _ = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+    close(fd)
+}
+
+func readFile(_ path: String) -> String? {
+    let fd = open(path, O_RDONLY)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+    var out: [UInt8] = []
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while true {
+        let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+        if n <= 0 { break }
+        out.append(contentsOf: buffer[0..<n])
+    }
+    return String(decoding: out, as: UTF8.self)
+}
+
+func exists(_ path: String) -> Bool { access(path, F_OK) == 0 }
+
+func names(_ folder: String) -> [String] {
+    guard let d = opendir(folder) else { return [] }
+    defer { closedir(d) }
+    var out: [String] = []
+    while let entry = readdir(d) {
+        let name = withUnsafePointer(to: &entry.pointee.d_name) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
+        if name != ".", name != ".." { out.append(name) }
+    }
+    return out.sorted()
+}
+
+func devIno(_ path: String) -> (UInt64, UInt64) {
+    var st = stat()
+    precondition(stat(path, &st) == 0, "no \(path)")
+    return (UInt64(truncatingIfNeeded: st.st_dev), UInt64(truncatingIfNeeded: st.st_ino))
+}
+
+/// A fresh recording folder with an empty shots.jsonl, as the reader makes it (section 8).
+func recording() -> String {
+    let dir = tempFolder() + "/rec with space"
+    precondition(mkdir(dir, 0o755) == 0)
+    writeFile(dir + "/shots.jsonl", "")
+    return dir
+}
+
+func lines(_ dir: String) -> [String] {
+    (readFile(dir + "/shots.jsonl") ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+        .map(String.init).filter { !$0.isEmpty }
+}
+
+/// The number after `"key": ` in a line, if any.
+func field(_ line: String, _ key: String) -> UInt64? {
+    let marker = Array("\"\(key)\": ".utf8)
+    let bytes = Array(line.utf8)
+    guard bytes.count >= marker.count else { return nil }
+    for i in 0...(bytes.count - marker.count) where Array(bytes[i..<(i + marker.count)]) == marker {
+        var j = i + marker.count
+        var value: UInt64 = 0
+        var any = false
+        while j < bytes.count, bytes[j] >= 48, bytes[j] <= 57 {
+            value = value * 10 + UInt64(bytes[j] - 48)
+            j += 1
+            any = true
+        }
+        return any ? value : nil
+    }
+    return nil
+}
+
+func has(_ line: String, _ part: String) -> Bool {
+    let a = Array(line.utf8), b = Array(part.utf8)
+    guard a.count >= b.count else { return false }
+    if b.isEmpty { return true }
+    for i in 0...(a.count - b.count) where Array(a[i..<(i + b.count)]) == b { return true }
+    return false
+}
+
+/// A line the walker can parse: one JSON object.
+func parses(_ line: String) -> Bool { line.hasPrefix("{") && line.hasSuffix("}") && !has(line, "\n") }
+
+func ms() -> UInt64 { uptimeNs() / 1_000_000 }
+
+/// Polls `condition` every millisecond for at most `limit` ms.
+@discardableResult
+func waitFor(_ limit: UInt64, _ condition: () -> Bool) -> Bool {
+    let start = ms()
+    while !condition() {
+        if ms() - start > limit { return false }
+        usleep(1000)
+    }
+    return true
+}
+
+// --- Doubles ---
+
+/// A blocking double: `block` waits until `release`, or at most 5 s (a test never hangs).
+final class Blocker {
+    let m = Monitor()
+    var armed = true
+    var entered = false
+    var released = false
+
+    func block() {
+        let mine: Bool = m.with {
+            guard armed else { return false }
+            armed = false
+            entered = true
+            return true
+        }
+        guard mine else { return }
+        _ = waitFor(5000) { m.with { released } }
+    }
+
+    func release() { m.with { released = true } }
+    var reached: Bool { m.with { entered } }
+}
+
+/// One tool's control, with a recorded stderr and the fakes it is given.
+final class Rig {
+    let m = Monitor()
+    var replies: [String] = []
+    var scheduled: [() -> Void] = []
+    var clock: UInt64 = 1_000_000_000
+    var realClock = true
+    var control: ShotsControl!
+
+    init(shotsMode: Bool = true,
+         append: @escaping (Int32, [UInt8]) -> Int = posixAppend,
+         hook: @escaping (SaverStep) -> Void = { _ in }) {
+        control = ShotsControl(
+            shotsMode: shotsMode, pid: 4242,
+            now: { [unowned self] in self.m.with { self.realClock ? uptimeNs() : self.clock } },
+            say: { [unowned self] line in self.m.with { self.replies.append(line) } },
+            append: append, hook: hook,
+            schedule: { [unowned self] _, run in self.m.with { self.scheduled.append(run) } })
+    }
+
+    var said: [String] { m.with { replies } }
+    func saidLine(_ line: String) -> Bool { said.contains(line) }
+
+    /// A fake JPEG of the window at `scale`: the encoder is the only fake of the saving path.
+    func offer(_ displayNs: UInt64) -> UInt64 {
+        control.offer(displayNs: displayNs, callbackNs: displayNs + 5) { scale in
+            Encoded(bytes: [0xFF, 0xD8, 0xFF, 0xD9], w: Int(1728 * scale), h: Int(1117 * scale))
+        }
+    }
+
+    func idle() -> Bool { waitFor(3000) { control.saverIdle } }
+
+    /// Offers one sample and waits until the saver has handled it.
+    @discardableResult
+    func save(_ displayNs: UInt64) -> UInt64 {
+        let order = offer(displayNs)
+        _ = idle()
+        return order
+    }
+
+    func shots(_ dir: String, every: Int = 1, cap: Int = 100, order: UInt64 = 7, msLeft: UInt64 = 60_000,
+               dev: UInt64? = nil, ino: UInt64? = nil) {
+        let (d, i) = devIno(dir)
+        control.handle("shots \(every) 0.5 \(msLeft) \(cap) \(order) \(dev ?? d) \(ino ?? i) \(dir)")
+    }
+
+    func start(_ dir: String, every: Int = 1, cap: Int = 100, order: UInt64 = 7) {
+        shots(dir, every: every, cap: cap, order: order)
+        control.handle("shots go \(order)")
+    }
+}
+
+func endLines(_ dir: String) -> [String] { lines(dir).filter { has($0, "\"end\": ") } }
+func savedLines(_ dir: String) -> [String] { lines(dir).filter { has($0, "\"file\": ") } }
+func dropLines(_ dir: String) -> [String] { lines(dir).filter { has($0, "\"dropped\": ") } }
+
+func dropsTotal(_ dir: String) -> UInt64 {
+    dropLines(dir).reduce(0) { sum, line in
+        sum + ["busy", "no_display_time", "exists", "write"].reduce(0) { $0 + (field(line, $1) ?? 0) }
+    }
+}
+
+func jpegs(_ dir: String) -> [String] { names(dir).filter { $0.hasSuffix(".jpg") } }
+
+@main
+enum RulesTest {
+    static func main() {
+        oneToOneCheck()
+        headerAndTime()
+        parser()
+        controlSteps()
+        selection()
+        saverFailures()
+        tornTail()
+        existsPartsCap()
+        reconcile()
+        blockedBefore()
+        blockedAfter()
+        deadlineAndInput()
+        folderChecks()
+        print("== \(checks) checks, \(failures) failed")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    // the 1:1 check, each field alone; the band inside the buffer (section 3, section 2)
+    static func oneToOneCheck() {
+        let window = WindowGeometry(pointsW: 1728, pointsH: 1117, scale: 2, pixelsW: 3456, pixelsH: 2234)
+        func ok(_ x: Double = 0, _ y: Double = 0, _ w: Double = 1728, _ h: Double = 1117, contentScale: Double = 1,
+                scaleFactor: Double = 2, bw: Int = 3456, bh: Int = 2234) -> Bool {
+            oneToOne(contentRect: (x: x, y: y, w: w, h: h), contentScale: contentScale, scaleFactor: scaleFactor,
+                     bufferW: bw, bufferH: bh, window: window)
+        }
+        check(ok(), "1:1: a sample of the window at its start is eligible")
+        check(!ok(1), "1:1: contentRect x not 0 refused")
+        check(!ok(0, 1), "1:1: contentRect y not 0 refused")
+        check(!ok(0, 0, 1727), "1:1: contentRect width not the window's points refused")
+        check(!ok(0, 0, 1728, 1116), "1:1: contentRect height not the window's points refused")
+        check(!ok(contentScale: 0.5), "1:1: contentScale not 1 refused")
+        check(!ok(scaleFactor: 1), "1:1: scaleFactor not the start's backing scale refused")
+        check(!ok(bw: 3455), "1:1: buffer width not the window's pixels refused")
+        check(!ok(bh: 2233), "1:1: buffer height not the window's pixels refused")
+
+        check(bandInside(x: 0, y: 0, w: 3456, h: 8, width: 3456, height: 2234), "band: the whole width inside")
+        check(bandInside(x: 10, y: 2226, w: 100, h: 8, width: 3456, height: 2234), "band: at the bottom edge inside")
+        check(!bandInside(x: 0, y: 0, w: 3457, h: 8, width: 3456, height: 2234), "band: one pixel too wide refused")
+        check(!bandInside(x: 1, y: 0, w: 3456, h: 8, width: 3456, height: 2234), "band: past the right edge refused")
+        check(!bandInside(x: 0, y: 2227, w: 10, h: 8, width: 3456, height: 2234), "band: past the bottom refused")
+        check(!bandInside(x: -1, y: 0, w: 10, h: 8, width: 3456, height: 2234), "band: a negative x refused")
+        check(!bandInside(x: 0, y: -1, w: 10, h: 8, width: 3456, height: 2234), "band: a negative y refused")
+        check(!bandInside(x: 0, y: 0, w: 0, h: 8, width: 3456, height: 2234), "band: an empty band refused")
+    }
+
+    // HLC2's 32-byte header (section 5); display_ns from ticks (section 9)
+    static func headerAndTime() {
+        let head = hlc2Header(width: 3, height: 2, flags: 1, displayNs: 0x0102_0304_0506_0708, order: 9)
+        check(head.count == 32, "HLC2: the header is 32 bytes")
+        check(Array(head[0..<4]) == Array("HLC2".utf8), "HLC2: the magic")
+        check(Array(head[4..<16]) == [3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0], "HLC2: width, height, flags, little-endian")
+        check(Array(head[16..<24]) == [8, 7, 6, 5, 4, 3, 2, 1], "HLC2: display_ns, little-endian")
+        check(Array(head[24..<32]) == [9, 0, 0, 0, 0, 0, 0, 0], "HLC2: order, little-endian")
+        check(nanoseconds(ticks: 24_000_000, numer: 125, denom: 3) == 1_000_000_000, "time: 24 MHz ticks at 125/3")
+        check(nanoseconds(ticks: 1 << 50, numer: 125, denom: 3) == UInt64(1 << 50) / 3 * 125 + (UInt64(1 << 50) % 3) * 125 / 3,
+              "time: large tick counts do not overflow")
+    }
+
+    // the control parser: each verb with its order (section 4)
+    static func parser() {
+        let line = ShotsLine(every: 20, scale: 0.5, msLeft: 600_000, cap: 1800, order: 1765031234567,
+                             dev: 16777234, ino: 42, dir: "/tmp/a folder/with spaces")
+        check(parseControl("shots 20 0.5 600000 1800 1765031234567 16777234 42 /tmp/a folder/with spaces") == .shots(line),
+              "parse: shots with a folder that holds spaces")
+        check(parseControl("shots go 1765031234567") == .go(1765031234567), "parse: shots go <order>")
+        check(parseControl("shots off 1765031234567") == .off(1765031234567), "parse: shots off <order>")
+        check(parseControl("frames 3 0.5 1765031234567 10 /tmp/x") == .frames, "parse: a frames line is known as gone")
+        check(parseControl("shots go") == .unknown, "parse: go with no order refused")
+        check(parseControl("shots go 0") == .unknown, "parse: order 0 refused")
+        check(parseControl("shots off x") == .unknown, "parse: off with a bad order refused")
+        check(parseControl("shots 0 0.5 1000 1 7 1 2 /tmp") == .unknown, "parse: every 0 refused")
+        check(parseControl("shots 601 0.5 1000 1 7 1 2 /tmp") == .unknown, "parse: every 601 refused")
+        check(parseControl("shots 600 0.5 1000 1 7 1 2 /tmp") != .unknown, "parse: every 600 taken")
+        check(parseControl("shots 20 0.2 1000 1 7 1 2 /tmp") == .unknown, "parse: scale 0.2 refused")
+        check(parseControl("shots 20 1.1 1000 1 7 1 2 /tmp") == .unknown, "parse: scale 1.1 refused")
+        check(parseControl("shots 20 0.5 0 1 7 1 2 /tmp") == .unknown, "parse: ms_left 0 refused")
+        check(parseControl("shots 20 0.5 1000 0 7 1 2 /tmp") == .unknown, "parse: cap 0 refused")
+        check(parseControl("shots 20 0.5 1000 1 0 1 2 /tmp") == .unknown, "parse: order 0 refused in shots")
+        check(parseControl("shots 20 0.5 1000 1 7 1 2 tmp") == .unknown, "parse: a relative folder refused")
+        check(parseControl("shots 20 0.5 1000 1 7 1 2") == .unknown, "parse: a shots line with no folder refused")
+        check(parseControl("stop") == .unknown, "parse: another word refused")
+    }
+
+    // ready, go, the scope of each reply; frames gone; shots while open is busy
+    static func controlSteps() {
+        let dir = recording()
+        let rig = Rig()
+        rig.control.handle("frames 3 0.5 1765031234567 10 /tmp/x")
+        check(rig.saidLine("control: frames is gone (#409)"), "control: a frames line is answered, no second stream")
+        rig.shots(dir, order: 7)
+        check(rig.saidLine("shots: ready 7"), "control: shots gives shots: ready <order>")
+        check(rig.offer(1000) == 0, "control: no selection between ready and go")
+        check(rig.control.saverIdle && lines(dir).isEmpty, "control: nothing saved before go")
+        rig.control.handle("shots go 8")
+        check(!rig.said.contains { $0.hasPrefix("shots: on") }, "control: a go for another order is ignored")
+        check(rig.offer(1001) == 0, "control: still no selection after a go for another order")
+        rig.control.handle("shots go 7")
+        let on = rig.said.first { $0.hasPrefix("shots: on 7 4242 ") }
+        check(on != nil, "control: go gives shots: on <order> <pid> <uptime_ns>")
+        check(on.flatMap { UInt64($0.split(separator: " ").last!) }.map { $0 > 0 } == true, "control: shots: on carries uptime_ns")
+        check(rig.save(2000) == 7, "control: a sample after go is selected with its order")
+        rig.control.handle("shots off 8")
+        check(!rig.saidLine("shots: off 8") && !rig.saidLine("shots: off 7"), "control: an off for another order is ignored")
+        check(rig.save(3000) == 7, "control: saving goes on after an off for another order")
+        rig.shots(recording(), order: 9)
+        check(rig.saidLine("shots: busy 9"), "control: shots while a saving is open is refused busy")
+        rig.control.handle("shots off 7")
+        check(rig.saidLine("shots: off 7"), "control: off gives shots: off <order>")
+        check(rig.offer(4000) == 0, "control: no selection after off")
+        let end = endLines(dir)
+        check(end.count == 1 && has(end[0], "\"pid\": 4242") && has(end[0], "\"end\": \"off\""),
+              "control: the end line carries pid and end off")
+        check(savedLines(dir).count == 2, "control: one line per saved frame")
+
+        let bandOnly = Rig(shotsMode: false)
+        bandOnly.shots(recording(), order: 5)
+        check(bandOnly.said.contains { $0.hasPrefix("shots: refused 5 ") }, "control: a band-only tool refuses shots")
+        bandOnly.control.handle("hello")
+        check(bandOnly.saidLine("control: not understood: hello"), "control: an unknown line is named")
+    }
+
+    // every n-th eligible sample, from the first one after go (section 4)
+    static func selection() {
+        let dir = recording()
+        let rig = Rig()
+        rig.start(dir, every: 3)
+        var picked: [Int] = []
+        for i in 1...7 where rig.save(UInt64(10_000 + i)) == 7 { picked.append(i) }
+        check(picked == [1, 4, 7], "every 3: the first eligible sample and each third after it (\(picked))")
+        rig.control.handle("shots off 7")
+        let end = endLines(dir).first ?? ""
+        check(field(end, "eligible") == 7 && field(end, "selected") == 3 && field(end, "saved") == 3,
+              "every 3: the end line counts 7 eligible, 3 selected, 3 saved")
+        check(jpegs(dir) == ["10001.jpg", "10004.jpg", "10007.jpg"], "every 3: the JPEGs by display_ns")
+        check(savedLines(dir).allSatisfy(parses), "every 3: each saved line parses")
+        check(has(savedLines(dir).first ?? "", "\"file\": \"10001.jpg\", \"w\": 864, \"h\": 558, \"every\": 3, \"order\": 7"),
+              "every 3: the line's file, size, every and order")
+    }
+
+    // an append that fails or writes short after the link removes the JPEG and stops saving
+    static func saverFailures() {
+        for (name, how) in [("fails", -1), ("writes short", 10)] {
+            let dir = recording()
+            let failing = Monitor()
+            var fail = false
+            let rig = Rig(append: { fd, bytes in
+                if failing.with({ fail }) {
+                    if how < 0 { return -1 }
+                    return bytes.withUnsafeBytes { write(fd, $0.baseAddress, how) }
+                }
+                return posixAppend(fd, bytes)
+            })
+            rig.start(dir)
+            rig.save(100)
+            let before = readFile(dir + "/shots.jsonl") ?? ""
+            failing.with { fail = true }
+            rig.save(200)
+            check(!exists(dir + "/200.jpg"), "append \(name): the JPEG is removed")
+            check(exists(dir + "/100.jpg"), "append \(name): the earlier JPEG stays")
+            check(readFile(dir + "/shots.jsonl") == before, "append \(name): the file is cut back to its last good offset")
+            check(rig.saidLine("shots: write 7"), "append \(name): shots: write <order> on stderr")
+            check(rig.saidLine("shots: off 7"), "append \(name): the saving ends")
+            failing.with { fail = false }
+            check(rig.offer(300) == 0 && !exists(dir + "/300.jpg"), "append \(name): no selection after it")
+            check(!names(dir).contains { $0.hasSuffix(".part") }, "append \(name): no .part is left")
+        }
+    }
+
+    // a later tool of the same order cuts a torn tail; a line that lacks only its newline is cut and not counted
+    static func tornTail() {
+        let dir = recording()
+        let first = Rig()
+        first.start(dir)
+        first.save(100)
+        first.control.abandon()   // SIGTERM: no end line
+        let good = readFile(dir + "/shots.jsonl") ?? ""
+        writeFile(dir + "/shots.jsonl", good + "{\"display_ns\": 200, \"callback_ns\": 2")
+        let second = Rig()
+        second.shots(dir, cap: 2)
+        check(second.saidLine("shots: ready 7"), "torn tail: a later tool of the same order is ready")
+        check(readFile(dir + "/shots.jsonl") == good, "torn tail: the bytes after the last newline are cut")
+        second.control.handle("shots go 7")
+        second.save(300)
+        let all = lines(dir)
+        check(all.count >= 2 && all.allSatisfy(parses), "torn tail: every line parses, the new tool's first line included")
+        check(second.saidLine("shots: off 7") && endLines(dir).count == 1 && has(endLines(dir)[0], "\"end\": \"cap\""),
+              "torn tail: the earlier saved line counts against the cap (cap 2: one more, then end cap)")
+
+        let dir2 = recording()
+        writeFile(dir2 + "/shots.jsonl",
+                  "{\"display_ns\": 50, \"callback_ns\": 55, \"file\": \"50.jpg\", \"w\": 864, \"h\": 558, \"every\": 1, \"order\": 7}")
+        let third = Rig()
+        third.start(dir2, cap: 1)
+        check(readFile(dir2 + "/shots.jsonl") == "", "no newline: a whole line with no newline is cut")
+        check(third.save(400) == 7 && exists(dir2 + "/400.jpg"), "no newline: the cut line is not counted against the cap")
+        check(savedLines(dir2).count == 1 && lines(dir2).allSatisfy(parses), "no newline: the file then holds whole lines only")
+    }
+
+    // an existing name gives exists; stale .part files go at a start; the cap counts the saved lines
+    static func existsPartsCap() {
+        let dir = recording()
+        writeFile(dir + "/500.jpg", "theirs")
+        writeFile(dir + "/.123.hlshots.part", "stale")
+        writeFile(dir + "/keep.part", "not ours")
+        writeFile(dir + "/.keep.hlshots", "not ours")
+        let rig = Rig()
+        rig.shots(dir)
+        check(!exists(dir + "/.123.hlshots.part"), "start: a stale .part of this tool goes")
+        check(exists(dir + "/keep.part") && exists(dir + "/.keep.hlshots"), "start: other files stay")
+        rig.control.handle("shots go 7")
+        rig.save(500)
+        check(readFile(dir + "/500.jpg") == "theirs", "exists: a name that exists is not replaced")
+        check(savedLines(dir).isEmpty, "exists: no line for it")
+        rig.control.handle("shots off 7")
+        let drops = dropLines(dir)
+        check(drops.count == 1 && field(drops[0], "exists") == 1, "exists: the drop exists is counted")
+        check(!names(dir).contains { $0.hasSuffix(".hlshots.part") }, "exists: no .part is left")
+
+        let dir2 = recording()
+        let earlier = "{\"display_ns\": 1, \"callback_ns\": 2, \"file\": \"1.jpg\", \"w\": 1, \"h\": 1, \"every\": 1, \"order\": 7}\n"
+            + "{\"order\": 7, \"dropped\": {\"busy\": 1, \"no_display_time\": 0, \"exists\": 0, \"write\": 0}, \"through_ns\": 3}\n"
+            + "{\"display_ns\": 4, \"callback_ns\": 5, \"file\": \"4.jpg\", \"w\": 1, \"h\": 1, \"every\": 1, \"order\": 7}\n"
+        writeFile(dir2 + "/shots.jsonl", earlier)
+        let capped = Rig()
+        capped.start(dir2, cap: 3)
+        capped.save(600)
+        check(exists(dir2 + "/600.jpg"), "cap: one frame saved under cap 3 with 2 saved lines")
+        check(capped.saidLine("shots: off 7"), "cap: the saving ends at the cap")
+        check(capped.offer(700) == 0 && !exists(dir2 + "/700.jpg"), "cap: no selection after the cap")
+        let end = endLines(dir2)
+        check(end.count == 1 && has(end[0], "\"end\": \"cap\"") && field(end[0], "saved") == 1,
+              "cap: the end line says cap and this tool's saved count")
+
+        let dir3 = recording()
+        writeFile(dir3 + "/shots.jsonl", earlier)
+        let full = Rig()
+        full.start(dir3, cap: 2)
+        check(full.saidLine("shots: off 7") && full.offer(800) == 0, "cap: a tool with no room left ends at go")
+    }
+
+    // the summary and end lines reconcile: saved + drops = selected; the end line carries pid
+    static func reconcile() {
+        let dir = recording()
+        let blocker = Blocker()
+        let rig = Rig(hook: { step in if step == .beforeCheck { blocker.block() } })
+        rig.start(dir)
+        check(rig.offer(1000) == 7, "reconcile: the first sample goes to the saver")
+        check(waitFor(3000) { blocker.reached }, "reconcile: the saver holds the first sample")
+        check(rig.offer(1001) == 7 && rig.offer(1002) == 7, "reconcile: samples while the saver is busy are selected")
+        check(rig.offer(0) == 7, "reconcile: a sample with no display time is selected")
+        blocker.release()
+        check(rig.idle(), "reconcile: the saver is idle again")
+        rig.save(1003)
+        rig.control.handle("shots off 7")
+        let end = endLines(dir)
+        check(end.count == 1, "reconcile: one end line")
+        let selected = field(end.first ?? "", "selected") ?? 0
+        let saved = field(end.first ?? "", "saved") ?? 0
+        check(selected == 5 && saved == 2, "reconcile: 5 selected, 2 saved (\(selected), \(saved))")
+        check(saved + dropsTotal(dir) == selected, "reconcile: saved + drops = selected")
+        let drops = dropLines(dir)
+        check(drops.reduce(0) { $0 + (field($1, "busy") ?? 0) } == 2, "reconcile: 2 busy drops")
+        check(drops.reduce(0) { $0 + (field($1, "no_display_time") ?? 0) } == 1, "reconcile: 1 no_display_time drop")
+        check(drops.allSatisfy { field($0, "through_ns") != nil && has($0, "\"order\": 7") }, "reconcile: each summary has order and through_ns")
+        check(field(end.first ?? "", "pid") == 4242 && field(end.first ?? "", "through_ns") != nil, "reconcile: the end line carries pid and through_ns")
+    }
+
+    // a write blocked before the generation check
+    static func blockedBefore() {
+        let dir = recording()
+        let blocker = Blocker()
+        let rig = Rig(hook: { step in if step == .beforeCheck { blocker.block() } })
+        rig.start(dir)
+        _ = rig.offer(900)
+        check(waitFor(3000) { blocker.reached }, "blocked before: the saver is held before the check")
+        let t0 = ms()
+        rig.control.handle("shots off 7")
+        let took = ms() - t0
+        check(took < 1200, "blocked before: shots off returns within 1.2 s (\(took) ms)")
+        check(rig.saidLine("shots: off 7"), "blocked before: shots: off is said")
+        check(endLines(dir).isEmpty, "blocked before: no end line")
+        rig.shots(dir, order: 8)
+        check(rig.saidLine("shots: busy 8"), "blocked before: a new shots meanwhile gets busy")
+        blocker.release()
+        check(rig.idle(), "blocked before: the saver ends after the release")
+        check(jpegs(dir).isEmpty && savedLines(dir).isEmpty, "blocked before: released later, it commits nothing")
+        check(!names(dir).contains { $0.hasSuffix(".part") }, "blocked before: its .part is removed")
+        rig.shots(dir, order: 8)
+        check(rig.saidLine("shots: ready 8"), "blocked before: shots is taken again once the saver is idle")
+    }
+
+    // a write blocked after the generation check
+    static func blockedAfter() {
+        let dir = recording()
+        let blocker = Blocker()
+        let rig = Rig(hook: { step in if step == .afterCheck { blocker.block() } })
+        rig.start(dir)
+        _ = rig.offer(950)
+        check(waitFor(3000) { blocker.reached }, "blocked after: the saver is held after the check")
+        let t0 = ms()
+        rig.control.handle("shots off 7")
+        check(ms() - t0 < 1200, "blocked after: shots off returns within 1.2 s")
+        blocker.release()
+        check(rig.idle(), "blocked after: the saver ends after the release")
+        check(jpegs(dir) == ["950.jpg"], "blocked after: at most that one frame commits")
+        check(savedLines(dir).count == 1 && has(savedLines(dir)[0], "\"file\": \"950.jpg\""), "blocked after: the JPEG has its line")
+        check(endLines(dir).isEmpty && dropLines(dir).isEmpty, "blocked after: no end line, nothing more")
+        check(names(dir) == ["950.jpg", "shots.jsonl"], "blocked after: the final files (\(names(dir)))")
+    }
+
+    // the back-stop deadline; the end of the input
+    static func deadlineAndInput() {
+        let dir = recording()
+        let rig = Rig()
+        rig.m.with { rig.realClock = false }
+        rig.shots(dir, msLeft: 1000)
+        rig.control.handle("shots go 7")
+        check(rig.save(100) == 7, "deadline: a sample before it is selected")
+        rig.m.with { rig.clock += 1_000_000_000 }
+        check(rig.offer(200) == 0, "deadline: no selection at ms_left after the receipt")
+        let timers = rig.m.with { rig.scheduled }
+        check(timers.count == 1, "deadline: one back-stop is set at receipt")
+        timers.first?()
+        check(rig.saidLine("shots: off 7") && has(endLines(dir).first ?? "", "\"end\": \"until\""), "deadline: the back-stop ends with until")
+
+        let dir2 = recording()
+        let rig2 = Rig()
+        rig2.start(dir2)
+        rig2.save(100)
+        rig2.control.endInput()
+        check(has(endLines(dir2).first ?? "", "\"end\": \"input\""), "input: the end of the input ends with input")
+        let timers2 = rig2.m.with { rig2.scheduled }
+        timers2.first?()
+        check(endLines(dir2).count == 1, "input: a late back-stop of an ended saving does nothing")
+    }
+
+    // the folder by dev and ino; shots.jsonl must be a plain file with one link (section 8)
+    static func folderChecks() {
+        let dir = recording()
+        let (dev, ino) = devIno(dir)
+        let moved = Rig()
+        moved.shots(dir, ino: ino + 1)
+        check(moved.saidLine("shots: refused 7 folder changed"), "folder: another ino refused")
+        moved.shots(dir, dev: dev + 1)
+        check(moved.said.filter { $0 == "shots: refused 7 folder changed" }.count == 2, "folder: another dev refused")
+
+        let empty = tempFolder()
+        let missing = Rig()
+        missing.shots(empty)
+        check(missing.said.contains { $0.hasPrefix("shots: refused 7 shots.jsonl") } && !exists(empty + "/shots.jsonl"),
+              "folder: a missing shots.jsonl is refused, not made")
+
+        let linked = tempFolder()
+        writeFile(linked + "/elsewhere", "")
+        _ = symlink(linked + "/elsewhere", linked + "/shots.jsonl")
+        let rig1 = Rig()
+        rig1.shots(linked)
+        check(rig1.said.contains { $0.hasPrefix("shots: refused 7 shots.jsonl") }, "folder: a symbolic link refused")
+
+        let hard = recording()
+        _ = link(hard + "/shots.jsonl", hard + "/other")
+        let rig2 = Rig()
+        rig2.shots(hard)
+        check(rig2.said.contains { $0.hasPrefix("shots: refused 7 shots.jsonl") }, "folder: a hard link refused")
+
+        let fifo = tempFolder()
+        _ = mkfifo(fifo + "/shots.jsonl", 0o644)
+        let rig3 = Rig()
+        let t0 = ms()
+        rig3.shots(fifo)
+        check(rig3.said.contains { $0.hasPrefix("shots: refused 7 shots.jsonl") } && ms() - t0 < 1000,
+              "folder: a FIFO refused at once")
+
+        let real = recording()
+        let parent = tempFolder()
+        _ = symlink(real, parent + "/via")
+        let (d, i) = devIno(real)
+        let rig4 = Rig()
+        rig4.control.handle("shots 1 0.5 1000 1 7 \(d) \(i) \(parent)/via")
+        check(rig4.said.contains { $0.hasPrefix("shots: refused 7 folder") }, "folder: a link in place of the folder refused")
+    }
+}
