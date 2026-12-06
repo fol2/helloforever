@@ -507,6 +507,9 @@ fn union(a: [i64; 5], b: [i64; 5]) -> [i64; 5] {
     whole_points([a[0], left, top, right - left, bottom - top])
 }
 
+/// The next stream: its rectangle, its window's width (None for a display), and `--shots`.
+type NextStream = ([i64; 5], Option<i64>, bool);
+
 /// A tool's `shots: on <order> <pid> <on_ns>` for `order`: its line in `strip.jsonl`, written
 /// only while `order` is in force (#409, section 7). Any other line: nothing.
 fn tool_on(orders: &Orders, order: u64, line: &str) {
@@ -1003,7 +1006,7 @@ impl Reader<'_> {
         place: &mut Option<[i64; 5]>,
         recalled: &mut bool,
         seen_window: &mut Option<Found>,
-    ) -> Result<Option<([i64; 5], Option<i64>, bool)>, Halt> {
+    ) -> Result<Option<NextStream>, Halt> {
         // the window's width as a search gave it (none for a remembered place)
         let mut searched = None;
         let rectangle = match place.take() {
