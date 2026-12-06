@@ -143,8 +143,88 @@ func convert(_ value: Any) -> JSON? {
     return nil
 }
 
+final class JSONReader {
+    let b: [UInt8]
+    var i = 0
+
+    init(_ text: String) { b = Array(text.utf8) }
+
+    func space() { while i < b.count, b[i] == 32 { i += 1 } }
+
+    func string() -> String? {
+        guard i < b.count, b[i] == 34 else { return nil }
+        i += 1
+        var out: [UInt8] = []
+        while i < b.count, b[i] != 34 {
+            if b[i] == 92 || b[i] < 32 { return nil }
+            out.append(b[i])
+            i += 1
+        }
+        guard i < b.count else { return nil }
+        i += 1
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    func number() -> JSON? {
+        let start = i
+        if i < b.count, b[i] == 45 { i += 1 }
+        let digits = i
+        while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
+        guard i > digits else { return nil }
+        return Int64(String(decoding: b[start..<i], as: UTF8.self)).map { .number($0) }
+    }
+
+    func value() -> JSON? {
+        space()
+        guard i < b.count else { return nil }
+        if b[i] == 123 { return object().map { .object($0) } }
+        if b[i] == 34 { return string().map { .string($0) } }
+        return number()
+    }
+
+    func object() -> [String: JSON]? {
+        guard i < b.count, b[i] == 123 else { return nil }
+        i += 1
+        var out: [String: JSON] = [:]
+        space()
+        if i < b.count, b[i] == 125 {
+            i += 1
+            return out
+        }
+        while true {
+            space()
+            guard let key = string() else { return nil }
+            space()
+            guard i < b.count, b[i] == 58 else { return nil }
+            i += 1
+            guard let v = value(), out[key] == nil else { return nil }
+            out[key] = v
+            space()
+            guard i < b.count else { return nil }
+            if b[i] == 44 {
+                i += 1
+                continue
+            }
+            if b[i] == 125 {
+                i += 1
+                return out
+            }
+            return nil
+        }
+    }
+}
+
+/// The strict one-record check in front of the standard decoder: one object, nothing after it.
+/// JSONSerialization alone took two records on one line or a trailing comma (CI run 47648994600).
+func oneRecord(_ line: String) -> Bool {
+    let reader = JSONReader(line)
+    guard reader.object() != nil else { return false }
+    reader.space()
+    return reader.i == reader.b.count
+}
+
 func json(_ line: String) -> [String: JSON]? {
-    guard !has(line, "\n"),
+    guard !has(line, "\n"), oneRecord(line),
           let any = try? JSONSerialization.jsonObject(with: Data(line.utf8)),
           case .object(let map)? = convert(any) else { return nil }
     return map
