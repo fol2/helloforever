@@ -2,6 +2,17 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.30 — 2026-12-05 (`search` and `price`: their item's results update wakes their look)
+
+**Changed** (414 sections 15.1 and 15.7). The owner asked for a decision cycle of under 0.3 s a search. In the one
+logged case (seq 1509) the item's results update came 0.16 s after the call, but `search ITEM` and `price ITEM` looked
+at the client's state only every 0.2 s, which added up to 0.2 s. Now, while one runs, it also looks at once at each of
+its item's `COMMODITY_SEARCH_RESULTS_UPDATED`. The update only wakes the same look: the client's state decides, as before. Inside the 10 s
+deadline, an update wakes the look at once: when the client's state then ends the command (for `price`, an update
+in a frame after the call's, and the results held), it ends there; else the next look decides (live check L41).
+
+**Install.** The `.toc` changes only its version line, so the `.lua` can go in while the game runs.
+
 ## HelloForever 0.23.3 — 2026-12-05 (scan fast on the trading machine without a typed line)
 
 **Changed** (`docs/SCHEMA.md`, "Auction-house depth"). With `/hello scan fast` never typed, scan fast is on while
