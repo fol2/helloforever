@@ -50,8 +50,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - **6 Dec 2026, 02:54: HelloTrade 0.4.33's `.lua` on the MacBook Pro** (main ad92237, #599, 414 section 15.20).
     `mbp-free.sh` found the machine free at 02:54:05 for 2 min; `install-hf-lua.sh` with `HF_ADDON=HelloTrade` copied
     `HelloTrade.lua` at 02:54:07. Its SHA-256 (`b2985893fae209a1...`) matched that at `ad92237`. Backup
-    `before-HelloTrade-0.4.33-lua-20261206T025407`. The `.toc` version line (0.4.33) waits for the game's close. Not
-    yet seen running: `plan/06` L43.
+    `before-HelloTrade-0.4.33-lua-20261206T025407`. The `.toc` version line (0.4.33) waits for the game's close. It ran:
+    `plan/06` L43's `destroy` at 03:21:56 gave `ok` (the trading session's report); the log line and an addon-error
+    check are not yet reported.
   - **6 Dec 2026, 01:29: HelloTrade 0.4.32's `.lua` on the MacBook Pro** (main 2e458a2, #596, 414 section 15.20).
     (history: 0.4.33 replaced this file at 02:54:07)
     `mbp-free.sh` found the machine free at 01:29:21 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then

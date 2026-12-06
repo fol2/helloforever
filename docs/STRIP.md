@@ -331,6 +331,22 @@ focus section not of 1 byte, and gives it as a group of the state's `fast`: `"fo
 without it (an addon before 0.23.1.3, or not known) has no `focus` group: a program that must know there is no
 edit box treats that as not known. A reader that does not know id 5 skips it.
 
+**The gains section** (format 3, section id 6, HelloLink 0.23.1.4): 1 byte, how many times an edit box gained the
+keyboard, modulo 256. The addon counts it at every update of the game, not only when it builds a frame: an update
+with a box focused after one with none counts one. A box that has the keyboard at one or more updates between two
+frames therefore moves the count, which the focus bit alone cannot show. A box opened and closed inside one update
+is not seen. Each span the addon cannot watch counts one, as a box may have opened then: an update the client cannot
+answer (the call missing, failing or secret) after one it answered, the strip turned on again, and more than 0.5 s
+with no update (the strip hidden with the interface, a long hitch). The frame's focus byte and its count come from
+the same update's read. The gains section comes right after the focus section and only with it, and is left out
+with it. The reference reader refuses a gains section not of 1 byte or not right after the focus section, and adds
+it to the `focus` group: `"focus": {"box": 0, "gains": 17}`. A frame without it has no `gains`: a program that must
+know no box opened between two frames treats that as not known. The count starts at 0 at each load of the addon (a
+`/reload`, a login), which also starts a new strip session: compare counts only within one session. A key pressed
+between two frames of one session went to the game only if both frames say `box` 0 and the same `gains`. The same
+byte after a multiple of 256 gains is possible: the format sets no bound on the gains between two frames. A reader
+that must rule that case out needs a bound of its own. A reader that does not know id 6 skips it.
+
 ### Format 3 with the computed palette (the digit 1)
 
 `docs/specs/232.md`, part C, "The computed palette", and section 6 are the contract. The

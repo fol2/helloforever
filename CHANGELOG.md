@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.4 and the reader — 2026-12-06 (keyboard focus gains for an app reader)
+
+**Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). The focus bit is read once a frame, so a box
+opened and closed between two frames is not seen, and a key typed into it could be taken for a game key. Format 3
+now has a gains section (id 6, 1 byte) after the focus section: how many times an edit box gained the keyboard,
+counted at every update of the game, modulo 256, from 0 at each load. A span the addon cannot watch counts one: an
+update the client cannot answer, the strip turned on again, more than 0.5 s with no update. The focus byte now comes
+from the same update's read. The reader gives the count as the `focus` group's `gains`, and refuses a gains section
+not of 1 byte or not right after the focus section. A box opened and closed inside one update is not seen.
+
+**Install.** The addon's `.toc` changes only its version line, so `Strip.lua` can go in while the game runs. The
+reader needs a new build on each Mac, by the written procedure. A reader before this one skips the section.
+
 ## HelloTrade 0.4.33 — 2026-12-06 (`destroy` reads the vendor value as `sell` does)
 
 **Changed** (414 section 15.20). The trading session reports that `sell 5530` ended with why 2 and `destroy 5530 34 0 1`

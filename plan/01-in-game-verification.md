@@ -317,3 +317,5 @@ state (`fast`):
 - [ ] With the chat's box open, `"focus": {"box": 1}` and the state's chat bit 8192 set.
 - [ ] With the mailbox's recipient box focused (or the auction search box), `"focus": {"box": 1}` and the chat bit clear.
 - [ ] After the box loses focus (Escape or a click on the world), `"focus": {"box": 0}` again in the next frames.
+- [ ] HelloLink 0.23.1.4 and its reader: `"focus"` also has `gains`. Press Enter, type a letter, press Enter, faster
+      than a frame if the hands allow: `gains` is one more after it, and `box` is 0 before and after.
