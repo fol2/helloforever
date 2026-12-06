@@ -527,8 +527,9 @@ another suffix or item level) share an entry.
 
 When: at `AUCTION_HOUSE_SHOW`, one `C_AuctionHouse.ReplicateItems` request when no browse result
 has come for 10 s, 20 s after the open at the soonest and 150 s at the latest, and 15 min after
-the last request at the soonest. A visit with no request, or one that ends while the list is
-read, leaves the stored scan as it is. A house with no listings saves a complete scan with
+the last request at the soonest. The 150 s limit is the first request's: from 0.23.5 a second request can follow
+30 s after it (`retried` below): with scan fast off its timer is set for as late as 180 s after the open, and it can
+run later. A visit with no request, or one that ends while the list is read, leaves the stored scan as it is. A house with no listings saves a complete scan with
 `listings = 0` and no items. HelloForever reads the list on the first
 `REPLICATE_ITEM_LIST_UPDATE` after its own request, 2,000 listings a frame. With `settings.scanFast` true (0.23.2, `/hello scan fast on`; 0.23.3: when not set, true while HelloTrade's `strip scan on`, `HelloTradeDB.settings.scan`), the request goes 2 s after the open with no wait for the browse to stop, and the list is read for 200 ms of the client's CPU clock (`debugprofilestop`) a frame, looked at every 500 listings (0.23.4; 0.23.2 read 10,000 listings a frame, as 0.23.4 does when the client gives no `debugprofilestop`); the 15-minute gate is the same. Each listing is read straight: its count, buyout and item id, with one `pcall` a frame (0.23.4).
 
@@ -559,6 +560,11 @@ HelloForeverDB.auctionVisits = {
 - `throttle` (0.21.2): after the request, the counts of the client's `AUCTION_HOUSE_THROTTLED_*` events by kind:
   `sent` (`MESSAGE_SENT`), `queued`, `dropped`, `response` (`MESSAGE_RESPONSE_RECEIVED`), `ready` (`SYSTEM_READY`); a
   kind that did not come has no key.
+- `retried` (0.23.5): the time the second request's call returned without raising (whether the server took it is
+  not known), sent when no list event had come 30 s after the first and the
+  house was still open; once a visit. `asked` keeps the first request's time; the 15-minute gate
+  (`HelloForeverDB.auctionAsked`) counts from the second. No `retried`: a list came in time, the house closed, a reload or logout ended the visit, or the
+  client refused the call. `listed` and `throttle` do not tell which request they answer.
 - `errors` (0.21.2): each `AUCTION_HOUSE_SHOW_ERROR` of the visit, before the request too, at most 5:
   `{ at = <server time>, n = <the error's number> }`.
 - `nEnd` (0.21.2): for a request that was never read, the count `GetNumReplicateItems()` returned when the visit

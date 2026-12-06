@@ -307,6 +307,15 @@ the slot's `/reload`; the trading session sends its F8 time, its scan time, the 
       accepts a smaller or missing browse row.
 - [x] No search of the batch ends `noanswer` or `busy` where the slots before it had none. The trading session's
       report: 13 `price` and 1 `search` in the 00:18 batch, all `ok`; 0 `noanswer`, 0 `busy`.
+- [ ] 0.23.5, the first visit with `retried` (no list 30 s after the request): `retried` − `asked` (30 s), then
+      whether `listed`, `read` and `saved` follow and when, or more `errors` after `retried`, and `nEnd`. A list after
+      `retried` does not tell which request it answers. Also the first visit after it within 15 minutes of `retried`:
+      `skip` "gate" is HelloForever's own gate, not the server's.
+- [ ] 0.23.5, a visit with `retried` and a list (scan fast on, and one with it off): whether the client replaces the
+      list while it is read. The read takes the count at its start and reads on, so a list replaced between frames
+      could mix two lists in one saved scan (a mock client does). The visit log cannot show it: `lists` counts the
+      whole visit and `listed` is the first event only. A check needs each list event's time against `read` and
+      `saved`, which is not recorded yet; decide on a guard only after that is measured.
 
 ## 19. Keyboard focus for an app reader (HelloLink 0.23.1.4 and the reader 44212bf, `docs/STRIP.md` section 8)
 
