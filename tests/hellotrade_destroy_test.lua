@@ -38,7 +38,7 @@ end)
 addTo("C_Item", C_Item, "DeleteItem", function(guid)
   inSlash("DeleteItem")
   rec("delete " .. guid)
-  for _, x in ipairs(timers) do if not x.cancelled and x.at == now + 1 then d.armed = true end end
+  for _, x in ipairs(timers) do if not x.cancelled and not x.every and x.at == now + 1 then d.armed = true end end
   if d.raise then error("the client raised") end
   if d.keep then return end
   if d.other then bags[0][d.other] = nil; return end
