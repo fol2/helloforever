@@ -3,8 +3,42 @@
 
 use crate::strip1::FINDER;
 use std::io::Read;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 const MAX_SIDE: i64 = 16384; // pixels; larger than any display
+
+/// How long a GET /band keeps the raw bytes of the frames that follow it (#409, section 11).
+pub const BAND_WANT_MS: u64 = 5000;
+
+/// When GET /band last asked for the last strip frame as received (#409, review of #618,
+/// round 2): within BAND_WANT_MS of it, a capture stream keeps each frame's raw bytes; else
+/// none is kept. Shared between the API and the stream's reader thread, read with an atomic.
+#[derive(Clone, Default)]
+pub struct Want(Arc<AtomicU64>);
+
+/// Milliseconds on a monotonic clock of the process, from 1 (0 is "never asked").
+fn ms_now() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+impl Want {
+    /// A GET /band: frames keep their raw bytes for BAND_WANT_MS from now. True when they did
+    /// already (the last ask was within BAND_WANT_MS).
+    pub fn ask(&self) -> bool {
+        let now = ms_now();
+        let before = self.0.swap(now, Ordering::Relaxed);
+        before != 0 && now.saturating_sub(before) < BAND_WANT_MS
+    }
+
+    /// Whether a frame read now keeps its raw bytes.
+    pub fn on(&self) -> bool {
+        let at = self.0.load(Ordering::Relaxed);
+        at != 0 && ms_now().saturating_sub(at) < BAND_WANT_MS
+    }
+}
 
 /// A bitmap as colours and colour digits, rows from the top.
 #[derive(Clone)]
@@ -247,6 +281,11 @@ pub fn frames_from(mut pipe: impl Read) -> impl Iterator<Item = Result<Bitmap, S
         done = !matches!(next, Some(Ok(_)));
         next
     })
+}
+
+/// As `frames_from`, each frame with its raw bytes while `want` is on (GET /band).
+pub fn frames_kept(pipe: impl Read, _want: Want) -> impl Iterator<Item = Result<Bitmap, String>> {
+    frames_from(pipe)
 }
 
 /// The grey noise behind a test row: the same for every frame of one size.

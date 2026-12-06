@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 /// A new empty folder outside any git checkout (the order refuses one inside).
@@ -259,6 +259,35 @@ fn a_folder_that_holds_a_recording_is_refused_and_two_folders_stay_apart() {
     );
     fs::remove_dir_all(&a).unwrap();
     fs::remove_dir_all(&b).unwrap();
+}
+
+#[test]
+fn a_manifest_that_another_start_made_first_is_a_held_folder() {
+    // review of #618, round 2: two starts on one folder; the one whose create finds the other's
+    // manifest (O_EXCL) answers 409 `dir: holds a recording`, never 400. The other start's
+    // manifest is made here by the resolver, after the open and before the creates.
+    let dir = fresh("raced");
+    let clock = Arc::new(Mutex::new(0.0));
+    let d = dir.clone();
+    let orders = on(&clock).resolver(Box::new(move |folder: &fs::File| {
+        fs::write(d.join("strip.jsonl"), "the other start's\n")?;
+        real_path(folder)
+    }));
+    assert_eq!(
+        orders.start(&format!("dir={}", dir.display())),
+        Err((409, HOLDS.to_string())),
+        "the loser of the race is told the folder holds a recording"
+    );
+    assert!(
+        !dir.join("shots.jsonl").exists(),
+        "its own manifest is removed"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("strip.jsonl")).unwrap(),
+        "the other start's\n",
+        "the other start's manifest is untouched"
+    );
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -542,14 +571,25 @@ fn a_strip_line_of_a_frame() {
 }
 
 #[test]
-fn the_band_is_kept_as_received_only_for_the_api() {
+fn the_band_is_kept_only_while_get_band_asks() {
+    // review of #618, round 2: raw bytes only when GET /band asked within the last 5 s
     let orders = Orders::default();
+    assert!(
+        !orders.want().on(),
+        "no GET /band yet: no frame keeps its bytes"
+    );
+    assert_eq!(
+        orders.band(),
+        None,
+        "the first GET /band finds no frame kept"
+    );
+    assert!(orders.want().on(), "from it on, frames keep their bytes");
     orders.set_band(vec![1, 2, 3, 200]);
-    assert_eq!(orders.band(), None, "no API (no --serve): nothing is kept");
-    orders.keep_band();
-    assert_eq!(orders.band(), None, "no band before a strip frame");
-    orders.set_band(vec![1, 2, 3, 200]);
-    assert_eq!(orders.band(), Some(vec![1, 2, 3, 200]));
+    assert_eq!(
+        orders.band().map(|b| b.to_vec()),
+        Some(vec![1, 2, 3, 200]),
+        "the next GET /band gives the last strip frame as received"
+    );
 }
 
 /// A writer whose writes are all short and whose cut fails; it counts its writes.
@@ -585,12 +625,13 @@ fn a_failed_cut_stops_the_writer() {
     );
 }
 
-/// A writer that never returns until the test lets it go.
-struct Blocked(Mutex<mpsc::Receiver<()>>);
+/// A writer whose writes wait until its time (review of #618, round 2: a limit, so that a
+/// caller that waits on it ends and fails its time check instead of hanging the test).
+struct Blocked(Instant);
 
 impl Lines for Blocked {
     fn write_line(&mut self, data: &[u8]) -> io::Result<usize> {
-        let _ = self.0.lock().unwrap().recv(); // the test drops its sender at its end
+        std::thread::sleep(self.0.saturating_duration_since(Instant::now()));
         Ok(data.len())
     }
     fn cut(&mut self, _len: u64) -> io::Result<()> {
@@ -602,11 +643,9 @@ impl Lines for Blocked {
 fn a_blocked_writer_drops_lines_and_counts_them() {
     let dir = fresh("blocked");
     let clock = Arc::new(Mutex::new(0.0));
-    let (release, held) = mpsc::channel::<()>();
-    let held = Mutex::new(Some(held));
+    let until = Instant::now() + Duration::from_secs(10);
     let orders = on(&clock).sink(Box::new(move |_file: fs::File| {
-        let rx = held.lock().unwrap().take().unwrap();
-        let lines: Box<dyn Lines> = Box::new(Blocked(Mutex::new(rx)));
+        let lines: Box<dyn Lines> = Box::new(Blocked(until));
         lines
     }));
     let id = orders.start(&format!("dir={}", dir.display())).unwrap()["order"]["order"]
@@ -625,6 +664,5 @@ fn a_blocked_writer_drops_lines_and_counts_them() {
         (35..=99).contains(&dropped),
         "the lines past the channel's 64 are dropped and counted ({dropped})"
     );
-    drop(release);
     fs::remove_dir_all(&dir).unwrap();
 }

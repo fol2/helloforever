@@ -208,9 +208,10 @@ pub trait Capture: Iterator<Item = Result<Option<Bitmap>, Halt>> {
     /// told to stop), with the capture's reason. Ok when the stream had already ended.
     fn close(self: Box<Self>) -> Result<(), Halt>;
     /// As `close`, and a reap to try again when the process was not reaped (#409: a new tool
-    /// starts only after the old one is gone). None when it was, or when no process runs.
-    fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, Option<Reap>) {
-        (self.close(), None)
+    /// starts only after the old one is gone; None when it was, or when no process runs), and
+    /// the stderr lines not yet taken by `replies`, those that came during the close too.
+    fn close_reaped(self: Box<Self>) -> Closed {
+        (self.close(), None, Vec::new())
     }
     /// Sends one control line to the capture tool (#409): false when the stream takes none.
     fn control(&mut self, _line: &str) -> bool {
@@ -233,6 +234,8 @@ pub trait Capture: Iterator<Item = Result<Option<Bitmap>, Halt>> {
 pub type Frames = Box<dyn Capture>;
 /// One more try to reap a closed tool: true once it is reaped (#409).
 pub type Reap = Box<dyn FnMut() -> bool>;
+/// What `close_reaped` gives: how the stream ended, a reap to try again, and the replies left.
+pub type Closed = (Result<(), Halt>, Option<Reap>, Vec<String>);
 
 /// Frames that no process gives (a stream that could not start, a test's): closing them is
 /// nothing.
@@ -268,7 +271,7 @@ impl Capture for Live {
     fn close(self: Box<Self>) -> Result<(), Halt> {
         self.close_reaped().0
     }
-    fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, Option<Reap>) {
+    fn close_reaped(self: Box<Self>) -> Closed {
         let mut stream = self.0;
         let (ended, reaped) = stream.end();
         // the stream is kept for the next tries, which `follow` makes before a new tool
@@ -281,7 +284,7 @@ impl Capture for Live {
             })),
             _ => Ok(()),
         };
-        (closed, reap)
+        (closed, reap, Vec::new())
     }
     fn control(&mut self, line: &str) -> bool {
         self.0.tell(line)
@@ -1158,7 +1161,7 @@ impl Reader<'_> {
             }
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
-            let (closed, reap) = stream.close_reaped();
+            let (closed, reap, _left) = stream.close_reaped();
             // no new tool until the old one is reaped (#409): the order ends, and the strip waits,
             // with a try each second
             if let Some(mut reap) = reap {

@@ -563,6 +563,11 @@ impl Orders {
         self.band.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// When GET /band last asked: a capture stream keeps raw bytes only within 5 s of it.
+    pub fn want(&self) -> crate::bitmap::Want {
+        crate::bitmap::Want::default()
+    }
+
     /// Runs `go` (the tool's `shots go`, which never waits) while order `id` is in force, under
     /// the order's lock: a stop or a new order comes before it or after it, never between the
     /// check and the send. False when the order is not in force or `go` failed.

@@ -124,7 +124,7 @@ fn record(magic: &[u8; 4], width: u32, height: u32, extra: Option<(u32, u64, u64
 #[test]
 fn hlc2_decodes_as_hlc1_and_a_layout_record_is_its_own_item() {
     use common::{LEVELS, WIDE, capture, frame};
-    use hellolink::bitmap::frames_from;
+    use hellolink::bitmap::{Want, frames_from, frames_kept};
     use hellolink::strip1::read_row;
     let mut pixels = capture(4711, 4, LEVELS, &frame(7), None, WIDE);
     // an alpha byte that is not 255: kept as received, never read for the row
@@ -165,6 +165,17 @@ fn hlc2_decodes_as_hlc1_and_a_layout_record_is_its_own_item() {
         (true, 0, 123_456_789, 1_765_031_234_567),
         "the HLC2 header's fields travel with the bitmap"
     );
+    // review of #618, round 2: no raw bytes kept on any bitmap unless GET /band asked lately
+    assert!(
+        items.iter().all(|i| i.head().unwrap().received.is_empty()),
+        "no GET /band: no bitmap keeps its raw bytes"
+    );
+    let want = Want::default();
+    assert!(!want.on(), "never asked: off");
+    assert!(!want.ask(), "the first ask finds no frame kept");
+    assert!(want.on(), "on for 5 s from the ask");
+    let items: Vec<_> = frames_kept(&pipe[..], want).map(Result::unwrap).collect();
+    let head = items[2].head().unwrap();
     assert_eq!(head.received, two, "every byte as received, alpha kept");
     let mut taken = items[0].clone();
     assert_eq!(

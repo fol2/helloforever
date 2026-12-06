@@ -7,10 +7,11 @@
 //! module; here the World's are replaced, the same way. Time is the test's clock only.
 
 use crate::common::*;
-use hellolink::bitmap::{Bitmap, render};
+use hellolink::bitmap::{Bitmap, frames_kept, render};
 use hellolink::capture::{Colour, Found, GAME_WINDOW_INDEX, NO_GAME, Screencapture, Unrun, look};
 use hellolink::follow::{
-    Args, Capture, Frames, Halt, NoProcess, Reap, TRADE_ON_DISPLAY, World, follow, parse_watch,
+    Args, Capture, Closed, Frames, Halt, NoProcess, Reap, TRADE_ON_DISPLAY, World, follow,
+    parse_watch,
 };
 use hellolink::frames::{OLD_TOOL, Orders};
 use hellolink::strip1::{read_row, row_colours};
@@ -1773,6 +1774,8 @@ struct Tape {
     sent_at: Vec<Vec<f64>>,
     /// The exit code of a tool that ended by itself.
     exit: Option<i32>,
+    /// Each tool's end, in order: `eof N` when its input was to end first, `close N` at its close.
+    shut: Vec<String>,
 }
 
 type Taped = Rc<RefCell<Tape>>;
@@ -1802,9 +1805,14 @@ impl Capture for Fake {
     fn close(self: Box<Self>) -> Result<(), Halt> {
         Ok(())
     }
-    fn close_reaped(self: Box<Self>) -> (Result<(), Halt>, Option<Reap>) {
+    fn close_reaped(self: Box<Self>) -> Closed {
+        let left = {
+            let mut t = self.tape.borrow_mut();
+            t.shut.push(format!("close {}", self.tool));
+            std::mem::take(&mut t.replies[self.tool])
+        };
         if self.tape.borrow().unreaped == 0 {
-            return (Ok(()), None);
+            return (Ok(()), None, left);
         }
         let tape = self.tape.clone();
         let reap: Reap = Box::new(move || {
@@ -1812,7 +1820,11 @@ impl Capture for Fake {
             t.unreaped -= 1;
             t.unreaped == 0
         });
-        (Ok(()), Some(reap))
+        (Ok(()), Some(reap), left)
+    }
+    fn eof_first(&mut self) {
+        let tool = self.tool;
+        self.tape.borrow_mut().shut.push(format!("eof {tool}"));
     }
     fn control(&mut self, line: &str) -> bool {
         let mut t = self.tape.borrow_mut();
@@ -1883,6 +1895,8 @@ struct Rig {
     widths: Rc<RefCell<Vec<i64>>>,
     /// The window's size in pixels, as the tool's list gives it.
     size: Rc<Cell<(i64, i64)>>,
+    /// How many times the window was listed.
+    lists: Rc<Cell<usize>>,
     out: Buf,
     err: Buf,
 }
@@ -1908,6 +1922,7 @@ impl Rig {
             },
             widths: Rc::new(RefCell::new(vec![1280])),
             size: Rc::new(Cell::new((1280, 800))),
+            lists: Rc::default(),
             out: Buf::default(),
             err: Buf::default(),
         }
@@ -1951,8 +1966,11 @@ impl Rig {
             let width = if ws.len() > 1 { ws.remove(0) } else { ws[0] };
             Ok(Ok((source, width, grid)))
         });
-        let size = self.size.clone();
-        w.window_size = Box::new(move |_| Some(size.get()));
+        let (size, lists) = (self.size.clone(), self.lists.clone());
+        w.window_size = Box::new(move |_| {
+            lists.set(lists.get() + 1);
+            Some(size.get())
+        });
         let clock = Arc::clone(&self.hands.clock);
         let tape = self.hands.tape.clone();
         let boxed: Box<dyn FnMut(usize, usize) -> Item> = Box::new(step);
@@ -2220,16 +2238,33 @@ fn layout_records_count_as_failed_reads_and_3_s_of_them_restart_the_tool_with_th
     );
 }
 
+/// The numbers of a stream command: display, left, top, width, lines, fps.
+fn numbers(command: &[String]) -> Vec<i64> {
+    command[command.len() - 6..]
+        .iter()
+        .map(|w| w.parse().unwrap())
+        .collect()
+}
+
 #[test]
 fn a_tool_that_refuses_shots_turns_the_capability_off_and_runs_band_only() {
+    // the band of a --shots tool, clamped to a window of an odd width: its top and lines
+    let probe = Rig::new();
+    *probe.widths.borrow_mut() = vec![1279];
+    probe.size.set((1279, 800));
+    probe.run(&["--json", "--frames"], GAME_WINDOW_INDEX, |_, _| stop());
+    let probed = numbers(&probe.commands()[0]);
+    let (top, lines) = (probed[2], probed[4]);
     for why in [
         "usage: strip_capture --window <application> list | stream 0 <x> <y> ...",
         "shots: band outside window",
     ] {
         let rig = Rig::new();
         let (_, dir) = rig.order("refuses", "");
-        // a new search would give another band: the band-only tool takes the same one
-        *rig.widths.borrow_mut() = vec![1280, 1000];
+        // review of #618, round 2: a window of an odd width and height clamps the band on both
+        // axes; a new search would give another band: the band-only tool takes the same one
+        *rig.widths.borrow_mut() = vec![1279, 1000];
+        rig.size.set((1279, top + lines - 1));
         rig.hands.tape.borrow_mut().exit = Some(1);
         let text = why.to_string();
         rig.run(
@@ -2248,10 +2283,20 @@ fn a_tool_that_refuses_shots_turns_the_capability_off_and_runs_band_only() {
                 && !commands[1].contains(&"--shots".to_string()),
             "the next tool is band-only ({commands:?})"
         );
+        let first = numbers(&commands[0]);
+        assert!(
+            first[3] % 2 == 1 && first[4] == lines - 1,
+            "the --shots band was clamped on both axes ({first:?}, {lines} lines unclamped)"
+        );
         assert_eq!(
-            left_and_width(&commands[1]),
-            left_and_width(&commands[0]),
-            "on the same source and rectangle, with no new search ({commands:?})"
+            numbers(&commands[1]),
+            first,
+            "on the same source and rectangle: no new search, no rounding again ({commands:?})"
+        );
+        assert_eq!(
+            rig.lists.get(),
+            1,
+            "the window is listed once, for the --shots tool only"
         );
         assert!(
             rig.out.events().iter().any(|e| e["kind"] == "state"),
@@ -2765,12 +2810,126 @@ fn a_tool_that_is_not_reaped_ends_the_order_and_the_next_waits_for_its_reap() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A writer that never returns until the test lets it go.
-struct Blocked(Mutex<std::sync::mpsc::Receiver<()>>);
+#[test]
+fn a_band_only_tool_that_is_not_reaped_keeps_the_recovery_of_main() {
+    // review of #618, round 2: with --frames off the reader behaves as main: after the bounded
+    // close, the next stream starts with no wait for the reap
+    let rig = Rig::new();
+    rig.hands.tape.borrow_mut().unreaped = 3;
+    let h = rig.hands.clone();
+    let times = Rc::new(RefCell::new(Vec::<f64>::new()));
+    let t = times.clone();
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        match (tool, n) {
+            (0, 0..=2) => hlc1(n as u32 % 2 + 1),
+            (0, _) => {
+                t.borrow_mut().push(h.now()); // the stream ends: a restart
+                None
+            }
+            (_, 0) => {
+                t.borrow_mut().push(h.now()); // the next tool's first item
+                hlc1(1)
+            }
+            _ => stop(),
+        }
+    });
+    let times = times.borrow();
+    assert!(
+        times.len() == 2 && times[1] - times[0] < 1.0,
+        "the next band-only tool starts at once ({times:?})"
+    );
+    assert_eq!(
+        rig.hands.tape.borrow().unreaped,
+        3,
+        "no try to reap a band-only tool"
+    );
+}
+
+#[test]
+fn a_ctrl_c_during_the_planned_off_wait_still_ends_the_tools_input_first() {
+    // review of #618, round 2: Ctrl-C in the wait for `shots: off` went out through `?` before
+    // the close, which then signalled a tool that may still save
+    let rig = Rig::new();
+    let (_, dir) = rig.order("ctrl-c", "");
+    {
+        let mut t = rig.hands.tape.borrow_mut();
+        t.answer = true;
+        t.deaf_to_off = true;
+    }
+    let h = rig.hands.clone();
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| match (tool, n) {
+            (0, 0..=3) => hlc2(n as u32 % 2 + 1, 0, 0), // shots, go, on
+            (0, _) => {
+                // the stream ends: a planned restart, whose wait the run's end (Ctrl-C) cuts
+                *h.clock.lock().unwrap() = 599.9;
+                None
+            }
+            _ => stop(),
+        },
+    );
+    let tape = rig.hands.tape.borrow();
+    assert!(
+        tape.lines[0]
+            .last()
+            .is_some_and(|l| l.starts_with("shots off")),
+        "the restart sent shots off ({:?})",
+        tape.lines[0]
+    );
+    assert_eq!(
+        tape.shut,
+        ["eof 0", "close 0"],
+        "the tool's input ends first, then the close, after a Ctrl-C in the wait"
+    );
+    drop(tape);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_on_left_in_a_failed_stream_gets_its_tool_line() {
+    // review of #618, round 2: the tool's `shots: on` came after the last poll, then the stream
+    // failed; the error path discarded the reply and strip.jsonl had no tool line
+    let rig = Rig::new();
+    let (order, dir) = rig.order("failed-on", "");
+    let h = rig.hands.clone();
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| match (tool, n) {
+            (0, 0) => hlc2(1, 0, 0), // shots
+            (0, 1) => {
+                h.reply(0, &format!("shots: ready {order}")); // go
+                hlc2(2, 0, 0)
+            }
+            (0, _) => {
+                h.reply(0, &format!("shots: on {order} 4242 9"));
+                Some(Err(Halt::Failed("the pipe broke".into())))
+            }
+            _ => stop(),
+        },
+    );
+    assert_eq!(
+        rig.hands.lines(0)[1],
+        format!("shots go {order}"),
+        "the tool was told to go"
+    );
+    rig.hands.orders.stop();
+    assert!(
+        lines_of(&dir.join("strip.jsonl"), 1).contains(&json!({"tool": 4242, "on_ns": 9})),
+        "the tool that started saving is in strip.jsonl"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A writer whose writes wait until its time (review of #618, round 2: a limit, so that a frame
+/// loop that waits on it ends and fails the time check instead of hanging the test).
+struct Blocked(std::time::Instant);
 
 impl hellolink::frames::Lines for Blocked {
     fn write_line(&mut self, data: &[u8]) -> io::Result<usize> {
-        let _ = self.0.lock().unwrap().recv();
+        std::thread::sleep(self.0.saturating_duration_since(std::time::Instant::now()));
         Ok(data.len())
     }
     fn cut(&mut self, _len: u64) -> io::Result<()> {
@@ -2780,12 +2939,11 @@ impl hellolink::frames::Lines for Blocked {
 
 #[test]
 fn a_blocked_strip_writer_leaves_the_frame_loop_advancing() {
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let held = Mutex::new(Some(held));
+    let began = std::time::Instant::now();
+    let until = began + std::time::Duration::from_secs(20);
     let rig = Rig::with(move |orders| {
         orders.sink(Box::new(move |_file: fs::File| {
-            let lines: Box<dyn hellolink::frames::Lines> =
-                Box::new(Blocked(Mutex::new(held.lock().unwrap().take().unwrap())));
+            let lines: Box<dyn hellolink::frames::Lines> = Box::new(Blocked(until));
             lines
         }))
     });
@@ -2793,7 +2951,6 @@ fn a_blocked_strip_writer_leaves_the_frame_loop_advancing() {
     rig.hands.tape.borrow_mut().answer = true;
     let last = Rc::new(Cell::new(0));
     let l = last.clone();
-    let began = std::time::Instant::now();
     rig.run(&["--json", "--frames"], GAME_WINDOW_INDEX, move |_, n| {
         l.set(n);
         match n {
@@ -2803,15 +2960,15 @@ fn a_blocked_strip_writer_leaves_the_frame_loop_advancing() {
         }
     });
     assert!(
-        last.get() == 103 && began.elapsed() < std::time::Duration::from_secs(60),
-        "every frame was taken: the loop never waits for the writer"
+        last.get() == 103 && began.elapsed() < std::time::Duration::from_secs(10),
+        "every frame was taken: the loop never waits for the writer ({:?})",
+        began.elapsed()
     );
     let dropped = rig.hands.orders.status()["strip_dropped"].as_u64().unwrap();
     assert!(
         dropped >= 100 - 64 - 2,
         "the lines that found the channel full are counted ({dropped})"
     );
-    drop(release);
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2820,29 +2977,40 @@ fn the_last_strip_frame_is_kept_as_received_for_get_band() {
     let mut px = pixels(1);
     px[3] = 200; // an alpha byte that is not 255
     let sent = record_of(&px, Some((0, 99)));
-    let band = |keep: bool| {
+    // review of #618, round 2: the stream keeps raw bytes only within 5 s of a GET /band
+    let band = |ask: bool| {
         let rig = Rig::new();
-        if keep {
-            rig.hands.orders.keep_band(); // the API is served (--serve)
+        if ask {
+            assert_eq!(
+                rig.hands.orders.band(),
+                None,
+                "the first GET /band: none yet"
+            );
         }
-        let given = sent.clone();
+        let (given, want) = (sent.clone(), rig.hands.orders.want());
         rig.run(
             &["--json", "--frames"],
             GAME_WINDOW_INDEX,
             move |_, n| match n {
-                0 => Some(Ok(Some(parsed(&given)))),
+                0 => Some(Ok(Some(
+                    frames_kept(&given[..], want.clone())
+                        .next()
+                        .unwrap()
+                        .unwrap(),
+                ))),
                 1 => layout(),
                 _ => stop(),
             },
         );
-        rig.hands.orders.band()
+        rig.hands.orders.band().map(|b| b.to_vec())
     };
     assert!(
         band(false).is_none(),
-        "no API: the frame's bytes are not kept"
+        "no GET /band: the frame's bytes are not kept"
     );
-    assert!(
-        band(true) == Some(sent.clone()),
+    assert_eq!(
+        band(true),
+        Some(sent.clone()),
         "the header and the pixels as received, alpha kept; a layout record does not replace it"
     );
 }
@@ -2968,39 +3136,57 @@ fn an_on_that_comes_during_a_planned_restart_gets_its_tool_line() {
 
 #[test]
 fn a_write_failure_is_the_reason_only_for_its_own_order() {
+    // review of #618, round 2: a real replacement. A POST replaces A with B before the next poll
+    // of the tool's replies; A's buffered `shots: write` must not become B's reason.
     let rig = Rig::new();
-    let (order, dir) = rig.order("write", "");
+    let (a, dir_a) = rig.order("write-a", "");
+    let dir_b = fresh("write-b");
     rig.hands.tape.borrow_mut().answer = true;
     let h = rig.hands.clone();
     let seen = Rc::new(RefCell::new(Vec::<Value>::new()));
-    let s = seen.clone();
+    let (s, db) = (seen.clone(), dir_b.clone());
+    let b = Rc::new(Cell::new(0));
+    let bb = b.clone();
     rig.run(
         &["--json", "--frames"],
         GAME_WINDOW_INDEX,
         move |_, n| match n {
-            0..=2 => hlc2(n as u32 % 2 + 1, 0, 0), // shots, go, on
+            0..=2 => hlc2(n as u32 % 2 + 1, 0, 0), // A: shots, go, on
             3 => {
-                h.reply(0, &format!("shots: write {}", order - 1)); // a replaced order's
+                let given = h.orders.start(&format!("dir={}", db.display())).unwrap();
+                bb.set(given["order"]["order"].as_u64().unwrap());
+                h.reply(0, &format!("shots: write {a} disk full"));
                 hlc2(2, 0, 0)
             }
             4 => {
                 s.borrow_mut().push(h.orders.status()["reason"].clone());
-                h.reply(0, &format!("shots: write {order}"));
                 hlc2(1, 0, 0)
             }
-            5 => {
+            5..=7 => hlc2(n as u32 % 2 + 1, 0, 0), // A off; B: shots, go, on
+            8 => {
+                h.reply(0, &format!("shots: write {} disk full", bb.get()));
+                hlc2(1, 0, 0)
+            }
+            9 => {
                 s.borrow_mut().push(h.orders.status()["reason"].clone());
                 hlc2(2, 0, 0)
             }
             _ => stop(),
         },
     );
+    let b = b.get();
     assert_eq!(
         *seen.borrow(),
-        [Value::Null, json!(format!("shots: write {order}"))],
-        "another order's write line is ignored; its own is the reason"
+        [Value::Null, json!(format!("shots: write {b} disk full"))],
+        "the replaced order's write line is ignored; the order in force's is the reason"
     );
-    fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        rig.hands.lines(0).contains(&format!("shots go {b}")),
+        "B was started on the same tool ({:?})",
+        rig.hands.lines(0)
+    );
+    fs::remove_dir_all(&dir_a).unwrap();
+    fs::remove_dir_all(&dir_b).unwrap();
 }
 
 // --- the trade area (docs/plans/414-T2.md, steps 1 to 4) ---
