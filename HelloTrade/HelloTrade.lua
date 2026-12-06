@@ -911,6 +911,18 @@ local function mailTick()
             if not c.waitsInbox then   -- 0.4.24: once, with what the inbox shows then (L32 reads it)
                 c.waitsInbox = true
                 log("mail %d: waits for an inbox update (the inbox shows %d)", c.seq, GetInboxNumItems())
+                -- 0.4.35: live on 6 Dec 2026 the first `mail` after a load got no update in 15 s. The client's own
+                -- mail UI calls CheckInbox at an open when C_Mail.CanCheckInbox allows; ask once more, and log why not.
+                local ok, can, wait = pcall(C_Mail.CanCheckInbox)
+                if not ok or type(can) ~= "boolean" then
+                    log("mail %d: the client's inbox check is unreadable", c.seq)
+                elseif not can then
+                    log("mail %d: the client can check the inbox in %.1f s: does not ask", c.seq, tonumber(wait) or -1)
+                elseif pcall(CheckInbox) then
+                    log("mail %d: the client can check the inbox: asks it", c.seq)
+                else
+                    log("mail %d: the client can check the inbox: the call was refused", c.seq)
+                end
             end
             return
         end

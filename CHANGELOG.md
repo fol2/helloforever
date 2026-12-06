@@ -2,6 +2,22 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.35 — 2026-12-06 (`mail` asks the client to check the inbox when no update came)
+
+**Added** (414 section 15.18). Live on 6 Dec 2026 the first `mail` after the addon loaded saw 0 mails and no inbox
+update in 15 s (seqs 1824, 1843 and 1913, each `noanswer` with why 35); a retry after the trading session's batch
+opened the mailbox again counted the mails. Why the first open sent no update is not measured. The client's own mail
+UI (`Blizzard_MailFrame/MailFrame.lua`) calls `CheckInbox` at each open when `C_Mail.CanCheckInbox()` allows and no
+request of its own is queued or in progress. Now a
+`mail` whose first tick finds no update since the mailbox opened reads `C_Mail.CanCheckInbox()` once and logs it; when
+the client says it can, it calls `CheckInbox()` once. A read or a call that raises is logged and changes nothing else.
+
+**Logged.** Right after "waits for an inbox update": "the client can check the inbox: asks it", "the client can check
+the inbox in S s: does not ask", "the client's inbox check is unreadable" or "the client can check the inbox: the call
+was refused".
+
+**Install.** Only `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloTrade 0.4.34 — 2026-12-06 (`mail item` finds a purchase's mail with no header link)
 
 **Fixed** (414 section 6, `mail`). The trading session reports four `mail item ID` commands on 6 Dec 2026 (seqs 1826,

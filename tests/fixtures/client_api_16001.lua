@@ -10,7 +10,7 @@
 -- PlayerScriptDocumentation, ScreenDocumentation, ItemDocumentation, RestrictedActionsDocumentation, MerchantFrameDocumentation, SecureTransferDocumentation,
 -- SystemDocumentation, CurrencyInfoDocumentation, AddOnsDocumentation, ClientDocumentation (GetFramerate), GossipInfoDocumentation (0.4.26).
 -- Replace it with a jq run on a new in-game dump of those systems.
--- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) one more bag global (0.4.12) and EquipPendingItem (0.4.19, from the EQUIP_BIND dialog) GetInboxItem (0.4.21) and nine send-mail globals (0.4.26) the generated documentation does not hold. Their
+-- Section `undocumented`: four mail globals and two bag globals (HelloTrade 0.4.0), four more mail globals (0.4.3) one more bag global (0.4.12) and EquipPendingItem (0.4.19, from the EQUIP_BIND dialog) GetInboxItem (0.4.21), nine send-mail globals (0.4.26) and CheckInbox (0.4.35) the generated documentation does not hold. Their
 -- names, arguments and returns are as the client's own UI (same mirror) calls them: Blizzard_MailFrame/MailFrame.lua
 -- for the mail globals, Blizzard_MainMenuBarBagButtons for the bag globals, Blizzard_StaticPopup_Game's EQUIP_BIND
 -- dialog for EquipPendingItem; the types and nilable flags are inferred from that use, not documented.
@@ -41,6 +41,11 @@ functions = {
   ["C_Mail.IsCommandPending"] = {
     args = {  },
     returns = { { "isCommandPending", "bool", false } },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["C_Mail.CanCheckInbox"] = {   -- HelloTrade 0.4.35
+    args = {  },
+    returns = { { "canCheckInbox", "bool", false }, { "secondsUntilAllowed", "number", false } },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
   ["C_Timer.After"] = {
@@ -128,6 +133,11 @@ functions = {
   },
   ["AutoLootMailItem"] = {
     args = { { "index", "luaIndex", false } },
+    returns = {  },
+    mayReturnNothing = false, restricted = false, secretArguments = nil,
+  },
+  ["CheckInbox"] = {   -- HelloTrade 0.4.35: as Blizzard_MailFrame/MailFrame.lua calls it (no arguments, no returns used)
+    args = {  },
     returns = {  },
     mayReturnNothing = false, restricted = false, secretArguments = nil,
   },
