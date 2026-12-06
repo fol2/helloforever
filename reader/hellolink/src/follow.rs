@@ -1152,10 +1152,8 @@ impl Reader<'_> {
             }
             // a tool that may still save (Ctrl-C, an off not confirmed): its input ends first,
             // and the close waits for its end before any signal (#409, section 4)
-            let tool = &self.tool;
-            if tool.shots
-                && (tool.asked.is_some() || tool.closing.is_some() || tool.pending_off.is_some())
-            {
+            let t = &self.tool;
+            if t.shots && (t.asked.is_some() || t.closing.is_some() || t.pending_off.is_some()) {
                 stream.eof_first();
             }
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
