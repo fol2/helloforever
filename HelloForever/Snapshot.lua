@@ -2099,6 +2099,20 @@ local function readDepth(visit, i, n, acc)
     end
 end
 
+-- 0.23.5: live on 6 Dec 2026 (06:18, 08:48) the client logged AUCTION_HOUSE_SHOW_ERROR 10 (DatabaseError) 2 s after
+-- the request and no list event came; the visits from 06:48 to 08:18 got theirs 15 to 16 s after it. The error names
+-- no request, so the retry looks only at whether a list came: none AH_RETRY s after the request, the visit still open,
+-- it asks once more, once a visit. Whether the server's 15-minute gate counts a refused request is not known: the
+-- retry's own list or error says so.
+local AH_RETRY = 30
+local function retryDepth(visit)
+    if ah ~= visit or visit.log.listed or visit.log.retried then return end
+    if pcall(_G.C_AuctionHouse.ReplicateItems) then
+        visit.log.retried = serverNow()
+        _G.HelloForeverDB.auctionAsked = visit.log.retried
+    end
+end
+
 local function askDepth(visit)
     if ah ~= visit or visit.asked then return end
     local t = GetTime()
@@ -2117,6 +2131,7 @@ local function askDepth(visit)
             visit.asked = serverNow()
             visit.log.asked = visit.asked
             _G.HelloForeverDB.auctionAsked = visit.asked
+            ns.After(AH_RETRY, function() retryDepth(visit) end)
         end
         return
     end
