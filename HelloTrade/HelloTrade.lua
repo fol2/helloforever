@@ -880,6 +880,16 @@ end
 -- the client's ATTACHMENTS_MAX_RECEIVE (Blizzard_MailFrame), the attachment slots a mail can hold.
 local ATTACHMENTS = 16
 local inboxSeen = false   -- 0.4.23: a MAIL_INBOX_UPDATE since the mailbox last opened (414 section 15.18)
+-- 0.4.34: mail I's attachment A's item id, or nil and "none" (an empty slot) or "unreadable" (a read that raises or
+-- gives a secret value): never an error of the command
+local function attachedId(i, a)
+    local ok, _, id = pcall(GetInboxItem, i, a)
+    if not ok then return nil, "unreadable" end
+    if id == nil then return nil, "none" end   -- the client's issecretvalue refuses nil
+    if issecretvalue(id) then return nil, "unreadable" end
+    if type(id) ~= "number" then return nil, "none" end
+    return id
+end
 local function mailDone(c, now)
     if next(c.expect) and now - c.last < MAIL_SETTLE then
         if not c.waits then   -- once: plan/06 L31 reads it
@@ -912,8 +922,11 @@ local function mailTick()
             return finish("noanswer")
         end
         if not inboxSeen then log("mail %d: no inbox update since the mailbox opened: goes on with what it shows", c.seq) end
-        c.i, c.counted = GetInboxNumItems(), true
-        log("mail %d: counts the inbox: %d mails, %.1f s after the command", c.seq, c.i, now - c.start)   -- 0.4.24
+        local total
+        c.i, total = GetInboxNumItems()
+        c.counted = true
+        log("mail %d: counts the inbox: %d mails, %.1f s after the command; the client holds %s in all", c.seq, c.i,
+            now - c.start, tostring(total))   -- 0.4.24; the total 0.4.34
     end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
@@ -935,13 +948,33 @@ local function mailTick()
     if c.first and c.taken >= c.first then return mailDone(c, now) end
     c.i = math.min(c.i, (GetInboxNumItems()))
     local from, subject, money, cod, items, canReply, link, _
-    while c.i >= 1 do   -- `mail item ID`: the mails whose first item is another id are passed, all in this tick
+    local passed = c.only and {}   -- 0.4.34: the mails `mail item` passes in this tick, logged in one line
+    while c.i >= 1 do   -- `mail item ID`: the mails of another item are passed, all in this tick
         _, _, from, subject, money, cod, _, items, _, _, _, canReply, _, _, link = GetInboxHeaderInfo(c.i)
         if c.moneyOnly then   -- 0.4.28 `mail money`: only a mail with money and no item; the others are passed
             if money > 0 and (items or 0) == 0 then break end
-        elseif not c.only or tonumber(tostring(link or ""):match("item:(%d+)")) == c.only then break end
+        elseif not c.only then break
+        else   -- 0.4.34: a header link decides alone; with no link at all (a purchase's, live 5 Dec 2026), any attachment
+            local noLink = link == nil or link == ""
+            local byLink = not noLink and tonumber(tostring(link):match("item:(%d+)")) or nil
+            local has, seen = byLink == c.only, "none"   -- seen: the first attachment as read, for the log
+            for a = 1, (items or 0) > 0 and ATTACHMENTS or 0 do
+                local id, why = attachedId(c.i, a)
+                if seen == "none" then seen = id or why end
+                if noLink and id == c.only then has = true end
+                if has or (not noLink and seen ~= "none") then break end
+            end
+            local text = ("link %s, attachment %s"):format(byLink and tostring(byLink) or noLink and "none" or "other",
+                tostring(seen))
+            if has then
+                log("mail %d: mail %d has item %d (%s)", c.seq, c.i, c.only, text)
+                break
+            end
+            passed[#passed + 1] = ("%d (%s)"):format(c.i, text)
+        end
         c.i = c.i - 1
     end
+    if passed and #passed > 0 then log("mail %d: passes %d mail(s): %s", c.seq, #passed, table.concat(passed, ", ")) end
     if c.i < 1 then return mailDone(c, now) end
     if cod > 0 then return finish("ok", { stop = "cod" }) end
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
@@ -1995,10 +2028,12 @@ ON = {
         log("auction message dropped")
     end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function()
+        local waited = (chan.waiting or 0) > 0 or chan.queued ~= nil
         chan.waiting, chan.queued = 0, nil   -- the client's channel starts again: nothing of it waits
         if asked and not asked.sent then asked = nil end   -- a query it held may never be sent
         trace("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")   -- with its GetTime(), as the channel's other events (0.4.11)
-        log("auction channel ready")
+        -- 0.4.34: only after a wait; live on 6 Dec 2026 it came about twice a second and filled 270 of the 500 lines
+        if waited then log("auction channel ready") end
     end,
 
     -- The client's mail-money Accept dialog (section 5.2): the seq of the `mail` that showed it.
