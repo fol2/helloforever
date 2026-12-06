@@ -115,8 +115,34 @@ for _ = 1, 2 do pending = true; advance(4.0); pending = false; advance(4.0) end
 r, v, w = done(s), why(s)
 check("busy on and off: noanswer with why 39 by 80.5 s", r ~= nil and r.result == "noanswer" and w == 39)
 pending = false
+-- 9. The 75 s bound settles the take first: an effect it holds is kept, and its money is reported once (review of #627).
+open({ { items = 1, count = 3, id = 2592 }, { money = 300, items = 1, count = 2, id = 2589, keeps = true } })
+s = ht("mail")
+advance(0.5)
+for _ = 1, 12 do pending = true; advance(4.0); pending = false; advance(4.0) end
+check("items in, money kept, busy on and off: the take settles at 75 s; the next mail is taken; no why 39",
+  loots() == "loot 2,loot 1" and why(s) == nil)
+pending = false
+advance(0.4 * 20)
+r = done(s)
+check("... and the command ends ok", r ~= nil and r.result == "ok")
+open({ { items = 1, count = 3, id = 2592 }, { money = 300, inert = true } })
+s = ht("mail")
+advance(0.5)
+for _ = 1, 9 do pending = true; advance(4.0); pending = false; advance(4.0) end
+pending = true   -- 72.5 s: busy up to the bound; the money leaves meanwhile, first seen at the bound's tick
+inbox[2].money, money = 0, money + 300
+advance(4.0)
+pending = false
+advance(4.0)
+local rows = 0
+for _, m in ipairs(HelloTrade.messages) do if m.kind == "mail taken" and m.seq == s and m.money == 300 then rows = rows + 1 end end
+check("money that left before the bound: no why 39, one money row", why(s) == nil and rows == 1)
+pending = false
+advance(0.4 * 20)
 
--- 9. The mailbox's open and close in the log, with GetTime().
+
+-- 10. The mailbox's open and close in the log, with GetTime().
 reset()
 fire("MAIL_SHOW")
 check("mailbox open: logged with its time", logged(("mailbox open t=%.3f"):format(GetTime())))

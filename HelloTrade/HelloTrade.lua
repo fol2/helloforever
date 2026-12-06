@@ -389,7 +389,9 @@ local function mailMoney(c, now, final)
     elseif not final then
         return false
     else
-        why = t.cancelled and "its Accept dialog was cancelled" or "it still showed its money when the command ended"
+        why = t.cancelled and "its Accept dialog was cancelled"
+            or "it still showed its money when the command or its wait (MAIL_TAKE_MAX) ended"
+        moved = t.cancelled or t.accepted
     end
     log("mail %d: mail %d, no money message: %s", c.seq, t.i, why)
     -- a declined mail pays only after a new take; else (or with an earlier take's key alike) it can still pay
@@ -966,7 +968,11 @@ local function mailTick()
     -- MAIL_SETTLE s after the client was last busy, and within MAIL_TAKE_MAX s in all: a client busy on and off
     -- restarts the first clock. Live on 6 Dec 2026 a `mail`'s takes moved nothing and it went on through the inbox.
     local w = c.wait
-    if w and not w.seen and now - w.take >= MAIL_TAKE_MAX then return noEffect(c, now) end
+    if w and (not w.seen or c.took) and now - w.take >= MAIL_TAKE_MAX then   -- the take settles now, as at an end
+        mailTaken(c)
+        mailMoney(c, now, true)   -- a drop seen, a cancel or an Accept seen is still an effect (review of #627)
+        if not w.seen then return noEffect(c, now) end
+    end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
         if c.took then c.took.busy = true end   -- MAIL_SETTLE counts from the first tick that sees the client free

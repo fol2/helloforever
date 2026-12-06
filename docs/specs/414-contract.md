@@ -108,7 +108,7 @@ and 3 with different meanings.
 | 36 | 11 | The client does not hold the item's data | search, price (destroy in 0.4.32 only; the code no longer gives it for destroy) |
 | 37 | 11 | The stack has a vendor value | destroy |
 | 38 | 11 | No unlocked stack of exactly that key and count | destroy |
-| 39 | 11 | A take showed no effect within 5 s (no item of its own in the bags, or its money stayed on the mail) | mail |
+| 39 | 11 | A take showed no effect (no item of its own in the bags, no money off the mail, no Accept cancelled or seen) within 5 s after the client was last free, and 75 s after the take at most | mail |
 
 Unused: none. Every number 1 to 39 is emitted by the current code (36 not for destroy).
 
