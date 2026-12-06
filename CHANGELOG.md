@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.34 — 2026-12-06 (`mail item` finds a purchase's mail with no header link)
+
+**Fixed** (414 section 6, `mail`). The trading session reports four `mail item ID` commands on 6 Dec 2026 (seqs 1826,
+1827, 1828, 1838), each `ok` with nothing taken, for items it had bought. `mail item` matched only the header's
+first-item link, and live on 5 Dec 2026 a purchase's header gave none. Whether those mails were in view is not
+measured. Now a header with no link is matched by its attachments' ids (`GetInboxItem`); a link still decides alone.
+
+**Logged.** Each mail that `mail item` passes, with the ids it read. The inbox count line gives the client's total too.
+"auction channel ready" only after something waited on the channel: live it came about twice a second and filled 270
+of the log's 500 lines, so a `mail`'s lines did not last until the next save.
+
+**Install.** Only `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloLink 0.23.1.4 and the reader — 2026-12-06 (keyboard focus gains for an app reader)
 
 **Added** (`docs/STRIP.md` section 8, `docs/specs/232.md` section 6). The focus bit is read once a frame, so a box
