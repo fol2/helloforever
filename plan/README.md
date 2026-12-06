@@ -30,6 +30,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 22:23: HelloTrade 0.4.36 on the mini** (#625: the house-open log, 414 section 15.1). At the trading
+    session's request, with the game closed (this lane's game check by the executable's path, `closed` at 22:23:23,
+    a wait from 22:14 while the 22:18 slot ran), `HelloTrade.lua` and `HelloTrade.toc` of main 757a43c were written
+    beside their copies and renamed at 22:23:23; all four files' SHA-256 equal the commit's; the `.toc` says 0.4.36.
+    Backup `before-HelloTrade-0.4.36-20261206T222323`. The trading account's saved settings were not touched. The
+    MacBook Pro is paused and keeps 0.4.35. Live check `plan/06` L46.
+
   - **6 Dec 2026, 18:43: the mini's addons brought to main 4fbee23.** The trading session found the mini's
     HelloTrade still 0.3.2 (the 3 Dec install below) while its batch used 0.4.x verbs, and no `trade.complete` in its
     17:48 and 18:18 slots. Also stale: HelloForever 0.23.1 and HelloLink's `.toc` 0.23.1. The mini's game was closed
