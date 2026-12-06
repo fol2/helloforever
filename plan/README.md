@@ -30,7 +30,47 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **6 Dec 2026, 13:56: both readers of main cf65564** (#618, #617: frames of the game's window from the strip's own
+  - **6 Dec 2026, 15:33: the mini's reader 32d6190 with `--frames`** (#622: the capture tool copies a saved frame's
+    pixels; `docs/specs/409.md` section 6). The live run is on the mini, not the MacBook Pro, by the owner's choice
+    ("Sure use mini"): the MacBook Pro's load average was about 31, the mini's about 5, and the walker records on the
+    mini. The build route was the companion's ("route as written ... `build-reader-mbp.sh 32d6190` on the MBP under
+    mbp-run now"): `mbp-run.sh` waited past the 15:18 slot by itself, and the build ended at 15:33, beside the MacBook Pro's live reader (a departure, as at 13:18; that
+    reader was not sampled during the build). The handshake: "app closed (mini)" 15:33:25; `install-reader.sh mini
+    32d6190 --prebuilt` found no reader running and installed at 15:33:31, `VERSION` equal, the old one kept as
+    `reader-previous-22`; "reader ready 32d6190, built" and "reader installed 32d6190…" sent; the companion reopened at 15:33:39. Its marker `frames-on` makes
+    its app pass `--frames`. The mini's readers of 32d6190 (`ps` start, command line, `GET /frames`):
+    15:33:40 `--frames` (the void run below); 15:44:10 without; 15:50:15 `--frames` (step 2, the first on band and
+    step 4); 15:55:36 without (the off band); 15:56:28 `--frames`, live, age 0.06 s at 15:56:53 (now). The MacBook Pro
+    still runs cf65564 without `--frames` (below).
+    Section 11 on the mini, live, the character still in the game. The run of 15:38 is void: an iOS Simulator booted
+    at 15:37 to 15:39 and the load average rose to 343.
+    - Step 1, cf65564 (14:44 to 14:57; readers 21081, 37310 with `--frames`, 44463): new frames a second A 8.90,
+      B 9.02, A' 8.91; 0 seq missed; no gap over 0.5 s; no failed read or `layout` failure. The game's frame rate by
+      minute: A 51.5, 52.0, 52.5; B 49.0, 49.5, 49.9; A' 51.9, 50.0, 52.0 (B 4.81 to 4.95 % under A, the limit 5 %).
+      CPU: the tool 3.2 %, the reader 2.7 %, `replayd` 3.1 to 3.2 % in all three. Passed.
+    - Step 2, cf65564 (14:59): failed. In each tool the stream stopped after 3 saved frames; 13 tools in 120 s,
+      39 JPEGs; the strip fell to 1.17 frames a second, with gaps up to 8.2 s. #622 fixed it.
+    - Step 2, 32d6190 (order 15:52:00 to 15:54:00, `every` 20, `scale` 0.5; reader 15:50:15, tool pid 16417): one
+      tool line and its end line, the same pid; `eligible` 5742, `selected` 288 (= ceil(5742 / 20)), `saved` 288, no
+      drop line, `strip_dropped` 0; 288 JPEGs and 288 lines, one for one; `display_ns` strictly rises; the first
+      `strip.jsonl` line 0.001 s after `on_ns`, the last 0.469 s before `through_ns`, the largest gap 0.541 s (the
+      limit 1 s); 287 of 288 joins usable (one line with no strip line). `hellolink health`: 8.97 new frames a second
+      in the minute before, 8.89 in the order, 8.93 in the 30 s after; no gap, 0 seq missed, no failed read or
+      `layout` failure. The tool's selection began at its first eligible sample, 0.001 s after `on_ns`;
+      `callback_ns - display_ns` 0.49 to 9.43 ms. The strip numbers are compared with step 1's B (cf65564: the
+      reader's strip path did not change in #622). Not complete: the game's frame rate in the order was not sampled.
+    - Step 3, partly. The bands were taken on (15:51:06), off (15:56:00), on (15:56:53), not off, on, off; the off/off
+      pair is open. Every band decodes with no check failed, every alpha byte is equal, and the aligned pairs have
+      1488 and 2399 equal pixels, against 300 to 851 when one band is shifted by 1 or 2 pixels (off/off and on/on at
+      other times: 1220 and 1279). Checks (a) and (b) by decoded value, and the trade area's own check, were not run
+      (the squares are 1 pixel on the mini, so (d) has nothing inside an edge). Open: the full step 3, off, on, off.
+    - Step 4 (`every` 1, `scale` 1.0, 30 s, reported only): 425 of 1412 saved, the rest busy drops; the strip 8.97
+      frames a second, no gap.
+    The walker uses `--frames` on the mini from 6 Dec 2026, 16:00, on steps 1 and 4, step 2 but for the game's rate, and the strip's own
+    health (the lead's call; step 2's game rate and step 3's full form are open). Next: those two, 32d6190 on the MacBook Pro, then the
+    default.
+  - **6 Dec 2026, 13:56: both readers of main cf65564** (history: the mini runs 32d6190 since 15:33:31, above; the
+    MacBook Pro still runs cf65564 without `--frames`) (#618, #617: frames of the game's window from the strip's own
     stream, `docs/specs/409.md`; #619, #620: the rate section). The frames capability is off: neither command line has
     `--frames`, so the strip's path is as before; `GET /frames` answers `"capability": false`. A live build, at the
     companion's request ("reader cf65564 route = live build on the MacBook Pro under mbp-run.sh, at background
