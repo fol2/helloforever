@@ -138,19 +138,22 @@ struct WindowGeometry {
 }
 
 /// The 1:1 check of one sample (docs/specs/409.md, section 3): only such a sample gives a band.
+/// `contentScale` must be exactly 1: a value near 1 means a resampled picture. `scaleFactor` must
+/// be exactly the backing scale at the start (1, 2 or 3). Only `contentRect` gets a tolerance of a
+/// thousandth: its origin and size are points, floating numbers that come from whole pixels.
 func oneToOne(contentRect: (x: Double, y: Double, w: Double, h: Double), contentScale: Double,
               scaleFactor: Double, bufferW: Int, bufferH: Int, window: WindowGeometry) -> Bool {
-    // the fields are floating point numbers from two APIs: equal within a thousandth
     func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
     return same(contentRect.x, 0) && same(contentRect.y, 0)
         && same(contentRect.w, window.pointsW) && same(contentRect.h, window.pointsH)
-        && same(contentScale, 1) && same(scaleFactor, window.scale)
+        && contentScale == 1 && scaleFactor == window.scale
         && bufferW == window.pixelsW && bufferH == window.pixelsH
 }
 
 /// Whether the band (pixels from the window's top-left corner) lies inside a buffer of that size.
+/// No sum can overflow: the size less the band's width is compared, never the place plus the width.
 func bandInside(x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) -> Bool {
-    x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height
+    x >= 0 && y >= 0 && w > 0 && h > 0 && w <= width && h <= height && x <= width - w && y <= height - h
 }
 
 /// The 32-byte HLC2 header (docs/specs/409.md, section 5), little-endian.
@@ -221,10 +224,12 @@ func posixAppend(_ fd: Int32, _ bytes: [UInt8]) -> Int {
 }
 
 /// One order's folder and its shots.jsonl, opened for one tool; closed when the last user lets go
-/// (a saver still blocked after a stop keeps them open).
+/// (a saver still blocked after a stop keeps them open). Only the saver's thread appends.
 final class Recording {
     let dir: Int32
     let file: Int32
+    /// A short write whose cut failed: the file's tail is torn, so no more line is appended.
+    var broken = false
 
     init(dir: Int32, file: Int32) {
         self.dir = dir
@@ -267,6 +272,12 @@ struct Drops {
     var exists = 0
     var write = 0
     var any: Bool { busy + noDisplayTime + exists + write > 0 }
+
+    /// The counts that a committed summary of `sent` did not cover.
+    func less(_ sent: Drops) -> Drops {
+        Drops(busy: busy - sent.busy, noDisplayTime: noDisplayTime - sent.noDisplayTime,
+              exists: exists - sent.exists, write: write - sent.write)
+    }
 }
 
 enum Opened {
@@ -288,44 +299,58 @@ func holds(_ line: ArraySlice<UInt8>, _ part: [UInt8]) -> Bool {
 }
 
 /// The saving of one tool (docs/specs/409.md, sections 4, 6 and 8): the control verbs, the
-/// selection, and the saver, one thread that holds at most one sample. Every reply carries its
-/// order; a reply goes through `say`. The control verbs come from one thread at a time.
+/// selection, and the saver. The saver is one thread. It runs, one at a time, a frame (at most one
+/// held) or the end of a saving, so every write to shots.jsonl comes from it. Every reply carries
+/// its order and goes through `say`. The control verbs come from one thread at a time. No file
+/// work and no reply happens while `m` is held, so the capture handler never waits on them.
 final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     enum Phase { case idle, ready, on, stopping }
+
+    /// The end of a saving, for the saver: the drop summary and the end line, then idle.
+    struct Finish {
+        let gen: UInt64
+        let end: String
+        let sayOff: Bool
+    }
 
     let shotsMode: Bool
     let pid: Int32
     let now: () -> UInt64
     let say: (String) -> Void
     let append: (Int32, [UInt8]) -> Int
+    let cut: (Int32, Int64) -> Int32
     let hook: (SaverStep) -> Void
     let schedule: (UInt64, @escaping @Sendable () -> Void) -> Void
 
     // all below are guarded by `m`
     let m = Monitor()
     var phase = Phase.idle
-    var gen: UInt64 = 0          // one more at each shots line and at each end: a stale job commits nothing
+    var gen: UInt64 = 0          // one more at each shots line and at each end: a stale task commits nothing
     var order: UInt64 = 0
     var every = 1
     var scale = 0.5
     var left = 0                 // the cap less the saved lines counted at the start
-    var deadline: UInt64 = 0     // the back-stop, on the uptime clock
+    var deadline: UInt64 = 0     // the back-stop, on the uptime clock, fixed at the receipt of `shots`
     var recording: Recording?
     var eligible = 0
     var selected = 0
     var saved = 0
-    var drops = Drops()
-    var job: Job?
-    var saverBusy = false
+    var drops = Drops()          // the counts that no committed summary holds yet
+    var job: Job?                // a held frame
+    var finishing: Finish?       // a pending end
+    var running = false          // the saver works on a task
+    var saverBusy: Bool { job != nil || finishing != nil || running }
 
     init(shotsMode: Bool, pid: Int32, now: @escaping () -> UInt64, say: @escaping (String) -> Void,
          append: @escaping (Int32, [UInt8]) -> Int, hook: @escaping (SaverStep) -> Void,
-         schedule: @escaping (UInt64, @escaping @Sendable () -> Void) -> Void) {
+         schedule: @escaping (UInt64, @escaping @Sendable () -> Void) -> Void,
+         cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) }) {
         self.shotsMode = shotsMode
         self.pid = pid
         self.now = now
         self.say = say
         self.append = append
+        self.cut = cut
         self.hook = hook
         self.schedule = schedule
         if shotsMode { spawnThread { [self] in saverLoop() } }
@@ -351,15 +376,17 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
 
     /// SIGTERM: no end line; a saver before its generation check commits nothing.
     func abandon() {
-        m.with {
+        let old: Recording? = m.with {
             gen += 1
             phase = .idle
-            recording = nil
+            return takeRecording()
         }
+        _ = old   // closed here, out of the lock
     }
 
-    /// One eligible sample (from the capture handler, which never waits): the order when it is
-    /// selected, else 0. A selected sample goes to an idle saver, or counts as a drop.
+    /// One eligible sample (from the capture handler, which never waits on a file or a reply):
+    /// the order when it is selected, else 0. A selected sample goes to an idle saver, or counts
+    /// as a drop.
     func offer(displayNs: UInt64, callbackNs: UInt64, encode: @escaping (Double) -> Encoded?) -> UInt64 {
         m.lock()
         defer { m.unlock() }
@@ -374,16 +401,23 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         } else {
             job = Job(gen: gen, order: order, every: every, scale: scale, displayNs: displayNs,
                       callbackNs: callbackNs, recording: recording, encode: encode)
-            saverBusy = true
             m.signal()
         }
         return order
+    }
+
+    /// Under `m`: the recording, which the caller lets go of out of the lock.
+    private func takeRecording() -> Recording? {
+        let held = recording
+        recording = nil
+        return held
     }
 
     // --- The verbs ---
 
     private func start(_ line: ShotsLine) {
         guard shotsMode else { return say("shots: refused \(line.order) not started with --shots") }
+        let deadline = now() + line.msLeft * 1_000_000   // at the receipt (section 4)
         guard m.with({ phase == .idle && !saverBusy }) else { return say("shots: busy \(line.order)") }
         switch openFolder(line) {
         case .refused(let reason):
@@ -396,7 +430,7 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
                 every = line.every
                 scale = line.scale
                 left = line.cap - counted
-                deadline = now() + line.msLeft * 1_000_000
+                self.deadline = deadline
                 self.recording = recording
                 eligible = 0
                 selected = 0
@@ -404,22 +438,45 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
                 drops = Drops()
                 return gen
             }
-            schedule(line.msLeft) { [self] in expire(current) }
+            // the back-stop gets the time left after the folder's preparation
+            let t = now()
+            let remaining = deadline > t ? (deadline - t + 999_999) / 1_000_000 : 0
+            schedule(remaining) { [self] in expire(current) }
             say("shots: ready \(line.order)")
         }
     }
 
+    private enum GoStep {
+        case start(UInt64, UInt64, Bool)   // the uptime at on, the generation, no room left
+        case late(Recording?)
+    }
+
     private func go(_ asked: UInt64) {
-        let started: (UInt64, Bool)? = m.with {
+        let step: GoStep? = m.with {
             guard phase == .ready, order == asked else { return nil }
-            let full = left <= 0
-            phase = full ? .stopping : .on
-            return (now(), full)
+            let t = now()
+            if t >= deadline {
+                gen += 1
+                phase = .idle
+                return .late(takeRecording())
+            }
+            return .start(t, gen, left <= 0)
         }
-        guard let started = started else { return }
-        let (onNs, full) = started
-        say("shots: on \(asked) \(pid) \(onNs)")
-        if full { writeEnd("cap") }
+        switch step {
+        case nil:
+            return
+        case .late?:
+            say("shots: off \(asked)")   // past the deadline: no on, no end line
+        case .start(let onNs, let current, let full)?:
+            say("shots: on \(asked) \(pid) \(onNs)")
+            // selection starts only after the line is written
+            let begun: Bool = m.with {
+                guard gen == current, phase == .ready else { return false }
+                phase = full ? .stopping : .on
+                return true
+            }
+            if begun, full { endOnSaver(current, end: "cap", order: asked) }
+        }
     }
 
     /// The back-stop of the saving that `current` started.
@@ -428,54 +485,49 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         if let open = open { stop(open, end: "until") }
     }
 
-    /// Ends the saving of `asked`: waits at most 1 s for the saver; an end line only when it
-    /// finished in that second (docs/specs/409.md, section 6, Stop).
-    private func stop(_ asked: UInt64, end: String) {
-        let wasOn: Bool? = m.with {
-            guard phase == .ready || phase == .on, order == asked else { return nil }
-            let on = phase == .on
-            phase = .stopping
-            if !on {
-                gen += 1
-                phase = .idle
-                recording = nil
-            }
-            return on
-        }
-        guard let on = wasOn else { return }
-        guard on else { return say("shots: off \(asked)") }
-        let limit = uptimeNs() + 1_000_000_000
-        while !saverIdle, uptimeNs() < limit { usleep(2000) }
-        let late: Bool = m.with {
-            guard saverBusy else { return false }
-            gen += 1
-            phase = .idle
-            recording = nil
-            return true
-        }
-        if late { return say("shots: off \(asked)") }
-        writeEnd(end)
+    private enum StopStep {
+        case now(Recording?)
+        case wait(UInt64)
     }
 
-    /// The summary and end lines, then `shots: off`. The caller set `.stopping` and owns the end.
-    private func writeEnd(_ end: String) {
-        let (recording, summary, endLine, ended): (Recording?, String?, String, UInt64) = m.with {
-            let through = now()
-            let summary = drops.any ? dropLine(order, drops, through) : nil
-            let endLine = "{\"order\": \(order), \"pid\": \(pid), \"end\": \"\(end)\", \"eligible\": \(eligible), "
-                + "\"selected\": \(selected), \"saved\": \(saved), \"through_ns\": \(through)}\n"
-            let held = self.recording
-            drops = Drops()
+    /// Ends the saving of `asked` (docs/specs/409.md, section 6, Stop).
+    private func stop(_ asked: UInt64, end: String) {
+        let step: StopStep? = m.with {
+            guard phase == .ready || phase == .on, order == asked else { return nil }
+            if phase == .ready {
+                gen += 1
+                phase = .idle
+                return .now(takeRecording())
+            }
+            phase = .stopping
+            return .wait(gen)
+        }
+        switch step {
+        case nil: return
+        case .now?: say("shots: off \(asked)")   // no on, so no end line
+        case .wait(let current)?: endOnSaver(current, end: end, order: asked)
+        }
+    }
+
+    /// The end of a saving on the saver's thread, after its frame in hand. The whole of it, the
+    /// summary and the end line included, gets at most 1 s. When it misses that second, the
+    /// generation goes stale: no end line, as for a frame blocked before its check. `shots: off`
+    /// comes in both cases.
+    private func endOnSaver(_ current: UInt64, end: String, order asked: UInt64) {
+        m.with {
+            finishing = Finish(gen: current, end: end, sayOff: false)
+            m.signal()
+        }
+        let limit = uptimeNs() + 1_000_000_000
+        while m.with({ gen == current }), uptimeNs() < limit { usleep(2000) }
+        let old: Recording? = m.with {
+            guard gen == current else { return nil }
             gen += 1
             phase = .idle
-            self.recording = nil
-            return (held, summary, endLine, order)
+            return takeRecording()
         }
-        if let recording = recording {
-            if let summary = summary { _ = appendLine(recording, summary) }
-            _ = appendLine(recording, endLine)
-        }
-        say("shots: off \(ended)")
+        _ = old
+        say("shots: off \(asked)")
     }
 
     private func dropLine(_ order: UInt64, _ d: Drops, _ through: UInt64) -> String {
@@ -483,14 +535,31 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
             + "\"exists\": \(d.exists), \"write\": \(d.write)}, \"through_ns\": \(through)}\n"
     }
 
-    /// One line in one write; a short or failed write is cut back to the last good offset.
+    /// One line in one write. A short or failed write is cut back to the last good offset; when
+    /// the cut fails too, the recording takes no more line.
     private func appendLine(_ recording: Recording, _ text: String) -> Bool {
+        guard !recording.broken else { return false }
         var st = stat()
         let before: Int64 = fstat(recording.file, &st) == 0 ? Int64(st.st_size) : -1
         let bytes = Array(text.utf8)
         if append(recording.file, bytes) == bytes.count { return true }
-        if before >= 0 { _ = ftruncate(recording.file, off_t(before)) }
+        if before < 0 || cut(recording.file, before) != 0 { recording.broken = true }
         return false
+    }
+
+    /// The drop summary of generation `current`, when a count is not 0. The counts leave `drops`
+    /// only when their line is committed. False when the line did not commit.
+    private func commitSummary(_ recording: Recording, _ current: UInt64) -> Bool {
+        var sent = Drops()
+        let text: String? = m.with {
+            guard gen == current, drops.any else { return nil }
+            sent = drops
+            return dropLine(order, drops, now())
+        }
+        guard let line = text else { return true }
+        guard appendLine(recording, line) else { return false }
+        m.with { if gen == current { drops = drops.less(sent) } }
+        return true
     }
 
     // --- The folder (docs/specs/409.md, section 8) ---
@@ -561,24 +630,40 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     private func saverLoop() {
         while true {
             m.lock()
-            while job == nil { m.wait() }
-            let held = job!
-            job = nil
+            while job == nil && finishing == nil { m.wait() }
+            running = true
+            let frame = job
+            let end = frame == nil ? finishing : nil
+            if frame != nil { job = nil } else { finishing = nil }
             m.unlock()
-            save(held)
-            m.with { saverBusy = false }
+            if let frame = frame { save(frame) } else if let end = end { finish(end) }
+            m.with { running = false }
         }
     }
 
-    private func save(_ j: Job) {
-        // the drop counts since the last summary
-        let summary: String? = m.with {
-            guard j.gen == gen, drops.any else { return nil }
-            defer { drops = Drops() }
-            return dropLine(j.order, drops, now())
+    /// The summary and the end line of `f`'s generation, then idle. A stale generation writes
+    /// nothing. The end line comes only after its summary committed, so the totals agree.
+    private func finish(_ f: Finish) {
+        let held: Recording? = m.with { gen == f.gen ? recording : nil }
+        if let recording = held, commitSummary(recording, f.gen) {
+            let line: String? = m.with {
+                guard gen == f.gen else { return nil }
+                return "{\"order\": \(order), \"pid\": \(pid), \"end\": \"\(f.end)\", \"eligible\": \(eligible), "
+                    + "\"selected\": \(selected), \"saved\": \(saved), \"through_ns\": \(now())}\n"
+            }
+            if let line = line { _ = appendLine(recording, line) }
         }
-        if let summary = summary { _ = appendLine(j.recording, summary) }
-        // 1: scale and encode, then let the buffer go
+        let ended: (UInt64, Recording?)? = m.with {
+            guard gen == f.gen else { return nil }
+            gen += 1
+            phase = .idle
+            return (order, takeRecording())
+        }
+        if f.sayOff, let ended = ended { say("shots: off \(ended.0)") }
+    }
+
+    private func save(_ j: Job) {
+        // 1: scale and encode, then let the buffer go, before any file work
         let encoded: Encoded? = {
             let encode = j.encode
             j.encode = nil
@@ -588,7 +673,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         let name = "\(j.displayNs).jpg", part = ".\(j.displayNs).hlshots.part"
         // 2: the .part, made new
         guard let picture = encoded, writePart(dir, part, picture.bytes) else {
-            return drop(j) { $0.write += 1 }
+            drop(j) { $0.write += 1 }
+            return afterFrame(j)
         }
         // 3: a stale generation commits nothing
         hook(.beforeCheck)
@@ -601,7 +687,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         if linkat(dir, part, dir, name, 0) != 0 {
             let exists = errno == EEXIST
             _ = unlinkat(dir, part, 0)
-            return drop(j) { if exists { $0.exists += 1 } else { $0.write += 1 } }
+            drop(j) { if exists { $0.exists += 1 } else { $0.write += 1 } }
+            return afterFrame(j)
         }
         _ = unlinkat(dir, part, 0)
         // 5: the line commits the JPEG
@@ -609,16 +696,7 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
             + "\"w\": \(picture.w), \"h\": \(picture.h), \"every\": \(j.every), \"order\": \(j.order)}\n"
         guard appendLine(j.recording, line) else {
             _ = unlinkat(dir, name, 0)
-            say("shots: write \(j.order)")
-            let own: Bool = m.with {
-                guard j.gen == gen else { return false }
-                drops.write += 1
-                guard phase == .on else { return false }
-                phase = .stopping
-                return true
-            }
-            if own { writeEnd("write") }
-            return
+            return failWrite(j, dropped: true)
         }
         let full: Bool = m.with {
             guard j.gen == gen else { return false }
@@ -627,7 +705,28 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
             phase = .stopping
             return true
         }
-        if full { writeEnd("cap") }
+        if full { return finish(Finish(gen: j.gen, end: "cap", sayOff: true)) }
+        afterFrame(j)
+    }
+
+    /// After a frame: a pending drop summary, after the frame's own line. A summary that does not
+    /// commit ends the saving as a failed write.
+    private func afterFrame(_ j: Job) {
+        guard m.with({ j.gen == gen && phase == .on }) else { return }
+        if !commitSummary(j.recording, j.gen) { failWrite(j, dropped: false) }
+    }
+
+    /// A line that did not commit: `shots: write`, and the saving ends (end `write`).
+    private func failWrite(_ j: Job, dropped: Bool) {
+        let (current, own): (Bool, Bool) = m.with {
+            guard j.gen == gen else { return (false, false) }
+            if dropped { drops.write += 1 }
+            guard phase == .on else { return (true, false) }
+            phase = .stopping
+            return (true, true)
+        }
+        if current { say("shots: write \(j.order)") }
+        if own { finish(Finish(gen: j.gen, end: "write", sayOff: true)) }
     }
 
     private func drop(_ j: Job, _ count: (inout Drops) -> Void) {
@@ -670,17 +769,31 @@ func say(_ message: String) {
 
 // Every way out stops the stream first, so that nothing is left for the system's capture
 // service to clean up after a program that just died.
-// `gate` guards the three facts below, so that a stop and the start cannot pass each other.
+// `gate` guards the four facts below, so that a stop and the start cannot pass each other.
 let gate = NSLock()
 var live: SCStream?      // set before the start is asked for
 var started = false      // the start came back
 var leaving: Int32?      // the exit code, once somebody asked to leave
 var shotsControl: ShotsControl?   // `--window`: the control verbs and the saver (#409)
 
+/// Publishes the control (`--window`), under `gate`.
+func publish(_ control: ShotsControl) {
+    gate.lock()
+    defer { gate.unlock() }
+    shotsControl = control
+}
+
+/// The control, read under `gate`.
+func currentControl() -> ShotsControl? {
+    gate.lock()
+    defer { gate.unlock() }
+    return shotsControl
+}
+
 // Asks for the stop and returns: the stop's answer, or two seconds, ends the program. The
 // caller may be the frames queue, which must not be held.
 func stopThenExit(_ stream: SCStream, _ code: Int32) {
-    shotsControl?.abandon()
+    currentControl()?.abandon()
     DispatchQueue.global().asyncAfter(deadline: .now() + 2) { exit(code) } // a stop that hangs
     stream.stopCapture { _ in exit(code) }
 }
@@ -708,7 +821,7 @@ func asked() -> Int32? {
 
 func finish(_ code: Int32) {
     // SIGTERM or a closed pipe: no end line, and a saver before its check commits nothing
-    shotsControl?.abandon()
+    currentControl()?.abandon()
     gate.lock()
     let first = leaving == nil
     if first { leaving = code }
@@ -960,7 +1073,7 @@ func runTool() {
                     schedule: { ms, run in
                         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(ms))) { controlQueue.async(execute: run) }
                     })
-                shotsControl = control
+                publish(control)
                 try await start(filter: filter, scale: scale, numbers: numbers, space: nil, layout: layout, control: control)
                 Thread.detachNewThread { readControl(control) } // the reader's control lines (#409)
                 return
