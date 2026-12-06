@@ -247,6 +247,14 @@ func waitFor(_ limit: UInt64, _ condition: () -> Bool) -> Bool {
 
 // --- Doubles ---
 
+/// The encoder of a copied sample: a fixed JPEG-like byte run at `scale`.
+func fakeJPEG(_ scale: Double) -> Encoded? {
+    Encoded(bytes: [0xFF, 0xD8, 0xFF, 0xD9], w: Int(1728 * scale), h: Int(1117 * scale))
+}
+
+/// A capture stream's sample: the stream gives it back only when nothing holds it.
+final class Sample {}
+
 /// A blocking double: `block` waits until `release`, or at most 5 s (a test never hangs).
 final class Blocker {
     let m = Monitor()
@@ -314,11 +322,10 @@ final class Rig {
     var said: [String] { m.with { replies } }
     func saidLine(_ line: String) -> Bool { said.contains(line) }
 
-    /// A fake JPEG of the window at `scale`: the encoder is the only fake of the saving path.
+    /// A fake JPEG of the window at `scale`: the copy and the encoder are the only fakes of the
+    /// saving path.
     func offer(_ displayNs: UInt64) -> UInt64 {
-        control.offer(displayNs: displayNs, callbackNs: displayNs + 5) { scale in
-            Encoded(bytes: [0xFF, 0xD8, 0xFF, 0xD9], w: Int(1728 * scale), h: Int(1117 * scale))
-        }
+        control.offer(displayNs: displayNs, callbackNs: displayNs + 5) { fakeJPEG }
     }
 
     func idle() -> Bool { waitFor(3000) { control.saverIdle } }
@@ -369,6 +376,7 @@ enum RulesTest {
         reconcile()
         blockedBefore()
         blockedAfter()
+        sampleLetGo()
         deadlineAndInput()
         folderChecks()
         deadlineAtReceipt()
@@ -684,6 +692,38 @@ enum RulesTest {
         check(savedLines(dir).count == 1 && has(savedLines(dir)[0], "\"file\": \"950.jpg\""), "blocked after: the JPEG has its line")
         check(endLines(dir).isEmpty && dropLines(dir).isEmpty, "blocked after: no end line, nothing more")
         check(names(dir) == ["950.jpg", "shots.jsonl"], "blocked after: the final files (\(names(dir)))")
+    }
+
+    // the stream's sample is let go when offer returns: the saver gets a copy, made only for a
+    // selected sample that an idle saver takes (live, 6 Dec 2026: a held sample stopped the
+    // stream after 3 saved frames, docs/specs/409.md section 6)
+    static func sampleLetGo() {
+        let dir = recording()
+        let blocker = Blocker()
+        let rig = Rig(hook: { step in if step == .beforeCheck { blocker.block() } })
+        rig.start(dir, every: 2)
+        var copies = 0
+        weak var held: Sample?
+        do {
+            let sample = Sample()
+            held = sample
+            let order = rig.control.offer(displayNs: 1100, callbackNs: 1105) {
+                copies += 1
+                _ = sample
+                return fakeJPEG
+            }
+            check(order == 7, "sample: the first eligible sample is selected")
+        }
+        check(held == nil, "sample: the stream's sample is let go when offer returns")
+        check(copies == 1, "sample: one copy for a selected sample (\(copies))")
+        _ = rig.control.offer(displayNs: 1200, callbackNs: 1205) { copies += 1; return fakeJPEG }
+        check(copies == 1, "sample: no copy for a sample that is not selected")
+        check(waitFor(3000) { blocker.reached }, "sample: the saver is held with its copy")
+        _ = rig.control.offer(displayNs: 1300, callbackNs: 1305) { copies += 1; return fakeJPEG }
+        check(copies == 1, "sample: no copy for a busy drop")
+        blocker.release()
+        check(rig.idle(), "sample: the saver ends after the release")
+        check(jpegs(dir) == ["1100.jpg"], "sample: the copy is saved (\(jpegs(dir)))")
     }
 
     // the back-stop deadline; the end of the input
