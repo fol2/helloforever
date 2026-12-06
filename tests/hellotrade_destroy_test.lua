@@ -159,13 +159,19 @@ end
 -- takes, whatever GetItemInfo's price; the item's data need not be held.
 start({ [0] = { [2] = item(5530, 1, true) } })
 levels["0:2"] = { 1, 0 }
-price[5530], notHeld[5530] = 125, true
+price[5530] = 125
 t = bags[0][2]
 s = ht("destroy 5530 1 0 1")
-check("hasNoValue with a GetItemInfo price of 125, the item's data not held: deleted by its GUID", res(s) == "pending"
+check("hasNoValue with a GetItemInfo price of 125: deleted by its GUID", res(s) == "pending"
   and calls[#calls] == "delete " .. guidOf(t) and #violations == 0)
 advance(1.1)
 check("... ok at 1 s", res(s) == "ok" and bags[0][2] == nil)
+start({ [0] = { [2] = item(5530, 1, true) } })
+levels["0:2"] = { 1, 0 }
+notHeld[5530] = true
+s = ht("destroy 5530 1 0 1")
+advance(1.1)
+check("hasNoValue, the item's data not held: still deleted, ok", res(s) == "ok" and bags[0][2] == nil)
 check("a fifth word (force) is bad", res(ht("destroy 5530 1 0 1 force")) == "bad")
 
 -- A command running: busy. Bad arguments: bad.

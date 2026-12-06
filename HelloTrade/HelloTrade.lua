@@ -1367,7 +1367,7 @@ local VERBS = {
                 end
             end
             if not at then return notDone(seq, 11, id, 38) end   -- no whole stack of that key and count: never a split
-            -- a vendor value by the slot's hasNoValue, as `sell` reads it (0.4.33): `sell` sells it; a stack `sell` skips
+            -- a vendor value by the slot's hasNoValue, as `sell` reads it (0.4.33): `sell` tries to sell it; a stack `sell` skips
             -- (why 2) is one `destroy` takes, whatever GetItemInfo's price
             if not C_Container.GetContainerItemInfo(at[1], at[2]).hasNoValue then return notDone(seq, 11, id, 37) end
             if CursorHasItem() then return notDone(seq, 11, id, 13) end   -- never while the player holds something
