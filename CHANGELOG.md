@@ -6,9 +6,9 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 **Changed** (414 section 15.18, "A take with no effect"). Live on 6 Dec 2026 a `mail`'s takes moved nothing, and the
 command went on through the inbox. Now the ticker takes the next mail only once the last take showed an effect: an
-item of its own in the bags, or its money settled. At the first take with no effect within 5 s after the client was
-last busy, the command posts a `not done` (verb 10, why 39) and ends `noanswer`, with a log line that names the mail
-and why. A cancelled Accept dialog or an Accept seen still lets the ticker go on.
+item of its own in the bags, its money settled, or its Accept dialog cancelled or accepted (a mail with items and
+money needs one). At the first take with no effect within 5 s after the client was last busy (75 s after the take at
+most), the command posts a `not done` (verb 10, why 39) and ends `noanswer`, with a log line that names the mail.
 
 **Logged.** Each mailbox open and close: `mailbox open t=...` and `mailbox closed t=...`, with `GetTime()`.
 

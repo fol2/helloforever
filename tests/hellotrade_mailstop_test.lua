@@ -87,7 +87,36 @@ advance(2.0)
 r, v, w = done(s), why(s)
 check("pending: then noanswer with why 39", r ~= nil and r.result == "noanswer" and w == 39)
 
--- 6. The mailbox's open and close in the log, with GetTime().
+-- 6. A mail with items and money: either one moving is an effect, and the ticker goes on (review of #627).
+open({ { items = 1, count = 3, id = 2592 }, { money = 300, items = 1, count = 2, id = 2589, keeps = true } })
+s = ht("mail")
+advance(0.4 * 30)
+check("items and money, the money stays: an effect; the next mail is taken", loots() == "loot 2,loot 1" and why(s) == nil)
+open({ { items = 1, count = 3, id = 2592 }, { money = 300, items = 1, count = 2, id = 2589, bagLate = 100 } })
+s = ht("mail")
+advance(0.4 * 30)
+check("items and money, the items never show: an effect; the next mail is taken", loots() == "loot 2,loot 1" and why(s) == nil)
+
+-- 7. An item that shows in the bags after the deadline does not count (review of #627).
+open({ { items = 1, count = 3, id = 2592 }, { items = 1, count = 5, id = 2589, bagLate = 5.05 } })
+s = ht("mail")
+advance(0.4 * 30)
+r, v, w = done(s), why(s)
+check("an item shown after MAIL_SETTLE s: noanswer with why 39, no next take",
+  r ~= nil and r.result == "noanswer" and w == 39 and loots() == "loot 2")
+
+-- 8. A client busy on and off restarts the settle clock, but a take waits MAIL_TAKE_MAX (75 s) at most (review of #627).
+open({ { items = 1, count = 3, id = 2592 }, { items = 1, count = 5, id = 2589, inert = true } })
+s = ht("mail")
+advance(0.5)
+for _ = 1, 8 do pending = true; advance(4.0); pending = false; advance(4.0) end
+check("busy on and off: still waiting at 64.5 s", done(s) == nil)
+for _ = 1, 2 do pending = true; advance(4.0); pending = false; advance(4.0) end
+r, v, w = done(s), why(s)
+check("busy on and off: noanswer with why 39 by 80.5 s", r ~= nil and r.result == "noanswer" and w == 39)
+pending = false
+
+-- 9. The mailbox's open and close in the log, with GetTime().
 reset()
 fire("MAIL_SHOW")
 check("mailbox open: logged with its time", logged(("mailbox open t=%.3f"):format(GetTime())))

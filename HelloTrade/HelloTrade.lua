@@ -22,6 +22,7 @@
 
 local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the channel, the header tail
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_KEPT = 0.4, 10, 60, 5, 600 -- s
+local MAIL_TAKE_MAX = 75     -- s: 0.4.37, a take's effect at the latest (an Accept dialog's 60, a pending 10, a settle 5)
 local MAIL_INBOX_WAIT = 15   -- s: 0.4.27, no inbox update and an empty inbox: the latest wait (414 section 15.18)
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
@@ -280,7 +281,8 @@ local function mailTaken(c)
         local more = n - (c.bags[id] or 0)
         if more > 0 then
             post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = id, count = more, money = 0 })
-            if c.wait and c.wait.ids[id] then c.wait.seen = true end   -- 0.4.37: the last take moved an item of its own
+            local w = c.wait   -- 0.4.37: the last take moved an item of its own, within its deadline
+            if w and w.ids[id] and GetTime() - w.at < MAIL_SETTLE then w.seen = true end
             local left = (c.expect[id] or 0) - more
             c.expect[id] = left > 0 and left or nil
         end
@@ -360,16 +362,15 @@ end
 local function mailMoney(c, now, final)
     local t = c.took
     if not t then return true end
-    local why
+    local why, moved   -- moved (0.4.37): the take had an effect (c.wait), as the money shows it
     if not S.mailbox or c.closed then
         why = "the mailbox closed before its money was seen taken"
     elseif not t.busy and now - t.at >= MAIL_SETTLE then   -- a drop first seen this late cannot be timed to the take (review of #505)
         why = t.cancelled and "its Accept dialog was cancelled"
             or ("its money was not seen leaving within %d s after the client was last busy"):format(MAIL_SETTLE)
-        if not t.cancelled and not t.accepted then   -- 0.4.37: a take with no effect (an Accept seen is one)
-            c.noEffect = { i = t.i, why = "its money stayed on the mail" }
-        end
+        moved = t.cancelled or t.accepted   -- 0.4.37: a cancel or an Accept seen is the take's answer
     elseif mailsLike(t.key) < t.like then
+        moved = true   -- a mail alike left its money, whichever mail it was
         why = t.cancelled and "its Accept dialog was cancelled"
             or (t.dialog and not t.accepted) and "its Accept dialog's Accept was not seen"
             or t.ambiguous and "a mail alike that an earlier take left unsettled can have paid instead"
@@ -382,6 +383,7 @@ local function mailMoney(c, now, final)
             log("mail %d: mail %d's money %d posted", c.seq, t.i, t.money)   -- plan/06 L16's order
             unsettled()[t.key] = nil
             c.took = nil
+            if c.wait then c.wait.seen = true end
             return true
         end
     elseif not final then
@@ -393,6 +395,7 @@ local function mailMoney(c, now, final)
     -- a declined mail pays only after a new take; else (or with an earlier take's key alike) it can still pay
     unsettled()[t.key] = (not t.cancelled or t.ambiguous) and now or nil
     c.took = nil
+    if moved and c.wait then c.wait.seen = true end
     return true
 end
 
@@ -912,6 +915,14 @@ local function mailDone(c, now)
     return finish("ok")
 end
 
+-- 0.4.37: the first take with no effect ends the command (why 39, 414 section 15.18)
+local function noEffect(c, now)
+    local w = c.wait
+    log("mail %d: mail %d's take showed no effect (%.1f s after it; nothing of it seen moving: an item of its own "
+        .. "to the bags, its money off the mail): noanswer", c.seq, w.i, now - w.take)
+    notDone(c.seq, 10, 0, 39)
+    return finish("noanswer")
+end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
@@ -951,6 +962,11 @@ local function mailTick()
         log("mail %d: counts the inbox: %d mails, %.1f s after the command; the client holds %s in all", c.seq, c.i,
             now - c.start, tostring(total))   -- 0.4.24; the total 0.4.34
     end
+    -- 0.4.37: the last take must show an effect (an item of its own in the bags, its money off the mail) within
+    -- MAIL_SETTLE s after the client was last busy, and within MAIL_TAKE_MAX s in all: a client busy on and off
+    -- restarts the first clock. Live on 6 Dec 2026 a `mail`'s takes moved nothing and it went on through the inbox.
+    local w = c.wait
+    if w and not w.seen and now - w.take >= MAIL_TAKE_MAX then return noEffect(c, now) end
     if S.mailMoney then   -- the client's Accept dialog: a person or the app clicks it
         c.dialog = c.dialog or now
         if c.took then c.took.busy = true end   -- MAIL_SETTLE counts from the first tick that sees the client free
@@ -971,20 +987,11 @@ local function mailTick()
     if c.wait and c.wait.busy then c.wait.at, c.wait.busy = now, nil end
     mailTaken(c)
     if not mailMoney(c, now) then return end   -- one mail at a time: the next take once this one's money is settled
-    -- 0.4.37: and once an item of its own shows in the bags. Live on 6 Dec 2026 a `mail`'s takes moved nothing and it
-    -- went on through the inbox: the first take with no effect within MAIL_SETTLE s ends it, why 39 (414 section 15.18).
-    local w = c.wait
-    if w and not w.seen then
+    if w and not w.seen then   -- and once an effect shows (414 section 15.18)
         if now - w.at < MAIL_SETTLE then return end
-        c.noEffect = { i = w.i, why = "none of its items showed in the bags" }
+        return noEffect(c, now)
     end
     c.wait = nil
-    if c.noEffect then
-        log("mail %d: mail %d's take showed no effect within %d s (%s): noanswer", c.seq, c.noEffect.i, MAIL_SETTLE,
-            c.noEffect.why)
-        notDone(c.seq, 10, 0, 39)
-        return finish("noanswer")
-    end
     if c.first and c.taken >= c.first then return mailDone(c, now) end
     c.i = math.min(c.i, (GetInboxNumItems()))
     local from, subject, money, cod, items, canReply, link, _
@@ -1033,7 +1040,7 @@ local function mailTick()
             local id, _, n, currency = attachment(c.i, a)
             if id and (n or 0) > 0 and not currency then c.expect[id], ids[id] = (c.expect[id] or 0) + n, true end
         end
-        c.wait = next(ids) and { i = c.i, ids = ids, at = now } or nil
+        c.wait = (next(ids) or money > 0) and { i = c.i, ids = ids, at = now, take = now } or nil
         c.last = now
         c.sender = canReply and 2 or invoice and 1 or 3
         if money > 0 then
@@ -2103,6 +2110,7 @@ ON = {
         hooks.dialog = hooks.ours and cmd ~= nil and cmd.verb == "mail" and cmd.took ~= nil
         S.mailMoney, S.mailSeq = true, hooks.dialog and cmd.seq or 0
         if hooks.dialog then cmd.took.dialog, cmd.took.busy = true, true end   -- busy from its event, not a tick's sample
+        if hooks.dialog and cmd.wait then cmd.wait.busy = true end   -- 0.4.37: the effect's clock too
         post({ kind = "mailmoney", seq = S.mailSeq })
     end,
     SECURE_TRANSFER_CANCEL = function()   -- the running mail's last take did not pay, when the dialog was its own
