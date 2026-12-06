@@ -47,7 +47,8 @@ local header, rows = tsv("docs/specs/414-contract.tsv", 15)
 check(table.concat(header, " ") == COLS, "414-contract.tsv: the header is " .. COLS)
 local STATE = { none = true, may = true, ["may+"] = true, ["may-"] = true, yes = true, ["yes+"] = true, ["yes-"] = true }
 local inTable = { [7] = {}, [11] = {} }   -- kind -> why -> true
-local verbWhy = {}                        -- "verb_code why" -> true, for kind 11
+local verbWhy = { [7] = {}, [11] = {} }   -- kind -> "verb why" -> true (kind 11 by verb code, kind 7 by verb name)
+local keys = {}                           -- the reader's key: verb, result, why and the required kinds
 for _, r in ipairs(rows) do
     local verb, vcode, result, rcode, why, kinds = r[1], r[2], r[3], r[4], r[5], r[6]
     local where = verb .. " " .. result .. " " .. why
@@ -59,53 +60,93 @@ for _, r in ipairs(rows) do
     check(vcode == "-" or tonumber(vcode), where .. ": verb code " .. vcode)
     check(why == "-" or tonumber(why), where .. ": why " .. why)
     local has = {}
+    local required = {}
     for k in kinds:gmatch("[^+]+") do
-        local n = tonumber(k)
+        local n = tonumber((k:gsub("%?$", "")))
         check(n and KIND[n], where .. ": message kind " .. k)
         if n then has[n] = true end
+        if not k:find("?", 1, true) then required[#required + 1] = k end
     end
+    -- rows a reader cannot tell apart (the same verb, result, why and required messages) are one row
+    local key = table.concat({ verb, result, why, table.concat(required, "+") }, " ")
+    check(not keys[key], "two rows with the reader's key " .. key)
+    keys[key] = true
     for i = 7, 11 do check(STATE[r[i]], where .. ": state cell " .. r[i]) end
     check(r[12] == "y" or r[12] == "n", where .. ": maybe_done " .. r[12])
     check(r[13] == "y" or r[13] == "n", where .. ": resend " .. r[13])
     check(#r[15] > 0 and #r[15] <= 120, where .. ": meaning of 1 to 120 characters")
-    -- a row whose state may have changed is never sent again (sections 6, 8, 14.5, 15.19)
+    -- a row whose state may have changed is not sent again before a state read (sections 6, 8, 14.5, 15.19)
     local moved = false
     for i = 7, 11 do if r[i] ~= "none" then moved = true end end
-    if moved and ({ buy = 1, bid = 1, post = 1, unpost = 1, send = 1, destroy = 1 })[verb] then
-        check(r[13] == "n", where .. ": state may have changed, so resend is n")
-    end
+    if moved then check(r[13] == "n", where .. ": state may have changed, so resend is n") end
     local n = tonumber(why)
     if n then
         check(has[7] or has[11], where .. ": a why is carried by kind 7 or 11")
-        if has[7] then inTable[7][n] = true end
-        if has[11] then
-            inTable[11][n] = true
-            verbWhy[vcode .. " " .. n] = true
-        end
+        if has[7] then inTable[7][n] = true; verbWhy[7][verb .. " " .. n] = true end
+        if has[11] then inTable[11][n] = true; verbWhy[11][vcode .. " " .. n] = true end
     end
 end
 
--- 2. The whys the code can send.
+-- 2. The whys the code can send, by verb, both ways.
+-- Kind 11 `not done`: a literal notDone(seq, VERB, id, WHY); failedWith(VERB, ...) is why 8; stopped(c, VERB, ...)
+-- (bag 4, empty 7, send 8, vendor 9) sends c.stop: a STOP value, stopCode's 23, or a literal `c.stop = N`. A stopped
+-- path is known only as the set of its verbs and whys, so the table's (verb, why) must be in that set, and each why
+-- of the set must be in the table for one of its verbs.
+-- Kind 7 `refused`: refuse(seq, id, count, WHY) inside a verb's function (that verb), and a `kind = "refused"`
+-- message posted outside the verbs (sell's own: the sale's proof, the ticker's checks, the vendor's error).
 local inCode = { [7] = {}, [11] = {} }
-for v, w in code:gmatch("notDone%([^,]+,%s*(%d+),%s*[^,]+,%s*(%d+)") do
-    inCode[11][tonumber(w)] = true
-    check(verbWhy[v .. " " .. w], ("HelloTrade.lua: not done verb %s why %s is not in the table"):format(v, w))
+local exact = { [7] = {}, [11] = {} }    -- "verb why" pairs the code names exactly
+local loose = {}                         -- kind 11 "verb why" pairs a stopped path may send
+local function add(kind, v, w, isExact)
+    inCode[kind][tonumber(w)] = true
+    if isExact then exact[kind][v .. " " .. w] = true else loose[v .. " " .. w] = true end
 end
-for w in code:match("local STOP = (%b{})"):gmatch("= (%d+)") do inCode[11][tonumber(w)] = true end
+for v, w in code:gmatch("notDone%([^,]+,%s*(%d+),%s*[^,]+,%s*(%d+)") do add(11, v, w, true) end
+for v in code:gmatch("failedWith%((%d+),") do add(11, v, "8", true) end
+check(code:find("notDone%(cmd%.seq, verb, id, 8, err%)"), "HelloTrade.lua: failedWith sends why 8")
+local stops = { 23 }
+check(code:find("and 23 or STOP%[why%]"), "HelloTrade.lua: stopCode sends 23 when the client raised")
+for w in code:match("local STOP = (%b{})"):gmatch("= (%d+)") do stops[#stops + 1] = tonumber(w) end
 for line in code:gmatch("[^\n]*c%.stop = [^\n]*") do
-    for w in line:gmatch("(%d+)") do inCode[11][tonumber(w)] = true end
+    for w in line:gmatch("(%d+)") do stops[#stops + 1] = tonumber(w) end
 end
-inCode[11][23] = code:find("and 23 or STOP%[why%]") and true or nil   -- stopCode: the client raised
-inCode[11][8] = code:find("notDone%(cmd%.seq, verb, id, 8, err%)") and true or nil   -- failedWith: the server's error
-for w in code:gmatch("refuse%([^,]+,[^,]+,[^,]+,%s*(%d+)%)") do inCode[7][tonumber(w)] = true end
-for w in code:gmatch('kind = "refused",[^}]-why = (%d+)') do inCode[7][tonumber(w)] = true end
-check(inCode[11][23] and inCode[11][8], "HelloTrade.lua: why 23 (stopCode) and 8 (failedWith) found")
+local stopVerbs = {}
+for v in code:gmatch("stopped%(c, (%d+),") do stopVerbs[#stopVerbs + 1] = v end
+if code:find('stopped%(c, c%.verb == "send" and 8 or 9,') then stopVerbs[#stopVerbs + 1] = "8"; stopVerbs[#stopVerbs + 1] = "9" end
+check(#stopVerbs == 4, "HelloTrade.lua: stopped() for bag, empty, send and vendor")
+for _, v in ipairs(stopVerbs) do for _, w in ipairs(stops) do add(11, v, w, false) end end
+-- kind 7: the verb whose function holds the call
+local verbAt = {}
+for pos, name in code:gmatch("()\n    (%l+) = function%(") do verbAt[#verbAt + 1] = { pos, name } end
+local first, last = code:find("\nlocal VERBS = {", 1, true), code:find("\nSLASH_HELLOTRADE1", 1, true)
+local function verbOf(pos)
+    if pos < first or pos > last then return nil end
+    local name
+    for _, v in ipairs(verbAt) do if v[1] < pos then name = v[2] end end
+    return name
+end
+for pos, w in code:gmatch("()refuse%([^,]+,[^,]+,[^,]+,%s*(%d+)%)") do
+    local v = verbOf(pos)
+    check(v, "HelloTrade.lua: refuse(..., " .. w .. ") outside a verb")
+    if v then add(7, v, w, true) end
+end
+for pos, w in code:gmatch('()kind = "refused",[^}]-why = (%d+)') do
+    check(not verbOf(pos), "HelloTrade.lua: a refused message inside a verb's function: give it a rule here")
+    add(7, "sell", w, true)
+end
 for kind = 7, 11, 4 do
     for w in pairs(inCode[kind]) do
         check(inTable[kind][w], ("kind %d why %d: the code sends it; the table lacks it"):format(kind, w))
     end
     for w in pairs(inTable[kind]) do
         check(inCode[kind][w], ("kind %d why %d: in the table; the code never sends it"):format(kind, w))
+    end
+    for pair in pairs(exact[kind]) do
+        check(verbWhy[kind][pair], ("kind %d (verb why) %s: the code sends it; the table lacks it"):format(kind, pair))
+    end
+    for pair in pairs(verbWhy[kind]) do
+        check(exact[kind][pair] or (kind == 11 and loose[pair]),
+            ("kind %d (verb why) %s: in the table; the code never sends it"):format(kind, pair))
     end
 end
 

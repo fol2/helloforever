@@ -1,8 +1,7 @@
 verb	verb_code	result	result_code	why	message_kind	purse	bags	inbox	auctions	owned	maybe_done	resend	section	meaning
 *	-	bad	10	-	1	none	none	none	none	none	n	y	6; 7	Unparsable line: no seq (verb not mode, cancel or strip), seq outside 1-65535, unknown or glued verb.
 *	-	off	11	-	1	none	none	none	none	none	n	y	4	Trader mode is off: every verb but mode, cancel and strip answers off; nothing runs.
-*	-	pending	15	-	1	none	none	none	none	none	n	n	414-strip 8 (code)	First answer of every command that now runs (code: run reports it); its own result follows.
-*	-	pending	15	-	1	none	none	none	none	none	n	n	6; 15.17	Repeated seq whose command still runs, or was cut by a /reload (its saved result stays pending).
+*	-	pending	15	-	1	none	none	none	none	none	n	n	414-strip 8 (code); 6; 15.17	First answer of a command that now runs, or a repeated seq whose command still runs or was cut by /reload.
 *	-	(recorded)	1-16	-	1	none	none	none	none	none	n	n	6	Repeated seq of an ended command: its recorded result (and a buy's units and total) again; not run.
 mode	-	ok	1	-	1	none	none	none	none	none	n	y	4; 8	Mode set; mode off first stops the running command as cancel does (money phase: its own result follows).
 mode	-	bad	10	-	1	none	none	none	none	none	n	y	6	The argument is not exactly on or off.
@@ -43,16 +42,15 @@ buy	3	failed	8	-	1	none	none	none	none	none	n	y	8; 14.4	COMMODITY_PRICE_UNAVAILA
 buy	3	noanswer	7	-	1	none	none	none	none	none	n	y	8	No quote in 10 s (no quote message, request 2); a late quote gets CancelCommoditiesPurchase.
 buy	3	cancelled	12	-	1	none	none	none	none	none	n	y	8	cancel or mode off in the quote wait; CancelCommoditiesPurchase called.
 buy	3	ok	1	-	2+1	yes-	none	may+	none	none	n	n	6; 8; 15.16	COMMODITY_PURCHASE_SUCCEEDED; the result carries units and the total paid.
-buy	3	failed	8	-	2+1	none	none	none	none	none	n	y	7; O1	COMMODITY_PURCHASE_FAILED after the confirm (O1: at no cost).
+buy	3	failed	8	-	2+1	may-	none	may+	none	none	y	n	7; O1	COMMODITY_PURCHASE_FAILED after the confirm; it names no request, so maybe bought (O1 not proven live).
 buy	3	noanswer	7	-	2+1	may-	none	may+	none	none	y	n	6; 8	No answer in 10 s after the confirm (request 3): maybe bought; read money and bags first.
-bid	-	bad	10	-	1	none	none	none	none	none	n	y	6	Not two numbers.
+bid	-	bad	10	-	1	none	none	none	none	none	n	y	6	Not two numbers; or a buyout below 1, or not that auction's exact buyout in the last search results.
 bid	-	unsupported	6	-	1	none	none	none	none	none	n	y	3; 6	The gear switch is off (plan/06 L1).
 bid	-	closed	5	-	1	none	none	none	none	none	n	y	8	The auction house is not open.
 bid	-	busy	4	-	1	none	none	none	none	none	n	y	8	A command runs, or a request is in flight.
 bid	-	wedged	9	-	1	none	none	none	none	none	n	y	9	The auction channel is wedged.
-bid	-	bad	10	-	1	none	none	none	none	none	n	y	6	Buyout below 1, or not that auction's exact buyout in the last search results.
 bid	-	money	3	-	1	none	none	none	none	none	n	y	6	Buyout above the purse; nothing sent.
-bid	-	ok	1	-	4+1	yes-	none	may+	none	none	n	n	6; 8	AUCTION_HOUSE_PURCHASE_COMPLETED for that auction id (live, the unit came by mail: D2).
+bid	-	ok	1	-	4+1	yes-	none	may+	none	none	n	n	6; 8	AUCTION_HOUSE_PURCHASE_COMPLETED for its auction id; the unit may come by mail (D2: one live case, by item id).
 bid	-	failed	8	-	4+1	may-	none	may+	none	none	y	n	7; 8; O4	Any AUCTION_HOUSE_SHOW_ERROR while the bid is in flight; it names no request, so maybe bought.
 bid	-	noanswer	7	-	4+1	may-	none	may+	none	none	y	n	6; 8	No answer in 10 s: maybe bought; never sent again.
 search	5	bad	10	-	1	none	none	none	none	none	n	y	15.1	One number not 1 to 15 digits of 1 or more; gear form not 3 numbers, or level below 1.
@@ -63,8 +61,7 @@ search	5	wedged	9	-	1	none	none	none	none	none	n	y	9	The auction channel is wedg
 search	5	refused	16	36	11+1	none	none	none	none	none	n	y	15.1	Bare key at item level 0 and the client lacks the item's data; nothing sent; send again (~0.5 s).
 search	5	refused	16	3	11+1	none	none	none	none	none	n	y	15.1	Gear off: the client knows the item as a non-commodity (at the start or at a look).
 search	5	refused	16	27	11+1	none	none	none	none	none	n	y	15.1	Gear form of an item the client knows as a commodity (at the start, or at its results update).
-search	5	ok	1	-	1	none	none	none	none	none	n	y	15.1	One number: a commodity whose results the client holds (at once, nothing sent; or at a look).
-search	5	ok	1	-	3+1	none	none	none	none	none	n	y	15.1	Listing search (gear form, or gear on and a non-commodity): its own key's results, listings first.
+search	5	ok	1	-	3?+1	none	none	none	none	none	n	y	15.1	A commodity's results held (no listing), or a listing search's own key's results (0 or more listings).
 search	5	noanswer	7	-	1	none	none	none	none	none	n	y	8; 15.1	10 s with no item info or results (one number), or with no own listings (listing search).
 search	5	cancelled	12	-	1	none	none	none	none	none	n	y	8; 15.1	cancel or mode off; a listing search's request stays in flight to its answer or its 10 s.
 price	6	bad	10	-	1	none	none	none	none	none	n	y	15.7	Not one item id of 1 or more and at most 15 digits.
@@ -75,7 +72,7 @@ price	6	wedged	9	-	1	none	none	none	none	none	n	y	9	The auction channel is wedge
 price	6	refused	16	36	11+1	none	none	none	none	none	n	y	15.1; 15.7	Bare key at item level 0 and the client lacks the item's data; nothing sent; send again.
 price	6	refused	16	3	11+1	none	none	none	none	none	n	y	15.7	The client knows the item as a non-commodity (at the start, or at a look).
 price	6	ok	1	-	15+1	none	none	none	none	none	n	y	15.7	Results updated after the command and held: a price message (lowest unit, units, own units, total).
-price	6	noanswer	7	-	1	none	none	none	none	none	n	y	15.7	10 s with no results update after the command.
+price	6	noanswer	7	-	1	none	none	none	none	none	n	y	15.7	10 s with no results update after the command, or with no results the client holds.
 price	6	cancelled	12	-	1	none	none	none	none	none	n	y	15.7	cancel or mode off; no price message.
 bag	4	bad	10	-	1	none	none	none	none	none	n	y	15.2; 15.9; 15.15	Not 1 or 2 numbers (then optional last word bind), item below 1, or slot outside 1-5.
 bag	4	busy	4	-	1	none	none	none	none	none	n	y	15.2	A command runs.
@@ -87,13 +84,13 @@ bag	4	refused	16	16	11+1	none	none	none	none	none	n	y	15.9	bag ITEM SLOT: that b
 bag	4	refused	16	10	11+1	none	none	none	none	none	n	y	15.2	bag ITEM: no empty bag slot.
 bag	4	refused	16	13	11+1	none	none	none	none	none	n	y	15.2	The cursor holds an item.
 bag	4	refused	16	14	11+1	none	none	none	none	none	n	y	15.2	The bag's GUID is blank, or after the pickup the cursor does not hold it; no bagged message.
-bag	4	ok	1	-	13+1	none	yes+	none	none	none	n	y	15.2	This very bag (by GUID) is in the bag slot, at a bag update or at 1 s.
+bag	4	ok	1	-	13+1	none	yes+	none	none	none	n	n	15.2	This very bag (by GUID) is in the bag slot, at a bag update or at 1 s.
 bag	4	failed	8	22	11+13+1	none	none	none	none	none	n	y	15.14	The bag slot filled during the pickup; the bag went back.
-bag	4	failed	8	23	11+13+1	none	may	none	none	none	n	y	15.14	The client raised in the calls; the bag went back if it was on the cursor.
+bag	4	failed	8	23	11+13+1	none	may	none	none	none	n	n	15.14	The client raised in the calls; the bag went back if it was on the cursor.
 bag	4	failed	8	24	11+13+1	none	none	none	none	none	n	y	15.14	The put-down did not take; the bag went back.
-bag	4	failed	8	25	11+13+1	none	may	none	none	none	n	y	15.14	The calls ran, but at 1 s the bag slot does not hold this bag.
+bag	4	failed	8	25	11+13+1	none	may	none	none	none	n	n	15.14	The calls ran, but at 1 s the bag slot does not hold this bag.
 bag	4	failed	8	26	11+13+1	none	none	none	none	none	n	y	15.15	The client asks to bind the bag and the word bind was not given; the bag went back.
-bag	4	cancelled	12	-	13+1	none	may	none	none	none	n	y	8; 15.2	cancel or mode off while it runs; a bag already equipped stays.
+bag	4	cancelled	12	-	13+1	none	may	none	none	none	n	n	8; 15.2	cancel or mode off while it runs; a bag already equipped stays.
 empty	7	bad	10	-	1	none	none	none	none	none	n	y	15.9	Not one digit from 1 to 5.
 empty	7	busy	4	-	1	none	none	none	none	none	n	y	15.9	A command runs.
 empty	7	failed	8	-	1	none	none	none	none	none	n	y	15.9	A read raised before any call; nothing called, no message.
@@ -103,45 +100,39 @@ empty	7	refused	16	19	11+1	none	none	none	none	none	n	y	15.9	No bag in that bag 
 empty	7	refused	16	18	11+1	none	none	none	none	none	n	y	15.9	The bag's first item is locked.
 empty	7	refused	16	17	11+1	none	none	none	none	none	n	y	15.9	No empty slot in another general bag.
 empty	7	refused	16	14	11+1	none	none	none	none	none	n	y	15.9	The thing's GUID is blank.
-empty	7	ok	1	-	17+1	none	yes	none	none	none	n	y	15.9	The thing is in its place, unlocked, by GUID (at a bag update or at 1 s).
+empty	7	ok	1	-	17+1	none	yes	none	none	none	n	n	15.9	The thing is in its place, unlocked, by GUID (at a bag update or at 1 s).
 empty	7	failed	8	14	11+17+1	none	none	none	none	none	n	y	15.14	After the pickup the cursor did not hold the thing.
 empty	7	failed	8	22	11+17+1	none	none	none	none	none	n	y	15.14	Its place filled during the pickup; the thing went back.
-empty	7	failed	8	23	11+17+1	none	may	none	none	none	n	y	15.14	The client raised in the calls; the thing went back if it was on the cursor.
+empty	7	failed	8	23	11+17+1	none	may	none	none	none	n	n	15.14	The client raised in the calls; the thing went back if it was on the cursor.
 empty	7	failed	8	24	11+17+1	none	none	none	none	none	n	y	15.14	The put-down did not take; the thing went back.
-empty	7	failed	8	25	11+17+1	none	may	none	none	none	n	y	15.14	The calls ran, but at 1 s its place does not hold the thing.
-empty	7	cancelled	12	-	17+1	none	may	none	none	none	n	y	8; 15.9	cancel or mode off while it runs; a move made stays made.
+empty	7	failed	8	25	11+17+1	none	may	none	none	none	n	n	15.14	The calls ran, but at 1 s its place does not hold the thing.
+empty	7	cancelled	12	-	17+1	none	may	none	none	none	n	n	8; 15.9	cancel or mode off while it runs; a move made stays made.
 destroy	11	bad	10	-	1	none	none	none	none	none	n	y	15.20	Not 4 numbers of at most 15 digits, or item or count below 1.
 destroy	11	busy	4	-	1	none	none	none	none	none	n	y	15.20	A command runs.
 destroy	11	unsupported	6	-	1	none	none	none	none	none	n	y	15.20	C_Item.DeleteItem is not present.
-destroy	11	failed	8	-	1	none	none	none	none	none	n	y	15.20	A read raised before the call; nothing called.
 destroy	11	refused	16	11	11+1	none	none	none	none	none	n	y	15.20	In combat.
 destroy	11	refused	16	38	11+1	none	none	none	none	none	n	y	15.20	No unlocked stack of exactly that key and count (a larger stack is never split).
 destroy	11	refused	16	37	11+1	none	none	none	none	none	n	y	15.20	The stack has a vendor value (its slot's hasNoValue is false).
 destroy	11	refused	16	13	11+1	none	none	none	none	none	n	y	15.20	The cursor holds an item.
 destroy	11	refused	16	14	11+1	none	none	none	none	none	n	y	15.20	The stack's GUID is blank.
 destroy	11	ok	1	-	1	none	yes-	none	none	none	n	n	15.20	At 1 s no bag slot holds the GUID and the item's count fell by COUNT.
-destroy	11	failed	8	-	1	none	may-	none	none	none	n	n	15.20	At 1 s the bags do not prove it (also after a call that raised).
+destroy	11	failed	8	-	1	none	may-	none	none	none	y	n	15.20	A read or the call raised, or at 1 s the bags do not prove it: the stack may be gone; read the bags.
 destroy	11	cancelled	12	-	1	none	may-	none	none	none	y	n	8; 15.20	cancel or mode off after the call: the stack may be gone; read the bags.
 mail	10	bad	10	-	1	none	none	none	none	none	n	y	6	Not empty, item N, first N (N 1 or more, at most 15 digits) or money.
-mail	10	closed	5	-	1	none	none	none	none	none	n	y	6	The mailbox is not open.
+mail	10	closed	5	-	20?+5?+1	may+	may+	may-	none	none	n	n	6; 8	The mailbox is not open, or it closed while the command ran (also if it opened again); takes are reported.
 mail	10	busy	4	-	1	none	none	none	none	none	n	y	6	A command runs.
 mail	10	unsupported	6	-	1	none	none	none	none	none	n	y	6	The client refused a hook on one of the five mail calls; nothing taken.
-mail	10	ok	1	-	20+5+1	may+	may+	may-	none	none	n	y	6; 15.17	No matching mail left, or first N taken, once the bags show the items or the item deadline passes.
-mail	10	ok	1	-	20+5+1	may+	may+	may-	none	none	n	y	6	Stopped at a COD mail (stop cod: not on the strip).
-mail	10	ok	1	-	20+5+1	may+	may+	may-	none	none	n	y	6	Stopped: the general bags have fewer free slots than the mail's items (stop full: not on the strip).
-mail	10	closed	5	-	20+5+1	may+	may+	may-	none	none	n	y	6; 8	The mailbox closed while it ran (also if it opened again, or a cancel came after).
-mail	10	noanswer	7	35	11+1	none	none	none	none	none	n	y	15.18	No inbox update in 15 s and the inbox shows 0; nothing taken; a retry is safe.
-mail	10	noanswer	7	-	20+5+1	may+	may+	may-	none	none	n	y	6	A client mail command stayed pending 10 s.
-mail	10	failed	8	-	20+5+1	may+	may+	may-	none	none	n	y	6	The mail-money Accept dialog stayed shown 60 s.
-mail	10	failed	8	-	20+5+1	may+	may+	may-	none	none	n	y	6	Its own take opened an Accept dialog it cannot follow (the Accept hook refused, 0.4.5).
-mail	10	cancelled	12	-	20+5+1	may+	may+	may-	none	none	n	y	8	cancel or mode off; what was taken is reported.
-sell	-	bad	10	-	1	none	none	none	none	none	n	y	6; 15.19	Not one item id, list, or ITEM LEVEL SUFFIX (at most 15 digits each).
-sell	-	closed	5	-	1	none	none	none	none	none	n	y	6	The merchant is not open.
+mail	10	ok	1	-	20?+5?+1	may+	may+	may-	none	none	n	n	6; 15.17	Ended: no matching mail left, first N taken, or a stop at a COD mail or full bags (stop not on the strip).
+mail	10	noanswer	7	35	11+5?+1	none	none	none	none	none	n	y	15.18	No inbox update in 15 s and the inbox shows 0; nothing taken; a retry is safe.
+mail	10	noanswer	7	-	20?+5?+1	may+	may+	may-	none	none	n	n	6	A client mail command stayed pending 10 s.
+mail	10	failed	8	-	20?+5?+1	may+	may+	may-	none	none	n	n	6	An Accept dialog stayed shown 60 s, or its own take opened one it cannot follow (0.4.5).
+mail	10	cancelled	12	-	20?+5?+1	may+	may+	may-	none	none	n	n	8	cancel or mode off; what was taken is reported.
+sell	-	bad	10	-	1	none	none	none	none	none	n	y	6; 15.19	Not one item id (no digit limit), list, or ITEM LEVEL SUFFIX (at most 15 digits each).
+sell	-	closed	5	-	6?+7?+1	may+	may-	none	none	none	n	n	6; 8	The merchant is not open, or it closed while the command ran (also if it opened again); sales are reported.
 sell	-	busy	4	-	1	none	none	none	none	none	n	y	6	A command runs.
-sell	-	ok	1	-	6+7+1	may+	may-	none	none	none	n	y	6	The queue is done: each slot sold (sold) or refused (refused, why 1 to 3).
-sell	-	closed	5	-	6+7+1	may+	may-	none	none	none	n	y	6; 8	The merchant closed while it ran (also if it opened again).
-sell	-	cancelled	12	-	6+7+1	may+	may-	none	none	none	n	y	8	cancel or mode off; what was sold is reported.
-sell	-	*	-	1	7+1	none	none	none	none	none	n	y	414-strip 8	Per slot, any end: ERR_VENDOR_DOESNT_BUY, or no sale proven within 1 s (code).
+sell	-	ok	1	-	6?+7?+1	may+	may-	none	none	none	n	n	6	The queue is done: each slot sold (sold) or refused (refused, why 1 to 3).
+sell	-	cancelled	12	-	6?+7?+1	may+	may-	none	none	none	n	n	8	cancel or mode off; what was sold is reported.
+sell	-	*	-	1	7+1	may+	may-	none	none	none	y	n	414-strip 8	Per slot, any end: no sale proven in 1 s or by the end, or the vendor refused it; it may have sold.
 sell	-	*	-	2	7+1	none	none	none	none	none	n	y	414-strip 8; 15.20	Per slot, at any end: the slot has no vendor value (hasNoValue); not sold.
 sell	-	*	-	3	7+1	none	none	none	none	none	n	y	414-strip 8; 15.19	Per slot, any end: its item or key changed (or its key read raised) before the sale.
 send	8	bad	10	-	1	none	none	none	none	none	n	y	15.19	NAME COPPER then 0-12 pieces of 3 numbers (15 digits, item 1 or more); no piece and copper 0.
@@ -154,11 +145,11 @@ send	8	refused	16	33	7+1	none	none	none	none	none	n	y	15.19	The send form holds 
 send	8	refused	16	28	7+1	none	none	none	none	none	n	y	15.19	No unlocked piece of that item key.
 send	8	refused	16	29	7+1	none	none	none	none	none	n	y	15.19	The piece is bound.
 send	8	refused	16	14	11+1	none	none	none	none	none	n	y	15.19	The piece's GUID is blank; nothing called.
-send	8	refused	16	30	7+1	none	none	none	none	none	n	y	15.19	Copper and postage above the purse (first gate, or the client's postage after attach: draft cleared).
-send	8	failed	8	14	11+1	none	none	none	none	none	n	y	15.19	A pickup did not give the cursor the piece; no SendMail; draft cleared.
-send	8	failed	8	24	11+1	none	none	none	none	none	n	y	15.19	The piece stayed on the cursor after its attach; no SendMail; draft cleared.
-send	8	failed	8	34	11+1	none	none	none	none	none	n	y	15.19	An attachment slot does not show its piece; no SendMail; draft cleared.
-send	8	failed	8	23	11+1	none	none	none	none	none	n	y	15.19	The client raised before SendMail; no SendMail; draft cleared.
+send	8	refused	16	30	7+1	none	may-	none	none	none	y	n	15.19	Copper and postage above the purse: at the first gate, or after attach (pieces may be in the draft).
+send	8	failed	8	14	11+1	none	may-	none	none	none	y	n	15.19	A pickup did not give the cursor the piece; no SendMail; draft cleared.
+send	8	failed	8	24	11+1	none	may-	none	none	none	y	n	15.19	The piece stayed on the cursor after its attach; no SendMail; draft cleared.
+send	8	failed	8	34	11+1	none	may-	none	none	none	y	n	15.19	An attachment slot does not show its piece; no SendMail; draft cleared.
+send	8	failed	8	23	11+1	none	may-	none	none	none	y	n	15.19	The client raised before SendMail; no SendMail; draft cleared.
 send	8	ok	1	-	21+1	yes-	may-	none	none	none	n	n	15.19	The purse fell by copper plus postage and no piece's slot holds it: sent (not delivered).
 send	8	noanswer	7	25	11+1	may-	may-	none	none	none	y	n	8; 15.19	No proof in 5 s, or the mailbox closed first: the mail may have gone; draft left.
 send	8	noanswer	7	32	11+1	may-	may-	none	none	none	y	n	15.19	The client asked a person to confirm and no proof came in 5 s; draft left.
@@ -191,7 +182,7 @@ owned	-	bad	10	-	1	none	none	none	none	none	n	y	14.3	Not empty or one item id fr
 owned	-	closed	5	-	1	none	none	none	none	none	n	y	14.3	The auction house is not open.
 owned	-	busy	4	-	1	none	none	none	none	none	n	y	14.3	A command runs, a request is in flight, a throttled message waits, or a command's snapshot waits.
 owned	-	wedged	9	-	1	none	none	none	none	none	n	y	14.3; 9	The auction channel is wedged.
-owned	-	ok	1	-	1	none	none	none	none	yes	n	y	14.3	At 10 s, an update came after the call: the command's snapshot (the owned-list stream, not a message).
+owned	-	ok	1	-	1	none	none	none	none	yes	n	n	14.3	At 10 s, an update came after the call: the command's snapshot (the owned-list stream, not a message).
 owned	-	noanswer	7	-	1	none	none	none	none	none	n	y	14.3	No OWNED_AUCTIONS_UPDATED in the 10 s after the call; no snapshot of its own.
 owned	-	cancelled	12	-	1	none	none	none	none	none	n	y	8	cancel or mode off; the request stays in flight to its 10 s; no snapshot of its own.
 unpost	2	bad	10	-	1	none	none	none	none	none	n	y	14.3	Not one number of 1 or more and at most 15 digits.
