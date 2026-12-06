@@ -30,6 +30,11 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **6 Dec 2026, 00:04: HelloTrade 0.4.30's `.lua` on the MacBook Pro** (main b13b895, #591, 414 sections 15.1, 15.7).
+    `mbp-free.sh` found the machine free at 00:04:42 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
+    copied `HelloTrade.lua` at 00:04:44. Its SHA-256 (`ed6264fd2ab31021...`) matched that at `b13b895`. The old file is in the MacBook Pro's HelloLink backups, as
+    `before-HelloTrade-0.4.30-lua-20261206T000444`. The `.toc` version line (0.4.30) waits for the game's close. The
+    `.lua` loads at the trading session's next `/reload`. Not yet seen running: `plan/06` L41.
   - **5 Dec 2026, 23:40: HelloForever 0.23.3's `.lua` on the MacBook Pro** (main 7cd1c84, #589, `docs/SCHEMA.md`,
     "Auction-house depth").
     `mbp-free.sh` found the machine free at 23:40:31 for 2 min. `install-hf-lua.sh` then copied
@@ -39,14 +44,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   - **5 Dec 2026, 23:24: HelloTrade 0.4.29's `.lua` on the MacBook Pro** (main 7ae9d00, #587, 414 section 15.1).
     `mbp-free.sh` found the machine free at 23:24:48 for 2 min. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then
     copied `HelloTrade.lua` at 23:24:50. Its SHA-256 (`e58650a2fce14aa2...`) matched that at `7ae9d00`. The old file is in the MacBook Pro's HelloLink backups, as
-    `before-HelloTrade-0.4.29-lua-20261205T232450`. The `.toc` version line (0.4.29) waits for the game's close. The
-    `.lua` loads at the trading session's next `/reload`. Not yet seen running: `plan/06` L40.
+    `before-HelloTrade-0.4.29-lua-20261205T232450`. History: 0.4.30 replaced this file at 00:04:44; it keeps
+    0.4.29's why 36, so `plan/06` L40 stands.
   - **5 Dec 2026, 23:08: HelloForever 0.23.2's `.lua` on the MacBook Pro** (main e07769f, #585, `docs/SCHEMA.md`,
     "Auction-house depth").
     `mbp-free.sh` found the machine free at 23:08:26. `install-hf-lua.sh` then copied
     `Commands.lua`, `Core.lua` and `Snapshot.lua` at 23:08:29. Each file's SHA-256 matched that at `e07769f`. The old
-    files are in the MacBook Pro's HelloLink backups, as `before-HelloForever-0.23.2-lua-20261205T230829`. The `.toc`
-    version line (0.23.2) waits for the game's close. The `.lua` loads at the trading session's next `/reload`. Not yet seen running: `plan/01` section 18.
+    files are in the MacBook Pro's HelloLink backups, as `before-HelloForever-0.23.2-lua-20261205T230829`. History: 0.23.3 replaced these files at
+    23:40:34.
   - **5 Dec 2026, 22:40: HelloTrade 0.4.28's `.lua` on the MacBook Pro** (main 088a87a, #583, 414 section 6, `mail`).
     `mail money` takes only the mails with money and no item; every mail with an item stays in the inbox.
     `mbp-free.sh` found the machine free at 22:40:05. `install-hf-lua.sh` with `HF_ADDON=HelloTrade` then copied
