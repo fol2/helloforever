@@ -789,7 +789,8 @@ do
     S2.SLOW_FPS, S2.slow, S2.rateAt = 20, false, 0
     -- The head before a chunk at most: the frame head, the fast section, a directory of S2.IDS
     -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
-    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406)
+    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
+    -- The focus section (0.23.1.3) is not in it: a frame too long for its row leaves it out first (S2.frame3)
 
     -- The fast section's 67 bytes at bytes[at + 1]: the mask, then every group at full size, an
     -- unknown one as 0, so that every group is always at the same place. The place after it.
@@ -818,9 +819,9 @@ do
     -- `S2.fx + 1` and `S2.fx + 2` (Strip.lua's `show` writes them once the seq is set); the
     -- chunk's own check is written here. `ids` objects go in the directory. `ring` (S2.ringNow)
     -- gives the event ring, after the directory, less its first `skip` events; without it the
-    -- frame has none. `ms`, when given, is the time section (id 4, HelloLink 2.8.0): the
-    -- client's milliseconds modulo 65536, after the others.
-    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
+    -- frame has none. `state.focus`, when known and `focus` is set, is the focus section (id 5, HelloLink 0.23.1.3). `ms`, when
+    -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
+    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -850,6 +851,10 @@ do
             end
             bytes[at + 2] = m - at - 2
         end
+        if focus and state.focus then   -- the focus section (id 5, HelloLink 0.23.1.3), before the time section
+            bytes[m + 1], bytes[m + 2], bytes[m + 3] = 5, 1, state.focus
+            m = m + 3
+        end
         if ms then
             bytes[m + 1], bytes[m + 2] = 4, 2
             m = put(bytes, m + 2, ms, 2)
@@ -872,16 +877,18 @@ do
         bytes[to + 1], bytes[to + 2] = sums(bytes, at + 1, to)
         return to + 2
     end
-    -- The frame (build3). With `fit`, the bytes the row has room for, a ring too long for it keeps its
-    -- newest events and its counter: the reader says the rest lost, and the fast state still goes.
+    -- The frame (build3). With `fit`, the bytes the row has room for, a frame too long for it first leaves out
+    -- the focus section (0.23.1.3; not in HEAD3): the reader then has no focus, not known, never a stale 0.
+    -- Then a ring too long for it keeps its newest events and its counter: the reader says the rest lost, and
+    -- the fast state still goes.
     -- When even the counter alone does not fit (a full directory on a short row), the frame has no
     -- ring; the next frame that has one says what came in between.
     function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
-        local skip = 0
-        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
-        while fit and len > fit and ring do
-            if skip < #ring then skip = skip + 1 else ring = nil end
-            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms)
+        local skip, focus = 0, state.focus ~= nil
+        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
+        while fit and len > fit and (focus or ring) do
+            if focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
+            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus)
         end
         return len
     end
@@ -1392,6 +1399,11 @@ local function sample()
     g.flags = flags and flags + (casting and 4 or 0) + (hasTarget and 2 or 0) + (hasPet and 1 or 0)
         + (lootOpen and 256 or 0) + (chatBox ~= nil and 8192 or 0) + (auctionOpen and 32768 or 0)
     state.state = flags and g
+    -- keyboard focus (section 5 of format 3, HelloLink 0.23.1.3), for an app reader: any edit box that has
+    -- the keyboard (chat, the auction search, mail, a macro), not only the chat's. 1 or 0; missing, failing
+    -- or secret: nil, so the frame has no focus section (not known), and the state group is not touched.
+    local okFocus, box = read("GetCurrentKeyBoardFocus")
+    state.focus = okFocus and (box ~= nil and 1 or 0) or nil
 
     if okTarget and hasTarget then
         local tl, name, class = num(get("UnitLevel", "target")), get("UnitName", "target"), get("UnitClassification", "target")
