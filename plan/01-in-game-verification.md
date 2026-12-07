@@ -368,7 +368,7 @@ state (`fast`). The walk session reads it to end a walk facing an object.
 With HelloLink 0.23.1.7's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
 state (`fast`).
 
-- [ ] At a mailbox, facing it within reach: `"soft"` has `"nameHash": 52900` (the hash of "Mailbox"). `nameHash` 0
+- [x] At a mailbox, facing it within reach: `"soft"` has `"nameHash": 52900` (the hash of "Mailbox"). `nameHash` 0
       there means the client gives no name for a game object on the `softinteract` token; record it and tell the
       walk session. No `nameHash` there means the client could not say: the call missing, failing or secret, or no
       string.
