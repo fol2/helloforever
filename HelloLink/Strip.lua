@@ -1423,8 +1423,8 @@ do
             softGuid, softLast = g, entry and { kind = kind, entry = math.min(entry, 16777215) } or nil
         end
         if softLast and softLast.kind == 1 then   -- a game object only: its entry is not the data's id (7 Dec 2026)
-            local ok, name = read("UnitName", "softinteract")
-            softLast.nameHash = ok and (name == nil and 0 or type(name) == "string" and nameHash(name)) or nil
+            local nameOk, name = read("UnitName", "softinteract")
+            softLast.nameHash = nameOk and (name == nil and 0 or type(name) == "string" and nameHash(name)) or nil
         end
         return softLast
     end

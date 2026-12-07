@@ -6,8 +6,9 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 **Added** (`docs/STRIP.md` section 8, "The soft name section"; `docs/specs/232.md` section 6). The walk session asked
 for it. Live, the client answers `UnitGUID("softinteract")`: at a mailbox in Stormwind, kind 1 and entry 696264. The
-data's object id is 32349, and each mailbox has its own entry, so the entry cannot find a new mailbox. When the soft
-target is a game object, each frame now also carries the hash of `UnitName("softinteract")` as section 9, right
+data's object id is 32349, and the owner notes that each mailbox has its own entry (one measured), so the entry cannot
+find a new mailbox. When the soft target is a game object and the client gives its name or none, each frame now also
+carries the hash of `UnitName("softinteract")` as section 9, right
 after the soft section: the target's name hash (the check of section 3 over the UTF-8 bytes; "Mailbox" is 52900), 0
 for no name. The reader adds it to the `soft` group, `{"entry": 696264, "kind": 1, "nameHash": 52900}`, and refuses
 a soft name section not of 2 bytes or not right after the soft section. Other kinds send no name: a creature's entry

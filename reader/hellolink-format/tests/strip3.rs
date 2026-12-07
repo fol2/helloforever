@@ -150,7 +150,7 @@ fn a_bad_section_list_is_refused() {
     let fast = [0u8; 67];
     let good: &[(u8, &[u8])] = &[(FAST, &fast), (DIRECTORY, &[9, 0, 1])];
     assert!(three::unpack(&frame(good)).is_ok());
-    let extra: &[(u8, &[u8])] = &[(FAST, &fast), (DIRECTORY, &[]), (9, &[1, 2, 3])];
+    let extra: &[(u8, &[u8])] = &[(FAST, &fast), (DIRECTORY, &[]), (200, &[1, 2, 3])];
     assert!(
         three::unpack(&frame(extra)).is_ok(),
         "an unknown id after them is skipped"
@@ -171,8 +171,8 @@ fn a_bad_section_list_is_refused() {
             &[
                 (FAST, &fast[..]),
                 (DIRECTORY, &[][..]),
-                (9, &[][..]),
-                (9, &[][..]),
+                (200, &[][..]),
+                (200, &[][..]),
             ][..],
         ),
         (

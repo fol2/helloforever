@@ -370,6 +370,7 @@ state (`fast`).
 
 - [ ] At a mailbox, facing it within reach: `"soft"` has `"nameHash": 52900` (the hash of "Mailbox"). `nameHash` 0
       there means the client gives no name for a game object on the `softinteract` token; record it and tell the
-      walk session. No `nameHash` there means the call failed or was secret.
+      walk session. No `nameHash` there means the client could not say: the call missing, failing or secret, or no
+      string.
 - [ ] At an NPC: `kind` 2 and no `nameHash` (by design).
 - [ ] Send the result to the walk session.

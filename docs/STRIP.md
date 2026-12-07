@@ -372,8 +372,9 @@ not known) has no `soft` group. A reader that does not know id 8 skips it. **Lim
 `GetCVar("SoftTargetInteract")` answered "3" on both accounts, 6 Dec 2026); the token itself is checked in the game
 (`plan/01` section 21). Live on 7 Dec 2026 (the trading session's test at 02:21 on the mini, HelloLink 0.23.1.6) the
 client answered: at a mailbox in Stormwind, kind 1 and entry 696264, the same through a whole turn of the body; the
-interact key there opened the mailbox. The data's object id for a mailbox is 32349, and each mailbox has its own
-entry, so the entry alone cannot find a mailbox not seen before: the soft name section below.
+interact key there opened the mailbox. The data's object id for a mailbox is 32349, so the entry differs from it;
+the owner notes that each mailbox has its own entry (one mailbox measured), so the entry alone cannot find a mailbox
+not seen before: the soft name section below.
 
 **The soft name section** (format 3, section id 9, HelloLink 0.23.1.7): the soft interact target's name, for a walk
 that must know what a game object is on its first visit. 2 bytes: the hash of `UnitName("softinteract")`, the same

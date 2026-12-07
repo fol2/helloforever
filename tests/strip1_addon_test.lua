@@ -5046,8 +5046,12 @@ do
   UnitName = function(u) if u == "softinteract" then error("no") end return realName(u) end
   local g4, s4 = soft()
   check("soft name: a failing call, the soft group without a name hash", g4 == '{"entry": 696264, "kind": 1}', s4:sub(1, 300))
-  UnitName = function(u) if u == "softinteract" then return SECRET end return realName(u) end
-  check("soft name: a secret name, the soft group without a name hash", soft() == '{"entry": 696264, "kind": 1}')
+  local realSecret, asked = issecretvalue, false
+  issecretvalue = function(v) if v == "Mailbox" then asked = true return true end return realSecret(v) end
+  UnitName = function(u) if u == "softinteract" then return "Mailbox" end return realName(u) end
+  local g5 = soft()
+  issecretvalue = realSecret
+  check("soft name: a secret name, the soft group without a name hash", g5 == '{"entry": 696264, "kind": 1}' and asked, g5)
   -- another kind than a game object: no soft name section, though the client gives a name
   UnitName = function(u) if u == "softinteract" then return "Innkeeper Allison" end return realName(u) end
   guid = "Creature-0-4170-0-12-6740-0000A1B2C3"
