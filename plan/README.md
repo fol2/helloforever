@@ -30,6 +30,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **7 Dec 2026, 00:52 to 00:54: reader 933f823 and HelloLink 0.23.1.6 on the mini** (#629: the soft section,
+    `docs/STRIP.md` section 8; the walk session's request). The reader of main 933f823 was built under the mini
+    lock (00:45:29) and installed with `install-reader.sh mini 933f823 --prebuilt` at 00:52:42, after the app
+    session's "app closed (mini)" at 00:52:36; the earlier reader is kept in `reader-previous-23`; `VERSION` says
+    933f823c54fbf53ae8cc1e46911166e1bdae316c. On the trading session's "game closed 00:50", with the game closed
+    (the game check by the executable's path, `closed` at 00:53:57), HelloLink's `Strip.lua` and `HelloLink.toc` of
+    main 933f823 were written beside their copies and renamed at 00:53:57; all five files' SHA-256 equal the
+    commit's; the `.toc` says 0.23.1.6. Backup `before-HelloLink-0.23.1.6-20261207-005357`. Whether Forever answers
+    `UnitGUID("softinteract")` is not yet seen: in-game check `plan/01` section 21. The MacBook Pro keeps
+    HelloLink 0.23.1.5 and its reader while paused.
   - **6 Dec 2026, 23:51: HelloTrade 0.4.37 on the mini** (#627: a `mail` ends `noanswer`, why 39, at the first take
     with no effect; the mailbox open and close in the log; 414 section 15.18). On the trading session's "game closed
     23:51", with the game closed (this lane's game check by the executable's path, `closed` at 23:51:23),
