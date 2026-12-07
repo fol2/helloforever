@@ -1,7 +1,7 @@
 //! The local HTTP API (src/api.rs): the checks of tests/strip_api_test.py, and the answers the
 //! Python server (tools/strip_api.py) gave to the same events, kept in tests/api/, byte for byte.
 
-use hellolink::api::{Api, SEND_WAIT};
+use hellolink::api::{Api, QUEUE, SEND_WAIT};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -883,4 +883,142 @@ fn the_last_whole_merchant_read() {
     );
     let (status, _, _) = get(rs.port, "/merchant", Some("evil.example"), "GET");
     assert_eq!(status, 403, "behind the same Host check as /state");
+}
+
+// --- the /events clients: `GET /clients`, and a note when each joins and ends ---
+
+/// The API's notes, kept in memory: the test's stand-in for stderr.
+#[derive(Clone, Default)]
+struct Notes(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Write for Notes {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Notes {
+    fn lines(&self) -> Vec<String> {
+        String::from_utf8_lossy(&self.0.lock().unwrap())
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+    /// Whether a line starts with `head`, within 3 s.
+    fn has(&self, head: &str) -> bool {
+        until(|| self.lines().iter().any(|l| l.starts_with(head)))
+    }
+}
+
+#[test]
+fn each_events_client_is_listed_and_noted_from_its_join_to_its_end() {
+    let mut api = Api::start(0, wait()).unwrap();
+    let notes = Notes::default();
+    api.set_notes(Box::new(notes.clone()));
+    let port = api.port;
+    let list = || json_of(&ask(port, "GET", "/clients", &[]).1);
+    assert_eq!(list(), json!({"clients": []}), "no client: an empty list");
+    assert_eq!(
+        get(port, "/clients", Some("evil.example"), "GET").0,
+        403,
+        "behind the same Host check as /state"
+    );
+
+    let (mut f, _) = listen(port);
+    events_of(&mut f, 1); // the snapshot
+    assert!(
+        notes.has("the local API: /events client 1 joined (1 now)"),
+        "a join is noted, with the clients now ({:?})",
+        notes.lines()
+    );
+    api.tell(&told()[0]);
+    events_of(&mut f, 1);
+    assert!(
+        until(|| list()["clients"][0]["written"] == 2),
+        "the snapshot and one event written ({})",
+        list()
+    );
+    let one = list()["clients"][0].clone();
+    assert!(
+        one["id"] == 1
+            && one["behind"] == 0
+            && one["age"].as_f64().is_some_and(|a| (0.0..3.0).contains(&a))
+            && one.as_object().unwrap().len() == 4,
+        "a client: its id, its age in seconds, the events written and those behind ({one})"
+    );
+
+    // a client that ends its connection: noted at the next write that fails
+    let (mut g, _) = listen(port);
+    events_of(&mut g, 1);
+    assert!(until(|| list()["clients"].as_array().unwrap().len() == 2));
+    drop(g);
+    assert!(
+        until(|| {
+            api.tell(&told()[1]);
+            notes
+                .lines()
+                .iter()
+                .any(|l| l.starts_with("the local API: /events client 2 left after "))
+        }),
+        "a client that left is noted ({:?})",
+        notes.lines()
+    );
+    let left = notes
+        .lines()
+        .into_iter()
+        .find(|l| l.contains("client 2 left"))
+        .unwrap();
+    assert!(
+        left.contains(" events written (1 now); the write: "),
+        "with the events written, the clients now and the write's error ({left})"
+    );
+    assert_eq!(list()["clients"][0]["id"], 1, "client 1 is still listed");
+
+    // a client that reads nothing: dropped, and noted with how far behind it was
+    let mut big = told()[2].clone();
+    big["text"] = json!("x".repeat(20000));
+    for _ in 0..4000 {
+        api.tell(&big);
+    }
+    // its thread waits in a write until the write's limit (10 s) or the connection ends: ended here
+    drop(f);
+    assert!(
+        notes.has("the local API: /events client 1 dropped, "),
+        "a client dropped is noted ({:?})",
+        notes.lines()
+    );
+    let dropped = notes
+        .lines()
+        .into_iter()
+        .find(|l| l.contains("client 1 dropped"))
+        .unwrap();
+    let behind: usize = dropped
+        .split("dropped, ")
+        .nth(1)
+        .and_then(|r| r.split(" events behind, after ").next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    assert!(
+        behind >= QUEUE && dropped.contains(" events written (0 now)"),
+        "with how far behind it was (at least QUEUE: the queue, and one in its write), the events written and the clients now ({dropped})"
+    );
+    assert!(
+        until(|| list() == json!({"clients": []})),
+        "and is no longer listed"
+    );
+
+    // the reader's close ends a client: noted as such
+    let (mut h, _) = listen(port);
+    events_of(&mut h, 1);
+    assert!(notes.has("the local API: /events client 3 joined (1 now)"));
+    api.close();
+    assert!(
+        notes.has("the local API: /events client 3 ended by the reader's close after "),
+        "a client the close ends is noted ({:?})",
+        notes.lines()
+    );
 }
