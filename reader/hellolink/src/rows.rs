@@ -206,25 +206,14 @@ pub fn row_line(i: usize, row: Option<&Row>, done: Option<&crate::strip1::Done>)
 }
 
 /// Reads the row of each image in turn, as captures `step` seconds apart, and writes one
-/// line an image: what the row holds, and an object when one completes. With `hinted`, the
-/// grid of the last good read is tried first, as the live reader does; `hellolink_strip.py
-/// rows` on main does not.
-pub fn rows_of_images(
-    images: &[Bitmap],
-    step: f64,
-    hinted: bool,
-    out: &mut impl Write,
-) -> io::Result<()> {
+/// line an image: what the row holds, and an object when one completes.
+pub fn rows_of_images(images: &[Bitmap], step: f64, out: &mut impl Write) -> io::Result<()> {
     let mut joiner = Assembler::default();
-    let mut hint = None;
     for (i, bmp) in images.iter().enumerate() {
-        let row = read_row(bmp, hint);
+        let row = read_row(bmp, None);
         let mut done = None;
         if let Some(frame) = row.as_ref().and_then(|r| r.frame.as_ref()) {
             done = joiner.feed(frame, i as f64 * step);
-            if hinted {
-                hint = row.as_ref().and_then(|r| r.grid);
-            }
         }
         writeln!(out, "{}", row_line(i, row.as_ref(), done.as_ref()))?;
     }

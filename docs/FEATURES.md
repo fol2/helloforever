@@ -77,7 +77,6 @@ the tests a row names prove that the capability works.
 | C-history | reader | `hellolink history`: the saved file's summary | reader/hellolink/tests/history.rs | manual:history of the newest saved file |
 | C-render | reader | `hellolink render`: rows to a picture | tests/hellolink_strip_test.lua reader/hellolink/tests/fixtures.rs | manual:offline only |
 | C-renderrows | reader | `hellolink render-rows` | reader/hellolink/tests/fixtures.rs tests/strip1_addon_test.lua | manual:offline only |
-| C-serve | reader | `hellolink serve`: replies over two fifos | - | manual:offline only |
 | C-write | reader | `hellolink write`: a tool's text to a slot | tests/hellolink_test.lua | manual:offline only |
 | C-builtfrom | reader | `hellolink built-from`: the commit a reader was built from | reader/hellolink/tests/install.rs | ivm |
 | O-record | reader | the record of each session (`records/`) | reader/hellolink/tests/record.rs | manual:today's record file grows |
