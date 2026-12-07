@@ -45,8 +45,8 @@ close $fh;
 sub get {
     my ($path) = @_;
     return ('bad path', '') unless $path =~ m{\A/[A-Za-z0-9/_.?=&-]*\z};
-    # never a path whose GET changes the reader (/band keeps raw frames), nor an order
-    return ('not probed', '') if $path =~ m{\A/(?:band|frames/start|frames/stop)(?:[?/]|\z)};
+    # only these read-only GETs: never /band (it keeps raw frames), an order, or a path curl would rewrite
+    return ('not probed', '') unless $path =~ m{\A/(?:state|events|frames|merchant|trade/owned|trade/scan)\z};
     open my $p, '-|', '/usr/bin/curl', '-q', '-s', '-m', '2', '-w', "\n%{http_code}", "$reader$path" or return ('000', '');
     local $/;
     my $r = <$p> // '';

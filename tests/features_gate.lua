@@ -152,7 +152,7 @@ end)
 -- 1b. The strip's sections: three.rs's section ids (all `pub const X: u8` but the version and the chunk limit).
 local sections = {}
 -- any value: a const the gate counts is one whatever its literal
-for name in rust("reader/hellolink-format/src/three.rs"):gmatch("\npub const ([A-Z_]+)%s*:%s*u8%s*=[^;]*;") do
+for name in rust("reader/hellolink-format/src/three.rs"):gmatch("\npub const ([%a_][%w_]*)%s*:%s*u8%s*=[^;]*;") do
     if name ~= "VERSION" and name ~= "MAX_CHUNKS" then sections[(name:lower():gsub("_", ""))] = true end
 end
 check("section", sections, "S-", function(r) return { r.id:sub(3) } end)
@@ -172,9 +172,14 @@ local allow = api:match('\n    let order = method == "POST" && %[([^%]]*)%]%.con
 if not allow then fail("api.rs: no POST allowlist the gate can read") else
     for p in allow:gmatch('"(/[%w/_%-%.]*)"') do routes["POST " .. p] = true end
 end
--- A `"/x" =>` arm serves a POST order only: one whose path the allowlist lacks is a form the gate cannot read.
-for p in api:gmatch('\n%s*"(/[^"\n]*)"%s*=>') do
-    if not routes["POST " .. p] then fail('api.rs: a route arm the gate cannot read: "%s" =>', p) end
+-- A line that starts with a "/x" string is a match arm (bare, guarded or with `|`): arms serve the POST orders only,
+-- so each of its paths must be in the allowlist, or the line is a form the gate cannot read.
+for line in api:gmatch("[^\n]+") do
+    if line:match('^%s*"/') then
+        for p in line:gmatch('"(/[^"]*)"') do
+            if not routes["POST " .. p] then fail("api.rs: a route arm the gate cannot read: %s", line) end
+        end
+    end
 end
 check("route", routes, "R-", function(r)
     local out = {}
@@ -221,6 +226,7 @@ for line in (must("tests/run_all.sh"):gsub("\\\n%s*", " ")):gmatch("[^\n]+") do 
     end
 end
 local runCmds = " " .. table.concat(commandsRun, " \n ") .. " "
+local cargoTest = runCmds:find("cargo test", 1, true) ~= nil   -- the reader tests run in CI at all
 local plain = function(s) return (s:gsub("%p", "%%%0")) end
 -- A reader test file runs when its crate discovers tests/*.rs itself (no `autotests = false`, no [[test]]) and,
 -- for a file in a folder, that folder's main.rs declares it (`mod name;`, not commented out).
@@ -244,9 +250,17 @@ local function targetRuns(t)
     if not read(mainrs) then return false, mainrs .. " is missing" end
     local m = "\n" .. rust(mainrs)
     if m:match("\n%s*#!%[cfg") then return false, mainrs .. " is built only under a condition" end
-    local before = m:match("\n([^\n]*)\n%s*mod%s+" .. name .. "%s*;")
-    if not before then return false, mainrs .. " does not declare mod " .. name end
-    if before:match("#%[cfg") then return false, mainrs .. " declares mod " .. name .. " under a condition" end
+    local lines, at = {}, nil
+    for l in m:gmatch("[^\n]*") do
+        lines[#lines + 1] = l
+        if not at and l:match("^%s*mod%s+" .. name .. "%s*;") then at = #lines end
+    end
+    if not at then return false, mainrs .. " does not declare mod " .. name end
+    local i = at - 1   -- every attribute line above it, not only the last
+    while i >= 1 and (lines[i]:match("^%s*#%[") or lines[i]:match("^%s*$")) do
+        if lines[i]:match("cfg") then return false, mainrs .. " declares mod " .. name .. " under a condition" end
+        i = i - 1
+    end
     return true
 end
 local kinds = { ht = true, strip = true, state = true, route = true, sv = true, ivm = true, manual = true }
@@ -264,7 +278,8 @@ for _, r in ipairs(rows) do
                 end
             elseif t:match("^reader/") then
                 local runs, why = targetRuns(t)
-                if not ("\n" .. s):match("\n%s*#%[test%]") then fail("%s: %s holds no #[test] line", r.id, t)
+                if not cargoTest then runs, why = false, "no step of a CI group runs cargo test" end
+                if not ("\n" .. rust(t)):match("\n%s*#%[test%]") then fail("%s: %s holds no #[test] line", r.id, t)
                 elseif not runs then fail("%s: %s does not run: %s", r.id, t, why) end
             else fail("%s: %s is neither under tests/ nor reader/", r.id, t) end
         end
