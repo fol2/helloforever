@@ -16,7 +16,7 @@ It owns:
 - **The reader**: Rust `hellolink` (`watch`, `assist`, `replay`, `install`, `install-reader`, `--record`, `--pulls`, `--plates`).
 - **The offline pipeline repository**: private; nothing is in flight there.
 
-The strip and reader API is owned jointly with the companion's app session (JevCompanion), which starts and supervises `watch` and `assist`. The format contracts are `docs/STRIP.md`, `docs/PULLS.md`, `docs/PLATES.md` and `docs/SCHEMA.md`. A format change is agreed by message with the session that reads it before it is built.
+The strip and reader API is owned jointly with the companion's app session, which starts and supervises `watch` and `assist`. The format contracts are `docs/STRIP.md`, `docs/PULLS.md`, `docs/PLATES.md` and `docs/SCHEMA.md`. A format change is agreed by message with the session that reads it before it is built.
 
 ## Where
 
@@ -113,7 +113,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 - **HelloTrade live checks that wait for play** (`plan/06`; the trading session sends the seqs): L32 (0.4.24's inbox-wait lines: a `mail` run whose log shows "waits for an inbox update (the inbox shows 0)"; the trading session runs no hand test, its batch's gap is about 3.9 s), L33 (0.4.25: a gear-form search of a commodity ends `refused`, why 27; no natural trigger soon, since the commodities now go as plain rows). L30's remaining mails are open as `plan/06` says.
 - **Waiting for play** (what is installed: `plan/README.md`): every check of `plan/05` section 32 at the bank character's next auction house visit, then tell the trading session; and every check of `plan/05` section 33 in the owner's next play.
 - **The mini's reader in play**: seen on 30 Nov 2026 (above). Its capture stream's arguments are in its install record since 1 Dec 2026 (`plan/README.md`). They are the arguments of the reader's capture child process (`ps`), not the app's: the app starts `watch` with no `--window` (the companion, 1 Dec 2026), and its log's launch record has only the start time and the sha. On 1 Dec 2026 at 19:01:39, after the game was started, it streamed display 1 (`stream 1 0 0 2560 6 60`, no `--window`), not the window; #396 should take it back to the window within about 60 s. Not followed up.
-- **HelloTrade** (a new addon folder `HelloTrade/` in this repository, beside HelloForever and HelloLink): first developed by the trading session (JevCompanion-Trader), under this repository's gate. Since 5 Dec 2026 this lane builds any addon feature that helps automation (the owner, `docs/owner-decisions.md`). The trading session writes the spec and asks for the feature. The first is HelloTrade 0.4.26: `send`, `vendor` and `sell ITEM LEVEL SUFFIX`. Its spec is the trading session's section "HelloTrade 0.4.26". That section was final on 5 Dec 2026. The work started after that session's go. The owner's framing as relayed by that session is in `docs/owner-decisions.md` (30 Nov 2026). What it needs from this lane:
+- **HelloTrade** (a new addon folder `HelloTrade/` in this repository, beside HelloForever and HelloLink): first developed by the trading session, under this repository's gate. Since 5 Dec 2026 this lane builds any addon feature that helps automation (the owner, `docs/owner-decisions.md`). The trading session writes the spec and asks for the feature. The first is HelloTrade 0.4.26: `send`, `vendor` and `sell ITEM LEVEL SUFFIX`. Its spec is the trading session's section "HelloTrade 0.4.26". That section was final on 5 Dec 2026. The work started after that session's go. The owner's framing as relayed by that session is in `docs/owner-decisions.md` (30 Nov 2026). What it needs from this lane:
   - Review of its PRs as code owner: the `.toc` (`## Interface: 16001`, as HelloLink), a `files["HelloTrade/*.lua"]` block in `.luacheckrc`, `HelloTrade` in the lint step and its own test step in `tests/run_all.sh`, a CHANGELOG entry, an `AGENTS.md` row, installs in `plan/README.md`. No key-pressing code in the repository; a binding is fine.
   - Install: no tool installs it yet (`hellolink install` copies HelloLink only, `hellolink package` builds HelloForever only); what is installed where: `plan/README.md` (Installed now). How HelloTrade is installed is set out by #417 (merged; `plan/06-hellotrade.md`); the rules for any addon install are `docs/code-standards.md`, Deploy.
   - The client's auction API: dumped on 30 Nov 2026 from the mini's client (build 1.60.1.71139) by six `/run` lines, no repository code; the JSON (`auction-api-doc.json`, 83 KB) is in the lanes' shared notes folder and is the fixture of the trading session's tests. Facts in it: `StartCommoditiesPurchase` has `HasRestrictions: true`; both purchase calls have `SecretArguments: "AllowedWhenUntainted"`; `COMMODITY_PRICE_UPDATED` gives `updatedUnitPrice` and `updatedTotalPrice` (BigUInteger) and is synchronous.
@@ -127,7 +127,7 @@ The strip and reader API is owned jointly with the companion's app session (JevC
   3. A new verb or output gets a read-only check (what proves it, and where to read it) before it carries live work.
   4. A fix names its fault's class, adds the check that would have caught it, and proves the class's other members.
   5. Each install on the trading Mac: the done message names the capabilities it touched and their state, and the register's keeper gets one line, "trade path changed: <what>".
-  6. `tools/diagnostics/installed-vs-main.sh` on the trading Mac prints GREEN or RED for each add-on and the reader against main, and exits 1 on any RED: a Mac behind main shows in one slot, not as a missing result later (LESSONS, "Before a machine takes a new role").
+  6. Run `tools/diagnostics/installed-vs-main.sh` on the trading Mac before each trade slot and after each install. It prints GREEN or RED for each add-on and the reader against main by their files (a change with no `.toc` bump shows too), and exits 1 on any RED and 2 when it cannot compare: a Mac behind main shows in one slot, not as a missing result later (LESSONS, "Before a machine takes a new role").
   7. After a game client build or Interface change, no trade order is sent until this lane has checked each verb live and said "verbs checked".
 - **Reader install handshake** with the companion's app session:
   1. The build, never on the mini (the owner, 2 Dec 2026, relayed by the companion: "stop compiling on mini"). Ask the companion before each build which of two routes it wants; until the owner decides between them, both stand:
@@ -195,14 +195,14 @@ The strip and reader API is owned jointly with the companion's app session (JevC
 1. Open Claude Code in `~/Coding/helloforever`, named `HelloForever` (the lanes message each other by name). Paste the start prompt from the companion's handoff index (its `docs/handoff/README.md`, "Start prompts"). Reply to the owner in Hong Kong Cantonese.
 2. Read, in this order: that index; `AGENTS.md`; `LESSONS.md`; `docs/autonomy-ledger.md`; this file; `docs/owner-decisions.md`; the memory index (`~/.claude/projects/<this project>/memory/MEMORY.md`).
 3. Run Next step 1. Where the files and your memory or an old chat disagree, the files win.
-4. Tell the other lanes "HelloForever is live in this session" (by name: JevCompanion, JevCompanion-Trader, JevCompanion-Walker, JevCompanion-Sim). The old session of this lane stops acting.
+4. Tell the other lanes "HelloForever is live in this session" (the app, trading, walk and simulator sessions; their names are in the local memory index). The old session of this lane stops acting.
 5. Before you ask the owner about a past decision, search `docs/owner-decisions.md`, then the transcripts (`~/jev-tools/owner-says.sh '<regex>'`).
 6. Carry on with the Next steps. Keep this file current in every PR that changes the state.
 
 ## Contacts
 
-- **JevCompanion** (the app): reader supervision, the install handshake, co-owner of the API.
-- **JevCompanion-Sim** (the combat simulator): `--pulls`, `--plates`, the corpus.
-- **JevCompanion-Trader** (the auction cycles): `HelloForeverDB.auction`; its slots and holds decide when the MacBook Pro is free (installs wait by script, never by asking it: Game or AddOns changes).
-- **JevCompanion-Walker** (movement): the falling flag, `fast.time.ms`, #377.
+- **The app session**: reader supervision, the install handshake, co-owner of the API.
+- **The simulator session** (combat): `--pulls`, `--plates`, the corpus.
+- **The trading session** (the auction cycles): `HelloForeverDB.auction`; its slots and holds decide when the MacBook Pro is free (installs wait by script, never by asking it: Game or AddOns changes).
+- **The walk session** (movement): the falling flag, `fast.time.ms`, #377.
 - **The owner**: spend, deletion, open questions, when the game plays or closes.

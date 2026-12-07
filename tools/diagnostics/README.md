@@ -27,7 +27,7 @@ Scope (the fourth redesign note on #397): only what the next sessions' known wor
 | `bmp-rows-compare.pl A.bmp B.bmp` | The first rows of two BMPs, over the size both have: pixels that differ, colours at the left. | A frame that reads against one that does not |
 | `bmp-row-edge.pl FILE.bmp [X ...]` | Row 0: the last non-black x, and the colours at given x. | #392: the window filled 3426 of 4112 pixels |
 | `game-windows.swift` | The game's windows as the window server sees them (number, layer, on screen, bounds in points). `swift game-windows.swift` | #390: the game as a 201 x 161 Stage Manager thumbnail |
-| `installed-vs-main.sh [ADDONS_DIR] [READER_DIR]` | Read-only, /usr/bin tools only, no fetch: each add-on folder (every file but `.md`, SHA-256) and the reader (`VERSION` against `reader/` and `tools/strip_capture.swift`) against `origin/main` (`REF=` for another); a GREEN or RED line each; exit 0, 1 (any RED) or 2 (could not run) | Each trade slot on the trading Mac; after each install; before a Mac takes a new role |
+| `installed-vs-main.sh [ADDONS_DIR] [READER_DIR]` | Read-only, /usr/bin tools only, no fetch: each add-on folder against `origin/main` (`REF=` for another) by git blob ids, every file but `.md` and every installed file at any depth (hidden too; `.DS_Store` left out), and the reader (`VERSION` against `reader/` and `tools/strip_capture.swift`); a GREEN or RED line each; exit 0, 1 (any RED) or 2 (could not compare) | Before each trade slot on the trading Mac; after each install; before a Mac takes a new role |
 
 ### Build and run the Rust tools
 
