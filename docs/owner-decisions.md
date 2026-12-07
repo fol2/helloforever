@@ -292,3 +292,8 @@ Entry format (newest first):
 - Decision: The owner is willing to provide an API (an AI service) for the assistant, if the other way (a QR code link) cannot connect. This is intent, not an approved spend: a paid API still needs its own Expenditure entry here.
 - Why: Owner, 12 Nov 2026 (Cantonese, paraphrased): no problem, I can provide an API for this; if the QR code cannot connect, I do not mind really using an API. Recorded on 30 Nov 2026 from the chat.
 - Scope: The assistant (`docs/roadmap.md`). No key or spend is approved by this entry.
+
+## 2026-12-07: SOLID is part of the delivery loop
+- Decision: New and changed code follows SOLID. The rules and their severity are in `docs/code-standards.md` (Design); the reviewer checks them in the compliance pass (`REVIEW.md`).
+- Why: Owner, 7 Dec 2026: "I think we need to add SOLID into SDLC and Claude.md".
+- Scope: Code that a PR adds or changes. It is no reason to rewrite code that a PR does not touch.

@@ -13,6 +13,7 @@ Routing table only. Each row names the document that governs an area. Rules live
 | Decisions PRs must not reverse; approved expenditure | `docs/owner-decisions.md` |
 | Commands: test, lint, deploy, rollback, health | `docs/code-standards.md` (Commands) |
 | Repo-specific hard rules and acceptance criteria | `docs/code-standards.md` |
+| Design rules (SOLID) | `docs/code-standards.md` (Design) |
 | Lessons from recent mistakes | `LESSONS.md`; older ones in `docs/solutions/` |
 | Handoff to a new lead session: state now, open items, next steps | `docs/handoff.md` |
 | What the reviewer checks; reviewer and fall-backs | `REVIEW.md` |
