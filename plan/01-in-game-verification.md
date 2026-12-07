@@ -378,3 +378,11 @@ state (`fast`).
   the mailbox, `"soft"` gave kind 1, entry 696264 and `"nameHash": 52900`, the hash of "Mailbox". So the client
   names a game object for the `softinteract` token, and the walk's hash of the data's name matched it. The first
   item is done; the NPC item is open.
+
+## 23. A lost target leaves object 2 at once (HelloLink 0.23.1.8, `docs/STRIP.md` section 6)
+
+With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
+
+- [ ] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
+      the fast block's has-target flag going off (up to 1.2 s more when a large object's send is under way). Record
+      the times of both and send them to the walk session.
