@@ -38,10 +38,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     changes no line of `watch`, the API or its flags. The cause is not proven. The reader logs no `/events` client and
     no drop. At the app session's request, and by the handshake ("app closed (mini)" 22:24:42), the folder
     `reader-previous-25` (`VERSION` 010000f) was copied back as `reader` at 22:24:50. The binary is byte-equal to it,
-    and the capture source is equal to da9d25e's. da9d25e is kept as `reader-previous-26`. No build. The 22:48 slot
-    runs on 010000f; its result is recorded as measured, with the cause still open. At 22:26 `installed-vs-main.sh`
-    gave HelloForever 0.23.5, HelloLink 0.23.1.8 and HelloTrade 0.4.38 GREEN, and the reader RED (010000f: its reader
-    files differ from main's), as this rollback makes it.
+    and the capture source is equal to da9d25e's. da9d25e is kept as `reader-previous-26`. No build. At 22:26
+    `installed-vs-main.sh` gave HelloForever 0.23.5, HelloLink 0.23.1.8 and HelloTrade 0.4.38 GREEN, and the reader
+    RED (010000f: its reader files differ from main's), as this rollback makes it.
   - **7 Dec 2026, 22:01: reader da9d25e on the mini** (#647: `hellolink serve` removed, with the `hinted` path of
     `rows_of_images` that only `serve` used; `watch`, its routes, its flags and the strip format are unchanged; trade
     path changed: none). Main moved at 21:20 with no install. At 21:21 `installed-vs-main.sh` gave the reader RED; the
