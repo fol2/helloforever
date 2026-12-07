@@ -850,6 +850,7 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
 |---|---|
 | `GET http://127.0.0.1:8787/state` | The present, as one JSON object (below). |
 | `GET http://127.0.0.1:8787/events` | Server-sent events: a line `data: <JSON>` and an empty line for each. The first is the present, `{"kind": "snapshot", ...}` with the keys of `/state`. Then comes every event after it, the JSON that `watch --json` prints. Nothing is missed between the two. A line that starts with `:` is a sign of life, sent after 15 s without an event. |
+| `GET http://127.0.0.1:8787/clients` | The `/events` clients now, in the order they joined: `{"clients": [{"age": 812.43, "behind": 0, "id": 3, "written": 6123}]}`. `id` counts from 1 in each run of the reader. `age` is seconds since the client joined. `written` counts the events written to it, the snapshot too. `behind` counts the events in its queue and in its write. |
 
 `/state`:
 
@@ -873,6 +874,22 @@ the events after it leave no gap, so it has no need of `/state`. `/state` is for
 that asks now and then. A client that is 1000 events behind is dropped. So is one that does
 not take what is sent to it for 10 s, or takes more than 10 s to send its request. In both
 cases listen again.
+
+The reader notes each `/events` client on its stderr: a line when it joins, and a line when it ends.
+
+    the local API: /events client 3 joined (1 now)
+    the local API: /events client 3 left after 812.4 s, 6123 events written (0 now); the write: Broken pipe (os error 32)
+
+`(1 now)` is the count of clients after the change. The end is one of these:
+
+- `left`: a write failed. The client closed, or it took nothing for 10 s. The write's error follows.
+  A client that closes while no event comes is noted at the next event or sign of life, within 15 s.
+- `dropped, N events behind,`: N is 1000 or more. The line comes when the client's write ends: at
+  once, or up to 10 s later.
+- `ended by the reader's close`.
+
+A program whose events stopped can put its own times beside these lines, and ask `/clients` whether
+the reader still lists it and how far behind it is.
 
 The API only reads. It listens on 127.0.0.1, sends no CORS header, and answers 403 to a
 request whose `Host` is not `127.0.0.1` or `localhost` with its own port: a web page in a

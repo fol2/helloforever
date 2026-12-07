@@ -723,7 +723,12 @@ impl Reader<'_> {
     }
 
     fn note(&mut self, text: &str) -> Result<(), Halt> {
-        writeln!(self.world.err, "{text}").map_err(unwritten)?;
+        // one write, one line: the API's notes go to stderr through a writer of their own
+        let line = format!("{text}\n");
+        self.world
+            .err
+            .write_all(line.as_bytes())
+            .map_err(unwritten)?;
         self.world.err.flush().map_err(unwritten)
     }
 

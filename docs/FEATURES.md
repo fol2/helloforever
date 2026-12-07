@@ -60,6 +60,7 @@ the tests a row names prove that the capability works.
 | S-softname | strip | section 9: the soft target's name hash | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:a soft target with a name in front; state.fast.soft.nameHash |
 | R-state | reader | `GET /state` | reader/hellolink/tests/names.rs reader/hellolink/tests/strip2.rs reader/hellolink/tests/processes/api.rs | strip |
 | R-events | reader | `GET /events` | reader/hellolink/tests/processes/api.rs | route:/events |
+| R-clients | reader | `GET /clients`: the `/events` clients now; each one's join and end noted on stderr | reader/hellolink/tests/processes/api.rs | route:/clients |
 | R-band | reader | `GET /band`: the last strip frame | reader/hellolink/tests/bitmap.rs reader/hellolink/tests/frames.rs reader/hellolink/tests/processes/api.rs | manual:GET /band only when a raw frame is wanted: a first request after 5 s with none answers 404 and keeps raw frames for 5 s |
 | R-frames | reader | `GET /frames`, `POST /frames/start`, `POST /frames/stop` | reader/hellolink/tests/frames.rs reader/hellolink/tests/processes/api.rs | route:/frames |
 | R-merchant | reader | `GET /merchant`: a merchant's whole list | reader/hellolink/tests/processes/api.rs | route:/merchant |

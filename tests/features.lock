@@ -35,6 +35,7 @@ S-soft
 S-softname
 R-state
 R-events
+R-clients
 R-band
 R-frames
 R-merchant
