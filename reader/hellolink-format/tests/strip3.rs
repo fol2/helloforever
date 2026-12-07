@@ -24,7 +24,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 11);
+    assert_eq!(frames.len(), 12);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -77,6 +77,19 @@ fn the_hand_written_frames() {
             vec![k as u8, (e >> 16) as u8, (e >> 8) as u8, e as u8]
         });
         assert_eq!(soft, written, "{name}");
+        // the soft name section (id 9, HelloLink 0.23.1.7): the name hash (2 bytes), when the vector's soft has one
+        let soft_name = frame.section(three::SOFT_NAME).map(|b| b.to_vec());
+        let named = f["soft"]["nameHash"]
+            .as_u64()
+            .map(|h| vec![(h >> 8) as u8, h as u8]);
+        assert_eq!(soft_name, named, "{name}");
+        if let Some(h) = f["soft"]["nameHash"].as_u64() {
+            assert_eq!(
+                three::soft_name(soft_name.as_deref().unwrap()),
+                h as u16,
+                "{name}"
+            );
+        }
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -230,7 +243,7 @@ fn pack_refuses_lengths_the_wire_cannot_hold() {
 
 #[test]
 fn the_hand_written_binary_objects() {
-    use hellolink_format::objects::{FORMAT_REV2, FORMAT_REV3, shape_rev, to_json};
+    use hellolink_format::objects::{shape_rev, to_json, FORMAT_REV2, FORMAT_REV3};
     let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let v: Value = serde_json::from_str(
         &std::fs::read_to_string(top.join("tests/vectors/objects3.json")).unwrap(),
@@ -391,4 +404,69 @@ fn a_soft_section_not_of_4_bytes_is_refused() {
     let frame = three::pack(4711, 10, 1, right, None).unwrap();
     let (got, _) = three::unpack(&frame).unwrap();
     assert_eq!(got.section(three::SOFT), Some(&[1u8, 0, 126, 93][..]));
+}
+
+#[test]
+fn a_soft_name_section_not_of_2_bytes_or_not_after_the_soft_section_is_refused() {
+    let fast = [0u8; 67];
+    let soft: &[u8] = &[1, 0, 126, 93];
+    let cases: [&[u8]; 3] = [&[], &[206], &[206, 164, 0]];
+    for bytes in cases {
+        let frame = three::pack(
+            4711,
+            10,
+            1,
+            &[
+                (FAST, &fast),
+                (DIRECTORY, &[]),
+                (three::SOFT, soft),
+                (three::SOFT_NAME, bytes),
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            three::unpack(&frame).map(|_| ()),
+            Err("a soft name section not of 2 bytes".to_string())
+        );
+    }
+    // not right after the soft section: refused, as the gains section without the focus section
+    let apart: [&[(u8, &[u8])]; 2] = [
+        &[
+            (FAST, &fast),
+            (DIRECTORY, &[]),
+            (three::SOFT_NAME, &[206, 164]),
+        ],
+        &[
+            (FAST, &fast),
+            (DIRECTORY, &[]),
+            (three::SOFT, soft),
+            (three::RATE, &[58]),
+            (three::SOFT_NAME, &[206, 164]),
+        ],
+    ];
+    for sections in apart {
+        let frame = three::pack(4711, 10, 1, sections, None).unwrap();
+        assert_eq!(
+            three::unpack(&frame).map(|_| ()),
+            Err("a soft name section not right after the soft section".to_string())
+        );
+    }
+    // in its place, right after the soft section, before the rate and time sections: read
+    let right: &[(u8, &[u8])] = &[
+        (FAST, &fast),
+        (DIRECTORY, &[]),
+        (three::SOFT, soft),
+        (three::SOFT_NAME, &[206, 164]),
+        (three::RATE, &[58]),
+        (three::TIME, &[0, 1]),
+    ];
+    let frame = three::pack(4711, 10, 1, right, None).unwrap();
+    let (got, _) = three::unpack(&frame).unwrap();
+    assert_eq!(
+        three::soft_name(got.section(three::SOFT_NAME).unwrap()),
+        52900
+    );
+    // the name hash is the check of section 3 over the name's UTF-8 bytes
+    assert_eq!(three::check(b"Mailbox"), [206, 164]);
 }
