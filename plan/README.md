@@ -30,6 +30,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **7 Dec 2026, 22:01: reader da9d25e on the mini** (#647: `hellolink serve` removed, with the only code path that used it; `watch`, its routes, its flags and the strip format unchanged; trade path changed: none). Main moved at 21:20 without an install, so `installed-vs-main.sh` gave the reader RED from then (the trading lane saw it at 21:51 as its C18). Built on the mini with the app and its reader running, on the app session's "build go" (21:54: the 21:48 slot's "trade done", the game closed): `build-reader-mini.sh`, from 22:00 when the mini had no human input for 120 s, background priority, done 22:01:17. On "app closed (mini)" (22:01:24) the binary was swapped in (`install-reader.sh mini da9d25e --prebuilt`), VERSION read back at 22:01:30; the earlier reader is kept in `HelloLink/reader-previous-25`. `installed-vs-main.sh` at 22:02: all four lines GREEN, exit 0. The app session reopened the app. The MacBook Pro is paused.
   - **7 Dec 2026, 04:37: HelloTrade 0.4.38 on the mini** (#636: in its inbox wait, while no inbox update has come,
     a `mail` reads `C_Mail.CanCheckInbox()` at each tick until it says yes, then calls `CheckInbox()` once; the reads
     stop after that call, also when it raises; a failed Accept hook logs the
