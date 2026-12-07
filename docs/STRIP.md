@@ -386,8 +386,8 @@ the call is missing, fails, is secret or gives no string, the frame has the soft
 known. The reference reader refuses a soft name section not of 2 bytes or not right after the soft section, and adds
 it to the `soft` group: `"soft": {"entry": 696264, "kind": 1, "nameHash": 52900}`. A reader that does not know id 9
 skips it. A reader compares the hash with the hash of a name from the data: two names can share a hash (16 bits), so
-a match is a name that hashes the same, not proof. **Limit**: whether this client names a game object for the
-`softinteract` token is checked in the game (`plan/01` section 22).
+a match is a name that hashes the same, not proof. Live on 7 Dec 2026 (03:28:21, the mini), at the mailbox, the reader gave `"nameHash": 52900` with kind 1 and entry
+696264, which matches the hash of "Mailbox" (`plan/01` section 22).
 
 ### Format 3 with the computed palette (the digit 1)
 
