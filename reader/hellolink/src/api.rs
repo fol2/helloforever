@@ -143,7 +143,7 @@ impl Notes {
             0 => format!("{line}\n"),
             n => format!("{line} ({n} notes lost before it: the notes' queue was full)\n"),
         };
-        if tx.send(line).is_err() {
+        if tx.try_send(line).is_err() {
             self.lost.fetch_add(lost + 1, Ordering::Relaxed);
         }
     }
@@ -522,7 +522,12 @@ impl Api {
             l.client.told.fetch_add(1, Ordering::Relaxed);
             match l.tx.try_send(Some(Arc::clone(&event))) {
                 Err(TrySendError::Full(_)) => {
-                    l.client.told.fetch_sub(1, Ordering::Relaxed);
+                    let told = l.client.told.fetch_sub(1, Ordering::Relaxed) - 1;
+                    let written = l.client.written.load(Ordering::Relaxed);
+                    // now, not at its end: its thread may write more before it sees why
+                    l.client
+                        .behind
+                        .store(told.saturating_sub(written), Ordering::Relaxed);
                     l.leave(DROPPED);
                     false
                 }
