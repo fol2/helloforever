@@ -30,17 +30,18 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **7 Dec 2026, 22:24: reader 010000f on the mini again (a rollback)**. The 22:18 slot, the first on da9d25e, ended
-    with the app's worker stop `banker.noReader` at 22:20:09: before a key, the worker's last state from `/events` was
-    older than its limit for the whole 3 s wait, while `/state` was fresh (the app session's stop record). The
-    reader's record of that run (`2026-12-07-2203.jsonl`, replayed) holds about 8 decided states a second from
-    22:19:40 to 22:20:20, no gap over 0.6 s, one session. The diff from 010000f to da9d25e (#647) changes no line of
-    `watch`, the API or its flags. The cause is not proven; the reader logs no `/events` client or drop. At the app
-    session's request, and by the handshake ("app closed (mini)" 22:24:42), the folder `reader-previous-25`
-    (`VERSION` 010000f) was copied back as `reader` at 22:24:50 (the binary byte-equal; the capture source equal to
-    da9d25e's). da9d25e is kept as `reader-previous-26`. No build. The 22:48 slot is the A/B test: a stop there too
-    clears the reader's version. Until then the reader is behind main (`installed-vs-main.sh` RED for the reader, by
-    this decision).
+  - **7 Dec 2026, 22:24: reader 010000f on the mini again (a rollback)**. The 22:18 slot was the first on da9d25e.
+    The app's worker stopped it with `banker.noReader` at 22:20:09. Before a key, the worker's last state from
+    `/events` stayed older than its limit for the whole 3 s wait. `/state` was fresh then. Source: the app session's
+    stop record. The reader's record of that run (`2026-12-07-2203.jsonl`, replayed) holds about 8 decided states a
+    second from 22:19:40 to 22:20:20, with no gap over 0.6 s and one session. The diff from 010000f to da9d25e (#647)
+    changes no line of `watch`, the API or its flags. The cause is not proven. The reader logs no `/events` client and
+    no drop. At the app session's request, and by the handshake ("app closed (mini)" 22:24:42), the folder
+    `reader-previous-25` (`VERSION` 010000f) was copied back as `reader` at 22:24:50. The binary is byte-equal to it,
+    and the capture source is equal to da9d25e's. da9d25e is kept as `reader-previous-26`. No build. The 22:48 slot
+    runs on 010000f; its result is recorded as measured, with the cause still open. At 22:26 `installed-vs-main.sh`
+    gave HelloForever 0.23.5, HelloLink 0.23.1.8 and HelloTrade 0.4.38 GREEN, and the reader RED (010000f: its reader
+    files differ from main's), as this rollback makes it.
   - **7 Dec 2026, 22:01: reader da9d25e on the mini** (#647: `hellolink serve` removed, with the `hinted` path of
     `rows_of_images` that only `serve` used; `watch`, its routes, its flags and the strip format are unchanged; trade
     path changed: none). Main moved at 21:20 with no install. At 21:21 `installed-vs-main.sh` gave the reader RED; the
