@@ -1,11 +1,14 @@
--- The feature register's gate (docs/FEATURES.md): a capability cannot leave the register, or the code, without a
--- red CI step. It checks that
---   every HelloTrade verb, strip section, reader route and reader command in the code has a row, and every row
---   names one that exists;
---   every offline test a row names exists and runs (a `tests/` file is a step of tests/run_all.sh, a `reader/`
---   file holds a `#[test]`);
---   every live check is of a known kind;
---   the row ids equal tests/features.lock, so that removing a row changes two files and the review sees it.
+-- The feature register's gate (docs/FEATURES.md). It has three jobs, and only these:
+--   1. The inventory. Every HelloTrade verb, strip section, reader route and reader command has a row, and every
+--      row names one that exists. Each is read from its declaration, whole or fail-closed: the verbs at run time
+--      (the add-on loaded in tests/hellotrade_test.lua's test double, `VERBS` read from the slash handler's
+--      upvalues); the sections from the format (three.rs); the routes and commands from their handler forms only,
+--      where a handler line of another form fails.
+--   2. The named tests run, as the runner runs them: a `tests/` file is in the command of an active `step` line of
+--      tests/run_all.sh; a `reader/` file holds a `#[test]` line and its test target runs it.
+--   3. The ids equal tests/features.lock, so that removing a row changes two files and the review sees it.
+-- It does not prove that a capability works: the tests a row names do (a route's method, a handler's work, a
+-- section's encoder), and they fail in CI.
 -- Run: lua5.1 tests/features_gate.lua (from the repository root).
 local fails = 0
 local function fail(fmt, ...)
@@ -78,22 +81,21 @@ local function check(what, have, prefix, nameOf)
     end
 end
 
--- HelloTrade's verbs: the keys of `local VERBS = {` at four spaces, to its closing `}`.
+-- 1a. HelloTrade's verbs, at run time.
 local verbs = {}
-local ht = must("HelloTrade/HelloTrade.lua")
-local body = ht:match("\nlocal VERBS = {\n(.-)\n}\n")
-if not body then fail("HelloTrade.lua: no VERBS table") else
-    -- every entry at four spaces must be `name = function`: one the gate cannot read fails, so none hides
-    for line in ("\n" .. body):gmatch("\n(    [^ ][^\n]*)") do
-        local v = line:match("^    ([a-z]+) = function")
-        if v then verbs[v] = true
-        elseif not line:match("^    end,?$") and not line:match("^    %-%-") then
-            fail("HelloTrade.lua: a VERBS entry the gate cannot read: %s", line)
-        end
+do
+    local src = must("tests/hellotrade_test.lua")
+    local cut = src:find("\n-- 0. The test double refuses what the client does not do.", 1, true)
+    if not cut then fail("tests/hellotrade_test.lua: its first case is not where the gate expects it") else
+        local probe = "\nreset()\nlocal fn = SlashCmdList.HELLOTRADE\nfor i = 1, 255 do\n"
+            .. "  local name, v = debug.getupvalue(fn, i)\n  if not name then break end\n"
+            .. "  if name == \"VERBS\" then FEATURES_GATE_VERBS = v end\nend\n"
+        local chunk, err = loadstring(src:sub(1, cut) .. probe, "=hellotrade test double")
+        local ok, why = pcall(chunk or error, err)
+        if not ok then fail("the test double did not load the add-on: %s", tostring(why)) end
     end
-end
-if ht:match("VERBS%s*%.%s*[%a_]+%s*=[^=]") or ht:match("VERBS%s*%[[^%]]*%]%s*=[^=]") or ht:match("rawset%s*%(%s*VERBS") then
-    fail("HelloTrade.lua: a verb set outside the VERBS table; declare it in the table")
+    if type(FEATURES_GATE_VERBS) ~= "table" then fail("HelloTrade: no VERBS upvalue in the slash handler")
+    else for v in pairs(FEATURES_GATE_VERBS) do verbs[v] = true end end
 end
 -- A T- row that is not one verb (the hover, the trade strip, the contract) starts without a backtick.
 check("verb", verbs, "T-", function(r)
@@ -102,33 +104,46 @@ check("verb", verbs, "T-", function(r)
     return v and { v } or {}
 end)
 
--- The strip's sections: three.rs's section ids (all `pub const X: u8` but the version and the chunk limit).
+-- 1b. The strip's sections: three.rs's section ids (all `pub const X: u8` but the version and the chunk limit).
 local sections = {}
 for name in must("reader/hellolink-format/src/three.rs"):gmatch("\npub const ([A-Z_]+): u8 = %d+;") do
     if name ~= "VERSION" and name ~= "MAX_CHUNKS" then sections[(name:lower():gsub("_", ""))] = true end
 end
 check("section", sections, "S-", function(r) return { r.id:sub(3) } end)
 
--- The reader's routes: every "/path" string in api.rs outside comments. This is the inventory only (a route kept
--- as a string but no longer served passes here); what each route does is proved by tests/processes/api.rs.
+-- 1c. The reader's routes. GET: the handler lines `if route == "/x" {`, `if path == "/x" {` and the last,
+-- `if path != "/x" {`, at four spaces. POST: the allowlist on the `let order =` line. A four-space `if route`
+-- or `if path` line of another form fails.
 local routes = {}
-for line in must("reader/hellolink/src/api.rs"):gmatch("[^\n]+") do
-    if not line:match("^%s*//") then
-        for p in line:gmatch('"(/[%w][%w/_%-%.]*)"') do routes[p] = true end
+local api = must("reader/hellolink/src/api.rs")
+for line in api:gmatch("[^\n]+") do
+    if line:match("^    if route") or line:match("^    if path") then
+        local p = line:match('^    if route == "(/[%w/_%-%.]*)" {$') or line:match('^    if path [!=]= "(/[%w/_%-%.]*)" {$')
+        if p then routes["GET " .. p] = true else fail("api.rs: a route line the gate cannot read: %s", line) end
     end
+end
+local allow = api:match('\n    let order = method == "POST" && %[([^%]]*)%]%.contains%(&route%);')
+if not allow then fail("api.rs: no POST allowlist the gate can read") else
+    for p in allow:gmatch('"(/[%w/_%-%.]*)"') do routes["POST " .. p] = true end
 end
 check("route", routes, "R-", function(r)
     local out = {}
-    for p in r.feature:gmatch("`[A-Z]+ (/[a-z/]+)") do out[#out + 1] = p end
+    for m, p in r.feature:gmatch("`([A-Z]+) (/[%w/_%-%.]+)") do out[#out + 1] = m .. " " .. p end
     return out
 end)
 
--- The reader's commands: those main.rs dispatches (`cmd == "x"`, and `"x" if` arms at eight spaces), and those its
--- usage line names; a usage name with no dispatch fails.
+-- 1d. The reader's commands: `if cmd == "x" {` at four spaces, and the `"x" if ...` or `"x" =>` arms at eight. An
+-- eight-space line that starts with a string and is neither fails. The usage line names no command without one.
 local commands = {}
 local main = must("reader/hellolink/src/main.rs")
-for c in main:gmatch('cmd == "([a-z][a-z%-]*)"') do commands[c] = true end
-for c in main:gmatch('\n        "([a-z][a-z%-]*)" if ') do commands[c] = true end
+for line in main:gmatch("[^\n]+") do
+    local c = line:match('^    if cmd == "([a-z][a-z%-]*)" {$')
+    if c then commands[c] = true
+    elseif line:match('^        "') then
+        c = line:match('^        "([a-z][a-z%-]*)" if ') or line:match('^        "([a-z][a-z%-]*)" =>')
+        if c then commands[c] = true else fail("main.rs: a command arm the gate cannot read: %s", line) end
+    end
+end
 local usage = main:match('"usage: hellolink ([a-z|%-]+) %.%.%.')
 if not usage then fail("main.rs: no usage line") else
     for c in usage:gmatch("[a-z%-]+") do
@@ -140,15 +155,39 @@ check("command", commands, "C-", function(r)
     return c and { c } or {}
 end)
 
--- The offline tests, and the live checks' kinds.
--- run_all.sh's steps: its lines that start with `step` (a step commented out is not one).
-local steps = {}
-for line in must("tests/run_all.sh"):gmatch("[^\n]+") do
-    if line:match("^step ") then steps[#steps + 1] = line end
+-- 2. The named tests run. run_all.sh: the command (the last quoted argument) of each active `step` line.
+local commandsRun = {}
+for line in (must("tests/run_all.sh"):gsub("\\\n%s*", " ")):gmatch("[^\n]+") do   -- a `\` line goes on
+    if line:match("^step ") then
+        local c = line:match('^step %S+ "[^"]*"%s+"(.*)"%s*$')
+        if c then commandsRun[#commandsRun + 1] = c else fail("run_all.sh: a step line the gate cannot read: %s", line) end
+    end
 end
-local runAll = table.concat(steps, "\n") .. "\n"
-local kinds = { ht = true, strip = true, state = true, route = true, sv = true, ivm = true, manual = true }
+local runCmds = " " .. table.concat(commandsRun, " \n ") .. " "
 local plain = function(s) return (s:gsub("%p", "%%%0")) end
+-- A reader test file runs when its crate discovers tests/*.rs itself (no `autotests = false`, no [[test]]) and,
+-- for a file in a folder, that folder's main.rs declares it (`mod name;`, not commented out).
+local function targetRuns(t)
+    local root = t:match("^(reader/[^/]+)/src/lib%.rs$")   -- a crate root's unit tests, unless its [lib] says not
+    if root then
+        if (read(root .. "/Cargo.toml") or ""):match("\ntest%s*=%s*false") then return false, "its [lib] sets test = false" end
+        return true
+    end
+    local crate, rest = t:match("^(reader/[^/]+)/tests/(.+)$")
+    if not crate then return false, "neither a crate's src/lib.rs nor in its tests/ folder" end
+    local toml = read(crate .. "/Cargo.toml") or ""
+    if toml:match("autotests%s*=%s*false") or toml:match("%[%[test%]%]") then
+        return false, crate .. "/Cargo.toml sets its own test targets"
+    end
+    if not rest:find("/", 1, true) then return true end
+    local dir, name = rest:match("^([^/]+)/([%w_]+)%.rs$")
+    if not dir then return false, "nested deeper than one folder" end
+    if name == "main" then return true end
+    local m = read(crate .. "/tests/" .. dir .. "/main.rs") or ""
+    if ("\n" .. m):match("\nmod " .. name .. ";") then return true end
+    return false, crate .. "/tests/" .. dir .. "/main.rs does not declare mod " .. name
+end
+local kinds = { ht = true, strip = true, state = true, route = true, sv = true, ivm = true, manual = true }
 local untested = {}
 for _, r in ipairs(rows) do
     if r.offline == "-" then
@@ -158,9 +197,13 @@ for _, r in ipairs(rows) do
             local s = read(t)
             if not s then fail("%s: no file %s", r.id, t)
             elseif t:match("^tests/") then
-                if not runAll:match("[ '/]" .. plain(t:sub(7)) .. "[ '\"]") then fail("%s: %s is not a step of tests/run_all.sh", r.id, t) end
+                if not runCmds:match("[%s'\"]" .. plain(t) .. "[%s'\"]") then
+                    fail("%s: %s is in no step's command in tests/run_all.sh", r.id, t)
+                end
             elseif t:match("^reader/") then
-                if not ("\n" .. s):match("\n%s*#%[test%]") then fail("%s: %s holds no #[test] line", r.id, t) end
+                local runs, why = targetRuns(t)
+                if not ("\n" .. s):match("\n%s*#%[test%]") then fail("%s: %s holds no #[test] line", r.id, t)
+                elseif not runs then fail("%s: %s does not run: %s", r.id, t, why) end
             else fail("%s: %s is neither under tests/ nor reader/", r.id, t) end
         end
     end

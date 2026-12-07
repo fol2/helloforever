@@ -7,7 +7,7 @@ proved (`docs/handoff.md`, Standing rules): this register is the list that rule 
   file must hold a `#[test]`. `-` means no offline test names this capability yet: a known gap, not a pass.
 - **Live**: the check that `tools/diagnostics/live-features.pl` runs on the game Mac, read-only.
   - `ht:VERB`: the newest result of that HelloTrade verb in the trading log (its path in `HT_LOG`; the log is the
-    app's, outside this repo). GREEN when an `ok` is in the log; RED when the newest result, in log order, is none or `noanswer`; another outcome after the `ok` (`refused`, `closed`) is shown on the GREEN line.
+    app's, outside this repo). GREEN when an `ok` is in the log; RED when the newest result, in log order, is `null` (no answer) or `noanswer`; another outcome after the `ok` (`refused`, `closed`) is shown on the GREEN line.
   - `strip`: the reader sees the strip now (`/state` age under 2 s).
   - `state:PATH`: that path is in the reader's `/state` while the strip is seen.
   - `route:PATH`: the reader answers `GET PATH` with 200 (404 is "no data yet", not a failure); a body whose `at` is older than `SINCE` is NONE.
@@ -15,10 +15,11 @@ proved (`docs/handoff.md`, Standing rules): this register is the list that rule 
   - `ivm`: `tools/diagnostics/installed-vs-main.sh` is all GREEN.
   - `manual:TEXT`: a check by hand, as TEXT says; the script only lists it.
 
-`tests/features_gate.lua` (CI) keeps this table whole: every HelloTrade verb, strip section, reader route and reader
-command in the code has a row; every row names one that exists; every named test exists and runs; and the ids equal
-`tests/features.lock`. Removing a row needs both files changed, and the review needs the owner's word quoted
-(`REVIEW.md`).
+`tests/features_gate.lua` (CI) keeps this table whole. Every HelloTrade verb (read at run time from the add-on in the
+test double), strip section, reader route (GET and POST) and reader command has a row, and every row names one that
+exists. Every named test runs as the runner runs it. The ids equal `tests/features.lock`: removing a row needs both
+files changed, and the review needs the owner's word quoted (`REVIEW.md`). The gate proves the list, not the work:
+the tests a row names prove that the capability works.
 
 | id | part | feature | offline | live |
 |---|---|---|---|---|
