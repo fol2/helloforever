@@ -24,6 +24,11 @@ Entry format (newest first):
 - Why: Owner, 7 Dec 2026: "I think we need to add SOLID into SDLC and Claude.md".
 - Scope: Code that a PR adds or changes. It is no reason to rewrite code that a PR does not touch.
 
+## 2026-12-06: While the MacBook Pro is paused, the mini may build and install at any time
+- Decision: While the MacBook Pro is offline, builds and installs may run on the mini at any time, even while the owner uses it. Live runs, walks, trade slots and the open game still hold: no compiler beside them. When the MacBook Pro is back, the idle rule of 3 Dec returns.
+- Why: Owner, 6 Dec 2026, about 23:00, to the app lane: "我用緊 Mini 嘅時候，你可以照樣喺 Mini 上面標同埋裝 App" (while I use the mini, you may still build and install the app on it). Relayed by the app lane; recorded on 7 Dec 2026, when a reader record needed it (#648).
+- Scope: The mini, while the MacBook Pro is paused (since 6 Dec 2026). It narrows the 2 Dec "stop compiling on mini".
+
 ## 2026-12-05: The addons are the layer between the app and the game: live information, and the buttons for automation
 - Decision: This lane owns the addons in the game. They do two things. The first is information. The normal data path goes over the strip, with no /reload and no new login. The strip carries three kinds of data: (1) the state that it sends all the time; (2) a feature's own data, for example the trade data; (3) later, live fight information (in the backlog). SavedVariables are a backup only: a backfill for reads that the strip missed, and a check. The second is help for automation. By compliance, every feature is a button for someone to press: a key press. The addon gives the button. This lane builds any addon feature that helps automation. The other lanes ask for these features. The lane builds what it knows how to build. When the game does not allow a request, the lane tells the other lane early, with the reason. The lane keeps making the reads faster and the information fuller. The largest aim is to read all the information that the game gives.
 - Why: Owner, 5 Dec 2026: "SavedVariables 其實只係一個 backup"; "根據返 compliance，其實每一個 feature 都係要撳掣，所以你就要喺個 add-on 度 develop 個掣出嚟俾人撳"; "任何輔助 automate 嘅嘢都會喺你身上做"; "你嘅角色就係幫手做我哋 App 同 Game 之間嗰個 layer 嘅 communicator 同 smoother"; "如果可以完全讀到晒個 game 能夠提供嘅所有 information，我哋都可以透過你讀得到，呢個就係 enable 我哋做到更多嘢嘅最大模式". The English text of the Decision is paraphrased.
@@ -38,6 +43,11 @@ Entry format (newest first):
 - Decision: diagnostic data (why a command failed, the client's error) is app data: it goes over the strip, as the entry of 3 Dec 2026 says. A plan that waits for a /reload to read a log from the saved data breaks that rule, also when another lane does that /reload for its own reasons.
 - Why: Owner, 4 Dec 2026, on a plan to read why `bag` failed from HelloTrade's log after the trading session's next /reload: "i thought we should not use /reload ?" The fix was #542 (HelloTrade 0.4.18: a `not done` message with the step where the calls stopped, and the type of the last client error while the command ran, else 0; information only, because the error names no command; `docs/specs/414.md`, 15.14).
 - Scope: HelloForever, HelloLink and HelloTrade diagnostics. The saved logs stay as a backfill.
+
+## 2026-12-03: The mini may build when it is completely idle
+- Decision: A build may run on the mini when no person uses it (no human input for a while) and no live walk, test or trade slot runs. It stops or pauses when human input returns.
+- Why: Owner, 3 Dec 2026, about 16:05: "If mini is completely idle (no human inputs) then you can use mini too. Eg today I never use mini. So actually mini can be for the triage too. Right?" Relayed by the app lane; recorded on 7 Dec 2026 (#648).
+- Scope: Builds on the mini. It narrows the 2 Dec "stop compiling on mini" to a mini in use.
 
 ## 2026-12-03: Addon data reaches the app by the strip and the reader first; saved data and a /reload only as a backfill
 - Decision: Every data path from an addon to the companion's app goes over the strip and the reader first, large data in chunks. The saved data (SavedVariables) is only a backfill for what the strip missed. A /reload is never a step of the normal path.
