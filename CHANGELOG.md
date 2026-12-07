@@ -2,6 +2,25 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.7 and the reader — 2026-12-07 (the soft target's name hash in the strip)
+
+**Added** (`docs/STRIP.md` section 8, "The soft name section"; `docs/specs/232.md` section 6). The walk session asked
+for it. Live, the client answers `UnitGUID("softinteract")`: at a mailbox in Stormwind, kind 1 and entry 696264. The
+data's object id is 32349, and the owner notes that each mailbox has its own entry (one measured), so the entry cannot
+find a new mailbox. When the soft target is a game object and the client gives its name or none, each frame now also
+carries the hash of `UnitName("softinteract")` as section 9, right
+after the soft section: the target's name hash (the check of section 3 over the UTF-8 bytes; "Mailbox" is 52900), 0
+for no name. The reader adds it to the `soft` group, `{"entry": 696264, "kind": 1, "nameHash": 52900}`, and refuses
+a soft name section not of 2 bytes or not right after the soft section. Other kinds send no name: a creature's entry
+is its NPC id, and their frames stay as long as before (rule 4's bars hold; `tests/strip_perf_test.lua`'s picture
+is unchanged). A frame too long for its row leaves the soft name section out with the soft section.
+
+**Tests.** A hand-written vector, its read in both reader crates, the refusals, the frame's order and trims, and the
+addon's read of a name, UTF-8 bytes, no name, a failing call, a secret name and a creature
+(`tests/strip1_addon_test.lua`).
+
+**Install.** Either order: a reader before this one skips section 9. In-game check `plan/01` section 22.
+
 ## HelloLink 0.23.1.6 and the reader — 2026-12-07 (the soft interact target in the strip)
 
 **Added** (`docs/STRIP.md` section 8, "The soft section"; `docs/specs/232.md` section 6). The walk session asked for

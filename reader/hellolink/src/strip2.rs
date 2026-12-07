@@ -287,10 +287,12 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
     // the soft section (HelloLink 0.23.1.6): the state's `soft` group, {"kind": k, "entry": e}; none when not known
     if let Some(s) = f.section(three::SOFT) {
         let (kind, entry) = three::soft(s);
-        fast.push((
-            "soft",
-            Some(vec![("kind", u32::from(kind)), ("entry", entry)]),
-        ));
+        let mut fields = vec![("kind", u32::from(kind)), ("entry", entry)];
+        // the soft name section (HelloLink 0.23.1.7): {"nameHash": h} in the same group; none when not known
+        if let Some(n) = f.section(three::SOFT_NAME) {
+            fields.push(("nameHash", u32::from(three::soft_name(n))));
+        }
+        fast.push(("soft", Some(fields)));
     }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {

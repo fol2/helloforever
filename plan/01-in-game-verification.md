@@ -358,3 +358,19 @@ state (`fast`). The walk session reads it to end a walk facing an object.
       game-object entry; turned away from it, `kind` 0 again within 1 s.
 - [ ] At an NPC: `kind` 2 and the NPC's creature id.
 - [ ] Record the first reading's time and the entry ids seen, and send them to the walk session.
+- Result (the walk session's report, 7 Dec 2026, the trading session's test at 02:21 on the mini): at a mailbox in
+  Stormwind, `kind` 1 and entry 696264, the same in 42 reads through a whole turn of the body (6.48 rad); the interact
+  key there opened the mailbox (the owner, 02:25). So the client answers the token. Turned away, `kind` 0 within 1 s
+  was not seen: the target stayed through the turn. The NPC and far-away items are still open.
+
+## 22. The soft target's name hash on the strip (HelloLink 0.23.1.7 and the reader, `docs/STRIP.md` section 8)
+
+With HelloLink 0.23.1.7's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
+state (`fast`).
+
+- [ ] At a mailbox, facing it within reach: `"soft"` has `"nameHash": 52900` (the hash of "Mailbox"). `nameHash` 0
+      there means the client gives no name for a game object on the `softinteract` token; record it and tell the
+      walk session. No `nameHash` there means the client could not say: the call missing, failing or secret, or no
+      string.
+- [ ] At an NPC: `kind` 2 and no `nameHash` (by design).
+- [ ] Send the result to the walk session.

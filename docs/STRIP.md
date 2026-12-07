@@ -324,7 +324,7 @@ has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.
 a macro, a note), else 0. It differs from the state's chat bit 8192, which is the chat's box only. It comes after
 the event ring and before the time section. When the client cannot say (the call missing, failing or secret), the
 frame has no focus section: not known, never 0. The state group is not touched. A frame too long for its row
-leaves out the rate section first (HelloLink 0.23.1.5), then the soft section (0.23.1.6), then the focus section with the gains section (not
+leaves out the rate section first (HelloLink 0.23.1.5), then the soft section (0.23.1.6) with its soft name section (0.23.1.7), then the focus section with the gains section (not
 known), and only then trims its event ring. A row on which even that frame does
 not fit keeps the frame before it up, as for every other group: a reader that must be sure the focus is current
 checks that the time section moves. The reference reader refuses a
@@ -370,7 +370,24 @@ a group of the state's `fast`: `"soft": {"entry": 32349, "kind": 1}`. A frame wi
 not known) has no `soft` group. A reader that does not know id 8 skips it. **Limit**: a client without the
 `softinteract` unit token would answer nil, which reads as kind 0. This client has soft-target interact (the probe's
 `GetCVar("SoftTargetInteract")` answered "3" on both accounts, 6 Dec 2026); the token itself is checked in the game
-(`plan/01` section 21).
+(`plan/01` section 21). Live on 7 Dec 2026 (the trading session's test at 02:21 on the mini, HelloLink 0.23.1.6) the
+client answered: at a mailbox in Stormwind, kind 1 and entry 696264, the same through a whole turn of the body; the
+interact key there opened the mailbox. The data's object id for a mailbox is 32349, so the entry differs from it;
+the owner notes that each mailbox has its own entry (one mailbox measured), so the entry alone cannot find a mailbox
+not seen before: the soft name section below.
+
+**The soft name section** (format 3, section id 9, HelloLink 0.23.1.7): the soft interact target's name, for a walk
+that must know what a game object is on its first visit. 2 bytes: the hash of `UnitName("softinteract")`, the same
+hash as the target's name hash (section 5, group 7: the check of section 3 over the name's UTF-8 bytes, s1 then s2;
+"Mailbox" is 52900), 0 when the client gives no name. Only for kind 1, a game object, whose entry differs from the
+data's id; a creature's entry is its NPC id, so the other kinds send no name and their frames are as long as before.
+It comes right after the soft section and only with it; a frame too long for its row leaves both out together. When
+the call is missing, fails, is secret or gives no string, the frame has the soft section without it: the name not
+known. The reference reader refuses a soft name section not of 2 bytes or not right after the soft section, and adds
+it to the `soft` group: `"soft": {"entry": 696264, "kind": 1, "nameHash": 52900}`. A reader that does not know id 9
+skips it. A reader compares the hash with the hash of a name from the data: two names can share a hash (16 bits), so
+a match is a name that hashes the same, not proof. **Limit**: whether this client names a game object for the
+`softinteract` token is checked in the game (`plan/01` section 22).
 
 ### Format 3 with the computed palette (the digit 1)
 
