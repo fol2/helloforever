@@ -79,11 +79,16 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             written["rate"] = json!({"fps": f["rate"]});
             groups += 1;
         }
+        // the soft section (id 8, HelloLink 0.23.1.6) is the state's `soft` group, {"kind": k, "entry": e}
+        if !f["soft"].is_null() {
+            written["soft"] = f["soft"].clone();
+            groups += 1;
+        }
         assert_eq!(Value::Object(state), written, "{name}");
         assert_eq!(
             frame.fast.len(),
             groups,
-            "{name}: all 16 groups, the time, the focus and the rate"
+            "{name}: all 16 groups, the time, the focus, the rate and the soft target"
         );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],
@@ -99,6 +104,11 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             hellolink::rows::fast_json(&frame.fast)["rate"],
             written.get("rate").cloned().unwrap_or(Value::Null),
             "{name}: the rate in the state's JSON"
+        );
+        assert_eq!(
+            hellolink::rows::fast_json(&frame.fast)["soft"],
+            written.get("soft").cloned().unwrap_or(Value::Null),
+            "{name}: the soft target in the state's JSON"
         );
     }
 }

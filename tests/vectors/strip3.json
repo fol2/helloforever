@@ -746,6 +746,169 @@
       "rate": 58
     },
     {
+      "name": "fixed part with the soft section (id 8, HelloLink 0.23.1.6): the soft interact target is a game object of entry 32349",
+      "fields": [
+        [
+          "version",
+          "03"
+        ],
+        [
+          "session",
+          "1267"
+        ],
+        [
+          "dwell",
+          "0A"
+        ],
+        [
+          "seq",
+          "1234"
+        ],
+        [
+          "fixedLen 83",
+          "0053"
+        ],
+        [
+          "section 1 (fast), 67 bytes",
+          "0143"
+        ],
+        [
+          "known: groups 1, 7, 9",
+          "828000"
+        ],
+        [
+          "clock 54321",
+          "D431"
+        ],
+        [
+          "health, unknown",
+          "000000"
+        ],
+        [
+          "power, unknown",
+          "00000000"
+        ],
+        [
+          "level, unknown",
+          "00000000000000"
+        ],
+        [
+          "state, unknown",
+          "0000"
+        ],
+        [
+          "cast, unknown",
+          "00000000"
+        ],
+        [
+          "target: level 35, flags 129, name hash 10475",
+          "238128EB"
+        ],
+        [
+          "pet, unknown",
+          "000000"
+        ],
+        [
+          "position: map 1435, x 30000, y 40000, facing 64",
+          "059B75309C4040"
+        ],
+        [
+          "purse, unknown",
+          "0000000000"
+        ],
+        [
+          "hand, unknown",
+          "0000000000"
+        ],
+        [
+          "loot, unknown",
+          "0000000000"
+        ],
+        [
+          "uiError, unknown",
+          "000000"
+        ],
+        [
+          "threat, unknown",
+          "0000"
+        ],
+        [
+          "targettarget, unknown",
+          "00000000"
+        ],
+        [
+          "pettarget, unknown",
+          "00000000"
+        ],
+        [
+          "section 2 (directory), 6 bytes",
+          "0206"
+        ],
+        [
+          "object 9, version 258",
+          "090102"
+        ],
+        [
+          "object 24, version 48879",
+          "18BEEF"
+        ],
+        [
+          "section 8 (soft), 4 bytes",
+          "0804"
+        ],
+        [
+          "kind 1, a game object",
+          "01"
+        ],
+        [
+          "entry 32349",
+          "007E5D"
+        ],
+        [
+          "check",
+          "4D52"
+        ],
+        [
+          "objectId 0",
+          "00"
+        ]
+      ],
+      "hex": "0312670A123400530143828000D4310000000000000000000000000000000000000000238128EB000000059B75309C404000000000000000000000000000000000000000000000000000000000020609010218BEEF080401007E5D4D5200",
+      "seq": 4660,
+      "state": {
+        "clock": {
+          "clock": 54321
+        },
+        "target": {
+          "level": 35,
+          "flags": 129,
+          "nameHash": 10475
+        },
+        "position": {
+          "map": 1435,
+          "x": 30000,
+          "y": 40000,
+          "facing": 64
+        }
+      },
+      "directory": [
+        [
+          9,
+          258
+        ],
+        [
+          24,
+          48879
+        ]
+      ],
+      "object": null,
+      "chunkError": null,
+      "soft": {
+        "kind": 1,
+        "entry": 32349
+      }
+    },
+    {
       "name": "fixed part with the time section (id 4, HelloLink 2.8.0): GetTime() 1234.5678, floor(1234567.8) modulo 65536 = 54919",
       "fields": [
         [
