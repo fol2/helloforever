@@ -7,7 +7,7 @@ proved (`docs/handoff.md`, Standing rules): this register is the list that rule 
   file must hold a `#[test]`. `-` means no offline test names this capability yet: a known gap, not a pass.
 - **Live**: the check that `tools/diagnostics/live-features.pl` runs on the game Mac, read-only.
   - `ht:VERB`: the newest result of that HelloTrade verb in the trading log (its path in `HT_LOG`; the log is the
-    app's, outside this repo). GREEN when an `ok` is in the log; RED when the newest result, in log order, is `null` (no answer) or `noanswer`; another outcome after the `ok` (`refused`, `closed`) is shown on the GREEN line.
+    app's, outside this repo). GREEN when a proof since `SINCE` is in the log: `ok`, or `none` for `cancel` and `cached` (`docs/specs/414-contract.md`, results reused). RED when the newest result since `SINCE`, in log order, is `null` (no answer, for every verb) or `noanswer`; for `ownkeys`, `send` and `mail` a `noanswer` is a defined outcome, not RED: like any other outcome after the proof (`refused`, `closed`), it is shown on the GREEN line, and with no proof the row is NONE.
   - `strip`: the reader sees the strip now (`/state` age under 2 s).
   - `state:PATH`: that path is in the reader's `/state` while the strip is seen.
   - `route:PATH`: the reader answers `GET PATH` with 200 (a 404 whose body starts "no" is "no data yet"; another 404 is RED); `/band` and the POST orders are never asked; a body whose `at` is older than `SINCE` is NONE.

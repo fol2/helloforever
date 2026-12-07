@@ -65,7 +65,11 @@ my $blind = !$state ? "the reader gives no /state (HTTP $scode)"
     : sprintf('the reader is blind: age %s s, condition %s',
         defined $age ? sprintf('%.0f', $age) : '?', $state->{condition} // '?');
 
-# The trading log: per verb, its newest `ok` and its newest result, in the log's order.
+# The trading log: per verb, its newest proof and its newest result, in the log's order. By docs/specs/414-contract.md
+# (results reused with a second meaning): `none` proves `cancel` (nothing running) and `cached` (not cached), as `ok`
+# does; `noanswer` of `ownkeys` (list not whole), `send` and `mail` is a defined outcome, not a verb gone silent.
+my %PROOF = (cancel => { none => 1 }, cached => { none => 1 });
+my %NOANSWER_DEFINED = map { $_ => 1 } qw(ownkeys send mail);
 my (%ok, %last);
 if ($ENV{HT_LOG} && open my $lf, '<', $ENV{HT_LOG}) {
     my %verb;
@@ -76,7 +80,7 @@ if ($ENV{HT_LOG} && open my $lf, '<', $ENV{HT_LOG}) {
         next unless exists $j->{result} && !ref $j->{result} && defined(my $v = $verb{$j->{seq}});
         my $res = $j->{result} // 'no answer';
         $last{$v} = [$j->{t}, $res, $j->{seq}, $.];
-        $ok{$v} = [$j->{t}, $j->{seq}, $.] if $res eq 'ok';
+        $ok{$v} = [$j->{t}, $j->{seq}, $., $res] if $res eq 'ok' || $PROOF{$v}{$res};
     }
     close $lf;
 }
@@ -112,14 +116,16 @@ for my $r (@rows) {
     elsif ($kind eq 'ht') {
         my ($o, $l) = ($ok{$arg}, $last{$arg});
         if (!$ENV{HT_LOG}) { $why = 'HT_LOG not set' }
-        elsif ($l && ($l->[1] eq 'no answer' || $l->[1] eq 'noanswer') && fresh($l->[0])) {
-            ($s, $why) = ('RED', "seq $l->[2]: $l->[1] at " . hm($l->[0]) . ($o ? '; last ok ' . hm($o->[0]) : ''));
+        elsif ($l && ($l->[1] eq 'no answer' || ($l->[1] eq 'noanswer' && !$NOANSWER_DEFINED{$arg}))
+            && fresh($l->[0])) {
+            ($s, $why) = ('RED', "seq $l->[2]: $l->[1] at " . hm($l->[0]) . ($o ? '; last proof ' . hm($o->[0]) : ''));
         }
         elsif ($o && fresh($o->[0])) {
-            ($s, $why) = ('GREEN', 'ok at ' . hm($o->[0]) . " (seq $o->[1])"
+            ($s, $why) = ('GREEN', "$o->[3] at " . hm($o->[0]) . " (seq $o->[1])"
                 . ($l->[3] > $o->[2] ? "; newest: $l->[1] at " . hm($l->[0]) : ''));
         }
-        else { $why = $o ? 'last ok ' . hm($o->[0]) . ', before SINCE' : 'no ok in the log' }
+        elsif ($l && fresh($l->[0])) { $why = "seq $l->[2]: $l->[1] at " . hm($l->[0]) . ', a defined outcome, no proof' }
+        else { $why = $o ? 'last proof ' . hm($o->[0]) . ', before SINCE' : 'no proof in the log' }
     }
     elsif ($kind eq 'sv') {
         my ($addon, $key) = split /:/, $arg, 2;
