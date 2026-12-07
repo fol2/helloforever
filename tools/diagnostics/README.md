@@ -1,6 +1,6 @@
 # Diagnostics
 
-The tools and procedures that found the causes of the reader's faults on 29 Nov 2026 (#390, #392, #395), kept so that a new session does not have to work them out again. None is shipped, none is built or run by CI, and none runs Python.
+The tools and procedures that found the causes of the reader's faults on 29 Nov 2026 (#390, #392, #395), kept so that a new session does not have to work them out again. None is shipped and none runs Python. CI runs two of them offline, with no game: `installed-vs-main.sh` and `live-features.pl` (`tests/diagnostics_test.sh`, the register's X-installed and X-live); it builds and runs none of the others.
 
 Two kinds, by design (the second redesign note on #397):
 - **Tools** (files here): read-only. They read a record, a log, an image or the window list, and change nothing.
