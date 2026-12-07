@@ -30,6 +30,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **7 Dec 2026, 04:21: HelloLink 0.23.1.8 on the mini** (#634: a lost target's object 2 is built with priority at the next
+    decision its once-a-second limit allows, and its `null` goes before other waiting versions once the send under way
+    and at most one refresh decision end; before, it waited for its turn in the scan, up to about 5 s;
+    `docs/STRIP.md` section 6; the walk session's report). On the trading session's "game closed" (04:21:18), with the game closed (the
+    game check by the executable's path, `closed` at 04:21:32), HelloLink's `Strip.lua` and `HelloLink.toc` of main
+    94897cd were written beside their copies and renamed at 04:21:33; all five files' SHA-256 equal the commit's; the
+    `.toc` says 0.23.1.8. Backup `before-HelloLink-0.23.1.8-20261207-042132`. No reader change (010000f stays). Live
+    check `plan/01` section 23. The MacBook Pro, paused, is unchanged.
   - **7 Dec 2026, 02:58: reader 010000f and HelloLink 0.23.1.7 on the mini** (#631: the soft name section,
     `docs/STRIP.md` section 8; the walk session's request). The reader of main 010000f was built under the mini lock
     (02:51:30 to 02:54:38) and installed with `install-reader.sh mini 010000f --prebuilt` at 02:58:13, after the app
