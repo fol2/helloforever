@@ -2970,6 +2970,19 @@ do
       .. tostring(began) .. ", " .. tostring(builtDuring) .. ", " .. tostring(after) .. ")",
       began == 1 and builtDuring and after == 2 and objs[2].soon == nil)
     S2.resetSending()
+    -- a target back before that null went: its new version (7) has no priority, and object 5, waiting longer, goes first
+    objs[1].version, objs[2].version, objs[2].sent, objs[2].first, objs[5].sent = 2, 5, 5, nil, nil
+    sending = S2.nextSend(nil, 27, objs, refresh, chunks, 20, 0.1)
+    objs[2].dirty, objs[2].soon = true, true
+    sending = S2.nextSend(sending, 27, objs, refresh, chunks, 20.1, 0.1)
+    objs[2].obj, objs[2].version, objs[2].changedAt = "back", 7, 20.15   -- its turn in the scan: the target back
+    local next
+    for k = 1, 20 do
+      sending = S2.nextSend(sending, 27, objs, refresh, chunks, 20.1 + k * 0.1, 0.1)
+      if sending and sending.id ~= 1 then next = sending.id break end
+    end
+    check("format 3: a target back before the lost target's null went has no priority (" .. tostring(next) .. ")", next == 5)
+    S2.resetSending()
   end
 
   -- #481, review of #482 (redesign note 2): object 29 built while another object's chunks go. The look

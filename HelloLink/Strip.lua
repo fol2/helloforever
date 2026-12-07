@@ -130,11 +130,11 @@ do
         -- chunks go, but not while its own new send goes (as 29 above). A reader saw object 2 keep the last target 4.5 s
         -- after the fast block's flags lost it (7 Dec 2026). Only a loss: a build at every target change paints over
         -- rule 4's bars in the perf test's play (761 and 1026 squares a second). `refresh` builds at most once a second
-        -- (`every`); the mark stays until it has built, and its new version goes first (`first`, below).
+        -- (`every`); the mark stays until it has built, and that version goes first (`first`, below; a later version of object 2 does not).
         local o2 = ids >= 2 and objects[2]
         if o2 and o2.soon and not (sending and sending.new and sending.id == 2 and sending.index < #sending.chunks) then
             refresh(2, now)
-            if not o2.dirty then o2.soon, o2.first = nil, o2.sent ~= o2.version or nil end
+            if not o2.dirty then o2.soon, o2.first = nil, o2.sent ~= o2.version and o2.version or nil end
         end
         if sending and sending.new then
             if sending.index < #sending.chunks then
@@ -217,7 +217,7 @@ do
             if o and not o.obj then o = nil end
             -- object 25 (names) goes by the refresh only (section 7)
             if o and id ~= 25 and o.sent ~= o.version and mayStart(o) and chunks(o) then
-                if id == 2 and o.first then o.first, best = nil, id break end   -- a lost target first
+                if id == 2 and o.first == o.version then o.first, best = nil, id break end   -- the lost target's version first
                 if id == 24 then best = id break end
                 if not best or (o.changedAt or 0) < bestAt then best, bestAt = id, o.changedAt or 0 end
             end

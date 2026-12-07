@@ -7,7 +7,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Changed** (`docs/STRIP.md` section 6, object 2). The walk session saw object 2 keep the last target (the
 auctioneer) 4.5 s after one Escape, while the fast block's has-target flag went off at once. Object 2 was rebuilt only
 at its turn in the scan, up to about 5 s. Now a lost target marks it: it is built at the next decision, also while
-another object's chunks go, and its `null` goes before any other waiting version once that send ends (up to 1.2 s). A new target still waits for its turn: a build at every target change paints
+another object's chunks go, and its `null` goes before any other waiting version once that send ends (up to 1.2 s;
+one decision more when the refresh round's chunk is due). A new target still waits for its turn: a build at every target change paints
 over rule 4's bars in `tests/strip_perf_test.lua`'s play (761 and 1026 squares a second against 759 and 1020); the
 fast block's `target` group tells a reader whether object 2 is current. The perf test's picture is unchanged.
 
