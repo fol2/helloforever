@@ -398,6 +398,9 @@ With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
   04:50:39.236, and the flag went off at 04:50:38.979, inside that span: the order of the two is not known from these.
   The walk session then gave that Escape's clock time: 04:50:38.936 (Unix 1796619038.936, within 0.01 s; its offset
   from uptime to Unix from 143 key uptimes of its 04:50 ticks in `walk.jsonl`). The reader's frame before, at
-  04:50:38.856, had the flag on. So the Escape came between that frame and the flag-off frame, 43 ms before the
-  flag-off, and the check is done. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
+  04:50:38.856, had the flag on. So the Escape came between that frame and the flag-off frame, 33 to 53 ms before the
+  flag-off frame. Neither report names another input in that span; the flag change itself is known only to lie
+  between the two frames. The target was an NPC (object 2: id 15659, type Humanoid) held from 04:49:20.357, 78.6 s.
+  What the check measures, the `null` against the flag-off, holds for this loss whatever cleared the target: the same
+  frame. The check is done on that measure. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
   came on, and object 2 came at 04:49:24.870.
