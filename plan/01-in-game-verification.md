@@ -346,3 +346,15 @@ state (`fast`). Spec #409's live baseline (`docs/specs/409.md` section 11) reads
 These checks prove delivery only: the value reaches the reader and moves with the game. How often the addon calls
 `GetFramerate()` (once a second) is proven by the mock's call count in `tests/strip1_addon_test.lua` ("GetFramerate is
 read once a second"), not here: two calls can give the same value, so `/state` cannot count them.
+
+## 21. The soft interact target on the strip (HelloLink 0.23.1.6 and the reader, `docs/STRIP.md` section 8)
+
+With HelloLink 0.23.1.6's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
+state (`fast`). The walk session reads it to end a walk facing an object.
+
+- [ ] Far from any object or NPC: `"soft": {"entry": 0, "kind": 0}`. A missing `soft` group here means the client
+      cannot say; record it and tell the walk session.
+- [ ] At a mailbox, facing it within reach: `kind` 1 and the mailbox's
+      game-object entry; turned away from it, `kind` 0 again within 1 s.
+- [ ] At an NPC: `kind` 2 and the NPC's creature id.
+- [ ] Record the first reading's time and the entry ids seen, and send them to the walk session.

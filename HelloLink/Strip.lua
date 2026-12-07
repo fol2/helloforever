@@ -792,6 +792,7 @@ do
     -- The head before a chunk at most: the frame head, the fast section, a directory of S2.IDS
     -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
     S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
+    -- The soft section (0.23.1.6) is not in it either: a frame too long for its row leaves it out after the rate section
     -- The focus section (0.23.1.3) is not in it: a frame too long for its row leaves it out first (S2.frame3);
     -- so is the rate section (0.23.1.5), which goes before it
 
@@ -823,11 +824,12 @@ do
     -- chunk's own check is written here. `ids` objects go in the directory. `ring` (S2.ringNow)
     -- gives the event ring, after the directory, less its first `skip` events; without it the
     -- frame has none. `state.focus`, when known and `focus` is set, is the focus section (id 5, HelloLink 0.23.1.3).
+    -- `state.soft`, when known and `soft` is set, is the soft section (id 8, HelloLink 0.23.1.6): kind, entry.
     -- `state.rate`, when known and `rate` is set, is the rate section (id 7, HelloLink 0.23.1.5), but only when the whole
     -- frame with it fits `fit` (when given): that is known before the chunk is packed, so a row with no room for it
     -- packs the frame once (review of #619). `ms`, when
     -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
-    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate, fit)
+    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate, fit, soft)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -865,6 +867,10 @@ do
                 m = m + 3
             end
         end
+        if soft and state.soft then   -- the soft section (id 8, HelloLink 0.23.1.6), before the rate section
+            bytes[m + 1], bytes[m + 2], bytes[m + 3] = 8, 4, state.soft.kind
+            m = put(bytes, m + 3, state.soft.entry, 3)
+        end
         -- the bytes after the rate section: the time section, the fixed check, and the chunk (8 + its part) or its 0
         local after = (ms and 4 or 0) + 2 + (sending and 8 + #sending.chunks[sending.index] or 1)
         if rate and state.rate and (not fit or m + 3 + after <= fit) then   -- the rate section (id 7, 0.23.1.5), before the time section
@@ -895,18 +901,19 @@ do
     end
     -- The frame (build3). With `fit`, the bytes the row has room for, a frame too long for it first leaves out
     -- the rate section (0.23.1.5; not in HEAD3): the reader then has no rate, not known.
+    -- Next the soft section (0.23.1.6; not in HEAD3): the reader then has no soft target, not known.
     -- Next the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
     -- Then a ring too long for it keeps its newest events and its counter: the reader says the rest lost, and
     -- the fast state still goes.
     -- When even the counter alone does not fit (a full directory on a short row), the frame has no
     -- ring; the next frame that has one says what came in between.
     function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
-        local skip, focus = 0, state.focus ~= nil
-        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, true, fit)
+        local skip, focus, soft = 0, state.focus ~= nil, state.soft ~= nil
+        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, true, fit, soft)
         -- still too long: the rate section is already out (build3 left it out); it stays out as the rest is trimmed
-        while fit and len > fit and (focus or ring) do
-            if focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
-            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, false)
+        while fit and len > fit and (soft or focus or ring) do
+            if soft then soft = false elseif focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
+            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, false, nil, soft)
         end
         return len
     end
@@ -1385,6 +1392,30 @@ end
 local G = { clock = {}, health = {}, power = {}, level = {}, state = {}, target = {}, threat = {}, pet = {},
     position = {}, purse = {}, hand = {} }
 local xyValues, enchantValues = {}, {}
+-- The client's soft interact target (section 8 of format 3, HelloLink 0.23.1.6): UnitGUID("softinteract") as
+-- { kind, entry }. Kind 0 none, 1 GameObject, 2 Creature, 3 Pet, 4 Vehicle, 5 Player, 255 another kind; entry the GUID's
+-- sixth field (Kind-0-server-instance-zone-ENTRY-spawn) for kinds 1 to 4, at most 3 bytes, else 0. nil (not known) when
+-- the call is missing, fails or is secret, or a kind 1 to 4 GUID has no entry. Parsed only when the GUID changes.
+-- In ns.Strip2, not a local: the main chunk is at Lua's 200 locals.
+do
+    local SOFT_KINDS = { GameObject = 1, Creature = 2, Pet = 3, Vehicle = 4, Player = 5 }
+    local SOFT_NONE = { kind = 0, entry = 0 }
+    local softGuid, softLast
+    function ns.Strip2.softNow()
+        local ok, g = read("UnitGUID", "softinteract")
+        if not ok then return nil end
+        if g == nil then return SOFT_NONE end
+        if type(g) ~= "string" then return nil end
+        if g ~= softGuid then
+            local kind = SOFT_KINDS[g:match("^(%a+)%-") or ""] or 255
+            local entry = 0
+            if kind <= 4 then entry = tonumber(g:match("^%a+%-[^%-]*%-[^%-]*%-[^%-]*%-[^%-]*%-(%d+)%-")) end
+            softGuid, softLast = g, entry and { kind = kind, entry = math.min(entry, 16777215) } or nil
+        end
+        return softLast
+    end
+end
+
 local function sample()
     local state = fastState
     local g = G.clock
@@ -1446,6 +1477,9 @@ local function sample()
     -- the game's frame rate (section 7 of format 3, HelloLink 0.23.1.5): the back-off's last read, at most 1 s old;
     -- nil before the first read or when the call is missing, fails or is secret, so the frame has no rate section
     state.rate = ns.Strip2.fps
+    -- the soft interact target (section 8 of format 3, HelloLink 0.23.1.6), for a walk that ends facing an object:
+    -- nil when not known, so the frame has no soft section
+    state.soft = ns.Strip2.softNow()
 
     if okTarget and hasTarget then
         local tl, name, class = num(get("UnitLevel", "target")), get("UnitName", "target"), get("UnitClassification", "target")
