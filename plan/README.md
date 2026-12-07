@@ -38,8 +38,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     (the game check by the executable's path, `closed` at 00:53:57), HelloLink's `Strip.lua` and `HelloLink.toc` of
     main 933f823 were written beside their copies and renamed at 00:53:57; all five files' SHA-256 equal the
     commit's; the `.toc` says 0.23.1.6. Backup `before-HelloLink-0.23.1.6-20261207-005357`. Whether Forever answers
-    `UnitGUID("softinteract")` is not yet seen: in-game check `plan/01` section 21. The MacBook Pro keeps
-    HelloLink 0.23.1.5 and its reader while paused.
+    `UnitGUID("softinteract")` is not yet seen: in-game check `plan/01` section 21. The MacBook Pro, paused,
+    keeps its reader and 0.23.1.5's `Strip.lua`; its `.toc` line still waits there (`docs/handoff.md`).
   - **6 Dec 2026, 23:51: HelloTrade 0.4.37 on the mini** (#627: a `mail` ends `noanswer`, why 39, at the first take
     with no effect; the mailbox open and close in the log; 414 section 15.18). On the trading session's "game closed
     23:51", with the game closed (this lane's game check by the executable's path, `closed` at 23:51:23),
