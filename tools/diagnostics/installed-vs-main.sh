@@ -30,13 +30,15 @@ trap '/bin/rm -rf "$tmp"' EXIT
 $GIT -C "$repo" ls-tree --name-only "$sha" > "$tmp/top" || fail "cannot list $ref"
 : > "$tmp/addons"
 while IFS= read -r d; do
-    if $GIT -C "$repo" cat-file -e "$sha:$d/$d.toc" 2>/dev/null; then echo "$d" >> "$tmp/addons"; fi
+    $GIT -C "$repo" ls-tree --name-only "$sha" -- "$d/$d.toc" > "$tmp/toc" || fail "cannot list $d in $ref"
+    if [ -s "$tmp/toc" ]; then echo "$d" >> "$tmp/addons"; fi
 done < "$tmp/top"
 [ -s "$tmp/addons" ] || fail "no add-on folder in $ref"
 echo "main $ref = $(echo "$sha" | /usr/bin/cut -c1-7), fetched $fetched"
 red=0
 while IFS= read -r a; do
-    want=$($GIT -C "$repo" show "$sha:$a/$a.toc" | /usr/bin/sed -n 's/^## Version: *//p' | /usr/bin/head -1 | /usr/bin/tr -d '\r')
+    $GIT -C "$repo" show "$sha:$a/$a.toc" > "$tmp/toc" || fail "cannot read $a/$a.toc in $ref"
+    want=$(/usr/bin/sed -n 's/^## Version: *//p' "$tmp/toc" | /usr/bin/head -1 | /usr/bin/tr -d '\r')
     if [ ! -d "$addons/$a" ]; then echo "RED $a: not installed (main $want)"; red=1; continue; fi
     have=$(/usr/bin/sed -n 's/^## Version: *//p' "$addons/$a/$a.toc" 2>/dev/null | /usr/bin/head -1 | /usr/bin/tr -d '\r')
     # REF's files: "<blob id> <path in the folder>", `.md` left out
@@ -52,13 +54,16 @@ while IFS= read -r a; do
         [ "$h" = "$blob" ] || diff="$diff $f"
     done < "$tmp/want"
     (cd "$addons/$a" && /usr/bin/find . \( -type f -o -type l \) ! -name .DS_Store) > "$tmp/have" || fail "cannot list $addons/$a"
+    nl=$(/usr/bin/printf '\n_'); nl=${nl%_}
+    (cd "$addons/$a" && /usr/bin/find . -name "*$nl*") > "$tmp/odd" || fail "cannot list $addons/$a"
+    [ -s "$tmp/odd" ] && diff="$diff +(a file name with a line break)"
     while IFS= read -r f; do
         f=${f#./}
-        /usr/bin/awk -v f="$f" 'substr($0, index($0, " ") + 1) == f { found = 1 } END { exit !found }' "$tmp/want" ||
+        F="$f" /usr/bin/awk 'BEGIN { f = ENVIRON["F"] } substr($0, index($0, " ") + 1) == f { found = 1 } END { exit !found }' "$tmp/want" ||
             diff="$diff +$f"
     done < "$tmp/have"
     if [ -z "$diff" ]; then echo "GREEN $a $have = main"
-    else echo "RED $a: installed ${have:-no version}, main $want; differs:$diff"; red=1; fi
+    else /usr/bin/printf '%s\n' "RED $a: installed ${have:-no version}, main $want; differs:$diff"; red=1; fi
 done < "$tmp/addons"
 if [ ! -f "$reader/VERSION" ]; then echo "RED reader: no VERSION in $reader"; red=1
 else
