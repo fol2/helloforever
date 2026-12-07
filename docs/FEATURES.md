@@ -1,0 +1,98 @@
+# Feature register
+
+Every capability of the three add-ons and the reader that a peer uses, one row each. A proved capability stays
+proved (`docs/handoff.md`, Standing rules): this register is the list that rule applies to.
+
+- **Offline**: the tests that prove the row in CI. A `tests/` file must be a step of `tests/run_all.sh`; a `reader/`
+  file must hold a `#[test]`. `-` means no offline test names this capability yet: a known gap, not a pass.
+- **Live**: the check that `tools/diagnostics/live-features.pl` runs on the game Mac, read-only.
+  - `ht:VERB`: the newest result of that HelloTrade verb in the trading log (its path in `HT_LOG`; the log is the
+    app's, outside this repo). `ok` is GREEN; a newer failure than the last `ok` is RED.
+  - `strip`: the reader sees the strip now (`/state` age under 2 s).
+  - `state:PATH`: that path is in the reader's `/state` while the strip is seen.
+  - `route:PATH`: the reader answers `GET PATH` with 200 (404 is "no data yet", not a failure).
+  - `sv:ADDON:KEY`: the add-on's newest saved file holds `KEY`.
+  - `ivm`: `tools/diagnostics/installed-vs-main.sh` is all GREEN.
+  - `manual:TEXT`: a check by hand, as TEXT says; the script only lists it.
+
+`tests/features_gate.sh` (CI) keeps this table whole: every HelloTrade verb, strip section, reader route and reader
+command in the code has a row; every row names one that exists; every named test exists and runs; and the ids equal
+`tests/features.lock`. Removing a row needs both files changed, and the review needs the owner's word quoted
+(`REVIEW.md`).
+
+| id | part | feature | offline | live |
+|---|---|---|---|---|
+| T-mode | HelloTrade | `mode on\|off`: trader mode | tests/hellotrade_test.lua tests/hellotrade_scanoff_test.lua | ht:mode |
+| T-cancel | HelloTrade | `cancel`: end the running command | tests/hellotrade_test.lua tests/hellotrade_more_test.lua | ht:cancel |
+| T-ping | HelloTrade | `ping`: the channel answers | tests/hellotrade_test.lua | ht:ping |
+| T-bags | HelloTrade | `bags`: the bag slots and their bags | tests/hellotrade_bags_test.lua | ht:bags |
+| T-keys | HelloTrade | `keys ITEM`: item keys in the bags | tests/hellotrade_keys_test.lua | ht:keys |
+| T-cached | HelloTrade | `cached`: the item keys the client holds | tests/hellotrade_ownkeys_test.lua | ht:cached |
+| T-ownkeys | HelloTrade | `ownkeys ITEM`: item keys of the own auctions | tests/hellotrade_ownkeys_test.lua | ht:ownkeys |
+| T-gear | HelloTrade | `gear`: a search in the gear form | tests/hellotrade_test.lua tests/hellotrade_gearcommodity_test.lua | ht:gear |
+| T-strip | HelloTrade | `strip bits\|squares\|scan`: the trade strip's settings | tests/hellotrade_test.lua tests/hellotrade_scanoff_test.lua | ht:strip |
+| T-buy | HelloTrade | `buy ID QTY MAX [upto]`: buy a commodity | tests/hellotrade_test.lua tests/hellotrade_upto_test.lua | ht:buy |
+| T-bid | HelloTrade | `bid`: buy out an item auction (off since T8) | tests/hellotrade_test.lua | manual:off by the trading lane's decision; prove before it is used again |
+| T-search | HelloTrade | `search ITEM`: an item's rows | tests/hellotrade_040_test.lua tests/hellotrade_searchkey_test.lua tests/hellotrade_searchfast_test.lua | ht:search |
+| T-price | HelloTrade | `price ITEM`: a commodity's lowest price | tests/hellotrade_price_test.lua | ht:price |
+| T-bag | HelloTrade | `bag ITEM SLOT`: put a bag in a slot | tests/hellotrade_040_test.lua tests/hellotrade_swap_test.lua | ht:bag |
+| T-destroy | HelloTrade | `destroy KEY COUNT GUID`: destroy one stack | tests/hellotrade_destroy_test.lua | ht:destroy |
+| T-empty | HelloTrade | `empty SLOT`: empty a bag slot | tests/hellotrade_swap_test.lua | ht:empty |
+| T-mail | HelloTrade | `mail`: take the inbox, invoices, stop rules | tests/hellotrade_mail_test.lua tests/hellotrade_mail4_test.lua tests/hellotrade_inbox_test.lua tests/hellotrade_checkinbox_test.lua tests/hellotrade_mailstop_test.lua tests/hellotrade_invoice_test.lua tests/hellotrade_mailitem_test.lua | ht:mail |
+| T-sell | HelloTrade | `sell KEY`: sell to a merchant | tests/hellotrade_send_test.lua tests/hellotrade_test.lua | ht:sell |
+| T-send | HelloTrade | `send KEY TO`: mail an item | tests/hellotrade_send_test.lua | ht:send |
+| T-vendor | HelloTrade | `vendor KEY`: the merchant price of a piece | tests/hellotrade_send_test.lua | ht:vendor |
+| T-post | HelloTrade | `post`: post an auction | tests/hellotrade_post_test.lua tests/hellotrade_test.lua | ht:post |
+| T-owned | HelloTrade | `owned`: the own auctions list | tests/hellotrade_test.lua tests/hellotrade_ownedlog_test.lua | ht:owned |
+| T-unpost | HelloTrade | `unpost`: cancel an own auction | tests/hellotrade_test.lua | ht:unpost |
+| T-hover | HelloTrade | what the mouse is over | tests/hellotrade_hover_test.lua | state:trade.hover |
+| T-tradestrip | HelloTrade | the trade strip: header, scan chunks, owned list | tests/hellotrade_strip_test.lua reader/hellolink/tests/trade_reader.rs reader/hellolink-format/tests/trade.rs | state:trade.header |
+| T-contract | HelloTrade | each outcome and limit as the contract tables say | tests/hellotrade_contract_test.lua | manual:docs/specs/414-contract.md read against a slot's results |
+| S-fast | strip | section 1: position, health, purse, target, flags | reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/strip3.rs | state:state.fast.position |
+| S-directory | strip | section 2: the objects' directory | reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/frames.rs | state:objects |
+| S-ring | strip | section 3: the event ring | reader/hellolink-format/tests/strip3.rs | route:/events |
+| S-time | strip | section 4: the client's clock | reader/hellolink-format/tests/strip3.rs | state:state.fast.time |
+| S-focus | strip | section 5: an edit box has the keyboard | reader/hellolink-format/tests/strip3.rs | state:state.fast.focus.box |
+| S-gains | strip | section 6: edit box focus gains | reader/hellolink-format/tests/strip3.rs | state:state.fast.focus.gains |
+| S-rate | strip | section 7: the game's frame rate | reader/hellolink-format/tests/strip3.rs | state:state.fast.rate.fps |
+| S-soft | strip | section 8: the soft interact target | reader/hellolink-format/tests/strip3.rs | state:state.fast.soft.kind |
+| S-softname | strip | section 9: the soft target's name hash | reader/hellolink-format/tests/strip3.rs | manual:a soft target with a name in front; state.fast.soft.nameHash |
+| R-state | reader | `GET /state` | reader/hellolink/tests/names.rs reader/hellolink/tests/strip2.rs | strip |
+| R-events | reader | `GET /events` | - | route:/events |
+| R-band | reader | `GET /band`: the last strip frame | reader/hellolink/tests/bitmap.rs reader/hellolink/tests/frames.rs | route:/band |
+| R-frames | reader | `GET /frames`, `POST /frames/start`, `POST /frames/stop` | reader/hellolink/tests/frames.rs | route:/frames |
+| R-merchant | reader | `GET /merchant`: a merchant's whole list | - | route:/merchant |
+| R-owned | reader | `GET /trade/owned[?seq=N]` | - | route:/trade/owned |
+| R-scan | reader | `GET /trade/scan` | - | route:/trade/scan |
+| C-watch | reader | `hellolink watch`: the live reader | reader/hellolink/tests/watch.rs reader/hellolink/tests/watch_parity.rs | strip |
+| C-assist | reader | `hellolink assist` | reader/hellolink/tests/install.rs | manual:the assistant answers an ask in game |
+| C-replay | reader | `hellolink replay FILE [--pulls] [--plates]` | reader/hellolink/tests/replay.rs | manual:replay the day's record |
+| C-rows | reader | `hellolink rows` | reader/hellolink/tests/strip1.rs | manual:rows of a saved frame |
+| C-install | reader | `hellolink install`: the slot add-on files | reader/hellolink/tests/install.rs | ivm |
+| C-package | reader | `hellolink package [--check]`: the release | reader/hellolink/tests/install.rs | manual:the release check in CI |
+| C-health | reader | `hellolink health` | reader/hellolink/tests/health.rs | manual:health over the day's record |
+| C-installreader | reader | `hellolink install-reader`: the live reader's install | reader/hellolink/tests/install.rs | ivm |
+| C-depth | reader | `hellolink depth`: a record's depth rows | reader/hellolink/tests/depth.rs | manual:depth over the day's record |
+| C-history | reader | `hellolink history`: the saved file's summary | reader/hellolink/tests/history.rs | manual:history of the newest saved file |
+| C-render | reader | `hellolink render`: rows to a picture | tests/hellolink_strip_test.lua reader/hellolink/tests/fixtures.rs | manual:offline only |
+| C-renderrows | reader | `hellolink render-rows` | reader/hellolink/tests/fixtures.rs tests/strip1_addon_test.lua | manual:offline only |
+| C-serve | reader | `hellolink serve`: replies over two fifos | - | manual:offline only |
+| C-write | reader | `hellolink write`: a tool's text to a slot | tests/hellolink_test.lua | manual:offline only |
+| O-record | reader | the record of each session (`records/`) | reader/hellolink/tests/record.rs | manual:today's record file grows |
+| O-pulls | reader | `--pulls`: each pull | reader/hellolink/tests/pulls.rs | manual:docs/PULLS.md over a day with fights |
+| O-plates | reader | `--plates`: the hostile nameplates | reader/hellolink/tests/plates.rs | manual:docs/PLATES.md over a day with hostiles |
+| O-names | reader | the names a hash stands for | reader/hellolink/tests/names.rs | state:names |
+| F-snapshot | HelloForever | the character snapshot | tests/fights_harness_v4.lua tests/id_freshness.lua | sv:HelloForever:snapshot |
+| F-fights | HelloForever | fights, resets and the fight log | tests/fights_harness_v4.lua tests/fights_harness_more.lua | sv:HelloForever:fightLog |
+| F-auction | HelloForever | the auction house's depth | tests/auction_test.lua | sv:HelloForever:auction |
+| F-calendar | HelloForever | the realm's calendar | tests/calendar_test.lua | sv:HelloForever:calendar |
+| F-merchants | HelloForever | each merchant's whole list | tests/merchant_test.lua | sv:HelloForever:merchants |
+| F-assistant | HelloForever | the assistant | tests/assist_harness.lua | sv:HelloForever:settings |
+| F-strip | HelloForever | the live-state strip's row | tests/strip1_addon_test.lua tests/strip_perf_test.lua | strip |
+| L-slots | HelloLink | a tool's text reaches the add-on through a slot | tests/hellolink_test.lua | sv:HelloLink:formatRelease |
+| L-probe | HelloLink | `/hlink probe`: the API probe | tests/hellolink_probe_test.lua tests/hellolink_probe_errors_test.lua | sv:HelloLink:probe |
+| L-send | HelloLink | `/hlink send`, `/hlink probe depth` | tests/hellolink_strip_test.lua | manual:`/hlink send` reaches the reader |
+| L-assist | HelloLink | the assistant's way in | tests/hellolink_assist_test.lua | manual:the assistant answers an ask in game |
+| L-objects | HelloLink | objects: target, units, names, completed quests | reader/hellolink-format/src/lib.rs | state:objects |
+| X-capture | tools | the capture tool's rules | tests/strip_capture_rules_test.swift | strip |
+| X-installed | tools | the installed files equal main | - | ivm |
