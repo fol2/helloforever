@@ -934,8 +934,9 @@ local function noEffect(c, now)
 end
 -- 0.4.35: live on 6 Dec 2026 the first `mail` after a load got no update in 15 s. The client's own mail UI calls
 -- CheckInbox at an open when C_Mail.CanCheckInbox allows. 0.4.38: asked at each tick while no update came, until the
--- client allows it once: live on 6 and 7 Dec 2026 its first answer was "not now, in 0.0 s", and one read missed the
--- moment it allowed (L45, L48). Each new answer is logged once; CheckInbox is called at most once a command.
+-- client allows it once: live on 6 and 7 Dec 2026 the one read gave "not now, in 0.0 s" and no update came; whether
+-- the client would have allowed it later is not known (L45, L48). Reading stops after the first CheckInbox call, also
+-- one that raises; an answer the same as the last one is not logged again. CheckInbox is called at most once a command.
 local function askInbox(c)
     if c.asked then return end
     local ok, can, wait = pcall(C_Mail.CanCheckInbox)

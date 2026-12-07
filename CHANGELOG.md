@@ -7,8 +7,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Changed** (414 section 15.18). The trading session's 04:18 slot: the first `mail` (seq 3177) read
 `C_Mail.CanCheckInbox()` once, got "not now, in 0.0 s", did not ask, and ended `noanswer` with why 35 after 15 s with
 the inbox at 0; after a close and a reopen the next `mail` took the one mail. The same first answer was seen on 6 Dec
-(L45). Now `mail` reads it at each tick while no inbox update has come, and calls `CheckInbox()` once when it says yes.
-Each new answer is logged once.
+(L45). Now `mail` reads it at each tick while no inbox update has come, until it says yes, and then calls `CheckInbox()`
+once (the reads stop there, also when the call raises). An answer the same as the one before it is not logged again.
 
 **Logged.** When the client refuses the Accept button's hook, the log line now names what the hook was given:
 `C_SecureTransfer`'s type and its `TakeMailMoney`'s type (L19: the error is `Usage: hooksecurefunc(...)`; its cause is
