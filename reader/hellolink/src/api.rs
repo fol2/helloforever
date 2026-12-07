@@ -143,7 +143,7 @@ impl Notes {
             0 => format!("{line}\n"),
             n => format!("{line} ({n} notes lost before it: the notes' queue was full)\n"),
         };
-        if tx.try_send(line).is_err() {
+        if tx.send(line).is_err() {
             self.lost.fetch_add(lost + 1, Ordering::Relaxed);
         }
     }
