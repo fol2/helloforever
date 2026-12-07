@@ -341,7 +341,14 @@ local function hookMail()   -- nil when the five mail calls' hooks are set, else
     -- of an Accept dialog cannot be seen: `mail` opens none (a player's mail with money is left), and none is followed.
     if not hooks.set.TakeMailMoney then
         local ok, err = pcall(function() hooksecurefunc(C_SecureTransfer, "TakeMailMoney", onAccept) end)
-        if ok then hooks.set.TakeMailMoney, hooks.acceptErr = true, nil else hooks.acceptErr = tostring(err) end
+        if ok then hooks.set.TakeMailMoney, hooks.acceptErr = true, nil else
+            -- 0.4.38: what the hook was given, measured (L19: the client's error is a usage error; is the table or the
+            -- function missing at that moment?)
+            local st = C_SecureTransfer
+            local okFn, fn = pcall(function() return st.TakeMailMoney end)
+            hooks.acceptErr = ("%s (C_SecureTransfer: %s; its TakeMailMoney: %s)"):format(tostring(err), type(st),
+                type(st) ~= "table" and "-" or okFn and type(fn) or "unreadable")
+        end
     end
 end
 
@@ -925,6 +932,30 @@ local function noEffect(c, now)
     notDone(c.seq, 10, 0, 39)
     return finish("noanswer")
 end
+-- 0.4.35: live on 6 Dec 2026 the first `mail` after a load got no update in 15 s. The client's own mail UI calls
+-- CheckInbox at an open when C_Mail.CanCheckInbox allows. 0.4.38: asked at each tick while no update came, until the
+-- client allows it once: live on 6 and 7 Dec 2026 the one read gave "not now, in 0.0 s" and no update came; whether
+-- the client would have allowed it later is not known (L45, L48). Reading stops after the first CheckInbox call, also
+-- one that raises; an answer the same as the last one is not logged again. CheckInbox is called at most once a command.
+local function askInbox(c)
+    if c.asked then return end
+    local ok, can, wait = pcall(C_Mail.CanCheckInbox)
+    local said
+    if not ok or type(can) ~= "boolean" then
+        said = ("mail %d: the client's inbox check is unreadable"):format(c.seq)
+    elseif not can then
+        said = ("mail %d: the client can check the inbox in %.1f s: does not ask"):format(c.seq, tonumber(wait) or -1)
+    else
+        c.asked = true
+        if pcall(CheckInbox) then
+            log("mail %d: the client can check the inbox: asks it (%.1f s after the command)", c.seq, GetTime() - c.start)
+        else
+            log("mail %d: the client can check the inbox: the call was refused", c.seq)
+        end
+        return
+    end
+    if said ~= c.saidInbox then c.saidInbox = said; log("%s", said) end
+end
 local function mailTick()
     local c, now = cmd, GetTime()
     if not S.mailbox or c.closed then return finish("closed") end
@@ -933,26 +964,15 @@ local function mailTick()
             if not c.waitsInbox then   -- 0.4.24: once, with what the inbox shows then (L32 reads it)
                 c.waitsInbox = true
                 log("mail %d: waits for an inbox update (the inbox shows %d)", c.seq, GetInboxNumItems())
-                -- 0.4.35: live on 6 Dec 2026 the first `mail` after a load got no update in 15 s. The client's own
-                -- mail UI calls CheckInbox at an open when C_Mail.CanCheckInbox allows; ask once more, and log why not.
-                local ok, can, wait = pcall(C_Mail.CanCheckInbox)
-                if not ok or type(can) ~= "boolean" then
-                    log("mail %d: the client's inbox check is unreadable", c.seq)
-                elseif not can then
-                    log("mail %d: the client can check the inbox in %.1f s: does not ask", c.seq, tonumber(wait) or -1)
-                elseif pcall(CheckInbox) then
-                    log("mail %d: the client can check the inbox: asks it", c.seq)
-                else
-                    log("mail %d: the client can check the inbox: the call was refused", c.seq)
-                end
             end
+            askInbox(c)
             return
         end
         -- 0.4.27: live on 5 Dec 2026 a `mail` soon after a mailbox opened after a long idle ended ok at 5.5 s with nothing
         -- taken; mails were in the inbox. No update and 0 mails at 5 s is inferred, not measured (15.18). Waits on; then
         -- `noanswer` with why 35, nothing taken.
         if not inboxSeen and (GetInboxNumItems()) == 0 then
-            if now - c.start < MAIL_INBOX_WAIT then return end
+            if now - c.start < MAIL_INBOX_WAIT then askInbox(c) return end
             log("mail %d: no inbox update in %d s and the inbox shows 0: noanswer", c.seq, MAIL_INBOX_WAIT)
             notDone(c.seq, 10, 0, 35)
             return finish("noanswer")

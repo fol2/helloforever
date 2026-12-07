@@ -36,6 +36,19 @@ check("the Accept's hook refused: mail runs (not unsupported)", res(s) == "pendi
 advance(0.8)
 check("... a sale's money is posted, then ok", calls[1] == "loot 1" and mailMsgs(s) == "300/1" and res(s) == "ok")
 check("... the log says the Accept cannot be followed", logged("the Accept dialog's Accept cannot be followed"))
+check("... with what the hook was given (0.4.38, L19)", logged("(C_SecureTransfer: table; its TakeMailMoney: function)"))
+do   -- no C_SecureTransfer at the moment of the hook: the log names it
+  local kept = C_SecureTransfer
+  rawset(_G, "C_SecureTransfer", nil)
+  refuseHook.TakeMailMoney = nil
+  reset()
+  fire("MAIL_SHOW")
+  inbox = { { money = 300, invoice = true } }
+  ht("mail")
+  rawset(_G, "C_SecureTransfer", kept)
+  check("no C_SecureTransfer: the log names it (0.4.38, L19)", logged("(C_SecureTransfer: nil; its TakeMailMoney: -)"))
+  advance(0.8)
+end
 
 -- A player's mail with money is left for a person: no take, no dialog; the mails around it are taken.
 s = start({ { money = 100, invoice = true }, { money = 200, player = true }, { id = 7, count = 1, items = 1, player = true } })
