@@ -824,7 +824,8 @@ do
     -- chunk's own check is written here. `ids` objects go in the directory. `ring` (S2.ringNow)
     -- gives the event ring, after the directory, less its first `skip` events; without it the
     -- frame has none. `state.focus`, when known and `focus` is set, is the focus section (id 5, HelloLink 0.23.1.3).
-    -- `state.soft`, when known and `soft` is set, is the soft section (id 8, HelloLink 0.23.1.6): kind, entry.
+    -- `state.soft`, when known and `soft` is set, is the soft section (id 8, HelloLink 0.23.1.6): kind, entry; its
+    -- `nameHash`, when known, the soft name section (id 9, HelloLink 0.23.1.7) right after it.
     -- `state.rate`, when known and `rate` is set, is the rate section (id 7, HelloLink 0.23.1.5), but only when the whole
     -- frame with it fits `fit` (when given): that is known before the chunk is packed, so a row with no room for it
     -- packs the frame once (review of #619). `ms`, when
@@ -870,6 +871,10 @@ do
         if soft and state.soft then   -- the soft section (id 8, HelloLink 0.23.1.6), before the rate section
             bytes[m + 1], bytes[m + 2], bytes[m + 3] = 8, 4, state.soft.kind
             m = put(bytes, m + 3, state.soft.entry, 3)
+            if state.soft.nameHash then   -- the soft name section (id 9, HelloLink 0.23.1.7) right after it, with it
+                bytes[m + 1], bytes[m + 2] = 9, 2
+                m = put(bytes, m + 2, state.soft.nameHash, 2)
+            end
         end
         -- the bytes after the rate section: the time section, the fixed check, and the chunk (8 + its part) or its 0
         local after = (ms and 4 or 0) + 2 + (sending and 8 + #sending.chunks[sending.index] or 1)
@@ -901,7 +906,8 @@ do
     end
     -- The frame (build3). With `fit`, the bytes the row has room for, a frame too long for it first leaves out
     -- the rate section (0.23.1.5; not in HEAD3): the reader then has no rate, not known.
-    -- Next the soft section (0.23.1.6; not in HEAD3): the reader then has no soft target, not known.
+    -- Next the soft section with its soft name section (0.23.1.6, 0.23.1.7; not in HEAD3): the reader then has no soft
+    -- target, not known.
     -- Next the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
     -- Then a ring too long for it keeps its newest events and its counter: the reader says the rest lost, and
     -- the fast state still goes.
@@ -1396,6 +1402,10 @@ local xyValues, enchantValues = {}, {}
 -- { kind, entry }. Kind 0 none, 1 GameObject, 2 Creature, 3 Pet, 4 Vehicle, 5 Player, 255 another kind; entry the GUID's
 -- sixth field (Kind-0-server-instance-zone-ENTRY-spawn) for kinds 1 to 4, at most 3 bytes, else 0. nil (not known) when
 -- the call is missing, fails or is secret, or a kind 1 to 4 GUID has no entry. Parsed only when the GUID changes.
+-- Its `nameHash` (HelloLink 0.23.1.7), for a game object only: UnitName("softinteract")'s hash, as the target's
+-- (nameHash), 0 for no name, nil (no soft name section) when that call is missing, fails, is secret or gives no string.
+-- A game object's entry differs from the data's object id, one for each mailbox (live, 7 Dec 2026); a creature's is its
+-- NPC id, so other kinds send no name and their frames stay as long as before.
 -- In ns.Strip2, not a local: the main chunk is at Lua's 200 locals.
 do
     local SOFT_KINDS = { GameObject = 1, Creature = 2, Pet = 3, Vehicle = 4, Player = 5 }
@@ -1411,6 +1421,10 @@ do
             local entry = 0
             if kind <= 4 then entry = tonumber(g:match("^%a+%-[^%-]*%-[^%-]*%-[^%-]*%-[^%-]*%-(%d+)%-")) end
             softGuid, softLast = g, entry and { kind = kind, entry = math.min(entry, 16777215) } or nil
+        end
+        if softLast and softLast.kind == 1 then   -- a game object only: its entry is not the data's id (7 Dec 2026)
+            local ok, name = read("UnitName", "softinteract")
+            softLast.nameHash = ok and (name == nil and 0 or type(name) == "string" and nameHash(name)) or nil
         end
         return softLast
     end

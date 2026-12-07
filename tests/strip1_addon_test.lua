@@ -5003,20 +5003,20 @@ do
   guid = "GameObject-0-4170-0-12-32349-0000A1B2C3"
   check("soft: a game object, its kind and entry", soft() == '{"entry": 32349, "kind": 1, "nameHash": 0}')
   guid = "Creature-0-4170-0-12-3518-0000A1B2C3"
-  check("soft: a creature", soft() == '{"entry": 3518, "kind": 2, "nameHash": 0}')
+  check("soft: a creature", soft() == '{"entry": 3518, "kind": 2}')
   guid = "Pet-0-4170-0-12-1984-0100A1B2C3"
-  check("soft: a pet", soft() == '{"entry": 1984, "kind": 3, "nameHash": 0}')
+  check("soft: a pet", soft() == '{"entry": 1984, "kind": 3}')
   guid = "Vehicle-0-4170-0-12-27409-0000A1B2C3"
-  check("soft: a vehicle", soft() == '{"entry": 27409, "kind": 4, "nameHash": 0}')
+  check("soft: a vehicle", soft() == '{"entry": 27409, "kind": 4}')
   guid = "Player-4170-0ABCDEF1"
-  check("soft: a player, entry 0", soft() == '{"entry": 0, "kind": 5, "nameHash": 0}')
+  check("soft: a player, entry 0", soft() == '{"entry": 0, "kind": 5}')
   guid = "AreaTrigger-0-4170-0-12-5000-0000A1B2C3"
-  check("soft: another kind, 255, entry 0", soft() == '{"entry": 0, "kind": 255, "nameHash": 0}')
+  check("soft: another kind, 255, entry 0", soft() == '{"entry": 0, "kind": 255}')
   guid = "GameObject-0-4170-0-12-99999999-0000A1B2C3"
   check("soft: an entry above 3 bytes is 16777215", soft() == '{"entry": 16777215, "kind": 1, "nameHash": 0}')
   guid = nil
   local g0, s0 = soft()
-  check("soft: no soft target, kind 0", g0 == '{"entry": 0, "kind": 0, "nameHash": 0}', s0:sub(1, 300))
+  check("soft: no soft target, kind 0", g0 == '{"entry": 0, "kind": 0}', s0:sub(1, 300))
   guid = "GameObject-0-4170"
   local g1, s1 = soft()
   check("soft: a game object's GUID with no entry, no soft group", g1 == nil and has(s1, '"time": {"ms"'))
@@ -5048,6 +5048,10 @@ do
   check("soft name: a failing call, the soft group without a name hash", g4 == '{"entry": 696264, "kind": 1}', s4:sub(1, 300))
   UnitName = function(u) if u == "softinteract" then return SECRET end return realName(u) end
   check("soft name: a secret name, the soft group without a name hash", soft() == '{"entry": 696264, "kind": 1}')
+  -- another kind than a game object: no soft name section, though the client gives a name
+  UnitName = function(u) if u == "softinteract" then return "Innkeeper Allison" end return realName(u) end
+  guid = "Creature-0-4170-0-12-6740-0000A1B2C3"
+  check("soft name: a creature sends no name hash", soft() == '{"entry": 6740, "kind": 2}')
   UnitName, UnitGUID = realName, realGuid
 end
 

@@ -243,7 +243,7 @@ fn pack_refuses_lengths_the_wire_cannot_hold() {
 
 #[test]
 fn the_hand_written_binary_objects() {
-    use hellolink_format::objects::{shape_rev, to_json, FORMAT_REV2, FORMAT_REV3};
+    use hellolink_format::objects::{FORMAT_REV2, FORMAT_REV3, shape_rev, to_json};
     let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let v: Value = serde_json::from_str(
         &std::fs::read_to_string(top.join("tests/vectors/objects3.json")).unwrap(),

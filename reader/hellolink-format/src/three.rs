@@ -191,6 +191,12 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == SOFT && bytes.len() != 4 {
                     return Err("a soft section not of 4 bytes".into());
                 }
+                if id == SOFT_NAME && bytes.len() != 2 {
+                    return Err("a soft name section not of 2 bytes".into());
+                }
+                if id == SOFT_NAME && frame.sections().nth(k - 1).map(|(i, _)| i) != Some(SOFT) {
+                    return Err("a soft name section not right after the soft section".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -279,6 +285,16 @@ pub fn soft(bytes: &[u8]) -> (u8, u32) {
         bytes[0],
         u32::from_be_bytes([0, bytes[1], bytes[2], bytes[3]]),
     )
+}
+
+/// The soft name section's id (HelloLink 0.23.1.7): 2 bytes, right after the soft section and only with it: the hash
+/// of `UnitName("softinteract")`, as the target's name hash (`check` over the name's UTF-8 bytes, s1 then s2), 0 for
+/// no name. A soft section without it: the name not known.
+pub const SOFT_NAME: u8 = 9;
+
+/// The soft name section's hash (`unpack` refuses one not of 2 bytes).
+pub fn soft_name(bytes: &[u8]) -> u16 {
+    u16::from_be_bytes([bytes[0], bytes[1]])
 }
 
 /// The time section's milliseconds (`unpack` refuses one not of 2 bytes).
