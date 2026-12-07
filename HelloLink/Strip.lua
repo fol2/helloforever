@@ -126,6 +126,16 @@ do
             o29.dirty = true
             refresh(29, now)
         end
+        -- a target lost (2): built at once, not at its turn in the scan (up to about 5 s), also while another object's
+        -- chunks go, but not while its own new send goes (as 29 above). A reader saw object 2 keep the last target 4.5 s
+        -- after the fast block's flags lost it (7 Dec 2026). Only a loss: a build at every target change paints over
+        -- rule 4's bars in the perf test's play (761 and 1026 squares a second). `refresh` builds at most once a second
+        -- (`every`); the mark stays until it has built, and its new version goes first (`first`, below).
+        local o2 = ids >= 2 and objects[2]
+        if o2 and o2.soon and not (sending and sending.new and sending.id == 2 and sending.index < #sending.chunks) then
+            refresh(2, now)
+            if not o2.dirty then o2.soon, o2.first = nil, o2.sent ~= o2.version or nil end
+        end
         if sending and sending.new then
             if sending.index < #sending.chunks then
                 sending.index, sending.till = sending.index + 1, nil
@@ -166,15 +176,6 @@ do
         -- the quest log's event comes often in play, and with it each second the read asks for 12.6 KB
         -- (review of #319); a quest's speed needs a cheaper read first
         if ids >= 7 and S.tick % 5 == 2 then refresh(7, now) end
-        -- a target lost (2): built at the first decision after it, not at its turn in the scan (up to about 5 s): a reader
-        -- saw object 2 keep the last target 4.5 s after the fast block's flags lost it (7 Dec 2026). Only a loss: a build
-        -- at every target change paints over rule 4's bars in the perf test's play (761 and 1026 squares a second).
-        -- `refresh` builds at most once a second (`every`); the mark stays until it has built.
-        local o2 = objects[2]
-        if o2 and o2.soon then
-            refresh(2, now)
-            if not o2.dirty then o2.soon = nil end
-        end
         if S.tick % 2 == 0 then
             S.scan = S.scan % min(ids, S2.SCAN) + 1   -- not 29: it has its own look every 0.5 s (above)
             -- the names (25) go by the refresh only: not built while the round sends them, or the
@@ -216,6 +217,7 @@ do
             if o and not o.obj then o = nil end
             -- object 25 (names) goes by the refresh only (section 7)
             if o and id ~= 25 and o.sent ~= o.version and mayStart(o) and chunks(o) then
+                if id == 2 and o.first then o.first, best = nil, id break end   -- a lost target first
                 if id == 24 then best = id break end
                 if not best or (o.changedAt or 0) < bestAt then best, bestAt = id, o.changedAt or 0 end
             end
@@ -3940,7 +3942,8 @@ local EVENTS = {
     PLAYER_TARGET_CHANGED = function()
         mark(2)
         local ok, exists = read("UnitExists", "target")
-        if ok and not exists and objects[2] then objects[2].soon = true end
+        -- a target back before the build: no priority; object 2 stays marked for its turn
+        if ok and objects[2] then objects[2].soon = not exists or nil end
     end,
     ZONE_CHANGED = function() mark(3) end,
     ZONE_CHANGED_NEW_AREA = function() mark(3) mark(20) end,

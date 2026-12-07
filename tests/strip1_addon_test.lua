@@ -985,31 +985,45 @@ check("and the target and threat groups are unknown, the target's level squares 
 P.target = true
 events.OnEvent(events, "PLAYER_TARGET_CHANGED")
 watch(35)
--- A lost target is built at the next decision, not at its turn in the scan (up to about 5.6 s): a reader saw object 2
--- keep the last target 4.5 s after the fast block's flags lost it (7 Dec 2026). Its new version is in the directory
--- within 1 s, at each of five losses spread over a round of the scan.
-for loss = 1, 5 do
-  local function versions(steps)
-    local paths = {}
-    for _ = 1, steps do tick(0.1); paths[#paths + 1] = dump() end
-    local seen = {}
-    for line in read(paths):gmatch("[^\n]+") do
-      local hex = line:match('"frame": "(%x+)"')
-      if hex then seen[#seen + 1] = directory(hex)[2] end
-    end
-    return seen
+-- A lost target is built at once, not at its turn in the scan (up to about 5.6 s): a reader saw object 2 keep the last
+-- target 4.5 s after the fast block's flags lost it (7 Dec 2026). Its new version is in the directory within 1 s and its
+-- null with the reader within 1.5 s, at five losses spread over a round of the scan. A loss during another object's
+-- send: S2.nextSend's own test below ("a lost target is built during another object's send").
+local function afterLoss(steps)   -- each frame's version of object 2, and when the reader had object 2's null
+  local paths = {}
+  for _ = 1, steps do tick(0.1); paths[#paths + 1] = dump() end
+  local rows = read(paths)
+  local seen = {}
+  for line in rows:gmatch("[^\n]+") do
+    local hex = line:match('"frame": "(%x+)"')
+    if hex and line:find('"why": null', 1, true) then seen[#seen + 1] = directory(hex)[2] end
   end
-  local before = versions(1 + loss * 11)   -- a different place in the scan each time
+  local nullAt
+  for line in replay(rows):gmatch("[^\n]+") do
+    if line:find('"kind": "object"', 1, true) and line:match('"id": (%d+)') == "2" and line:find('"text": "null"}', 1, true) then
+      nullAt = nullAt or tonumber(line:match('"t": ([%d.]+)'))
+    end
+  end
+  return seen, nullAt
+end
+local function lose(name, settle, dirBy, nullBy)
+  local before = afterLoss(settle)
+  local base = before[#before]
   P.target = false
   events.OnEvent(events, "PLAYER_TARGET_CHANGED")
-  local after = versions(10)
-  local moved = false
-  for _, v in ipairs(after) do if v ~= before[#before] then moved = true end end
-  check(("a lost target (%d): object 2's new version within 1 s"):format(loss), moved, table.concat(after, " "))
+  local after, nullAt = afterLoss(30)
+  local movedAt
+  for k, v in ipairs(after) do if not movedAt and v ~= base then movedAt = k / 10 end end
+  check(("a lost target (%s): object 2's new version within %g s, its null with the reader within %g s"):format(name, dirBy, nullBy),
+    base ~= nil and movedAt ~= nil and movedAt <= dirBy and nullAt ~= nil and nullAt <= nullBy,
+    ("base %s, moved %s s, null %s s"):format(tostring(base), tostring(movedAt), tostring(nullAt)))
   P.target = true
   events.OnEvent(events, "PLAYER_TARGET_CHANGED")
   watch(35)
 end
+for loss = 1, 5 do lose(tostring(loss), 1 + loss * 11, 1, 1.5) end
+
+
 
 slash("send 點解我呢區升得咁慢？")
 local asked = watch(55)   -- its turn (at most a round), then a round of the others, then its turn again
@@ -2927,6 +2941,34 @@ do
       if sending and sending.again and sending.index == 1 then again = k break end
     end
     check("format 3: a stop during a send once again is sent once more (" .. tostring(again) .. ")", first and again ~= nil)
+    S2.resetSending()
+  end
+
+  -- A lost target (7 Dec 2026, review of #634): object 2 is built while another object's 12 chunks go, not after them,
+  -- and its null goes first when that send ends, before a version that has waited longer (object 5).
+  do
+    local objs = { [1] = { obj = "big", version = 1 }, [2] = { obj = "old", version = 5, sent = 5 },
+      [5] = { obj = "w", version = 3, changedAt = 1 } }
+    local function refresh(id, now)
+      local o = objs[id]
+      if id == 2 and o.dirty then o.dirty, o.obj, o.version, o.changedAt = false, "null", 6, now end
+    end
+    local function chunks(o) if o == objs[1] then local c = {} for i = 1, 12 do c[i] = { i } end return c end return { { 0 } } end
+    S2.three = true
+    S2.resetSending()
+    local sending = S2.nextSend(nil, 27, objs, refresh, chunks, 10, 0.1)
+    local began = sending and sending.id
+    objs[2].dirty, objs[2].soon = true, true            -- the event: the target is gone, while object 1's chunk 1 is up
+    sending = S2.nextSend(sending, 27, objs, refresh, chunks, 10.1, 0.1)
+    local builtDuring = objs[2].version == 6 and sending and sending.id == 1 and sending.index == 2
+    local after
+    for k = 1, 20 do
+      sending = S2.nextSend(sending, 27, objs, refresh, chunks, 10.1 + k * 0.1, 0.1)
+      if sending and sending.id ~= 1 then after = sending.id break end
+    end
+    check("format 3: a lost target is built during another object's send, and goes first after it ("
+      .. tostring(began) .. ", " .. tostring(builtDuring) .. ", " .. tostring(after) .. ")",
+      began == 1 and builtDuring and after == 2 and objs[2].soon == nil)
     S2.resetSending()
   end
 

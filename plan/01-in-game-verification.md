@@ -383,5 +383,6 @@ state (`fast`).
 
 With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
 
-- [ ] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within 1 s of the fast
-      block's has-target flag going off. Record the times of both and send them to the walk session.
+- [ ] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
+      the fast block's has-target flag going off (up to 1.2 s more when a large object's send is under way). Record
+      the times of both and send them to the walk session.
