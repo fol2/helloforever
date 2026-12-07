@@ -374,3 +374,7 @@ state (`fast`).
       string.
 - [ ] At an NPC: `kind` 2 and no `nameHash` (by design).
 - [ ] Send the result to the walk session.
+- Result (the walk session's report, 7 Dec 2026, 03:28:21 on the mini, HelloLink 0.23.1.7 and reader 010000f): at
+  the mailbox, `"soft"` gave kind 1, entry 696264 and `"nameHash": 52900`, the hash of "Mailbox". So the client
+  names a game object for the `softinteract` token, and the walk's hash of the data's name matched it. The first
+  item is done; the NPC item is open.
