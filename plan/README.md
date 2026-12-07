@@ -30,6 +30,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **7 Dec 2026, 04:37: HelloTrade 0.4.38 on the mini** (#636: in its inbox wait, while no inbox update has come,
+    a `mail` reads `C_Mail.CanCheckInbox()` at each tick until it says yes, then calls `CheckInbox()` once; the reads
+    stop after that call, also when it raises; a failed Accept hook logs the
+    types of `C_SecureTransfer` and its `TakeMailMoney`; 414 section 15.18; the trading session's 04:18 report). In the
+    window of the trading session's "game closed" (04:21:18, next open 04:44), with the game closed (the game check by
+    the executable's path, `closed` at 04:37:11), `HelloTrade.lua` and `HelloTrade.toc` of main d5569f8 were written
+    beside their copies and renamed at 04:37:12; all four files' SHA-256 equal the commit's; the `.toc` says 0.4.38.
+    Backup `before-HelloTrade-0.4.38-20261207-043711`. The install wrote only those two files in the addon folder,
+    so the trading account's saved settings were not touched. The MacBook Pro is paused and keeps 0.4.35. Live check
+    `plan/06` L48.
   - **7 Dec 2026, 04:21: HelloLink 0.23.1.8 on the mini** (#634: a lost target's object 2 is built with priority at the next
     decision its once-a-second limit allows, and its `null` goes before other waiting versions once the send under way
     and at most one refresh decision end; before, it waited for its turn in the scan, up to about 5 s;
