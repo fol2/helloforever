@@ -31,6 +31,51 @@ local function must(path)
     return s
 end
 
+-- A Rust source with its comments blanked (`//` to the line's end, `/* */` nested), strings and char literals kept,
+-- line breaks kept: a handler or declaration commented out is not one.
+local function rust(path)
+    local s, out, i, n = must(path), {}, 1, 0
+    n = #s
+    while i <= n do
+        local c, d = s:sub(i, i), s:sub(i, i + 1)
+        if d == "//" then
+            local j = s:find("\n", i, true) or n + 1
+            i = j
+        elseif d == "/*" then
+            local depth, j = 1, i + 2
+            while j <= n and depth > 0 do
+                local e = s:sub(j, j + 1)
+                if e == "/*" then depth, j = depth + 1, j + 2
+                elseif e == "*/" then depth, j = depth - 1, j + 2
+                else
+                    if s:sub(j, j) == "\n" then out[#out + 1] = "\n" end
+                    j = j + 1
+                end
+            end
+            i = j
+        elseif c == '"' or s:match('^r#*"', i) then
+            local hashes = s:match('^r(#*)"', i)
+            local j
+            if hashes then
+                j = select(2, s:find('"' .. hashes, i + #hashes + 2, true)) or n
+            else
+                j = i + 1
+                while j <= n and s:sub(j, j) ~= '"' do j = j + (s:sub(j, j) == "\\" and 2 or 1) end
+            end
+            out[#out + 1] = s:sub(i, j)
+            i = j + 1
+        elseif c == "'" and (s:match("^'\\.-'", i) and s:sub(i + 1, i + 1) == "\\" or s:match("^'[^\\']'", i)) then
+            local j = s:sub(i + 1, i + 1) == "\\" and s:find("'", i + 2, true) or i + 2
+            out[#out + 1] = s:sub(i, j)
+            i = j + 1
+        else
+            out[#out + 1] = c
+            i = i + 1
+        end
+    end
+    return table.concat(out)
+end
+
 -- The rows: `| id | part | feature | offline | live |`, a `\|` inside a cell kept as `|`.
 local rows, byId, ids = {}, {}, {}
 for line in must("docs/FEATURES.md"):gmatch("[^\n]+") do
@@ -106,7 +151,8 @@ end)
 
 -- 1b. The strip's sections: three.rs's section ids (all `pub const X: u8` but the version and the chunk limit).
 local sections = {}
-for name in must("reader/hellolink-format/src/three.rs"):gmatch("\npub const ([A-Z_]+): u8 = %d+;") do
+-- any value: a const the gate counts is one whatever its literal
+for name in rust("reader/hellolink-format/src/three.rs"):gmatch("\npub const ([A-Z_]+)%s*:%s*u8%s*=[^;]*;") do
     if name ~= "VERSION" and name ~= "MAX_CHUNKS" then sections[(name:lower():gsub("_", ""))] = true end
 end
 check("section", sections, "S-", function(r) return { r.id:sub(3) } end)
@@ -115,7 +161,7 @@ check("section", sections, "S-", function(r) return { r.id:sub(3) } end)
 -- `if path != "/x" {`, at four spaces. POST: the allowlist on the `let order =` line. A four-space `if route`
 -- or `if path` line of another form fails.
 local routes = {}
-local api = must("reader/hellolink/src/api.rs")
+local api = rust("reader/hellolink/src/api.rs")
 for line in api:gmatch("[^\n]+") do
     if line:match("^    if route") or line:match("^    if path") then
         local p = line:match('^    if route == "(/[%w/_%-%.]*)" {$') or line:match('^    if path [!=]= "(/[%w/_%-%.]*)" {$')
@@ -126,6 +172,10 @@ local allow = api:match('\n    let order = method == "POST" && %[([^%]]*)%]%.con
 if not allow then fail("api.rs: no POST allowlist the gate can read") else
     for p in allow:gmatch('"(/[%w/_%-%.]*)"') do routes["POST " .. p] = true end
 end
+-- A `"/x" =>` arm serves a POST order only: one whose path the allowlist lacks is a form the gate cannot read.
+for p in api:gmatch('\n%s*"(/[^"\n]*)"%s*=>') do
+    if not routes["POST " .. p] then fail('api.rs: a route arm the gate cannot read: "%s" =>', p) end
+end
 check("route", routes, "R-", function(r)
     local out = {}
     for m, p in r.feature:gmatch("`([A-Z]+) (/[%w/_%-%.]+)") do out[#out + 1] = m .. " " .. p end
@@ -135,7 +185,7 @@ end)
 -- 1d. The reader's commands: `if cmd == "x" {` at four spaces, and the `"x" if ...` or `"x" =>` arms at eight. An
 -- eight-space line that starts with a string and is neither fails. The usage line names no command without one.
 local commands = {}
-local main = must("reader/hellolink/src/main.rs")
+local main = rust("reader/hellolink/src/main.rs")
 for line in main:gmatch("[^\n]+") do
     local c = line:match('^    if cmd == "([a-z][a-z%-]*)" {$')
     if c then commands[c] = true
@@ -157,10 +207,17 @@ end)
 
 -- 2. The named tests run. run_all.sh: the command (the last quoted argument) of each active `step` line.
 local commandsRun = {}
+-- the groups CI runs (.github/workflows/ci.yml's matrix): a step of another group never runs there
+local ciGroups = {}
+local matrix = must(".github/workflows/ci.yml"):match("\n%s*group: %[([^%]]*)%]")
+if not matrix then fail("ci.yml: no group matrix the gate can read") else
+    for g in matrix:gmatch("[%w_-]+") do ciGroups[g] = true end
+end
 for line in (must("tests/run_all.sh"):gsub("\\\n%s*", " ")):gmatch("[^\n]+") do   -- a `\` line goes on
     if line:match("^step ") then
-        local c = line:match('^step %S+ "[^"]*"%s+"(.*)"%s*$')
-        if c then commandsRun[#commandsRun + 1] = c else fail("run_all.sh: a step line the gate cannot read: %s", line) end
+        local g, c = line:match('^step (%S+) "[^"]*"%s+"(.*)"%s*$')
+        if not c then fail("run_all.sh: a step line the gate cannot read: %s", line)
+        elseif ciGroups[g] then commandsRun[#commandsRun + 1] = c end
     end
 end
 local runCmds = " " .. table.concat(commandsRun, " \n ") .. " "
@@ -183,9 +240,14 @@ local function targetRuns(t)
     local dir, name = rest:match("^([^/]+)/([%w_]+)%.rs$")
     if not dir then return false, "nested deeper than one folder" end
     if name == "main" then return true end
-    local m = read(crate .. "/tests/" .. dir .. "/main.rs") or ""
-    if ("\n" .. m):match("\nmod " .. name .. ";") then return true end
-    return false, crate .. "/tests/" .. dir .. "/main.rs does not declare mod " .. name
+    local mainrs = crate .. "/tests/" .. dir .. "/main.rs"
+    if not read(mainrs) then return false, mainrs .. " is missing" end
+    local m = "\n" .. rust(mainrs)
+    if m:match("\n%s*#!%[cfg") then return false, mainrs .. " is built only under a condition" end
+    local before = m:match("\n([^\n]*)\n%s*mod%s+" .. name .. "%s*;")
+    if not before then return false, mainrs .. " does not declare mod " .. name end
+    if before:match("#%[cfg") then return false, mainrs .. " declares mod " .. name .. " under a condition" end
+    return true
 end
 local kinds = { ht = true, strip = true, state = true, route = true, sv = true, ivm = true, manual = true }
 local untested = {}

@@ -10,7 +10,7 @@ proved (`docs/handoff.md`, Standing rules): this register is the list that rule 
     app's, outside this repo). GREEN when an `ok` is in the log; RED when the newest result, in log order, is `null` (no answer) or `noanswer`; another outcome after the `ok` (`refused`, `closed`) is shown on the GREEN line.
   - `strip`: the reader sees the strip now (`/state` age under 2 s).
   - `state:PATH`: that path is in the reader's `/state` while the strip is seen.
-  - `route:PATH`: the reader answers `GET PATH` with 200 (404 is "no data yet", not a failure); a body whose `at` is older than `SINCE` is NONE.
+  - `route:PATH`: the reader answers `GET PATH` with 200 (a 404 whose body starts "no" is "no data yet"; another 404 is RED); `/band` and the POST orders are never asked; a body whose `at` is older than `SINCE` is NONE.
   - `sv:ADDON:KEY`: the add-on's newest saved file holds `KEY`.
   - `ivm`: `tools/diagnostics/installed-vs-main.sh` is all GREEN.
   - `manual:TEXT`: a check by hand, as TEXT says; the script only lists it.
@@ -50,7 +50,7 @@ the tests a row names prove that the capability works.
 | T-tradestrip | HelloTrade | the trade strip: header, scan chunks, owned list | tests/hellotrade_strip_test.lua reader/hellolink/tests/trade_reader.rs reader/hellolink-format/tests/trade.rs | state:trade.header |
 | T-contract | HelloTrade | each outcome and limit as the contract tables say | tests/hellotrade_contract_test.lua | manual:docs/specs/414-contract.md read against a slot's results |
 | S-fast | strip | section 1: position, health, purse, target, flags | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/strip3.rs | state:state.fast.position |
-| S-directory | strip | section 2: the objects' directory | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/frames.rs | state:objects |
+| S-directory | strip | section 2: the objects' directory | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/frames.rs | manual:the objects of a format 3 frame in /state (the reader gives `objects` for every format, even empty) |
 | S-ring | strip | section 3: the event ring | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:an event of the ring in `/events` during play (the route answers with no ring event too) |
 | S-time | strip | section 4: the client's clock | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.time |
 | S-focus | strip | section 5: an edit box has the keyboard | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.focus.box |

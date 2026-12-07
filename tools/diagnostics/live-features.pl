@@ -45,7 +45,9 @@ close $fh;
 sub get {
     my ($path) = @_;
     return ('bad path', '') unless $path =~ m{\A/[A-Za-z0-9/_.?=&-]*\z};
-    open my $p, '-|', '/usr/bin/curl', '-s', '-m', '2', '-w', "\n%{http_code}", "$reader$path" or return ('000', '');
+    # never a path whose GET changes the reader (/band keeps raw frames), nor an order
+    return ('not probed', '') if $path =~ m{\A/(?:band|frames/start|frames/stop)(?:[?/]|\z)};
+    open my $p, '-|', '/usr/bin/curl', '-q', '-s', '-m', '2', '-w', "\n%{http_code}", "$reader$path" or return ('000', '');
     local $/;
     my $r = <$p> // '';
     close $p;
@@ -93,6 +95,7 @@ for my $r (@rows) {
         else {
             my $v = $state;
             for my $k (split /\./, $arg) { $v = ref $v eq 'HASH' ? $v->{$k} : undef }
+            $v = undef if ref $v eq 'HASH' && !%$v;   # an empty group is no evidence
             ($s, $why) = defined $v ? ('GREEN', "$arg in /state now") : ('NONE', "$arg not in /state now");
         }
     }
@@ -100,7 +103,8 @@ for my $r (@rows) {
         my ($code, $body) = get($arg);
         my $j = $code eq '200' && $body ? hash_of($body) : undef;
         my $at = $j && defined $j->{at} && $j->{at} =~ /\A[\d.]+\z/ ? $j->{at} : undef;
-        ($s, $why) = $code eq '404' ? ('NONE', "$arg: 404, no data yet")
+        # 404 is "no data yet" only when the reader says so ("no ..."); another 404 is a route gone
+        ($s, $why) = $code eq '404' && $body =~ /\Ano / ? ('NONE', "$arg: 404, no data yet")
             : $code ne '200' ? ('RED', "$arg answers $code")
             : defined $at && !fresh($at) ? ('NONE', "$arg: its data of " . hm($at) . ' is before SINCE')
             : ('GREEN', "$arg answers 200" . (defined $at ? ', data of ' . hm($at) : ''));
