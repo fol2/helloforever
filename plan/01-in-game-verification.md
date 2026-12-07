@@ -383,7 +383,7 @@ state (`fast`).
 
 With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
 
-- [ ] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
+- [x] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
       the fast block's has-target flag going off (up to 1.2 s more when a large object's send is under way). Record
       the times of both and send them to the walk session.
 - Result (the reader's records `2026-12-07-0438.jsonl` and `2026-12-07-0407.jsonl` on the mini, 7 Dec 2026;
@@ -395,6 +395,13 @@ With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
   Escape at 04:50:24, 04:50:45 and 04:50:58; the flag stayed on through the first. The walk session's report (its `walk.jsonl`): its row after a soft-interact start at 04:50:38.59 gave target
   15659; it then pressed Escape (key 53) at uptime 1313435.134. The trading session's report of HelloTrade's log:
   "mailbox open" at 04:50:39 (whole seconds) with uptime 1313435.897. So that Escape came between 04:50:38.237 and
-  04:50:39.236, and the flag went off at 04:50:38.979, inside that span: the order of the two is not known. The check
-  stays open until the Escape's own clock time is read. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
+  04:50:39.236, and the flag went off at 04:50:38.979, inside that span: the order of the two is not known from these.
+  The walk session then gave that Escape's clock time: 04:50:38.936 (Unix 1796619038.936, within 0.01 s; its offset
+  from uptime to Unix from 143 key uptimes of its 04:50 ticks in `walk.jsonl`). The reader's frame before, at
+  04:50:38.856, had the flag on. So the Escape came between that frame and the flag-off frame, 33 to 53 ms before the
+  flag-off frame. Neither report names another input in that span; the flag change itself is known only to lie
+  between the two frames. The flag showed a target from 04:49:20.357; object 2 named NPC 15659 (type Humanoid) at
+  04:49:24.870, 74.066 s before the Escape.
+  What the check measures, the `null` against the flag-off, holds for this loss whatever cleared the target: the same
+  frame. The check is done on that measure. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
   came on, and object 2 came at 04:49:24.870.
