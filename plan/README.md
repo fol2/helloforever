@@ -30,6 +30,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **7 Dec 2026, 02:58: reader 010000f and HelloLink 0.23.1.7 on the mini** (#631: the soft name section,
+    `docs/STRIP.md` section 8; the walk session's request). The reader of main 010000f was built under the mini lock
+    (02:51:30 to 02:54:38) and installed with `install-reader.sh mini 010000f --prebuilt` at 02:58:13, after the app
+    session's "app closed (mini)" at 02:58:08; the earlier reader is kept in `reader-previous-24`; `VERSION` says
+    010000f0c9468a1496d449ee127eaf1278072f1d. On the trading session's "game closed" (since 02:53:07), with the game
+    closed (the game check by the executable's path, `closed` at 02:58:24), HelloLink's `Strip.lua` and
+    `HelloLink.toc` of main 010000f were written beside their copies and renamed at 02:58:24; all five files' SHA-256
+    equal the commit's; the `.toc` says 0.23.1.7. Backup `before-HelloLink-0.23.1.7-20261207-025824`. Whether the
+    client names a game object for `UnitName("softinteract")` is not yet seen: in-game check `plan/01` section 22.
+    The MacBook Pro, paused, is unchanged.
   - **7 Dec 2026, 00:52 to 00:54: reader 933f823 and HelloLink 0.23.1.6 on the mini** (#629: the soft section,
     `docs/STRIP.md` section 8; the walk session's request). The reader of main 933f823 was built under the mini
     lock (00:45:29) and installed with `install-reader.sh mini 933f823 --prebuilt` at 00:52:42, after the app
