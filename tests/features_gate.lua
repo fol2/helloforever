@@ -83,9 +83,17 @@ local verbs = {}
 local ht = must("HelloTrade/HelloTrade.lua")
 local body = ht:match("\nlocal VERBS = {\n(.-)\n}\n")
 if not body then fail("HelloTrade.lua: no VERBS table") else
-    for v in body:gmatch("\n    ([a-z]+) = function") do verbs[v] = true end
-    local first = body:match("^    ([a-z]+) = function")
-    if first then verbs[first] = true end
+    -- every entry at four spaces must be `name = function`: one the gate cannot read fails, so none hides
+    for line in ("\n" .. body):gmatch("\n(    [^ ][^\n]*)") do
+        local v = line:match("^    ([a-z]+) = function")
+        if v then verbs[v] = true
+        elseif not line:match("^    end,?$") and not line:match("^    %-%-") then
+            fail("HelloTrade.lua: a VERBS entry the gate cannot read: %s", line)
+        end
+    end
+end
+if ht:match("VERBS%s*%.%s*[%a_]+%s*=[^=]") or ht:match("VERBS%s*%[[^%]]*%]%s*=[^=]") or ht:match("rawset%s*%(%s*VERBS") then
+    fail("HelloTrade.lua: a verb set outside the VERBS table; declare it in the table")
 end
 -- A T- row that is not one verb (the hover, the trade strip, the contract) starts without a backtick.
 check("verb", verbs, "T-", function(r)
@@ -101,11 +109,12 @@ for name in must("reader/hellolink-format/src/three.rs"):gmatch("\npub const ([A
 end
 check("section", sections, "S-", function(r) return { r.id:sub(3) } end)
 
--- The reader's routes: every "/path" string in api.rs outside comments.
+-- The reader's routes: every "/path" string in api.rs outside comments. This is the inventory only (a route kept
+-- as a string but no longer served passes here); what each route does is proved by tests/processes/api.rs.
 local routes = {}
 for line in must("reader/hellolink/src/api.rs"):gmatch("[^\n]+") do
     if not line:match("^%s*//") then
-        for p in line:gmatch('"(/[a-z][a-z/]*)"') do routes[p] = true end
+        for p in line:gmatch('"(/[%w][%w/_%-%.]*)"') do routes[p] = true end
     end
 end
 check("route", routes, "R-", function(r)
@@ -114,11 +123,17 @@ check("route", routes, "R-", function(r)
     return out
 end)
 
--- The reader's commands: main.rs's usage line.
+-- The reader's commands: those main.rs dispatches (`cmd == "x"`, and `"x" if` arms at eight spaces), and those its
+-- usage line names; a usage name with no dispatch fails.
 local commands = {}
-local usage = must("reader/hellolink/src/main.rs"):match('"usage: hellolink ([a-z|%-]+) %.%.%.')
+local main = must("reader/hellolink/src/main.rs")
+for c in main:gmatch('cmd == "([a-z][a-z%-]*)"') do commands[c] = true end
+for c in main:gmatch('\n        "([a-z][a-z%-]*)" if ') do commands[c] = true end
+local usage = main:match('"usage: hellolink ([a-z|%-]+) %.%.%.')
 if not usage then fail("main.rs: no usage line") else
-    for c in usage:gmatch("[a-z%-]+") do commands[c] = true end
+    for c in usage:gmatch("[a-z%-]+") do
+        if not commands[c] then fail("main.rs: the usage line names %s, which nothing dispatches", c) end
+    end
 end
 check("command", commands, "C-", function(r)
     local c = r.feature:match("^`hellolink ([a-z%-]+)")
@@ -126,7 +141,12 @@ check("command", commands, "C-", function(r)
 end)
 
 -- The offline tests, and the live checks' kinds.
-local runAll = must("tests/run_all.sh")
+-- run_all.sh's steps: its lines that start with `step` (a step commented out is not one).
+local steps = {}
+for line in must("tests/run_all.sh"):gmatch("[^\n]+") do
+    if line:match("^step ") then steps[#steps + 1] = line end
+end
+local runAll = table.concat(steps, "\n") .. "\n"
 local kinds = { ht = true, strip = true, state = true, route = true, sv = true, ivm = true, manual = true }
 local plain = function(s) return (s:gsub("%p", "%%%0")) end
 local untested = {}
@@ -140,7 +160,7 @@ for _, r in ipairs(rows) do
             elseif t:match("^tests/") then
                 if not runAll:match("[ '/]" .. plain(t:sub(7)) .. "[ '\"]") then fail("%s: %s is not a step of tests/run_all.sh", r.id, t) end
             elseif t:match("^reader/") then
-                if not s:find("#[test]", 1, true) then fail("%s: %s holds no #[test]", r.id, t) end
+                if not ("\n" .. s):match("\n%s*#%[test%]") then fail("%s: %s holds no #[test] line", r.id, t) end
             else fail("%s: %s is neither under tests/ nor reader/", r.id, t) end
         end
     end
