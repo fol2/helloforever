@@ -50,7 +50,6 @@ One crate, `hellolink`: a library and a binary.
 hellolink rows [--step T] a.bmp b.bmp ...                # each image's row, as JSON lines
 hellolink render cells.txt out.bmp [--scale S] [--dx X] [--dy Y] [--width W] [--height H]
 hellolink render-rows --scale S [--step T] a.txt ...     # render each cells file, then rows
-hellolink serve REQUESTS REPLIES                         # the addon test's server
 hellolink watch [--json] [--fps N] [--addons DIR] [--serve PORT] [--capture TOOL]
                 [--remember FILE] [--record FILE] [--pulls DIR] [--plates DIR]   # follow the row
 hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -]

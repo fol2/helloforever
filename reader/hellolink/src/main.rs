@@ -3,7 +3,6 @@
 //!     hellolink rows [--step T] a.bmp b.bmp ...          each image's row, as JSON lines
 //!     hellolink render cells.txt out.bmp [--scale S] [--dx X] [--dy Y] [--width W] [--height H]
 //!     hellolink render-rows --scale S [--step T] a.txt b.txt ...   render each cells file, then rows
-//!     hellolink serve REQUESTS REPLIES                   the addon test's server
 //!     hellolink watch [--json] [--fps N] [--addons DIR] [--serve PORT] [--capture TOOL]
 //!                     [--remember FILE] [--record FILE] [--display]
 //!     hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -]
@@ -16,11 +15,10 @@
 //!     hellolink depth [--levels 2,4,6,7] IMAGE...        the rows of `/hlink probe depth` in screenshots
 //!     hellolink history HELLOFOREVER.LUA                 the saved data: each character's fights and usual times
 //!
-//! `rows` and `render` are those of tools/hellolink_strip.py; `render-rows` and `serve` are
-//! those of tests/render_rows.py. `serve` reads one request a line ("S T a.txt b.txt ...")
-//! and writes the batch's lines, then "END"; it tries the last good grid first. `watch` is
-//! that of tools/hellolink_strip.py. `write` is that of tools/hellolink.py: it puts the slot
-//! file into every slot (docs/specs/115.md, section 6). `assist` is tools/assistant.py: it
+//! `rows` and `render` are those of tools/hellolink_strip.py; `render-rows` is that of
+//! tests/render_rows.py. `watch` is that of tools/hellolink_strip.py. `write` is that of
+//! tools/hellolink.py: it puts the slot file into every slot (docs/specs/115.md, section 6).
+//! `assist` is tools/assistant.py: it
 //! answers the player's questions with cards (section 7). `install` is that of
 //! tools/hellolink.py, `install-reader` that of tools/install_reader.py (it installs this
 //! program and the capture source), `package` tools/package.py.
@@ -35,7 +33,7 @@ use hellolink::slots;
 use hellolink::{install, package};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::num::IntErrorKind::{NegOverflow, PosOverflow};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -119,7 +117,7 @@ fn rendered(scale: f64, cells: &[String]) -> Result<Vec<Bitmap>, String> {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let usage = "usage: hellolink rows|render|render-rows|serve|watch|write|assist|install|install-reader|package|replay|health|depth|history ... (see the source's head)";
+    let usage = "usage: hellolink rows|render|render-rows|watch|write|assist|install|install-reader|package|replay|health|depth|history ... (see the source's head)";
     let (cmd, rest) = args.split_first().ok_or(usage)?;
     if cmd == "-h" || cmd == "--help" {
         println!("{usage}");
@@ -298,7 +296,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 .iter()
                 .map(|f| Bitmap::new(&read(f)?))
                 .collect::<Result<_, String>>()?;
-            rows_of_images(&images, number(&opts, "step", Some(0.1))?, false, out).map_err(io)
+            rows_of_images(&images, number(&opts, "step", Some(0.1))?, out).map_err(io)
         }
         "render" if files.len() == 2 => {
             let text =
@@ -315,28 +313,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         "render-rows" if !files.is_empty() => {
             let images = rendered(number(&opts, "scale", None)?, &files)?;
-            rows_of_images(&images, number(&opts, "step", Some(0.1))?, false, out).map_err(io)
-        }
-        "serve" if files.len() == 2 => {
-            // The requests first, then the replies: the order the test opens its fifos in.
-            let requests = fs::File::open(&files[0]).map_err(|e| format!("{}: {e}", files[0]))?;
-            let mut replies = BufWriter::new(
-                fs::File::create(&files[1]).map_err(|e| format!("{}: {e}", files[1]))?,
-            );
-            for line in BufReader::new(requests).lines() {
-                let line = line.map_err(io)?;
-                let words: Vec<String> = line.split_whitespace().map(String::from).collect();
-                let [scale, step, cells @ ..] = &words[..] else {
-                    continue;
-                };
-                let number = |v: &str| v.parse::<f64>().map_err(|_| format!("not a number: {v}"));
-                let images = rendered(number(scale)?, cells)?;
-                rows_of_images(&images, number(step)?, true, &mut replies).map_err(io)?;
-                writeln!(replies, "END")
-                    .and_then(|_| replies.flush())
-                    .map_err(io)?;
-            }
-            Ok(())
+            rows_of_images(&images, number(&opts, "step", Some(0.1))?, out).map_err(io)
         }
         "depth" if !files.is_empty() => {
             if let Some(bad) = opts.keys().find(|k| *k != "levels") {

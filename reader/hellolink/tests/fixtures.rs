@@ -46,7 +46,7 @@ fn the_python_readers_lines() {
             })
             .collect();
         let mut out = Vec::new();
-        rows_of_images(&images, step, false, &mut out).unwrap();
+        rows_of_images(&images, step, &mut out).unwrap();
         let want = fs::read_to_string(dir.join("rows.jsonl")).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), want, "{dir:?}");
     }
