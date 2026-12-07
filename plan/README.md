@@ -30,6 +30,17 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **7 Dec 2026, 22:01: reader da9d25e on the mini** (#647: `hellolink serve` removed, with the `hinted` path of
+    `rows_of_images` that only `serve` used; `watch`, its routes, its flags and the strip format are unchanged; trade
+    path changed: none). Main moved at 21:20 with no install. At 21:21 `installed-vs-main.sh` gave the reader RED; the
+    trading lane saw the same at 21:51 (its row C18). The build ran on the mini, under the owner's allowances of 3 Dec
+    (a build on an idle mini) and 6 Dec (builds on the mini at any time while the MacBook Pro is paused), both in
+    `docs/owner-decisions.md`. It started on the app session's "build go" (21:54: the 21:48 slot's "trade done", the
+    game closed). It waited for 120 s with no human input, then built at background priority with the app and its
+    reader running (`build-reader-mini.sh`, done 22:01:17). The app session closed the app at 22:01:24 for the swap
+    only. `install-reader.sh mini da9d25e --prebuilt` installed it; `VERSION` read back at 22:01:30. The earlier reader
+    is kept in `HelloLink/reader-previous-25`. Right after, `installed-vs-main.sh` gave every line GREEN, exit 0. The
+    app session reopened the app at 22:01:37. The MacBook Pro is paused.
   - **7 Dec 2026, 04:37: HelloTrade 0.4.38 on the mini** (#636: in its inbox wait, while no inbox update has come,
     a `mail` reads `C_Mail.CanCheckInbox()` at each tick until it says yes, then calls `CheckInbox()` once; the reads
     stop after that call, also when it raises; a failed Accept hook logs the
