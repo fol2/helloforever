@@ -24,7 +24,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 10);
+    assert_eq!(frames.len(), 11);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -70,6 +70,13 @@ fn the_hand_written_frames() {
         // the rate section (id 7, HelloLink 0.23.1.5), when the vector has one
         let rate = frame.section(three::RATE).map(|b| b.to_vec());
         assert_eq!(rate, f["rate"].as_u64().map(|v| vec![v as u8]), "{name}");
+        // the soft section (id 8, HelloLink 0.23.1.6): kind (1 byte), entry (3 bytes), when the vector has one
+        let soft = frame.section(three::SOFT).map(|b| b.to_vec());
+        let written = f["soft"].as_object().map(|s| {
+            let (k, e) = (s["kind"].as_u64().unwrap(), s["entry"].as_u64().unwrap());
+            vec![k as u8, (e >> 16) as u8, (e >> 8) as u8, e as u8]
+        });
+        assert_eq!(soft, written, "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -351,4 +358,37 @@ fn a_rate_section_not_of_1_byte_is_refused() {
     let frame = three::pack(4711, 10, 1, right, None).unwrap();
     let (got, _) = three::unpack(&frame).unwrap();
     assert_eq!(got.section(three::RATE), Some(&[58u8][..]));
+}
+
+#[test]
+fn a_soft_section_not_of_4_bytes_is_refused() {
+    let fast = [0u8; 67];
+    let cases: [&[u8]; 3] = [&[], &[1, 0, 126], &[1, 0, 126, 93, 0]];
+    for bytes in cases {
+        let frame = three::pack(
+            4711,
+            10,
+            1,
+            &[(FAST, &fast), (DIRECTORY, &[]), (three::SOFT, bytes)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            three::unpack(&frame).map(|_| ()),
+            Err("a soft section not of 4 bytes".to_string())
+        );
+    }
+    // in its place, after the focus and gains sections and before the rate and time sections: read
+    let right: &[(u8, &[u8])] = &[
+        (FAST, &fast),
+        (DIRECTORY, &[]),
+        (three::FOCUS, &[1]),
+        (three::GAINS, &[7]),
+        (three::SOFT, &[1, 0, 126, 93]),
+        (three::RATE, &[58]),
+        (three::TIME, &[0, 1]),
+    ];
+    let frame = three::pack(4711, 10, 1, right, None).unwrap();
+    let (got, _) = three::unpack(&frame).unwrap();
+    assert_eq!(got.section(three::SOFT), Some(&[1u8, 0, 126, 93][..]));
 }

@@ -284,6 +284,14 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
     if let Some(r) = f.section(three::RATE) {
         fast.push(("rate", Some(vec![("fps", u32::from(r[0]))])));
     }
+    // the soft section (HelloLink 0.23.1.6): the state's `soft` group, {"kind": k, "entry": e}; none when not known
+    if let Some(s) = f.section(three::SOFT) {
+        let (kind, entry) = three::soft(s);
+        fast.push((
+            "soft",
+            Some(vec![("kind", u32::from(kind)), ("entry", entry)]),
+        ));
+    }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {
         fast.push(("time", Some(vec![("ms", u32::from(three::time(t)))])));

@@ -324,7 +324,7 @@ has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.
 a macro, a note), else 0. It differs from the state's chat bit 8192, which is the chat's box only. It comes after
 the event ring and before the time section. When the client cannot say (the call missing, failing or secret), the
 frame has no focus section: not known, never 0. The state group is not touched. A frame too long for its row
-leaves out the rate section first (HelloLink 0.23.1.5), then the focus section with the gains section (not
+leaves out the rate section first (HelloLink 0.23.1.5), then the soft section (0.23.1.6), then the focus section with the gains section (not
 known), and only then trims its event ring. A row on which even that frame does
 not fit keeps the frame before it up, as for every other group: a reader that must be sure the focus is current
 checks that the time section moves. The reference reader refuses a
@@ -353,10 +353,24 @@ that must rule that case out needs a bound of its own. A reader that does not kn
 read it for its back-off (once a second), floored, at most 255. The frame carries the latest read, so the value can
 be up to 1 s old. Before the first read, or when the call is missing, fails or is secret, the frame has no rate
 section: not known, never 0. It comes after the event ring, the focus section and the gains section, and before the
-time section. A frame too long for its row leaves the rate section out first, before the focus section. The
+time section. A frame too long for its row leaves the rate section out first, before the soft and focus sections. The
 reference reader refuses a rate section not of 1 byte, and gives it as a group of the state's `fast`:
 `"rate": {"fps": 58}`. A frame without it (an addon before 0.23.1.5, or not known) has no `rate` group. A reader
 that does not know id 7 skips it.
+
+**The soft section** (format 3, section id 8, HelloLink 0.23.1.6): the client's soft interact target, for a walk that
+must end facing an object (a mailbox) and interact with it. 4 bytes: the kind (1) and the entry id (3, big-endian) of
+`UnitGUID("softinteract")`. Kind 0 there is no soft interact target (the GUID is nil); 1 a game object, 2 a creature,
+3 a pet, 4 a vehicle (the entry is the GUID's sixth field, `Kind-0-server-instance-zone-ENTRY-spawn`, at most
+16777215); 5 a player and 255 another kind (entry 0). When the call is missing, fails or is secret, or a GUID of kind
+1 to 4 has no entry, the frame has no soft section: not known, never kind 0. It comes after the focus and gains
+sections and before the rate and time sections. A frame too long for its row leaves the rate section out first, then
+the soft section, then the focus section. The reference reader refuses a soft section not of 4 bytes, and gives it as
+a group of the state's `fast`: `"soft": {"entry": 32349, "kind": 1}`. A frame without it (an addon before 0.23.1.6, or
+not known) has no `soft` group. A reader that does not know id 8 skips it. **Limit**: a client without the
+`softinteract` unit token would answer nil, which reads as kind 0. This client has soft-target interact (the probe's
+`GetCVar("SoftTargetInteract")` answered "3" on both accounts, 6 Dec 2026); the token itself is checked in the game
+(`plan/01` section 21).
 
 ### Format 3 with the computed palette (the digit 1)
 
@@ -471,7 +485,7 @@ More lanes are more room, not more squares painted: the chunk stays at most 128 
 budget, spec 232, section 4 B), so at the full width of a display a frame fits lane 1 and the lanes
 under it stay empty. The lanes fill only when the row is narrow (a game window, or the row placed
 far to the right). Before a chunk, a row keeps room for the rest of the frame at its longest
-(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1; the focus section of 0.23.1.3 and the rate section of 0.23.1.5 are not in it: a frame too long for its row leaves the rate section out first, then the focus section, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
+(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1; the focus section of 0.23.1.3, the rate section of 0.23.1.5 and the soft section of 0.23.1.6 are not in it: a frame too long for its row leaves the rate section out first, then the soft section, then the focus section, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
 object reaches a reader, and the addon says so while the strip is on (since HelloLink 1.25.0): in
 the reply to any `/hlink strip <setting>` and in the settings window. Seen on 22 Nov 2026 on a 2560-pixel display:
 at `/hlink strip at 2400 0` and 6 bits, 4 lanes held no frame at all; at `2300 0` they held a

@@ -188,6 +188,9 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == RATE && bytes.len() != 1 {
                     return Err("a rate section not of 1 byte".into());
                 }
+                if id == SOFT && bytes.len() != 4 {
+                    return Err("a soft section not of 4 bytes".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -264,6 +267,19 @@ pub const GAINS: u8 = 6;
 /// second), floored, at most 255. A frame without it: not known (an older addon, no read yet, or the client could
 /// not say).
 pub const RATE: u8 = 7;
+
+/// The soft section's id (HelloLink 0.23.1.6): 4 bytes, the client's soft interact target
+/// (`UnitGUID("softinteract")`): its kind (1 byte: 0 none, 1 game object, 2 creature, 3 pet, 4 vehicle, 5 player,
+/// 255 another) and its entry id (3 bytes, big-endian; 0 for kinds 0, 5 and 255). A frame without it: not known.
+pub const SOFT: u8 = 8;
+
+/// The soft section's kind and entry (`unpack` refuses one not of 4 bytes).
+pub fn soft(bytes: &[u8]) -> (u8, u32) {
+    (
+        bytes[0],
+        u32::from_be_bytes([0, bytes[1], bytes[2], bytes[3]]),
+    )
+}
 
 /// The time section's milliseconds (`unpack` refuses one not of 2 bytes).
 pub fn time(bytes: &[u8]) -> u16 {

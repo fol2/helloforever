@@ -2,6 +2,23 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.6 and the reader — 2026-12-07 (the soft interact target in the strip)
+
+**Added** (`docs/STRIP.md` section 8, "The soft section"; `docs/specs/232.md` section 6). The walk session asked for
+it: a walk to an object (a mailbox) must end facing it and interact, and today it turns to a data point 1 to 2 yards
+off, so the key misses. Each frame now carries the client's soft interact target, `UnitGUID("softinteract")`, as
+section 8: its kind (0 none, 1 game object, 2 creature, 3 pet, 4 vehicle, 5 player, 255 another) and its entry id.
+The reader gives it as the state's `soft` group, `{"entry": 32349, "kind": 1}`, and refuses a soft section not of 4
+bytes. No section when the client cannot say. A frame too long for its row leaves out the rate section, then this one.
+
+**Tests.** A hand-written vector (`tests/vectors/strip3.json`), its read in both reader crates, the frame's order and
+trims, and the addon's read of each kind, none, a failing call and a secret answer (`tests/strip1_addon_test.lua`).
+`tests/strip_perf_test.lua`'s picture sum is new (the stub's soft target is in every frame; without the section the
+sum is the old one).
+
+**Install.** The reader first, then HelloLink's `Strip.lua` and the `.toc`'s version line. An older reader skips
+section 8. In-game check `plan/01` section 21.
+
 ## HelloTrade 0.4.37 — 2026-12-06 (a `mail` ends at the first take with no effect; the mailbox open and close in the log)
 
 **Changed** (414 section 15.18, "A take with no effect"). Live on 6 Dec 2026 a `mail`'s takes moved nothing, and the

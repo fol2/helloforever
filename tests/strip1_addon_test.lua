@@ -2656,16 +2656,16 @@ do
   -- the focus section (id 5, HelloLink 0.23.1.3): before the time section, which comes last
   local withFocus = { focus = 1 }
   for k, v in pairs(key) do withFocus[k] = v end
-  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 4],
+  check("format 3: the vector with the focus section, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 5],
     frameHex(0x1234, withFocus, objs))
   -- the gains section (id 6, HelloLink 0.23.1.4) after it
   withFocus.gains = 7
-  check("format 3: the vector with the focus and gains sections, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 3],
+  check("format 3: the vector with the focus and gains sections, byte for byte", frameHex(0x1234, withFocus, objs) == hexes[#hexes - 4],
     frameHex(0x1234, withFocus, objs))
   -- the rate section (id 7, HelloLink 0.23.1.5): after the focus and gains sections, before the time section
   local withRate = { rate = 58 }
   for k, v in pairs(key) do withRate[k] = v end
-  check("format 3: the vector with the rate section, byte for byte", frameHex(0x1234, withRate, objs) == hexes[#hexes - 2],
+  check("format 3: the vector with the rate section, byte for byte", frameHex(0x1234, withRate, objs) == hexes[#hexes - 3],
     frameHex(0x1234, withRate, objs))
   withFocus.rate = 58
   check("format 3: the rate section after the focus and gains sections, the time section last",
@@ -2673,8 +2673,29 @@ do
     frameHex(0x1234, withFocus, objs, nil, nil, nil, 54919))
   -- a row with no room for it: the frame leaves the rate section out first, before the focus section
   check("format 3: a row too short for the rate section leaves it out first, the focus and gains kept",
-    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 3] / 2) == hexes[#hexes - 3],
-    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 3] / 2))
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 4] / 2) == hexes[#hexes - 4],
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 4] / 2))
+  -- the soft section (id 8, HelloLink 0.23.1.6): the soft interact target, kind and entry; after the focus and gains
+  -- sections, before the rate section
+  local withSoft = { soft = { kind = 1, entry = 32349 } }
+  for k, v in pairs(key) do withSoft[k] = v end
+  check("format 3: the vector with the soft section, byte for byte", frameHex(0x1234, withSoft, objs) == hexes[#hexes - 2],
+    frameHex(0x1234, withSoft, objs))
+  withFocus.soft = withSoft.soft
+  check("format 3: the soft section after the focus and gains sections, before the rate section, the time section last",
+    frameHex(0x1234, withFocus, objs, nil, nil, nil, 54919):find("050101060107080401007e5d07013a0402d687", 1, true) ~= nil,
+    frameHex(0x1234, withFocus, objs, nil, nil, nil, 54919))
+  -- a row with room for all but the rate section: the rate section out, the soft section kept
+  local noRate = frameHex(0x1234, withFocus, objs):gsub("07013a....00$", "")
+  check("format 3: a row too short for the rate section leaves it out first, the soft section kept",
+    frameHex(0x1234, withFocus, objs, nil, nil, #noRate / 2 + 3):find("080401007e5d", 1, true) ~= nil
+    and not frameHex(0x1234, withFocus, objs, nil, nil, #noRate / 2 + 3):find("07013a", 1, true),
+    frameHex(0x1234, withFocus, objs, nil, nil, #noRate / 2 + 3))
+  -- a row with no room for the soft section either: next it goes, the focus and gains kept (the vector with both)
+  check("format 3: a row too short for the soft section leaves it out next, the focus and gains kept",
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 4] / 2) == hexes[#hexes - 4],
+    frameHex(0x1234, withFocus, objs, nil, nil, #hexes[#hexes - 4] / 2))
+  withFocus.soft = nil
   -- a row with no room for it: the frame leaves the focus section out (not known), never a stale 0 (review of #598)
   check("format 3: a row too short for the focus section leaves it out",
     frameHex(0x1234, withFocus, objs, nil, nil, #hexes[1] / 2) == hexes[1])
@@ -4944,6 +4965,52 @@ do
   GetFramerate = function() return 45 end
   check("rate: ... and known again", rate(1.0) == "45")
   GetFramerate = nil
+end
+
+-- The soft section (section 8, HelloLink 0.23.1.6), on a fresh load, last: the client's soft interact target for a walk
+-- that ends facing an object, from UnitGUID("softinteract"): its kind and its entry id (the GUID's sixth field). No soft
+-- target: kind 0. With the call failing or secret, or a GUID it cannot read, the frame has no soft section and the
+-- reader no `soft` group: not known.
+do
+  HelloLinkDB = nil
+  ns, events, row = load()
+  local realGuid, guid = UnitGUID, nil
+  UnitGUID = function(u) if u == "softinteract" then return guid end return realGuid(u) end
+  local function soft()   -- the reader's soft group (a string, or nil) and its lines
+    tick(0.1)
+    local s = read({ dump() })
+    return s:match('"soft": (%b{})'), s
+  end
+  guid = "GameObject-0-4170-0-12-32349-0000A1B2C3"
+  check("soft: a game object, its kind and entry", soft() == '{"entry": 32349, "kind": 1}')
+  guid = "Creature-0-4170-0-12-3518-0000A1B2C3"
+  check("soft: a creature", soft() == '{"entry": 3518, "kind": 2}')
+  guid = "Pet-0-4170-0-12-1984-0100A1B2C3"
+  check("soft: a pet", soft() == '{"entry": 1984, "kind": 3}')
+  guid = "Vehicle-0-4170-0-12-27409-0000A1B2C3"
+  check("soft: a vehicle", soft() == '{"entry": 27409, "kind": 4}')
+  guid = "Player-4170-0ABCDEF1"
+  check("soft: a player, entry 0", soft() == '{"entry": 0, "kind": 5}')
+  guid = "AreaTrigger-0-4170-0-12-5000-0000A1B2C3"
+  check("soft: another kind, 255, entry 0", soft() == '{"entry": 0, "kind": 255}')
+  guid = "GameObject-0-4170-0-12-99999999-0000A1B2C3"
+  check("soft: an entry above 3 bytes is 16777215", soft() == '{"entry": 16777215, "kind": 1}')
+  guid = nil
+  local g0, s0 = soft()
+  check("soft: no soft target, kind 0", g0 == '{"entry": 0, "kind": 0}', s0:sub(1, 300))
+  guid = "GameObject-0-4170"
+  local g1, s1 = soft()
+  check("soft: a game object's GUID with no entry, no soft group", g1 == nil and has(s1, '"time": {"ms"'))
+  UnitGUID = function(u) if u == "softinteract" then error("no") end return realGuid(u) end
+  local g2, s2 = soft()
+  check("soft: a failing call, no soft group", g2 == nil and has(s2, '"time": {"ms"'))
+  local realSecret = issecretvalue
+  issecretvalue = function(v) return v == SECRET or v == "GameObject-0-4170-0-12-77-0000A1B2C3" end
+  UnitGUID = function(u) if u == "softinteract" then return "GameObject-0-4170-0-12-77-0000A1B2C3" end return realGuid(u) end
+  local g3, s3 = soft()
+  issecretvalue = realSecret
+  check("soft: a secret answer, no soft group", g3 == nil and has(s3, '"time": {"ms"'))
+  UnitGUID = realGuid
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))
