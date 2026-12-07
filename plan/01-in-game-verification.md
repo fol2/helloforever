@@ -392,6 +392,9 @@ With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
   off at 04:48:28.340 and at 04:50:38.979; object 2's `null` came in the same frame each time. With 0.23.1.7, in the
   04:18 slot (record of 04:07), the flag went off at offset 208.110 s (04:18:29.235) and the `null` came at offset
   212.667 s, 4.557 s later. The trading session reported
-  Escape at 04:50:24, 04:50:45 and 04:50:58; the flag stayed on through the first. HelloTrade logged "mailbox open"
-  at 04:50:39. The cause of each loss is not recorded, so the check by Escape stays open. At 04:49:20.357 the flag
+  Escape at 04:50:24, 04:50:45 and 04:50:58; the flag stayed on through the first. The walk session's report (its `walk.jsonl`): its row after a soft-interact start at 04:50:38.59 gave target
+  15659; it then pressed Escape (key 53) at uptime 1313435.134. The trading session's report of HelloTrade's log:
+  "mailbox open" at 04:50:39 (whole seconds) with uptime 1313435.897. So that Escape came between 04:50:38.237 and
+  04:50:39.236, and the flag went off at 04:50:38.979, inside that span: the order of the two is not known. The check
+  stays open until the Escape's own clock time is read. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
   came on, and object 2 came at 04:49:24.870.
