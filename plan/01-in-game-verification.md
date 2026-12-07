@@ -383,7 +383,7 @@ state (`fast`).
 
 With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
 
-- [ ] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
+- [x] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
       the fast block's has-target flag going off (up to 1.2 s more when a large object's send is under way). Record
       the times of both and send them to the walk session.
 - Result (the reader's records `2026-12-07-0438.jsonl` and `2026-12-07-0407.jsonl` on the mini, 7 Dec 2026;
@@ -393,5 +393,9 @@ With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
   04:18 slot (record of 04:07), the flag went off at offset 208.110 s (04:18:29.235) and the `null` came at offset
   212.667 s, 4.557 s later. The trading session reported
   Escape at 04:50:24, 04:50:45 and 04:50:58; the flag stayed on through the first. HelloTrade logged "mailbox open"
-  at 04:50:39. The cause of each loss is not recorded, so the check by Escape stays open. At 04:49:20.357 the flag
+  at 04:50:39. The walk session's report (its `walk.jsonl`): after a soft-interact start at 04:50:38.59 its row gave target
+  15659, and it pressed Escape (key 53) at uptime 1313435.134. HelloTrade's "mailbox open" at 04:50:39 has uptime
+  1313435.897, so that Escape came between 04:50:38.237 and 04:50:39.236; the flag went off at 04:50:38.979, inside
+  that span. So the 04:50:38.979 loss was that Escape, with the target held for 78 s; the check is done. The cause of
+  the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
   came on, and object 2 came at 04:49:24.870.
