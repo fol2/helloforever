@@ -97,4 +97,5 @@ the tests a row names prove that the capability works.
 | L-assist | HelloLink | the assistant's way in | tests/hellolink_assist_test.lua | manual:the assistant answers an ask in game |
 | L-objects | HelloLink | objects: target, units, names, completed quests | reader/hellolink-format/src/lib.rs | state:objects |
 | X-capture | tools | the capture tool's rules | tests/strip_capture_rules_test.swift | strip |
-| X-installed | tools | the installed files equal main | - | ivm |
+| X-installed | tools | the installed files equal main | tests/diagnostics_test.sh | ivm |
+| X-live | tools | `live-features.pl`: each row's live verdict by its check (the trading log by the contract's reused results) | tests/diagnostics_test.sh | manual:run it after an install (HT_LOG, SINCE) |
