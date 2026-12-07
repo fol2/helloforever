@@ -58,6 +58,18 @@ Each check is one command that exits non-zero on failure. `sh tests/run_all.sh` 
 
 1. A PR that changes addon behaviour says what was checked in the mock client and what still needs the game, and adds the in-game check to `plan/`.
 
+## Design (SOLID)
+
+The owner, 7 Dec 2026 (`docs/owner-decisions.md`). Enforced by: review only. These rules apply to the code a PR adds or changes. They are no reason to rewrite code that a PR does not touch: a proved capability stays proved (`docs/FEATURES.md`). A principle shapes code; it is no reason to add layers.
+
+1. **Single responsibility.** One reason to change for each module, type and function. A HelloTrade verb handler reads its arguments and starts its step; the result goes out through the shared `report` and `finish`, not through code of its own. In the reader, capture, decode and the HTTP routes stay in their own modules. Split a function when a change for one reason forces edits in unrelated logic.
+2. **Open/closed.** Add a case at the existing extension point, not by editing conditionals across the code: a verb in `VERBS` and its dispatch (`HelloTrade/HelloTrade.lua`), a route in `reader/hellolink/src/api.rs`, a strip section in its encoder and in the reader's decoder. Read the extension point's code first and keep every check it applies there (guards, allow-lists, validation); change one only for the exception the new case needs. Each new case also gets its row in `docs/FEATURES.md`.
+3. **Liskov substitution.** Every implementation of a trait (`Capture`, `Lines`) and every test double keeps the contract of what it replaces: inputs, outputs, errors, order and timing. A fault that a test injects on purpose (a torn write, a refused call) is no breach; the test names it. A double that applies a client effect at once, or fakes a path that the real code needs (an encoder, a stream sample), proves nothing about that part (`LESSONS.md`). The PR names the live check for a real behaviour that it relies on and that the double does not prove.
+4. **Interface segregation.** A caller depends only on what it uses. A reader of `/state` depends only on the fields it reads; it uses a dedicated route when one exists. Prefer small traits and narrow parameters to a large context object.
+5. **Dependency inversion.** Logic depends on an abstraction at the real boundaries: the game client API, the clock, the process list, files, the network and the screen capture. Pass the boundary in, so that a test can replace it (the fake clock of hard rule 10). Add no trait or interface that has one implementation and no test double.
+
+Severity: a finding on design alone is P2 (`REVIEW.md`, Severity): the lead fixes it or accepts it in the PR body. When the same code also causes wrong behaviour or fails an acceptance criterion, that finding keeps its own severity, P0 or P1 included.
+
 ## This machine
 
 - The development Mac's `lua` is 5.5, not 5.1: it runs `tests/id_freshness.lua` but not the harness. Use `luajit` for the harness (below).

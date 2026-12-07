@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-07: SOLID is part of the delivery loop
+- Decision: New and changed code follows SOLID. The rules and their severity are in `docs/code-standards.md` (Design); the reviewer checks them in the compliance pass (`REVIEW.md`).
+- Why: Owner, 7 Dec 2026: "I think we need to add SOLID into SDLC and Claude.md".
+- Scope: Code that a PR adds or changes. It is no reason to rewrite code that a PR does not touch.
+
 ## 2026-12-05: The addons are the layer between the app and the game: live information, and the buttons for automation
 - Decision: This lane owns the addons in the game. They do two things. The first is information. The normal data path goes over the strip, with no /reload and no new login. The strip carries three kinds of data: (1) the state that it sends all the time; (2) a feature's own data, for example the trade data; (3) later, live fight information (in the backlog). SavedVariables are a backup only: a backfill for reads that the strip missed, and a check. The second is help for automation. By compliance, every feature is a button for someone to press: a key press. The addon gives the button. This lane builds any addon feature that helps automation. The other lanes ask for these features. The lane builds what it knows how to build. When the game does not allow a request, the lane tells the other lane early, with the reason. The lane keeps making the reads faster and the information fuller. The largest aim is to read all the information that the game gives.
 - Why: Owner, 5 Dec 2026: "SavedVariables 其實只係一個 backup"; "根據返 compliance，其實每一個 feature 都係要撳掣，所以你就要喺個 add-on 度 develop 個掣出嚟俾人撳"; "任何輔助 automate 嘅嘢都會喺你身上做"; "你嘅角色就係幫手做我哋 App 同 Game 之間嗰個 layer 嘅 communicator 同 smoother"; "如果可以完全讀到晒個 game 能夠提供嘅所有 information，我哋都可以透過你讀得到，呢個就係 enable 我哋做到更多嘢嘅最大模式". The English text of the Decision is paraphrased.
