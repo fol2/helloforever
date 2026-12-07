@@ -27,7 +27,7 @@
 use hellolink::api::{Api, SEND_WAIT};
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::capture;
-use hellolink::follow::{Outlet, WATCH_HELP, World, follow, live_stream, parse_watch};
+use hellolink::follow::{WATCH_HELP, World, follow, live_stream, parse_watch};
 use hellolink::rows::rows_of_images;
 use hellolink::slots;
 use hellolink::{install, package};
@@ -162,11 +162,17 @@ fn run(args: &[String]) -> Result<(), String> {
             None => None,
             Some(port) => {
                 let api = Arc::new(
-                    Api::start(port, Duration::from_secs_f64(SEND_WAIT))
-                        .map_err(|e| format!("--serve {port}: {e}"))?,
+                    // each /events client's join and end on stderr, a line each, from the first
+                    // connection on, by a writer of their own that never holds a client
+                    Api::start_noted(
+                        port,
+                        Duration::from_secs_f64(SEND_WAIT),
+                        Some(Box::new(io::stderr())),
+                    )
+                    .map_err(|e| format!("--serve {port}: {e}"))?,
                 );
                 // through the World's writer thread: a stderr nobody reads does not hold the start;
-                // one write, one line (the API's notes below go to stderr through their own)
+                // one write, one line (the API's notes go to stderr through a writer of their own)
                 let line = format!(
                     "the local API is at http://127.0.0.1:{} (GET /state, GET /events)\n",
                     api.port
@@ -175,9 +181,6 @@ fn run(args: &[String]) -> Result<(), String> {
                     .err
                     .write_all(line.as_bytes())
                     .map_err(|e| format!("stderr: {e}"))?;
-                // each /events client's join and end, a line each, through a writer thread of their own: a
-                // stderr nobody reads holds a client's thread only once 256 lines wait
-                api.set_notes(Box::new(Outlet::new(io::stderr())));
                 if let Some(path) = &args.names {
                     api.keep_names(path)?;
                 }

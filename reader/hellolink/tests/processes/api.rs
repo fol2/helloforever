@@ -916,9 +916,8 @@ impl Notes {
 
 #[test]
 fn each_events_client_is_listed_and_noted_from_its_join_to_its_end() {
-    let mut api = Api::start(0, wait()).unwrap();
     let notes = Notes::default();
-    api.set_notes(Box::new(notes.clone()));
+    let mut api = Api::start_noted(0, wait(), Some(Box::new(notes.clone()))).unwrap();
     let port = api.port;
     let list = || json_of(&ask(port, "GET", "/clients", &[]).1);
     assert_eq!(list(), json!({"clients": []}), "no client: an empty list");
@@ -928,6 +927,7 @@ fn each_events_client_is_listed_and_noted_from_its_join_to_its_end() {
         "behind the same Host check as /state"
     );
 
+    let before = Instant::now();
     let (mut f, _) = listen(port);
     events_of(&mut f, 1); // the snapshot
     assert!(
@@ -943,10 +943,13 @@ fn each_events_client_is_listed_and_noted_from_its_join_to_its_end() {
         list()
     );
     let one = list()["clients"][0].clone();
+    let most = before.elapsed().as_secs_f64() + 0.01; // its age: at most the time since before it joined
     assert!(
         one["id"] == 1
             && one["behind"] == 0
-            && one["age"].as_f64().is_some_and(|a| (0.0..3.0).contains(&a))
+            && one["age"]
+                .as_f64()
+                .is_some_and(|a| (0.0..=most).contains(&a))
             && one.as_object().unwrap().len() == 4,
         "a client: its id, its age in seconds, the events written and those behind ({one})"
     );
@@ -1016,9 +1019,51 @@ fn each_events_client_is_listed_and_noted_from_its_join_to_its_end() {
     events_of(&mut h, 1);
     assert!(notes.has("the local API: /events client 3 joined (1 now)"));
     api.close();
+    // written when close returns: a reader that ends after it has noted its clients' ends
     assert!(
-        notes.has("the local API: /events client 3 ended by the reader's close after "),
-        "a client the close ends is noted ({:?})",
+        notes
+            .lines()
+            .iter()
+            .any(|l| l
+                .starts_with("the local API: /events client 3 ended by the reader's close after ")),
+        "a client the close ends is noted before close returns ({:?})",
         notes.lines()
     );
+}
+
+/// A writer whose write never returns: a stderr that nobody reads.
+struct Stuck;
+
+impl Write for Stuck {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        loop {
+            thread::sleep(Duration::from_secs(60));
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn notes_nobody_writes_hold_no_client_and_no_close() {
+    let mut api = Api::start_noted(0, wait(), Some(Box::new(Stuck))).unwrap();
+    // more joins than the notes' queue holds: each client still gets its answer and its snapshot
+    // (`listen` gives up after 5 s)
+    let clients: Vec<_> = (0..300)
+        .map(|_| {
+            let (mut f, head) = listen(api.port);
+            assert!(head.starts_with("http/1.0 200"), "answered ({head})");
+            events_of(&mut f, 1);
+            f
+        })
+        .collect();
+    let began = Instant::now();
+    api.close();
+    assert!(
+        began.elapsed() < Duration::from_secs(4),
+        "close waits for the notes a limited time ({:?})",
+        began.elapsed()
+    );
+    drop(clients);
 }
