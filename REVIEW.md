@@ -16,7 +16,7 @@ Run all three, in order, against the PR's diff:
 
 1. **Bugs and logic:** correctness on real inputs (empty and missing values, boundaries, time zones, encodings, concurrency, retries), failure behaviour when a dependency is down or wrong, silent failures, and whether the regression test really fails on the old code.
 2. **Security:** secrets, injection, authorisation, untrusted input, new dependencies.
-3. **Compliance:** the diff against the issue, the spec and plan when present, `docs/code-standards.md`, `docs/owner-decisions.md` and `docs/north-star.md`. A diff that departs from the plan without an update to the plan fails this pass. A diff that spends money without an `Expenditure:` decision fails this pass.
+3. **Compliance:** the diff against the issue, the spec and plan when present, `docs/code-standards.md`, `docs/owner-decisions.md` and `docs/north-star.md`. A diff that departs from the plan without an update to the plan fails this pass. A diff that spends money without an `Expenditure:` decision fails this pass. A diff that removes an id from `tests/features.lock` fails this pass unless the PR body quotes the owner's word for that removal (a proved capability stays proved, `docs/FEATURES.md`). A diff that adds a verb, strip section, reader route or reader command adds its row (`tests/features_gate.lua` fails otherwise).
 
 ## Severity
 

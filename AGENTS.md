@@ -35,3 +35,4 @@ Routing table only. Each row names the document that governs an area. Rules live
 | The local game install and what it loads | `docs/code-standards.md` (This machine) |
 | The MacBook Pro, the second game machine | `docs/code-standards.md` (The MacBook Pro) |
 | Diagnostics: read-only tools, procedures by hand, the method | `tools/diagnostics/README.md` |
+| Every capability a peer uses, its tests and its live check (the regression gate) | `docs/FEATURES.md` |
