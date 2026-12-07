@@ -59,9 +59,44 @@ can, wait = false, 12.5
 s = ht("mail")
 advance(0.4 * 40)
 r = done(s)
-check("mail: the client cannot check: no call, the wait logged", asks == 0 and reads == 1
-  and logged(("mail %d: the client can check the inbox in 12.5 s: does not ask"):format(s)))
+local function times(text)   -- how many log lines hold the text
+  local n = 0
+  for _, l in ipairs(HelloTradeDB.log) do if l:find(text, 1, true) then n = n + 1 end end
+  return n
+end
+check("mail: the client cannot check: no call; read at each tick (0.4.38), the same answer logged once", asks == 0
+  and reads > 30 and times(("mail %d: the client can check the inbox in 12.5 s: does not ask"):format(s)) == 1, reads)
 check("... noanswer at 15 s as before", r ~= nil and r.result == "noanswer")
+
+-- 0.4.38: live on 6 and 7 Dec 2026 (L45, L48) the first answer was "not now, in 0.0 s" and the inbox stayed 0. The
+-- client allows it 2 s later: one call then, logged; its update lets the command count and take.
+open(true, {})
+can, wait = false, 0
+s = ht("mail")
+advance(0.4 * 5)
+local readsBefore, asksBefore = reads, asks
+can = true
+advance(0.4)
+check("mail: not now at first, allowed 2 s later: read at each tick, one call when allowed", asksBefore == 0
+  and readsBefore >= 5 and asks == 1 and logged(("mail %d: the client can check the inbox in 0.0 s: does not ask"):format(s))
+  and logged(("mail %d: the client can check the inbox: asks it"):format(s)), readsBefore .. " " .. asks)
+inbox = { { items = 1, count = 2, id = 2589 } }
+fire("MAIL_INBOX_UPDATE")
+advance(0.4 * 8)
+r = done(s)
+check("... the update it brings: counted and taken, ok, still one call", calls[1] == "loot 1" and r ~= nil
+  and r.result == "ok" and asks == 1)
+-- after 5 s with no update the wait goes on to 15 s, and the read with it: allowed at 8 s, one call then
+open(true, {})
+can, wait = false, 0
+s = ht("mail")
+advance(0.4 * 20)
+can = true
+advance(0.4 * 2)
+check("mail: allowed only after 5 s: still one call within the 15 s wait", asks == 1)
+advance(0.4 * 30)
+r = done(s)
+check("... no update: noanswer at 15 s as before, one call", r ~= nil and r.result == "noanswer" and asks == 1)
 
 -- A read that raises: unreadable, logged, no call, no error; the command goes on as before.
 open(true, {})
@@ -98,7 +133,7 @@ s = ht("mail money")
 advance(0.4 * 40)
 check("mail money: no update: CheckInbox called once over the whole wait", asks == 1 and reads == 1)
 
-check("no addon error (check inbox 0.4.35)", #errors == 0 and #violations == 0)
+check("no addon error (check inbox 0.4.35, 0.4.38)", #errors == 0 and #violations == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]

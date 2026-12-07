@@ -2,6 +2,22 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.38 — 2026-12-07 (`mail` asks the client to check the inbox until it may; the Accept hook's inputs logged)
+
+**Changed** (414 section 15.18). The trading session's 04:18 slot: the first `mail` (seq 3177) read
+`C_Mail.CanCheckInbox()` once, got "not now, in 0.0 s", did not ask, and ended `noanswer` with why 35 after 15 s with
+the inbox at 0; after a close and a reopen the next `mail` took the one mail. The same first answer was seen on 6 Dec
+(L45). Now `mail` reads it at each tick while no inbox update has come, and calls `CheckInbox()` once when it says yes.
+Each new answer is logged once.
+
+**Logged.** When the client refuses the Accept button's hook, the log line now names what the hook was given:
+`C_SecureTransfer`'s type and its `TakeMailMoney`'s type (L19: the error is `Usage: hooksecurefunc(...)`; its cause is
+not measured).
+
+**Tests.** `tests/hellotrade_checkinbox_test.lua`: a first "not now" that turns to yes after 2 s, and after 5 s; one
+answer at every tick logged once. `tests/hellotrade_mail3_test.lua`: the types in the log, and a missing
+`C_SecureTransfer`. Live check `plan/06` L48.
+
 ## HelloLink 0.23.1.8 — 2026-12-07 (a lost target goes at once)
 
 **Changed** (`docs/STRIP.md` section 6, object 2). The walk session saw object 2 keep the last target (the
