@@ -383,14 +383,13 @@ state (`fast`).
 
 With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
 
-- [x] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
+- [ ] Target an NPC, wait 10 s, press Escape. Object 2 (`objects.target`) becomes `null` within about 1.5 s of
       the fast block's has-target flag going off (up to 1.2 s more when a large object's send is under way). Record
       the times of both and send them to the walk session.
-
-**Done** (7 Dec 2026, the mini, HelloLink 0.23.1.8 and reader 010000f; the reader's record of 04:38, frames about
-0.1 s apart; times from the first frame's clock). The trading session's 04:48 slot lost the target twice. Each time,
-object 2's `null` came in the same frame as the has-target flag going off: at 04:48:28.340 and at 04:50:38.979. Under
-0.23.1.7 the same gap was 4.6 s. The slot's Escape at 04:50:24 did not clear the target: the flag stayed on until
-04:50:38.979, and HelloTrade logged "mailbox open" at 04:50:39. What cleared the target at either time is not
-recorded. A target gained is not built with priority (by design): at 04:49:20.357 the flag came on, and the object
-came at 04:49:24.870.
+- Result (the reader's records on the mini, 7 Dec 2026; frames about 0.1 s apart; each time from the record's first
+  frame): with HelloLink 0.23.1.8 and reader 010000f, in the trading session's 04:48 slot, the has-target flag went
+  off at 04:48:28.340 and at 04:50:38.979; object 2's `null` came in the same frame each time. With 0.23.1.7, in the
+  04:18 slot, the flag went off at 04:18:29.234 and the `null` came 4.557 s later. The trading session reported
+  Escape at 04:50:24, 04:50:45 and 04:50:58; the flag stayed on through the first. HelloTrade logged "mailbox open"
+  at 04:50:39. The cause of each loss is not recorded, so the check by Escape stays open. A target gained has no
+  priority (by design): at 04:49:20.357 the flag came on, and the object came at 04:49:24.870.
