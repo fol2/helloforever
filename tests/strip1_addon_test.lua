@@ -984,6 +984,32 @@ check("and the target and threat groups are unknown, the target's level squares 
   and has(gone, '"levels": [75, 83, null, 93]'))
 P.target = true
 events.OnEvent(events, "PLAYER_TARGET_CHANGED")
+watch(35)
+-- A lost target is built at the next decision, not at its turn in the scan (up to about 5.6 s): a reader saw object 2
+-- keep the last target 4.5 s after the fast block's flags lost it (7 Dec 2026). Its new version is in the directory
+-- within 1 s, at each of five losses spread over a round of the scan.
+for loss = 1, 5 do
+  local function versions(steps)
+    local paths = {}
+    for _ = 1, steps do tick(0.1); paths[#paths + 1] = dump() end
+    local seen = {}
+    for line in read(paths):gmatch("[^\n]+") do
+      local hex = line:match('"frame": "(%x+)"')
+      if hex then seen[#seen + 1] = directory(hex)[2] end
+    end
+    return seen
+  end
+  local before = versions(1 + loss * 11)   -- a different place in the scan each time
+  P.target = false
+  events.OnEvent(events, "PLAYER_TARGET_CHANGED")
+  local after = versions(10)
+  local moved = false
+  for _, v in ipairs(after) do if v ~= before[#before] then moved = true end end
+  check(("a lost target (%d): object 2's new version within 1 s"):format(loss), moved, table.concat(after, " "))
+  P.target = true
+  events.OnEvent(events, "PLAYER_TARGET_CHANGED")
+  watch(35)
+end
 
 slash("send 點解我呢區升得咁慢？")
 local asked = watch(55)   -- its turn (at most a round), then a round of the others, then its turn again

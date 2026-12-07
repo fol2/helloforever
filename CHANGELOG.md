@@ -2,6 +2,20 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.8 — 2026-12-07 (a lost target goes at once)
+
+**Changed** (`docs/STRIP.md` section 6, object 2). The walk session saw object 2 keep the last target (the
+auctioneer) 4.5 s after one Escape, while the fast block's has-target flag went off at once. Object 2 was rebuilt only
+at its turn in the scan, up to about 5 s. Now a lost target marks it, and it is built at the next decision; its
+`null` is in the directory within 1 s. A new target still waits for its turn: a build at every target change paints
+over rule 4's bars in `tests/strip_perf_test.lua`'s play (761 and 1026 squares a second against 759 and 1020); the
+fast block's `target` group tells a reader whether object 2 is current. The perf test's picture is unchanged.
+
+**Tests.** Five losses at different places in the scan, each with object 2's new version within 1 s
+(`tests/strip1_addon_test.lua`); without the change two of the five fail.
+
+**Install.** `Strip.lua` and the `.toc`; no reader change. In-game check `plan/01` section 23.
+
 ## HelloLink 0.23.1.7 and the reader — 2026-12-07 (the soft target's name hash in the strip)
 
 **Added** (`docs/STRIP.md` section 8, "The soft name section"; `docs/specs/232.md` section 6). The walk session asked

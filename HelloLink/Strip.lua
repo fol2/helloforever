@@ -166,6 +166,15 @@ do
         -- the quest log's event comes often in play, and with it each second the read asks for 12.6 KB
         -- (review of #319); a quest's speed needs a cheaper read first
         if ids >= 7 and S.tick % 5 == 2 then refresh(7, now) end
+        -- a target lost (2): built at the first decision after it, not at its turn in the scan (up to about 5 s): a reader
+        -- saw object 2 keep the last target 4.5 s after the fast block's flags lost it (7 Dec 2026). Only a loss: a build
+        -- at every target change paints over rule 4's bars in the perf test's play (761 and 1026 squares a second).
+        -- `refresh` builds at most once a second (`every`); the mark stays until it has built.
+        local o2 = objects[2]
+        if o2 and o2.soon then
+            refresh(2, now)
+            if not o2.dirty then o2.soon = nil end
+        end
         if S.tick % 2 == 0 then
             S.scan = S.scan % min(ids, S2.SCAN) + 1   -- not 29: it has its own look every 0.5 s (above)
             -- the names (25) go by the refresh only: not built while the round sends them, or the
@@ -3927,7 +3936,12 @@ local function recordLooks()
 end
 
 local EVENTS = {
-    PLAYER_TARGET_CHANGED = function() mark(2) end,
+    -- a lost target is built at the next decision (S2.nextSend, `soon`), not at its turn in the scan
+    PLAYER_TARGET_CHANGED = function()
+        mark(2)
+        local ok, exists = read("UnitExists", "target")
+        if ok and not exists and objects[2] then objects[2].soon = true end
+    end,
     ZONE_CHANGED = function() mark(3) end,
     ZONE_CHANGED_NEW_AREA = function() mark(3) mark(20) end,
     ZONE_CHANGED_INDOORS = function() mark(3) end,
