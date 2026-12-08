@@ -4,7 +4,7 @@
 // standard output. It knows nothing of the strip's format: the reader reads the frames and does
 // the rest. Without `--shots` it keeps nothing: no file is written.
 //
-//   strip_capture [--colour srgb|display] [--window <application name>] [--shots [--find]] list | stream ...
+//   strip_capture [--colour srgb|display] [--window <application name>] [--shots] list | stream ...
 //       `--window`: the largest window of that application (the game: "Wow") at the normal window
 //       level (layer 0), not a display: a menu window of the game can be larger and is off the screen
 //       (4 Dec 2026, a layer-101 window of 2333 x 3057 points gave no frame). It
@@ -17,9 +17,6 @@
 //       `--shots` (with `--window` only; docs/specs/409.md): the stream takes the whole window,
 //       cuts the rectangle (the band) from each sample, and can save JPEGs of the window (below).
 //       A `band` line (below) moves the band while the stream runs.
-//       `--find` (with `--shots` only; #651): until the tool accepts the first `band` line, it
-//       sends at most one frame each 100 ms (a held-back sample is dropped). After that, it sends
-//       each changed sample. The reader finds the row on such a stream, then narrows it in place.
 //   strip_capture list
 //       one line a display: index, width and height in pixels (no line when the displays
 //       are asleep)
@@ -29,7 +26,11 @@
 //
 // A frame on the output: the four bytes "HLC1", the width and the height as 32-bit
 // little-endian numbers, then width * height * 4 bytes, blue green red alpha, rows from the
-// top. A frame comes when something in the rectangle changed, and once at the start.
+// top. A frame comes when something in the rectangle changed, and once at the start. There is
+// no timer: each frame is a sample of the stream. The handler writes each frame to the pipe
+// before it takes the next sample, and the tool keeps no queue of its own, so a slow reader
+// slows the frames. The samples that the stream makes meanwhile are ScreenCaptureKit's: it has
+// at most `queueDepth` surfaces (3, or 4 with `--shots`); how it drops the rest is not measured.
 // With `--shots` a frame is "HLC2": a header of 32 bytes (the magic, width, height, flags,
 // display_ns, order), then the band's pixels as in HLC1. Flag bit 0 marks a layout record:
 // a sample that is not 1:1 pixels, width 0, height 0, no pixels.
@@ -41,9 +42,12 @@
 //   band <x> <y> <width> <height>
 // The answers on the standard error: `shots: ready|on|off|refused|busy|write <order> ...`.
 // `band` (pixels from the window's top-left corner) is checked against the window and applies
-// from the next sample; the HLC2 header's width and height then show it. Its answer is
-// `band: on <x> <y> <width> <height>`, or `band: refused <x> <y> <width> <height> <why>`
-// (`outside the window`, or `not started with --shots`).
+// from the next sample. The HLC2 header gives the band's width and height only: a band of
+// another size shows there from its first frame, but a move of the same size gives the same
+// header. Its answer is `band: on <x> <y> <width> <height>`, or
+// `band: refused <x> <y> <width> <height> <why>` (`outside the window`, or
+// `not started with --shots`). A `band` line without four whole numbers is answered
+// `control: not understood: <line>`.
 // A `frames` line (#377, gone) is answered `control: frames is gone (#409)`.
 //
 // macOS shows other programs' windows only to a program with Screen Recording consent.
@@ -230,26 +234,20 @@ func parseControl(_ line: String) -> Control {
                             dev: dev, ino: ino, dir: words[8]))
 }
 
-/// The band that the capture handler cuts from each whole-window sample (`--shots`), and the
-/// pace of `--find` (docs/specs/409.md, section 4). The control thread changes the band; the
-/// capture handler reads it at each sample. Both go through `m`.
+/// The band that the capture handler cuts from each whole-window sample (`--shots`;
+/// docs/specs/409.md, section 4). The control thread changes it; the capture handler reads it
+/// at each sample. Both go through `m`.
 final class BandControl: @unchecked Sendable { // its state is guarded by `m`
-    /// `--find`: until the first accepted `band` line, at most one frame each 100 ms.
-    static let findPaceNs: UInt64 = 100_000_000
-
     let width: Int
     let height: Int
     private let m = Monitor()
     private var band: BandRect
-    private var finding: Bool
-    private var lastSentNs: UInt64?
 
     /// `band`: the stream's band, already checked against the window (`width` by `height` pixels).
-    init(band: BandRect, width: Int, height: Int, find: Bool) {
+    init(band: BandRect, width: Int, height: Int) {
         self.band = band
         self.width = width
         self.height = height
-        finding = find
     }
 
     /// A `band` line: the band from the next sample on, when it lies inside the window. The
@@ -259,25 +257,12 @@ final class BandControl: @unchecked Sendable { // its state is guarded by `m`
         guard bandInside(x: asked.x, y: asked.y, w: asked.w, h: asked.h, width: width, height: height) else {
             return "band: refused \(text) outside the window"
         }
-        m.with {
-            band = asked
-            finding = false
-        }
+        m.with { band = asked }
         return "band: on \(text)"
     }
 
-    /// The band to cut from a sample at `nowNs`, or nil when `--find` holds the sample back.
-    /// A held-back sample is dropped, not kept for later: the game draws all the time.
-    func next(nowNs: UInt64) -> BandRect? {
-        let chosen: BandRect? = m.with {
-            if finding {
-                if let last = lastSentNs, nowNs < last + Self.findPaceNs { return nil }
-                lastSentNs = nowNs
-            }
-            return band
-        }
-        return chosen
-    }
+    /// The band to cut from the sample in hand.
+    var current: BandRect { m.with { band } }
 }
 
 /// A JPEG and its size in pixels.
@@ -1059,8 +1044,7 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
                        window: layout.window) else {
             return send(Data(hlc2Header(width: 0, height: 0, flags: 1, displayNs: displayNs, order: 0)), counts: false)
         }
-        // the band as it is now (a `band` line applies from the next sample); nil: `--find` holds it back
-        guard let band = layout.band.next(nowNs: uptimeNs()) else { return }
+        let band = layout.band.current   // a `band` line applies from the next sample
         let order = control?.offer(displayNs: displayNs, callbackNs: uptimeNs()) { copyForJPEG(buffer) } ?? 0
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -1074,7 +1058,9 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
         send(data)
     }
 
-    /// One record on the pipe, whole; a strip frame counts against `count`.
+    /// One record on the pipe, whole; a strip frame counts against `count`. The write blocks the
+    /// stream's sample queue until the reader takes it: the tool keeps no queue of frames, so a
+    /// slow reader bounds the frame rate (#651; docs/specs/409.md, section 4).
     func send(_ data: Data, counts: Bool = true) {
         do { try out.write(contentsOf: data) } catch { return finish(0) } // the reader closed the pipe
         if counts, left > 0 {
@@ -1104,7 +1090,6 @@ func readControl(_ control: ShotsControl) {
 
 var arguments = CommandLine.arguments
 var withShots = false
-var withFind = false
 var inDisplaySpace = false
 var windowOf: String?
 var keep: [Any] = [] // the stream and its output must outlive the task that made them
@@ -1156,12 +1141,10 @@ func runTool() {
         source.resume()
         stops.append(source)
     }
-    // `--shots` and `--find` may come before or after the other options, never after the verb
+    // `--shots` may come before or after the other options, never after the verb
     let verb = arguments.firstIndex { $0 == "list" || $0 == "stream" } ?? arguments.count
     withShots = arguments[..<verb].contains("--shots")
-    withFind = arguments[..<verb].contains("--find")
-    arguments = arguments[..<verb].filter { $0 != "--shots" && $0 != "--find" } + arguments[verb...]
-    if withFind, !withShots { fail("usage: --find needs --shots (docs/specs/409.md)") }
+    arguments = arguments[..<verb].filter { $0 != "--shots" } + arguments[verb...]
     if arguments.count >= 3, arguments[1] == "--colour" {
         guard ["srgb", "display"].contains(arguments[2]) else { fail("--colour: srgb or display, not \(arguments[2])") }
         inDisplaySpace = arguments[2] == "display"
@@ -1197,7 +1180,7 @@ func runTool() {
                 let numbers = arguments.dropFirst(2).compactMap { Int($0) }
                 guard arguments.count >= 8, arguments[1] == "stream", numbers.count >= 6, numbers.count == arguments.count - 2,
                       numbers[0] == 0, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
-                    fail("usage: strip_capture --window <application> [--shots [--find]] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
+                    fail("usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
                 }
                 var layout: ShotsLayout?
                 if withShots {
@@ -1205,7 +1188,7 @@ func runTool() {
                         fail("shots: band outside window", 1)
                     }
                     let band = BandControl(band: BandRect(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4]),
-                                           width: width, height: height, find: withFind)
+                                           width: width, height: height)
                     layout = ShotsLayout(window: WindowGeometry(pointsW: Double(window.frame.width), pointsH: Double(window.frame.height),
                                                                 scale: Double(scale), pixelsW: width, pixelsH: height),
                                          band: band)

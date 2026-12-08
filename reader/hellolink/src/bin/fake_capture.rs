@@ -34,22 +34,21 @@
 //!         hold         60 s at the end, until the reader stops it
 //!         exit=C       exit C at the end (0 when not given)
 //!
-//! A `stream` run keeps the tool's contract for `--shots`, `--find` and the `band` line
+//! A `stream` run keeps the tool's contract for `--shots` and the `band` line
 //! (docs/specs/409.md, section 4; tools/strip_capture.swift). Its window is a frame of the
-//! script, 2560 x 4.
+//! script, 2560 x 4. It refuses at its start the commands that the tool refuses, with the
+//! tool's stderr line and exit 1 (`start_of`); it has no displays, so a display's index is not
+//! checked against them.
 //!
 //!     --shots          each frame is HLC2 (`display_ns`: ns since the run's start, plus 1;
 //!                      order 0): the band of the arguments (`stream 0 <x> <y> <w> <h> ...`),
 //!                      cut from the frame; `tiny` is a layout record. A band outside the
 //!                      window: `shots: band outside window`, exit 1.
-//!     --find           with `--shots` only (else `usage: --find needs --shots ...`, exit 1):
-//!                      until the first accepted `band` line, at most one frame each 100 ms;
-//!                      a held-back frame is dropped.
-//!     band X Y W H     a line on stdin: from the next frame on, that band, when it lies inside
-//!                      the window. The answer on stderr: `band: on X Y W H`, or
-//!                      `band: refused X Y W H outside the window` (or `... not started with
-//!                      --shots`); a band line that does not parse: `control: not understood:
-//!                      <line>`. Other lines are ignored.
+//!     band X Y W H     a line on stdin (`--window` only): from the next frame on, that band,
+//!                      when it lies inside the window. The answer on stderr: `band: on X Y W H`,
+//!                      or `band: refused X Y W H outside the window` (or `... not started with
+//!                      --shots`); a band line without four whole numbers: `control: not
+//!                      understood: <line>`, and the band stays. Other lines are ignored.
 //!
 //! A SIGTERM ends it at once (the default), as it ends the real tool.
 #![forbid(unsafe_code)]
@@ -71,8 +70,9 @@ const JUNK: &[u8] = b"JUNKJUNKJUNKJUNKJUNK";
 /// The fake's window, in pixels: each frame of the script.
 const WIDTH: usize = 2560;
 const HEIGHT: usize = 4;
-/// `--find`: until the first accepted band, at most one frame each this long.
-const FIND_PACE: Duration = Duration::from_millis(100);
+/// The tool's usage lines for a `stream` call that it refuses (tools/strip_capture.swift).
+const WINDOW_USAGE: &str = "usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]";
+const DISPLAY_USAGE: &str = "usage: strip_capture [--colour srgb|display] list | stream <display> <x> <y> <width> <height> <frames a second> [count]";
 
 fn nap(seconds: &str) -> Result<(), String> {
     let s: f64 = seconds
@@ -188,54 +188,70 @@ fn inside([x, y, w, h]: [i64; 4]) -> Option<Band> {
     })
 }
 
-/// A `--shots` run's band and `--find` pace: the stdin thread sets the band, the frames read it.
-struct Cut {
-    band: Band,
-    finding: bool,
-    last: Option<Instant>,
+/// A `stream` call that passed the tool's checks: `--window`, and with `--shots` the band of
+/// its arguments.
+struct Start {
+    window: bool,
+    shots: Option<[i64; 4]>,
 }
 
-/// The `--shots` options of a `stream` call: `--find`, and the band of its arguments.
-struct Shots {
-    find: bool,
-    band: [i64; 4],
-}
-
-/// The options before the verb, and the numbers after it (`stream 0 <x> <y> <w> <h> <fps>`).
-fn shots_of(args: &[String]) -> Result<Option<Shots>, String> {
+/// The tool's checks of a `stream` call (tools/strip_capture.swift, `runTool`), in its order:
+/// the first one that fails gives its stderr line (the caller exits 1). The fake has no
+/// displays, so a display's index is checked only for being 0 or more.
+fn start_of(args: &[String]) -> Result<Start, String> {
     let verb = args
         .iter()
-        .position(|a| a == "stream")
+        .position(|a| a == "list" || a == "stream")
         .unwrap_or(args.len());
-    let has = |flag: &str| args[..verb].iter().any(|a| a == flag);
-    let (shots, find) = (has("--shots"), has("--find"));
-    if find && !shots {
-        return Err("usage: --find needs --shots (docs/specs/409.md)".into());
-    }
-    if !shots {
-        return Ok(None);
-    }
-    let n: Vec<i64> = args[verb..]
+    let shots = args[..verb].iter().any(|a| a == "--shots");
+    // `--shots` goes from before the verb only, as in the tool
+    let mut rest: Vec<&str> = args[..verb]
         .iter()
-        .skip(1)
-        .map_while(|a| a.parse().ok())
+        .map(String::as_str)
+        .filter(|a| *a != "--shots")
+        .chain(args[verb..].iter().map(String::as_str))
         .collect();
-    let band = match n[..] {
-        [_, x, y, w, h, ..] => [x, y, w, h],
-        _ => return Err("usage: stream 0 <x> <y> <w> <h> <fps>".into()),
-    };
-    Ok(Some(Shots { find, band }))
+    let mut display = false;
+    if rest.len() >= 2 && rest[0] == "--colour" {
+        if rest[1] != "srgb" && rest[1] != "display" {
+            return Err(format!("--colour: srgb or display, not {}", rest[1]));
+        }
+        display = rest[1] == "display";
+        rest.drain(..2);
+    }
+    let window = rest.len() >= 2 && rest[0] == "--window";
+    if window {
+        rest.drain(..2);
+    }
+    if shots && (!window || display) {
+        return Err("usage: --shots needs --window and the sRGB stream (docs/specs/409.md)".into());
+    }
+    if window && display {
+        return Err("--window takes the sRGB stream only".into());
+    }
+    let n: Vec<i64> = rest.iter().skip(1).filter_map(|a| a.parse().ok()).collect();
+    let numbers =
+        rest.len() >= 7 && rest[0] == "stream" && n.len() >= 6 && n.len() == rest.len() - 1;
+    // a window stream is display 0; the fake has no displays to count
+    let index = |i: i64| i == 0 || (!window && i > 0);
+    if !(numbers && index(n[0]) && n[3] > 0 && n[4] > 0 && n[5] > 0) {
+        let usage = if window { WINDOW_USAGE } else { DISPLAY_USAGE };
+        return Err(usage.into());
+    }
+    let shots = shots.then(|| [n[1], n[2], n[3], n[4]]);
+    Ok(Start { window, shots })
 }
 
 /// The control lines on stdin, until its end: each `band` line answered on stderr.
-fn control(cut: Option<Arc<Mutex<Cut>>>) {
+fn control(cut: Option<Arc<Mutex<Band>>>) {
     for line in io::stdin().lock().lines().map_while(Result::ok) {
         let words: Vec<&str> = line.split(' ').collect();
         if words[0] != "band" {
             continue; // the fake keeps only the band line of the tool's control
         }
-        let n: Vec<i64> = words[1..].iter().filter_map(|w| w.parse().ok()).collect();
-        let [x, y, w, h] = n[..] else {
+        // four whole numbers, nothing else (round 1 of #653: a word among them is no band)
+        let n: Vec<i64> = words[1..].iter().map_while(|w| w.parse().ok()).collect();
+        let (5, &[x, y, w, h]) = (words.len(), &n[..]) else {
             eprintln!("control: not understood: {line}");
             continue;
         };
@@ -249,8 +265,7 @@ fn control(cut: Option<Arc<Mutex<Cut>>>) {
             continue;
         };
         if let Ok(mut c) = cut.lock() {
-            c.band = band;
-            c.finding = false;
+            *c = band;
         }
         eprintln!("band: on {text}");
     }
@@ -267,25 +282,16 @@ fn hlc2(w: usize, h: usize, flags: u32, display_ns: u64) -> Vec<u8> {
     out
 }
 
-/// One frame of a `--shots` run: the band cut from it in HLC2, or None when `--find` holds it
-/// back.
-fn shots_frame(raw: &[u8], cut: &Mutex<Cut>, start: Instant) -> Result<Option<Vec<u8>>, String> {
-    let now = Instant::now();
-    let band = {
-        let mut c = cut.lock().map_err(|_| "the band's lock".to_string())?;
-        if c.finding && c.last.is_some_and(|t| now.duration_since(t) < FIND_PACE) {
-            return Ok(None);
-        }
-        c.last = Some(now);
-        c.band
-    };
-    let display_ns = now.duration_since(start).as_nanos() as u64 + 1;
+/// One frame of a `--shots` run: the band as it is now, cut from the frame, in HLC2.
+fn shots_frame(raw: &[u8], cut: &Mutex<Band>, start: Instant) -> Result<Vec<u8>, String> {
+    let band = *cut.lock().map_err(|_| "the band's lock".to_string())?;
+    let display_ns = start.elapsed().as_nanos() as u64 + 1;
     let mut out = hlc2(band.w, band.h, 0, display_ns);
     for y in band.y..band.y + band.h {
         let at = (y * WIDTH + band.x) * 4;
         out.extend_from_slice(&raw[at..at + band.w * 4]);
     }
-    Ok(Some(out))
+    Ok(out)
 }
 
 /// A run of the script; the exit code.
@@ -327,29 +333,28 @@ fn script(path: &str, state: &str, args: &[String]) -> Result<u8, String> {
             Ok(3)
         }
         "stream" => {
-            let shots = match shots_of(args) {
-                Ok(shots) => shots,
+            let start = match start_of(args) {
+                Ok(start) => start,
                 Err(usage) => {
                     eprintln!("{usage}");
                     return Ok(1);
                 }
             };
-            let cut = match shots {
+            let cut = match start.shots {
                 None => None,
-                Some(s) => {
-                    let Some(band) = inside(s.band) else {
+                Some(asked) => {
+                    let Some(band) = inside(asked) else {
                         eprintln!("shots: band outside window");
                         return Ok(1);
                     };
-                    Some(Arc::new(Mutex::new(Cut {
-                        band,
-                        finding: s.find,
-                        last: None,
-                    })))
+                    Some(Arc::new(Mutex::new(band)))
                 }
             };
-            let theirs = cut.clone();
-            thread::spawn(move || control(theirs));
+            // the tool reads control lines only in a window stream
+            if start.window {
+                let theirs = cut.clone();
+                thread::spawn(move || control(theirs));
+            }
             let start = Instant::now();
             let mut drawn: Option<(&str, Vec<u8>)> = None;
             let mut code = 0;
@@ -382,11 +387,9 @@ fn script(path: &str, state: &str, args: &[String]) -> Result<u8, String> {
                         drawn = Some((token, pixels(token)?));
                     }
                     let raw = drawn.as_ref().map(|(_, raw)| raw.as_slice());
-                    if let Some(record) = shots_frame(raw.unwrap_or_default(), cut, start)? {
-                        out.write_all(&record)
-                            .and_then(|_| out.flush())
-                            .map_err(io)?;
-                    }
+                    out.write_all(&shots_frame(raw.unwrap_or_default(), cut, start)?)
+                        .and_then(|_| out.flush())
+                        .map_err(io)?;
                 } else {
                     out.write_all(&frame(token)?)
                         .and_then(|_| out.flush())
