@@ -599,9 +599,21 @@ struct Start {
     /// The first game check of this start that found no listing of the window (the reader's
     /// clock).
     unlisted: Option<f64>,
-    /// The first frame of this start with a display time: the reader's clock when it was read, and
-    /// its `display_ns`. It puts the display times on the reader's clock.
-    anchor: Option<(f64, u64)>,
+    /// The least offset of this start's frames with a display time: the reader's clock when a
+    /// frame was read, less its `display_ns` in seconds. It puts the display times on the reader's
+    /// clock. The least offset is the frame with the least queue delay, so a frame's time is never
+    /// after its own read (the mini, 8 Dec 2026 at 23:37: B after C, from the first frame's delay).
+    anchor: Option<f64>,
+}
+
+impl Start {
+    /// Takes a frame read at `now` with display time `ns` into the anchor; the anchor after it.
+    fn offset_seen(&mut self, now: f64, ns: u64) -> f64 {
+        let offset = now - ns as f64 / 1e9;
+        let least = self.anchor.map_or(offset, |a| a.min(offset));
+        self.anchor = Some(least);
+        least
+    }
 }
 
 /// Whether a look's answer came from a frame of the game's window: the row found there, or a
@@ -993,8 +1005,9 @@ impl Reader<'_> {
     /// The start note at the first state of a game start, with the game's window first (#651):
     /// the time from the strip's first frame to this state is the start's own measure. The strip's
     /// first frame is its sample's display time (`frame_time`); the state's time is the reader's
-    /// clock when the state was given to the callers (`handle` tells it first), so the queue, the
-    /// decode and the hand-over are in the measure. With no listing of the window (the search, the
+    /// clock when the state was given to the callers (`handle` tells it first), so the decode, the
+    /// hand-over and the queue delay above the least one seen (`frame_time`) are in the measure.
+    /// With no listing of the window (the search, the
     /// displays), the note has the times it has: the first frame of a stream that showed the row
     /// (the search's look before it is not counted) and the state.
     fn started_state(&mut self) -> Result<(), Halt> {
@@ -1028,16 +1041,18 @@ impl Reader<'_> {
     }
 
     /// A frame's time in seconds since the reader's start (#651): its sample's display time
-    /// (`display_ns`) when it has one, put on the reader's clock by the first such frame of this
-    /// game start; else the time it was read. ACCEPTED: the first frame's own time in the queue
-    /// moves all of them by the same amount, so a time between two frames is exact.
+    /// (`display_ns`) when it has one, put on the reader's clock by the least offset of this game
+    /// start's frames up to and with this one (`Start::anchor`); else the time it was read. So a
+    /// frame's time is never after its own read, and never after the state it gives. The start
+    /// note's B is fixed at the strip's first frame: later frames do not change it. ACCEPTED: the
+    /// time is late by the least queue delay seen up to this frame, so the note's C - B is short by
+    /// that delay.
     fn frame_time(&mut self, bmp: &Bitmap, now: f64) -> f64 {
         let ns = bmp.head().map_or(0, |h| h.display_ns);
         if ns == 0 {
             return now - self.started;
         }
-        let (at, base) = *self.start.anchor.get_or_insert((now, ns));
-        at - self.started + (ns as f64 - base as f64) / 1e9
+        self.start.offset_seen(now, ns) - self.started + ns as f64 / 1e9
     }
 
     /// A strip frame of a saving tool: its line in strip.jsonl, when its order is in force, with
@@ -1983,13 +1998,12 @@ impl Reader<'_> {
                 // only a strip frame with pixels opens the start: a layout record is none (#409)
                 self.tool.hlc2 |= !bmp.is_layout() && bmp.head().is_some_and(|h| h.hlc2);
                 received = bmp.take_received();
-                // the first frame of this game start with a display time puts the display times
-                // on the reader's clock (`frame_time`, #651)
-                if self.start.anchor.is_none()
-                    && !bmp.is_layout()
+                // each frame of this game start with a display time can lower the anchor that
+                // puts the display times on the reader's clock (`frame_time`, #651)
+                if !bmp.is_layout()
                     && let Some(ns) = bmp.head().map(|h| h.display_ns).filter(|&ns| ns != 0)
                 {
-                    self.start.anchor = Some((now, ns));
+                    self.start.offset_seen(now, ns);
                 }
             }
             // the fresh game check failed (the search waits), or the tool takes no `band` line
