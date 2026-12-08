@@ -4358,6 +4358,62 @@ fn each_game_start_gives_one_start_note() {
     );
 }
 
+/// The strip's first frame (B) and the first decided state (C) of each start note, in either
+/// form (the window listed, or the search with no listing).
+fn strip_and_state(err: &str) -> Vec<(f64, f64)> {
+    err.lines()
+        .filter(|l| l.starts_with("start: "))
+        .map(|l| {
+            let at = |key: &str| -> f64 {
+                let (_, rest) = l.split_once(key).unwrap();
+                rest.split(' ').next().unwrap().parse().unwrap()
+            };
+            let b = if l.contains("the strip's first frame at ") {
+                at("the strip's first frame at ")
+            } else {
+                at("showed the strip at ")
+            };
+            (b, at("the first decided state at "))
+        })
+        .collect()
+}
+
+#[test]
+fn the_start_note_s_strip_time_takes_the_least_queue_delay_seen() {
+    // the mini at 23:37 on 8 Dec 2026 (47b9c74): the note gave B 51.67 s and C 51.45 s. The
+    // first frame with a display time had waited long in the queue; the later strip frame had
+    // not. Here the first frame (no row) is read 5 s after its display time, and each strip frame
+    // after it 0.01 s after its own
+    let rig = Rig::new();
+    let h = rig.hands.clone();
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, n| {
+        h.advance(1.0 / 60.0);
+        if h.now() > 10.0 {
+            return stop();
+        }
+        // a display time on a clock 1000 s ahead of the test's, `delay` s before the read
+        let ns = |delay: f64| {
+            std::time::Duration::from_secs_f64(h.now() + 1000.0 - delay).as_nanos() as u64
+        };
+        match n {
+            0 => torn(0, ns(5.0)),
+            _ => hlc2(n as u32, 0, ns(0.01)),
+        }
+    });
+    let err = rig.err.text();
+    let notes = strip_and_state(&err);
+    assert!(
+        notes.len() == 1 && first_state(&rig).is_some(),
+        "one start note ({notes:?}; {err})"
+    );
+    let (b, c) = notes[0];
+    assert!(
+        b <= c && c - b < 1.0,
+        "B is the strip frame's display time plus the least queue delay seen (0.01 s), not the \
+         first frame's 5 s: B {b} s is at or before C {c} s"
+    );
+}
+
 #[test]
 fn a_tool_that_refuses_shots_leaves_the_search_to_the_looks() {
     let rig = Rig::new();
