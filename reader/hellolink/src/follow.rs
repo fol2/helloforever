@@ -5,8 +5,8 @@
 
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
-    self, Colour, Found, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture, Stream, Unrun,
-    capture_tool, interrupted,
+    self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
+    Stream, Unrun, capture_tool, interrupted,
 };
 use crate::frames::{self, OLD_TOOL, Orders};
 use crate::plates::Plates;
@@ -37,8 +37,9 @@ pub struct Args {
     pub fps: i64,
     /// A built strip_capture, instead of building tools/strip_capture.swift.
     pub capture: Option<String>,
-    /// Keep the row's place in this file and try it first at the next start (a place of the source
-    /// searched first: the game's window, or with `--display` a display).
+    /// Keep the row's place in this file and try it first at the next start, with `--display`
+    /// (#651: with the game's window first, the window's own stream finds the row; only the
+    /// search, after no listing of the window, keeps the place).
     pub remember: Option<PathBuf>,
     /// Append a record of every capture to this file (docs/STRIP.md, section 10).
     pub record: Option<PathBuf>,
@@ -88,8 +89,10 @@ options:
   --serve PORT       also serve the events to local programs:
                      http://127.0.0.1:PORT/state and /events
   --capture CAPTURE  a built strip_capture, instead of building tools/strip_capture.swift
-  --remember FILE    keep the row's place in FILE and try it first at the next start
-                     (a place of the source searched first)
+  --remember FILE    keep the row's place in FILE and try it first at the next start, with
+                     --display only; with the game's window first, the window's own stream
+                     finds the row and the place is not tried (only the search, when the
+                     window is not listed, keeps it)
   --record FILE      append a record of every capture to FILE, for measurement offline; it
                      holds the character's state: keep it out of the repository
   --pulls DIR        append a line for each pull (in combat to out of combat) to
@@ -352,6 +355,10 @@ pub struct World {
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
     /// asked before a stream of a remembered place in the window. None: not known.
     pub window_size: SizeFn,
+    /// The row is found in the game's window by the window's own stream (#651): it starts on the
+    /// whole window and narrows to the row's band in place. False: by `locate`'s one-frame looks,
+    /// as before #651 (a run whose tool refuses `--shots` turns it off).
+    pub find: bool,
 }
 
 impl World {
@@ -422,6 +429,7 @@ impl World {
                 let listed = capture::game_window(tool, capture::LOOK_AGAIN_WAIT).ok()?;
                 listed.first().map(|&(_, width, height)| (width, height))
             }),
+            find: window,
         }
     }
 }
@@ -449,6 +457,119 @@ pub const TRADE_ON_DISPLAY: &str =
 
 /// The `waiting` reason during that look at the window.
 const LOOKING_AGAIN: &str = "looking at the game's window again";
+
+/// Seconds the window's own stream gets for its first frame (#651): a bound on an awaited frame.
+/// It is then started again at once.
+const FIRST_FRAME_WAIT: f64 = 5.0;
+
+/// Starts of a stream that fail in a row in a find run (#651). Then no new start until the
+/// game's next start or a change of its window's listing (the owner, 8 Dec 2026: no timed
+/// retries).
+const FIND_TRIES: usize = 3;
+
+/// Seconds of a game start with no listing of its window before the displays are read (#651): a
+/// minimised or hidden window. Until then the listing is asked at each game check.
+const UNLISTED_WAIT: f64 = 60.0;
+
+/// Lines at the top of a frame of the whole window that the find reads first (#651): the strip's
+/// default place is the window's top-left corner. The whole frame follows, as `look` reads a
+/// display.
+const TOP_LINES: usize = 64;
+
+/// A band asked of the window's own stream by a `band` line (#651).
+#[derive(Clone, Copy)]
+struct Asked {
+    rect: [i64; 5],
+    /// The tool said `band: on` for it.
+    on: bool,
+    /// It is the row's band: its first frame ends the find.
+    row: bool,
+}
+
+/// The bands of the window's own stream (#651). The stream stays on the whole window until a
+/// frame shows the row. One switch at a time: after a `band` line, no frame is the new band until
+/// its `band: on`; from then on its frames are told by their size. Every band of the window
+/// starts at x 0 and the window's top (`trade_band`), so two bands of one size are the same band:
+/// each switch (the whole window to the row's band, then to a larger band) changes the size.
+struct Seek {
+    /// The window's size in pixels, as listed.
+    size: (i64, i64),
+    /// The band the frames show now: the whole window at the start.
+    shown: [i64; 5],
+    asked: Option<Asked>,
+    /// The row's band is not shown yet: each frame is read for the row only.
+    finding: bool,
+    /// A band that the tool refused: the row's is a failed start; a larger one is not asked
+    /// again on this stream.
+    refused: Option<[i64; 5]>,
+    /// The capture tool, until the window is listed again at the first frame with no row: a
+    /// window that grew after its listing gives the old size, which the tool takes (#651).
+    relist: Option<PathBuf>,
+}
+
+impl Seek {
+    /// The band in use is the whole window: its frames never go to `GET /band` (#651).
+    fn whole(&self) -> bool {
+        self.shown[3..] == [self.size.0, self.size.1]
+    }
+}
+
+/// What a frame of the window's own stream is for (#651).
+enum Seen {
+    /// A frame of the row's band: read as before.
+    Read(Bitmap),
+    /// A frame of the find, or of a band not answered yet: its line in `strip.jsonl` is written.
+    Taken,
+    /// A frame of no band asked: the window changed its size. A new start lists it again.
+    Resized,
+}
+
+/// The row in a frame of the whole window (#651): its top TOP_LINES lines first, then the whole
+/// frame, as `look` reads a display.
+fn find_row(bmp: &Bitmap) -> Option<Row> {
+    let top = read_row(&bmp.top(TOP_LINES), None);
+    if bmp.height <= TOP_LINES || top.as_ref().is_some_and(|r| r.grid.is_some()) {
+        return top;
+    }
+    read_row(bmp, None)
+}
+
+/// The times of a game start since the reader's start (#651), for its start note.
+#[derive(Clone, Copy, Default)]
+struct Start {
+    /// The game's window listed.
+    listed: Option<f64>,
+    /// The first frame that showed the strip, and its seq.
+    strip: Option<(f64, Option<u16>)>,
+    /// The note was given.
+    said: bool,
+    /// The first game check of this start that found no listing of the window (the reader's
+    /// clock).
+    unlisted: Option<f64>,
+    /// The first frame of this start with a display time: the reader's clock when it was read, and
+    /// its `display_ns`. It puts the display times on the reader's clock.
+    anchor: Option<(f64, u64)>,
+}
+
+/// A `band` line for `rect`.
+fn band_line([_, x, y, w, h]: [i64; 5]) -> String {
+    format!("band {x} {y} {w} {h}")
+}
+
+/// The row's place in the source `display` of `width` from a found grid (its left, top and side):
+/// the rectangle that a stream of the row starts from (#651: one rule for the search's place and
+/// the find's).
+fn row_place(display: i64, width: i64, (x0, top, side): (f64, i64, f64)) -> [i64; 5] {
+    let (left, upper) = ((x0 as i64 - 2).max(0), (top - 1).max(0));
+    whole_points([
+        display,
+        left,
+        upper,
+        width - left,
+        // a row of 1-pixel squares may have 4 lanes (docs/specs/232.md, part C)
+        (side + 0.999) as i64 + if side < 1.5 { 5 } else { 2 },
+    ])
+}
 
 const KEYS: [&str; 5] = ["display", "left", "top", "width", "lines"];
 
@@ -672,6 +793,19 @@ struct Reader<'a> {
     /// The window's size that the stream's band is clamped to (#409, section 2): a `--shots`
     /// tool's; None for a band-only tool.
     clamp: Option<(i64, i64)>,
+    /// The run finds the row with the window's own stream (#651): World::find with the window
+    /// first; off for the rest of the run when the tool refuses `--shots` or the `band` line.
+    find: bool,
+    /// The bands of the window's own stream while it runs (#651).
+    seek: Option<Seek>,
+    /// The window's last listing (#651).
+    listing: Option<(i64, i64)>,
+    /// After FIND_TRIES failed starts in a row, the listing then: no new start until it changes or
+    /// the game starts again (#651).
+    stuck: Option<Option<(i64, i64)>>,
+    /// The clock at the reader's start, and the times of this game start (#651).
+    started: f64,
+    start: Start,
 }
 
 /// A stream's tool, for the frames of the game's window (#409, section 4).
@@ -742,8 +876,76 @@ impl Reader<'_> {
         };
         if let Some(why) = &why {
             self.world.frames.end_now(why);
+            // the next game start has its own start note and its own tries (#651)
+            self.start = Start::default();
+            if self.stuck.take().is_some() {
+                self.tries = 0;
+            }
         }
         why
+    }
+
+    /// The start note at the first state of a game start, with the game's window first (#651):
+    /// the time from the strip's first frame to this state is the start's own measure. The strip's
+    /// first frame is its sample's display time (`frame_time`); the state's time is the reader's
+    /// clock when the state was given to the callers (`handle` tells it first), so the queue, the
+    /// decode and the hand-over are in the measure. With no listing of the window (the search, the
+    /// displays), the note has the times it has: the first frame of a stream that showed the row
+    /// (the search's look before it is not counted) and the state.
+    fn started_state(&mut self) -> Result<(), Halt> {
+        let Start {
+            listed,
+            strip: Some((b, seq)),
+            said: false,
+            ..
+        } = self.start
+        else {
+            return Ok(());
+        };
+        if !self.args.window() {
+            return Ok(()); // `--display`: the displays by choice, not a start of the window's
+        }
+        self.start.said = true;
+        let c = self.now() - self.started;
+        let seq = seq.map_or_else(|| "-".to_string(), |s| s.to_string());
+        let text = match listed {
+            Some(a) => format!(
+                "start: the game's window listed at {a:.2} s, the strip's first frame at {b:.2} s \
+                 (seq {seq}), the first decided state at {c:.2} s"
+            ),
+            None => format!(
+                "start: by the search, with no listing of the game's window: the first streamed \
+                 frame that showed the strip at {b:.2} s (seq {seq}), the first decided state at \
+                 {c:.2} s"
+            ),
+        };
+        self.note(&text)
+    }
+
+    /// A frame's time in seconds since the reader's start (#651): its sample's display time
+    /// (`display_ns`) when it has one, put on the reader's clock by the first such frame of this
+    /// game start; else the time it was read. ACCEPTED: the first frame's own time in the queue
+    /// moves all of them by the same amount, so a time between two frames is exact.
+    fn frame_time(&mut self, bmp: &Bitmap, now: f64) -> f64 {
+        let ns = bmp.head().map_or(0, |h| h.display_ns);
+        if ns == 0 {
+            return now - self.started;
+        }
+        let (at, base) = *self.start.anchor.get_or_insert((now, ns));
+        at - self.started + (ns as f64 - base as f64) / 1e9
+    }
+
+    /// A strip frame of a saving tool: its line in strip.jsonl, when its order is in force, with
+    /// nulls when `row` did not decode (#409, section 7).
+    fn join(&self, bmp: &Bitmap, row: Option<&Row>) {
+        if let Some(head) = bmp
+            .head()
+            .filter(|h| h.hlc2 && h.order != 0 && h.display_ns != 0)
+        {
+            let frame = row.and_then(|r| r.frame.as_ref());
+            let line = frames::strip_line(head.display_ns, frame);
+            self.world.frames.strip(head.order, &line);
+        }
     }
 
     /// While the game is not running: `waiting` with why, and a pause; true when it waited. The
@@ -827,6 +1029,9 @@ impl Reader<'_> {
                 ))?;
             }
             again |= event["kind"] == "relocate";
+            if event["kind"] == "state" {
+                self.started_state()?;
+            }
             if self.args.json || event["kind"] != "state" {
                 self.say(event)?;
                 continue;
@@ -888,14 +1093,15 @@ impl Reader<'_> {
         if let Some(record) = &mut self.record {
             record.note(row.as_ref(), now).map_err(fatal)?;
         }
-        // a strip frame of a saving tool: its line in strip.jsonl, when its order is in force (#409)
-        if let Some(head) = bmp
-            .head()
-            .filter(|h| h.hlc2 && h.order != 0 && h.display_ns != 0)
+        self.join(bmp, row.as_ref());
+        // the start note's strip time (#651): a stream's first frame that showed the row, when no
+        // find came before it
+        if !self.start.said
+            && self.start.strip.is_none()
+            && row.as_ref().is_some_and(|r| r.grid.is_some())
         {
-            let frame = row.as_ref().and_then(|r| r.frame.as_ref());
-            let line = frames::strip_line(head.display_ns, frame);
-            self.world.frames.strip(head.order, &line);
+            let seq = row.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
+            self.start.strip = Some((self.frame_time(bmp, now), seq));
         }
         if let Some(grid) = row
             .as_ref()
@@ -1052,15 +1258,7 @@ impl Reader<'_> {
                         "the row is read from display {display}, not from the game's window"
                     ))?;
                 }
-                let (left, upper) = ((x0 as i64 - 2).max(0), (top - 1).max(0));
-                let rectangle = whole_points([
-                    display,
-                    left,
-                    upper,
-                    width - left,
-                    // a row of 1-pixel squares may have 4 lanes (docs/specs/232.md, part C)
-                    (side + 0.999) as i64 + if side < 1.5 { 5 } else { 2 },
-                ]);
+                let rectangle = row_place(display, width, (x0, top, side));
                 // the game's window: the trade area's band from the start (docs/plans/414-T2.md,
                 // step 4), and the window's width as the tool gave it (step 1)
                 let rectangle = match display == crate::capture::GAME_WINDOW_INDEX {
@@ -1147,6 +1345,227 @@ impl Reader<'_> {
         Ok(Some((rectangle, source, shots)))
     }
 
+    /// The next stream of a find run (#651): the game's window when it is listed, whole, with
+    /// `--shots` (its frames find the row, and a `band` line narrows it in place); else, after
+    /// UNLISTED_WAIT with no listing, the search (`place_of_stream`), the displays too. None when
+    /// there is no stream now: a window not listed yet, the listing asked again at the next game
+    /// check (a pause of GAME_PAUSE, as the game check's); after FIND_TRIES
+    /// failed starts in a row and no change of the window's listing, a pause of GAME_PAUSE, as the
+    /// game check's.
+    fn find_place(
+        &mut self,
+        tool: &Path,
+        place: &mut Option<[i64; 5]>,
+        recalled: &mut bool,
+        seen_window: &mut Option<Found>,
+    ) -> Result<Option<NextStream>, Halt> {
+        let listed = (self.world.window_size)(tool);
+        // the list may take seconds: no stream for a game that ended meanwhile (#348)
+        if self.no_game().is_some() {
+            return Ok(None);
+        }
+        let now = self.now();
+        if let Some(then) = self.stuck {
+            if then == listed {
+                let why = self.said.clone().unwrap_or_default();
+                let events = self.idle_only(now);
+                self.no_row(&why, events, now)?;
+                (self.world.sleep)(GAME_PAUSE)?;
+                return Ok(None);
+            }
+            (self.stuck, self.tries) = (None, 0);
+        }
+        self.listing = listed;
+        let Some((width, height)) = listed else {
+            let since = *self.start.unlisted.get_or_insert(now);
+            if now - since < UNLISTED_WAIT {
+                let events = self.idle_only(now);
+                self.no_row("the game's window is not listed yet", events, now)?;
+                (self.world.sleep)(GAME_PAUSE)?;
+                return Ok(None);
+            }
+            return self.place_of_stream(tool, place, recalled, seen_window);
+        };
+        self.start.unlisted = None;
+        if self.start.listed.is_none() {
+            self.start.listed = Some(now - self.started);
+        }
+        if listed != self.started_size {
+            self.band = None; // a window of another size: the band found in it
+            self.started_size = listed;
+        }
+        self.clamp = listed;
+        let whole = [GAME_WINDOW_INDEX, 0, 0, width, height];
+        self.seek = Some(Seek {
+            size: (width, height),
+            shown: whole,
+            asked: None,
+            finding: true,
+            refused: None,
+            relist: Some(tool.to_path_buf()),
+        });
+        Ok(Some((whole, Some(width), true)))
+    }
+
+    /// A tool's `band: on|refused <x> <y> <w> <h> ...` for the band asked (#651); another band's
+    /// is ignored. A refused band is kept: a refused row's band ends the stream at the next frame
+    /// (`seek_step`); a refused larger band is not asked again on this stream.
+    fn band_answer(&mut self, answer: &str) {
+        let mut words = answer.split(' ');
+        let on = words.next() == Some("on");
+        let numbers: Vec<i64> = words.take(4).filter_map(|w| w.parse().ok()).collect();
+        let Some(seek) = self.seek.as_mut() else {
+            return;
+        };
+        let Some(asked) = seek.asked.filter(|a| a.rect[1..] == numbers[..]) else {
+            return;
+        };
+        if on {
+            seek.asked = Some(Asked { on: true, ..asked });
+            return;
+        }
+        seek.refused = Some(asked.rect);
+        seek.asked = None;
+    }
+
+    /// A frame of the window's own stream (#651).
+    fn seek_frame(&mut self, stream: &mut Frames, bmp: Bitmap, now: f64) -> Result<Seen, Halt> {
+        let Some(mut seek) = self.seek.take() else {
+            return Ok(Seen::Read(bmp));
+        };
+        let seen = self.seek_step(&mut seek, stream, bmp, now);
+        self.seek = Some(seek);
+        seen
+    }
+
+    /// The band `rect` in use from this frame on (#651); the row's band ends the find, and only it
+    /// ends a run of failed starts (a tool's first frame does not).
+    fn show(&mut self, seek: &mut Seek, rect: [i64; 5], row: bool) {
+        seek.shown = rect;
+        seek.finding &= !row;
+        if row {
+            self.tries = 0;
+        }
+        self.watcher.hint = None; // the place is given in the band's own pixels
+        if !seek.finding {
+            self.view = Some((rect, seek.size.0));
+        }
+    }
+
+    /// A frame of the window's own stream (#651). An asked band is in use from its first frame of
+    /// its size after its `band: on`; until then a frame of that size is not read. A frame of the
+    /// band in use is read as before once the row's band is in use; before that it is a frame of
+    /// the whole window, read for the row only: a row found asks the row's band (the rectangle of
+    /// the search's stream). Each frame gets one line in `strip.jsonl`: here when it is not read,
+    /// else where it is fed.
+    fn seek_step(
+        &mut self,
+        seek: &mut Seek,
+        stream: &mut Frames,
+        bmp: Bitmap,
+        now: f64,
+    ) -> Result<Seen, Halt> {
+        let size = [bmp.width as i64, bmp.height as i64];
+        if let Some(asked) = seek.asked.filter(|a| a.on && a.rect[3..] == size) {
+            seek.asked = None;
+            self.show(seek, asked.rect, asked.row);
+        }
+        if seek.shown[3..] != size {
+            self.join(&bmp, None); // not read: a band not answered yet, or a window resized
+            return Ok(match seek.asked {
+                Some(_) => Seen::Taken,
+                None => Seen::Resized,
+            });
+        }
+        if !seek.finding {
+            return Ok(Seen::Read(bmp));
+        }
+        let row = find_row(&bmp);
+        let grid = row.as_ref().and_then(|r| r.grid);
+        if grid.is_some() && self.start.strip.is_none() {
+            let seq = row.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
+            self.start.strip = Some((self.frame_time(&bmp, now), seq));
+        }
+        // the row's band, when no band is asked or refused (one switch at a time): the row in
+        // the window, which the frame shows whole; the trade area's band from the start, never
+        // smaller in a run (docs/plans/414-T2.md)
+        let band = grid
+            .filter(|_| seek.asked.is_none() && seek.refused.is_none())
+            .map(|(x0, top, side)| {
+                let width = seek.size.0;
+                let place = row_place(GAME_WINDOW_INDEX, width, (x0, top, side));
+                let band = trade_band(place, width, top, side.round());
+                clamp(self.band.map_or(band, |b| union(band, b)), Some(seek.size))
+            });
+        if let Some(whole) = band.filter(|&b| b == seek.shown) {
+            self.show(seek, whole, true); // the whole window is the row's band: no switch
+            return Ok(Seen::Read(bmp)); // its line is written where it is fed
+        }
+        if let Some(record) = &mut self.record {
+            record.note(row.as_ref(), now).map_err(fatal)?;
+        }
+        self.join(&bmp, row.as_ref());
+        if let Some(band) = band
+            && stream.control(&band_line(band))
+        {
+            seek.asked = Some(Asked {
+                rect: band,
+                on: false,
+                row: true,
+            });
+        }
+        // the first frame with no row: the window listed again, as it may have grown since its
+        // listing (the tool takes the old size, which then shows as the whole window)
+        if grid.is_none()
+            && let Some(tool) = seek.relist.take()
+            && let Some((w, h)) =
+                (self.world.window_size)(tool.as_path()).filter(|&l| l != seek.size)
+        {
+            let (lw, lh) = seek.size;
+            return Err(Halt::Failed(format!(
+                "the game's window is {w} x {h} now, not {lw} x {lh} as listed: it is listed again"
+            )));
+        }
+        Ok(Seen::Taken)
+    }
+
+    /// A refused row's band on the window's own stream: a band outside the window as listed, so
+    /// a failed start at once; the next start lists the window again (#651).
+    fn refused_row(&self) -> Option<String> {
+        let seek = self.seek.as_ref().filter(|s| s.finding)?;
+        let refused = seek.refused?;
+        Some(format!(
+            "the capture tool refused the {}; the window is listed again",
+            band_line(refused)
+        ))
+    }
+
+    /// A frame left unread when its stream is left: its line in `strip.jsonl` (#651).
+    fn unread(&self, frame: Option<&Bitmap>) {
+        if let Some(bmp) = frame.filter(|b| !b.is_layout()) {
+            self.join(bmp, None);
+        }
+    }
+
+    /// The trade area's larger band on the window's own stream, by a `band` line (#651): one switch
+    /// at a time, and a band that the tool refused is not asked again on this stream.
+    fn widen(&mut self, stream: &mut Frames, band: [i64; 5]) {
+        let Some(seek) = self.seek.as_mut() else {
+            return;
+        };
+        if seek.finding || seek.asked.is_some() || seek.refused == Some(band) || band == seek.shown
+        {
+            return;
+        }
+        if stream.control(&band_line(band)) {
+            seek.asked = Some(Asked {
+                rect: band,
+                on: false,
+                row: false,
+            });
+        }
+    }
+
     /// The streams, one after the other, until one fails: Err(Halt::Failed) is why.
     fn streams(
         &mut self,
@@ -1160,16 +1579,25 @@ impl Reader<'_> {
         // refused tool had, as they were (#409, section 2; review of #618, round 2)
         let mut band_only: Option<([i64; 5], Option<i64>)> = None;
         loop {
-            // no picture with no game: a remembered place waits too (#348)
+            // no picture with no game: a remembered place waits too (#348); in a find run, each
+            // game start lists the window first, so a display's place of the last game is
+            // dropped (#651: the 60 s rule holds)
             if self.waited_for_game()? {
+                if self.find {
+                    (*place, seen_window) = (None, None);
+                }
                 continue;
             }
             let (rectangle, source, shots) = match band_only.take() {
                 Some((rectangle, source)) => (rectangle, source, false),
                 None => {
-                    let Some(found) =
-                        self.place_of_stream(tool, place, recalled, &mut seen_window)?
-                    else {
+                    // a find run: the window's own stream, unless a display is streamed again
+                    // or a look found the row in the window (#651)
+                    let next = match self.find && place.is_none() && seen_window.is_none() {
+                        true => self.find_place(tool, place, recalled, &mut seen_window)?,
+                        false => self.place_of_stream(tool, place, recalled, &mut seen_window)?,
+                    };
+                    let Some(found) = next else {
                         continue;
                     };
                     found
@@ -1200,6 +1628,7 @@ impl Reader<'_> {
             self.resize = None;
             let read = self.read_stream(&mut stream, window);
             self.view = None;
+            let seeking = self.seek.take().is_some();
             // the look at the window is said before the display's stream is closed (review of #396)
             if matches!(read, Ok(Left::Look)) {
                 let now = self.now();
@@ -1210,12 +1639,13 @@ impl Reader<'_> {
             // a planned restart ends the saving first (#409, section 4); a Ctrl-C in its wait
             // comes back after the close, which every path takes
             let off = match read.is_ok() && self.tool.shots {
-                true => self.shots_off(&mut stream),
+                true => self.shots_off(&mut stream, seeking),
                 false => Ok(()),
             };
             // Left for a new search, at the limit or at Ctrl-C: the capture is stopped. When it
             // had failed by itself, that is a failure of the stream too, with its reason.
-            let (closed, reap) = self.close_tool(stream);
+            let (closed, reap, left) = self.close_tool(stream);
+            let shots = self.tool.shots;
             off?;
             // no new tool until the old `--shots` tool is reaped (#409): the order ends, and the
             // strip waits, with a try each second. A band-only tool is left as before #409.
@@ -1232,6 +1662,13 @@ impl Reader<'_> {
             }
             self.world.frames.set_saving(0, false);
             self.tool = Tool::default(); // the frames and stderr of a closed tool are not read
+            // the stderr that a `--shots` tool left at its end: each other line a note (#651)
+            if shots {
+                let other = |l: &&String| !l.starts_with("band: ") && !l.starts_with("shots: ");
+                for line in left.iter().filter(other) {
+                    self.tool_line(line, seeking)?;
+                }
+            }
             match (read, closed) {
                 (Err(Halt::Failed(why)), Err(Halt::Failed(capture))) => {
                     return Err(Halt::Failed(format!("{why}; {capture}")));
@@ -1274,7 +1711,11 @@ impl Reader<'_> {
                     continue;
                 }
             }
-            (self.world.sleep)(0.2)?; // a row that is gone is not searched for in a tight loop
+            // a row that is gone is not searched for in a tight loop; a find run starts again at
+            // the stream's end at once (#651: a stream that gave no frame is a failure, counted)
+            if !self.find {
+                (self.world.sleep)(0.2)?;
+            }
         }
     }
 
@@ -1289,6 +1730,16 @@ impl Reader<'_> {
         let (mut strip_at, mut layouts) = (began, false);
         while let Some(item) = stream.next() {
             let mut frame = match item {
+                // the window's own stream: a whole window that is no longer inside the window (it
+                // shrank since its listing) is a failed start; the next one lists it again (#651)
+                Err(Halt::Failed(why))
+                    if !answered
+                        && self.seek.is_some()
+                        && stream.exit_code() == Some(1)
+                        && why.contains(BAND_OUTSIDE) =>
+                {
+                    return Err(Halt::Failed(why));
+                }
                 // a tool that refuses --shots before its first frame: band-only for the rest of
                 // the run, the reason kept (#409, section 2)
                 Err(Halt::Failed(why))
@@ -1298,6 +1749,16 @@ impl Reader<'_> {
                         && (why.contains("usage:") || why.contains(BAND_OUTSIDE)) =>
                 {
                     self.world.frames.off(&why);
+                    if self.seek.is_some() {
+                        // the window's own stream needs --shots: the search by one-frame looks,
+                        // for the rest of the run (#651)
+                        self.find = false;
+                        self.note(&format!(
+                            "the capture tool refused --shots: the row is searched by one-frame \
+                             looks and frames are off for this run ({why})"
+                        ))?;
+                        return Ok(Left::Search);
+                    }
                     self.note(&format!(
                         "the capture tool refused --shots: frames are off for this run ({why})"
                     ))?;
@@ -1306,24 +1767,49 @@ impl Reader<'_> {
                 item => item?,
             };
             let now = self.now();
+            // Before its first frame a stream's silence is a slow start, not "nothing new": under
+            // load the first frame took 4.5 to 10 s (#103). The limit holds for a frame that comes
+            // after it too (#38), and it is checked at each receive, before anything else: an idle
+            // turn and a layout record are no frame (#651: the window's own stream is started
+            // again after FIRST_FRAME_WAIT, a failed start).
+            if !answered {
+                let wait = match self.seek {
+                    Some(_) => FIRST_FRAME_WAIT,
+                    None => ONE_FRAME_WAIT,
+                };
+                if now - began >= wait {
+                    return Err(Halt::Failed(format!("no frame in {wait} s")));
+                }
+            }
             // the game's process every GAME_PAUSE s: the stream is left when the game has ended (#348)
             if now - checked >= GAME_PAUSE {
                 checked = now;
                 if self.no_game().is_some() {
+                    self.unread(frame.as_ref());
                     return Ok(Left::Search); // the search that follows waits for the game
                 }
             }
+            // GET /band: the last strip frame as received, published below once the frame is
+            // read as the strip's band (#651: a frame of the whole window never is). A frame has
+            // its bytes only while GET /band asks (a layout record never): no band lock otherwise
+            let mut received = None;
             if let Some(bmp) = frame.as_mut() {
                 // only a strip frame with pixels opens the start: a layout record is none (#409)
                 self.tool.hlc2 |= !bmp.is_layout() && bmp.head().is_some_and(|h| h.hlc2);
-                // GET /band: the last strip frame as received. A frame has its bytes only while
-                // GET /band asks (a layout record never): no band lock otherwise
-                if let Some(bytes) = bmp.take_received() {
-                    self.world.frames.set_band(bytes);
+                received = bmp.take_received();
+                // the first frame of this game start with a display time puts the display times
+                // on the reader's clock (`frame_time`, #651)
+                if self.start.anchor.is_none()
+                    && !bmp.is_layout()
+                    && let Some(ns) = bmp.head().map(|h| h.display_ns).filter(|&ns| ns != 0)
+                {
+                    self.start.anchor = Some((now, ns));
                 }
             }
-            if self.tool.shots && self.shots(stream) {
-                return Ok(Left::Search); // the fresh game check failed: the search waits
+            // the fresh game check failed (the search waits), or the tool takes no `band` line
+            if self.tool.shots && self.shots(stream)? {
+                self.unread(frame.as_ref());
+                return Ok(Left::Search);
             }
             // a layout record is a failed read with no frame (#409, section 3)
             if frame.as_ref().is_some_and(Bitmap::is_layout) {
@@ -1332,40 +1818,72 @@ impl Reader<'_> {
                 if let Some(record) = &mut self.record {
                     record.missed("layout", now).map_err(fatal)?;
                 }
-                if now - strip_at >= LAYOUT_WAIT {
+                // the window's own stream before its first frame: the first frame's limit, a
+                // failed start (#651)
+                if now - strip_at >= LAYOUT_WAIT && (answered || self.seek.is_none()) {
                     return Ok(Left::Layout);
                 }
             } else if frame.is_some() {
                 (strip_at, layouts) = (now, false);
             }
-            if !answered {
-                // Before its first frame a stream's silence is a slow start, not "nothing
-                // new": under load the first frame took 4.5 to 10 s (#103). The limit holds
-                // for a frame that comes after it too (#38).
-                if now - began >= ONE_FRAME_WAIT {
-                    return Err(Halt::Failed(format!("no frame in {ONE_FRAME_WAIT} s")));
-                }
-                if frame.is_none() {
-                    // what is old still goes stale; only the look again waits
-                    let events = self.idle_only(now);
-                    self.handle(events)?;
-                    continue;
+            // the window's own stream: a frame of the find is read for the row only (#651)
+            let came = frame.is_some();
+            if self.seek.is_some()
+                && let Some(bmp) = frame.take()
+            {
+                match self.seek_frame(stream, bmp, now)? {
+                    Seen::Read(bmp) => frame = Some(bmp),
+                    Seen::Taken => {}
+                    Seen::Resized => return Ok(Left::Search),
                 }
             }
-            if frame.is_some() {
-                (answered, self.tries) = (true, 0); // the next failure starts short
+            // a refused row's band: a failed start at once, at this receive (#651)
+            if let Some(why) = self.refused_row() {
+                return Err(Halt::Failed(why));
+            }
+            // never a frame of the whole window, also when it is the row's band (#651)
+            let whole = self.seek.as_ref().is_some_and(Seek::whole);
+            if let Some(bytes) = received.filter(|_| frame.is_some() && !whole) {
+                self.world.frames.set_band(bytes);
+            }
+            // before the first frame, and while the find runs: what is old still goes stale, and
+            // a still picture (a login or loading screen) is no failure (#651); only the look
+            // again waits
+            let finding = self.seek.as_ref().is_some_and(|s| s.finding);
+            if !came && (!answered || finding) {
+                let events = self.idle_only(now);
+                self.handle(events)?;
+                continue;
+            }
+            if came {
+                answered = true;
+                // the next failure starts short; on the window's own stream, only the row's band
+                // ends a run of failed starts (`show`, #651)
+                if self.seek.is_none() {
+                    self.tries = 0;
+                }
                 if window {
                     self.window_fails = 0; // the window answers: the next look is soon again
                 }
+            }
+            if came && frame.is_none() {
+                // a frame of the find: what is old still goes stale
+                let events = self.idle_only(now);
+                self.handle(events)?;
+                continue;
             }
             let events = self.feed(frame.as_ref(), now)?;
             if self.handle(events)? {
                 // look for the row again; after layout records only, with the band reset
                 return Ok(if layouts { Left::Layout } else { Left::Search });
             }
-            // the band the trade area needs: the same source again, larger (step 4)
+            // the band the trade area needs: the same source again, larger (step 4); on the
+            // window's own stream, by a `band` line (#651)
             if let Some(band) = self.resize.take() {
-                return Ok(Left::Resize(band));
+                if self.seek.is_none() {
+                    return Ok(Left::Resize(band));
+                }
+                self.widen(stream, band);
             }
             // a display read while the game's window comes first: the window is looked at again
             if !window
@@ -1375,16 +1893,31 @@ impl Reader<'_> {
                 return Ok(Left::Look);
             }
         }
+        // a find run starts again at once: an end with no frame counts as a failure (#651)
+        if self.seek.is_some() && !answered {
+            return Err(Halt::Failed(
+                "the stream ended before its first frame".into(),
+            ));
+        }
         Ok(Left::Search)
     }
 
     /// A `--shots` tool's replies, then the command that the order in force needs (#409,
     /// section 4). A reply for an order that the tool was not given is ignored. True when the
-    /// fresh game check failed: the order ended, and the stream is left.
-    fn shots(&mut self, stream: &mut Frames) -> bool {
+    /// fresh game check failed (the order ended), or when the tool takes no `band` line (#651):
+    /// the stream is left. A `band:` answer goes to the window's own stream; another line is a
+    /// note, so that a silent stream says why (#651).
+    fn shots(&mut self, stream: &mut Frames) -> Result<bool, Halt> {
         let orders = Arc::clone(&self.world.frames);
+        let mut leave = false;
         for line in stream.replies() {
+            if let Some(answer) = line.strip_prefix("band: ") {
+                self.band_answer(answer);
+                continue;
+            }
             let Some(reply) = line.strip_prefix("shots: ") else {
+                let seeking = self.seek.is_some();
+                leave |= self.tool_line(&line, seeking)?;
                 continue;
             };
             let words: Vec<&str> = reply.split(' ').collect();
@@ -1397,11 +1930,13 @@ impl Reader<'_> {
                 .map(|(_, step)| step);
             match (words[0], step, order) {
                 ("ready", Some(Step::Sent), Some(order)) => {
-                    // a fresh game check; a failed one ends the order (no_game)
+                    // a fresh game check; a failed one ends the order (no_game) and the stream,
+                    // after the rest of this batch (#651: no line of it is lost)
                     if self.no_game().is_some() {
                         self.tool.asked = None;
                         self.send_off(stream, order);
-                        return true;
+                        leave = true;
+                        continue;
                     }
                     // the same order still in force, checked and `go` handed on under one lock:
                     // else the sync below sends `shots off`
@@ -1438,7 +1973,7 @@ impl Reader<'_> {
         if let Some(old) = self.tool.pending_off.take()
             && !self.send_off(stream, old)
         {
-            return false;
+            return Ok(leave);
         }
         let current = orders.current();
         // an order that ended, or was replaced: `shots off`, pending or confirmed
@@ -1448,7 +1983,7 @@ impl Reader<'_> {
             self.tool.asked = None;
             orders.set_saving(asked, false);
             if !self.send_off(stream, asked) {
-                return false;
+                return Ok(leave);
             }
         }
         // an order in force that the tool was not given, nor ended by itself: `shots`, after its
@@ -1462,7 +1997,20 @@ impl Reader<'_> {
         {
             self.tool.asked = Some((given.id, Step::Sent));
         }
-        false
+        Ok(leave)
+    }
+
+    /// A line of a `--shots` tool's stderr that is no `band:` or `shots:` answer: a note, so that
+    /// a silent stream says why (#651). On the window's own stream (`seeking`), `control: not
+    /// understood: band ...` is a tool before #651: the search by one-frame looks for the rest of
+    /// the run; true then.
+    fn tool_line(&mut self, line: &str, seeking: bool) -> Result<bool, Halt> {
+        let old = seeking && line.starts_with("control: not understood: band ");
+        if old {
+            self.find = false;
+        }
+        self.note(&format!("the capture tool: {line}"))?;
+        Ok(old)
     }
 
     /// `shots off` for `order`: true when the tool took it; else it is kept, to go first at the
@@ -1479,8 +2027,9 @@ impl Reader<'_> {
     /// Closes a tool: the one close of every path (#409, section 4; review of #618, round 2). A
     /// `--shots` tool that may still save gets the end of its input first (the stream itself does
     /// so from the tool's first `shots` line, at a bad record and at a drop too), and a
-    /// `shots: on` that it left for its order still gets its line in `strip.jsonl`.
-    fn close_tool(&self, mut stream: Frames) -> (Result<(), Halt>, Option<Reap>) {
+    /// `shots: on` that it left for its order still gets its line in `strip.jsonl`. The lines left
+    /// are given back too, for their notes (#651).
+    fn close_tool(&self, mut stream: Frames) -> Closed {
         let t = &self.tool;
         if t.shots && (t.asked.is_some() || t.closing.is_some() || t.pending_off.is_some()) {
             stream.eof_first();
@@ -1492,14 +2041,15 @@ impl Reader<'_> {
                 tool_on(&self.world.frames, order, line);
             }
         }
-        (closed, reap)
+        (closed, reap, left)
     }
 
     /// Before a planned restart (#409, section 4): `shots off` for the order the tool was given,
     /// pending or confirmed (an unsent one first), then at most OFF_WAIT s for its `shots: off`.
     /// An `on` that comes meanwhile still gets its tool line. An off not confirmed stays in
-    /// `closing`: the close then ends the tool's input first.
-    fn shots_off(&mut self, stream: &mut Frames) -> Result<(), Halt> {
+    /// `closing`: the close then ends the tool's input first. Each other line of a batch, also one
+    /// after the `shots: off`, is a note (`tool_line`, #651); `seeking`: of the window's own stream.
+    fn shots_off(&mut self, stream: &mut Frames, seeking: bool) -> Result<(), Halt> {
         let unsent = self.tool.pending_off.take();
         let asked = self.tool.asked.take().map(|(asked, _)| asked);
         for order in unsent.into_iter().chain(asked) {
@@ -1515,11 +2065,14 @@ impl Reader<'_> {
             for line in stream.replies() {
                 if line == off {
                     self.tool.closing = None;
-                    return Ok(());
+                    continue;
                 }
                 tool_on(&orders, closing, &line);
+                if !line.starts_with("band: ") && !line.starts_with("shots: ") {
+                    self.tool_line(&line, seeking)?;
+                }
             }
-            if self.now() >= end {
+            if self.tool.closing.is_none() || self.now() >= end {
                 return Ok(());
             }
             (self.world.sleep)(0.05)?;
@@ -1565,6 +2118,11 @@ impl Reader<'_> {
             .as_deref()
             .and_then(recall)
             .filter(|p| (p[0] == crate::capture::GAME_WINDOW_INDEX) == window);
+        if self.find {
+            // a remembered place starts no stream: the window's own stream finds the row in the
+            // whole window (#651); `--remember` seeds `--display` only
+            place = None;
+        }
         let mut recalled = false; // the stream that runs is on a remembered place
         loop {
             let failure = match self.streams(tool, &mut place, &mut recalled) {
@@ -1590,9 +2148,17 @@ impl Reader<'_> {
             self.tries += 1;
             let why = format!("the capture stream does not answer ({failure})");
             if self.said.as_deref() != Some(&why) {
-                self.note(&format!(
-                    "{why}: it is tried again, after {pause} s at first, then at most each 30 s"
-                ))?;
+                let again = match self.find {
+                    // #651: the owner, 8 Dec 2026: no timed retries
+                    true => format!(
+                        "started again at once, {FIND_TRIES} times in a row at most; then at the \
+                         game's next start or a change of its window"
+                    ),
+                    false => {
+                        format!("tried again, after {pause} s at first, then at most each 30 s")
+                    }
+                };
+                self.note(&format!("{why}: it is {again}"))?;
                 self.said = Some(why.clone());
             }
             if self.tries >= 3 && !self.hinted {
@@ -1605,10 +2171,15 @@ impl Reader<'_> {
                      is not known.",
                 )?;
             }
+            if self.find && self.tries >= FIND_TRIES {
+                self.stuck = Some(self.listing);
+            }
             let now = self.now();
             let events = self.watcher.idle(now);
             self.no_row(&why, events, now)?;
-            (self.world.sleep)(pause as f64)?;
+            if !self.find {
+                (self.world.sleep)(pause as f64)?;
+            }
         }
     }
 
@@ -1616,6 +2187,7 @@ impl Reader<'_> {
         // Said at once, so that a program that follows the reader has an answer while the
         // row is looked for: the look takes seconds (#80).
         let now = self.now();
+        self.started = now;
         self.no_row("looking for the row", vec![], now)?;
         match (self.world.capture_tool)(self.args.capture.as_deref()) {
             Ok(tool) => self.streaming(&tool),
@@ -1645,6 +2217,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         ),
         None => None,
     };
+    let find = args.window() && world.find;
     let mut reader = Reader {
         args,
         world,
@@ -1668,6 +2241,12 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         tool: Tool::default(),
         started_size: None,
         clamp: None,
+        find,
+        seek: None,
+        listing: None,
+        stuck: None,
+        started: 0.0,
+        start: Start::default(),
     };
     // the capability is fixed for the run; a tool that refuses --shots turns it off (#409)
     reader.world.frames.set_capability(args.frames);

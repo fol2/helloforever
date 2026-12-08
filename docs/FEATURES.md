@@ -84,6 +84,7 @@ the tests a row names prove that the capability works.
 | O-pulls | reader | `--pulls`: each pull | reader/hellolink/tests/pulls.rs | manual:docs/PULLS.md over a day with fights |
 | O-plates | reader | `--plates`: the hostile nameplates | reader/hellolink/tests/plates.rs | manual:docs/PLATES.md over a day with hostiles |
 | O-names | reader | the names a hash stands for | reader/hellolink/tests/names.rs | state:names |
+| O-start | reader | the start: one stream of the game's window from its listing to live, narrowed by `band` lines (#651) | reader/hellolink/tests/processes/follow.rs | manual:the `start:` note, the first decided state under 1 s after the strip's first frame |
 | F-snapshot | HelloForever | the character snapshot | tests/fights_harness_v4.lua tests/id_freshness.lua | sv:HelloForever:snapshot |
 | F-fights | HelloForever | fights, resets and the fight log | tests/fights_harness_v4.lua tests/fights_harness_more.lua | sv:HelloForever:fightLog |
 | F-auction | HelloForever | the auction house's depth | tests/auction_test.lua | sv:HelloForever:auction |
