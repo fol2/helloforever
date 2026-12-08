@@ -1,5 +1,14 @@
 //! Format 2 (docs/specs/213.md) against the hand-written vectors (tests/vectors/strip2.json)
 //! and the spec's rules, not against an encoder of this crate.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::rows::fast_json;
 use hellolink::strip1::{Chunk, check};

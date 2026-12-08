@@ -1,6 +1,15 @@
 //! `hellolink replay`: a record of `watch --record` (docs/STRIP.md, section 10) back into the
 //! events `watch --json` said, each with its time `t` (#213, step 5). The frames come from the
 //! committed vectors (tests/vectors/strip1.json), not from this crate's encoder.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::replay::replay;
 use serde_json::{Value, json};

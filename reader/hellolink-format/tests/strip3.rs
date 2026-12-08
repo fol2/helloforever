@@ -1,6 +1,15 @@
 //! Format 3's frame (docs/specs/232.md, section 6) against the hand-written vectors
 //! (tests/vectors/strip3.json): each frame unpacks to the fields written by hand, and packs back
 //! to the same bytes.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink_format::three::{self, Chunk, DIRECTORY, FAST};
 use serde_json::Value;

@@ -2,6 +2,15 @@
 //! cells files of the addon test (row_*.txt, read in the order of their numbers), `args`
 //! (the scale and the step) and `rows.jsonl`, the lines `python3 tests/render_rows.py --scale
 //! S --step T` printed for them. The lines here must be the same, byte for byte.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::rows::{py_float, rows_of_images};

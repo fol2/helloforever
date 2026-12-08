@@ -2,6 +2,15 @@
 //! and limits, the folder and its two manifests, the reader's `strip.jsonl` writer. No process and
 //! no stream here: `follow`'s part is in tests/processes/follow.rs, the routes in
 //! tests/processes/api.rs.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::capture::NO_GAME;
 use hellolink::frames::{
@@ -41,7 +50,7 @@ fn lines_of(path: &Path, want: usize) -> Vec<String> {
 fn on(clock: &Arc<Mutex<f64>>) -> Orders {
     let c = Arc::clone(clock);
     let orders = Orders::default().clock(Box::new(move || *c.lock().unwrap()));
-    orders.set_capability(true);
+    orders.set_capability(hellolink::frames::Capability::On);
     orders.set_game(Box::new(|| true)); // the game runs
     orders
 }

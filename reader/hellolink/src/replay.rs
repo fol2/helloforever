@@ -112,7 +112,7 @@ pub fn replay(input: impl BufRead, out: &mut impl Write) -> Result<(), String> {
             (None, Some(raw)) => Some(unpack_any(raw).map_err(|e| at(&e))?),
         };
         if let Some(f) = &frame {
-            session = Some(f.session as u32);
+            session = Some(u32::from(f.session));
             format = f.version;
         }
         // squares too small to read (read_row's `refused`, also a 1-pixel row whose levels square

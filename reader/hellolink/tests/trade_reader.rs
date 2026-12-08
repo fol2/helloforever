@@ -1,5 +1,14 @@
 //! The reader's trade block, its pure parts (docs/plans/414-T2.md, steps 1 to 3, 6 and 7):
 //! the area read from a capture, and the state kept from its frames.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::bitmap::Bitmap;
 use hellolink::{trade_area, trade_state::TradeState};

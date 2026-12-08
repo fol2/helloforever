@@ -233,7 +233,7 @@ pub fn sha256(data: &[u8]) -> String {
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &b in data {
-        crc ^= b as u32;
+        crc ^= u32::from(b);
         for _ in 0..8 {
             crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
         }
@@ -298,22 +298,36 @@ pub fn zip(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The whole command: checks, the tests unless `no_tests`, then (unless `check_only`) the zip in
-/// <root>/dist and the SHA-256 lines. Each line of output goes to `say`.
+/// What the command makes after its checks: the zip, or nothing (`--check`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    Zip,
+    CheckOnly,
+}
+
+/// Whether the command runs the tests (`--no-tests`: skip them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tests {
+    Run,
+    Skip,
+}
+
+/// The whole command: checks, the tests unless `Tests::Skip`, then (unless `Output::CheckOnly`)
+/// the zip in <root>/dist and the SHA-256 lines. Each line of output goes to `say`.
 pub fn package(
     root: &Path,
-    check_only: bool,
-    no_tests: bool,
+    output: Output,
+    tests: Tests,
     say: &mut dyn FnMut(String),
 ) -> Result<(), String> {
     let (version, files) = check(root)?;
     say(format!(
         "HelloForever {version}: TOC, VERSION_FALLBACK, SOURCE_REVISION and CHANGELOG agree"
     ));
-    if !no_tests {
+    if tests == Tests::Run {
         run_tests(root, say)?;
     }
-    if check_only {
+    if output == Output::CheckOnly {
         return Ok(());
     }
     let addon = root.join("HelloForever");

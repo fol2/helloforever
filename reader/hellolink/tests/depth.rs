@@ -1,6 +1,15 @@
 //! `hellolink depth`: the rows of `/hlink probe depth` (HelloLink/HelloLink.lua, `probeDepth`)
 //! read from a screenshot (#213, step 4). The rows are drawn here from that Lua code, on the
 //! noisy background of `render`, not by the reader's own code.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::depth::{Measure, probe_depth};

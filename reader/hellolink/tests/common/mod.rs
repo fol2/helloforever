@@ -1,6 +1,6 @@
 //! The captures of tests/strip_watch_test.py and tests/strip_record_test.py, built the same
 //! way: the row's squares from x = 2, drawn by `render` on 2560 x 4, as a stream gives them.
-#![allow(dead_code)] // each test file uses a part
+#![allow(dead_code, reason = "each test program uses a part")]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::strip1::{Chunk, pack_fast, pack_frame, row_colours};

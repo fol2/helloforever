@@ -1,6 +1,15 @@
 //! Format 2 of the trade strip's frame (docs/specs/414-strip.md, section 8, "The owned list")
 //! against the shared vectors of tests/vectors/trade/format2/: the header with its list id and
 //! list chunks, the chunk's stream byte, the owned list's chunks, and what a reader drops.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink_format::trade::{self, Chunk};
 use serde_json::Value;

@@ -1,5 +1,14 @@
 //! Format 3 (docs/specs/232.md, section 6) through the reader: the hand-written vectors
 //! (tests/vectors/strip3.json) read as the reader's frames, the fast state as written.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::strip2::unpack_any;
 use serde_json::{Value, json};
@@ -140,8 +149,8 @@ fn line(t: f64, seq: u16, dir: &[u8], chunk: Option<(u16, &[u8])>) -> String {
 
 #[test]
 fn the_directory_makes_a_held_object_old_at_once() {
-    let one = hellolink::strip1::pack_object(Some("1"), false);
-    let two = hellolink::strip1::pack_object(Some("2"), false);
+    let one = hellolink::strip1::pack_object(Some("1"), hellolink::strip1::Packing::Plain);
+    let two = hellolink::strip1::pack_object(Some("2"), hellolink::strip1::Packing::Plain);
     let record = [
         r#"{"record": 1, "started": 1}"#.to_string(),
         line(0.0, 1, &[26, 0, 1], Some((1, &one))), // version 1 whole
@@ -219,7 +228,8 @@ fn replay_events(lines: &[String]) -> Vec<Value> {
 #[test]
 fn a_chunk_of_a_version_older_than_the_directory_names_is_not_taken() {
     // version 1 in two chunks; the directory names version 2 before its last chunk comes
-    let obj = hellolink::strip1::pack_object(Some("\"an old text\""), false);
+    let obj =
+        hellolink::strip1::pack_object(Some("\"an old text\""), hellolink::strip1::Packing::Plain);
     let (a, b) = obj.split_at(obj.len() / 2);
     let events = replay_events(&[
         line_part(0.0, 1, &[26, 0, 1], 1, 0, 2, a),
@@ -327,7 +337,7 @@ fn a_row_cut_in_its_chunk_keeps_its_fast_state() {
 
 #[test]
 fn an_object_old_after_10_minutes_is_fresh_only_when_all_of_it_came_again() {
-    let obj = hellolink::strip1::pack_object(Some("\"a text\""), false);
+    let obj = hellolink::strip1::pack_object(Some("\"a text\""), hellolink::strip1::Packing::Plain);
     let (a, b) = obj.split_at(obj.len() / 2);
     let events = replay_events(&[
         line_part(0.0, 1, &[26, 0, 1], 1, 0, 2, a),

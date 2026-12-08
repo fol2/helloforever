@@ -1,6 +1,15 @@
 //! The checks of tests/hellolink_strip_test.py (deleted in #195 step 3c) that read no depth
 //! probe: the bitmap refuses what is not one, and the screenshot fall-back leaves nothing
 //! behind. The depth probe itself was the spike's measurement and was not ported (#195).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::capture::Screencapture;

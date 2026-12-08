@@ -84,7 +84,7 @@ impl Depth {
         let by_ramp = |p: [u8; 3]| {
             let t: [u32; 3] = std::array::from_fn(|c| {
                 let n = (0..set.len())
-                    .min_by_key(|&n| (p[c] as i32 - ramp[c][n]).abs())
+                    .min_by_key(|&n| (i32::from(p[c]) - ramp[c][n]).abs())
                     .unwrap_or(0);
                 set[n]
             });
@@ -126,7 +126,7 @@ fn nearest(palette: &[[u8; 3]], codes: &[u32], c: [u8; 3]) -> u32 {
         .copied()
         .min_by_key(|&i| {
             (0..3)
-                .map(|k| (c[k] as i32 - palette[i as usize][k] as i32).pow(2))
+                .map(|k| (i32::from(c[k]) - i32::from(palette[i as usize][k])).pow(2))
                 .sum::<i32>()
         })
         .unwrap_or(0)
@@ -185,7 +185,10 @@ pub fn probe_depth(bmp: &Bitmap) -> Option<Depth> {
             let (Some(high), Some(low)) = (digit(8), digit(9)) else {
                 continue;
             };
-            let (levels, lines) = ((high % 2) as u32 * 8 + low as u32, high as usize / 2 + 1);
+            let (levels, lines) = (
+                u32::from(high % 2) * 8 + u32::from(low),
+                high as usize / 2 + 1,
+            );
             let len = pattern_len(lines);
             if !(2..=8).contains(&levels) {
                 continue;
@@ -210,7 +213,7 @@ pub fn probe_depth(bmp: &Bitmap) -> Option<Depth> {
             let Some(cells) = (0..len).map(|i| rgb(start + i)).collect::<Option<Vec<_>>>() else {
                 continue;
             };
-            let all: Vec<u32> = (0..symbols as u32).collect();
+            let all: Vec<u32> = (0u32..).take(symbols).collect();
             // each pattern square's screen line, counted from the first line the pattern is on
             let first = start / LINE;
             let mut wrong_by_line = vec![0; (start + len - 1) / LINE - first + 1];

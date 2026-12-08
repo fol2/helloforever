@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-08: Every ohmyrust lint at deny in the reader's Rust
+- Decision: The reader's Rust workspace (`reader/`: hellolink and hellolink-format) takes the lint set of github agnogad/ohmyrust (`assets/lints.toml` and `assets/clippy.toml`, MIT), every lint at deny, at once. CI runs `cargo clippy --workspace --all-targets --locked -- -D warnings` on every pull request.
+- Why: Owner, 8 Dec 2026, 03:15: "Install this and apply to all rust scripts". Asked which way, the owner chose "every lint at deny, at once". Relayed by the app session.
+- Scope: The Rust workspace `reader/` in this repository. Lua (the addons, the tests) is out of scope.
+
 ## 2026-12-07: SOLID is part of the delivery loop
 - Decision: New and changed code follows SOLID. The rules and their severity are in `docs/code-standards.md` (Design); the reviewer checks them in the compliance pass (`REVIEW.md`).
 - Why: Owner, 7 Dec 2026: "I think we need to add SOLID into SDLC and Claude.md".

@@ -375,6 +375,7 @@ fn now() -> std::time::Duration {
 }
 
 /// What a write did: the bytes of the slot file and the slots written.
+#[derive(Debug)]
 pub struct Written {
     pub bytes: usize,
     pub slots: usize,
@@ -459,7 +460,9 @@ pub fn write(
         }
     };
     if text.is_some() || !parts.contains_key("seq") {
-        parts.insert("seq".into(), json!(now().as_millis() as i64));
+        // i64 milliseconds last 292 million years: the fall-back is never taken
+        let seq = i64::try_from(now().as_millis()).unwrap_or(i64::MAX);
+        parts.insert("seq".into(), json!(seq));
         parts.insert("text".into(), json!(text.unwrap_or("")));
     }
     if strip.is_some() {

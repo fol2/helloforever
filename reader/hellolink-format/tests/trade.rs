@@ -1,6 +1,15 @@
 //! The trade strip's frames (docs/specs/414-strip.md, section 8) against the shared vectors
 //! (tests/vectors/trade/*.json): each frame decodes to the fields the vector names, or is refused
 //! or loses its chunk as its `expect` says; the square codes of a frame are the vector's.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink_format::three::check;
 use hellolink_format::trade::{self, Chunk};

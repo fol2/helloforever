@@ -1,6 +1,15 @@
 //! The checks of tests/strip_record_test.py on the Recorder's lines. Each assert's message is
 //! the Python check's name. The checks through the command line (`watch --record`, the slow
 //! fall-back) are not here (step 2b).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 mod common;
 

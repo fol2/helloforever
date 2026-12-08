@@ -1,12 +1,21 @@
 //! The checks of tests/strip_watch_test.py on the stream's framing, the Watcher and the
 //! request to fall back. Each assert's message is the Python check's name, word for word.
 //! The checks of the capture processes, the slot writer and HTTP are not here (step 2b).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 mod common;
 
 use common::*;
 use hellolink::bitmap::{Bitmap, frames_from};
-use hellolink::strip1::{Chunk, chunks_of, pack_fast, pack_frame, pack_object, read_row};
+use hellolink::strip1::{Chunk, Packing, chunks_of, pack_fast, pack_frame, pack_object, read_row};
 use hellolink::watch::{Event, Watcher};
 use serde_json::json;
 use std::io::Cursor;
@@ -109,7 +118,7 @@ fn the_watcher() {
         "the place of the row is remembered after a good read"
     );
     let text = r#"{"map": 1437, "zone": "Wetlands", "sub": ""}"#;
-    let parts = chunks_of(&pack_object(Some(text), false), 20);
+    let parts = chunks_of(&pack_object(Some(text), Packing::Plain), 20);
     let mut events = vec![];
     for (i, part) in parts.iter().enumerate() {
         let image = shot(Shot {
@@ -181,7 +190,7 @@ fn single() -> Chunk {
         version: 9,
         index: 0,
         count: 1,
-        data: pack_object(Some("{}"), false),
+        data: pack_object(Some("{}"), Packing::Plain),
     }
 }
 
@@ -326,7 +335,7 @@ fn what_time_makes_old() {
         version: 1,
         index: 0,
         count: 1,
-        data: pack_object(Some("null"), false),
+        data: pack_object(Some("null"), Packing::Plain),
     };
     let mut events = w.feed(
         &shot(Shot {

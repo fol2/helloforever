@@ -1,4 +1,14 @@
 //! `--pulls` (docs/PULLS.md, #361): the line of a pull, from the reader's events.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    clippy::fn_params_excessive_bools,
+    reason = "test program: a failed unwrap or a panic is the test's failure, a cast makes a test value, and a helper's bool picks a test case; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::pulls::{Pulls, append, file_for, from_replay};
 use serde_json::{Value, json};

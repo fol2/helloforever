@@ -33,6 +33,11 @@ impl Lua {
         let mut out: Vec<Option<&Lua>> = vec![None; t.len()];
         for (k, v) in t {
             let Lua::Num(n) = k else { return None };
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the next line refuses a key that does not come back the same: not whole, below 1 or too large"
+            )]
             let i = *n as usize;
             if *n != i as f64 || i == 0 || i > t.len() || out[i - 1].is_some() {
                 return None;
@@ -290,7 +295,7 @@ fn base64(text: &str) -> Option<Vec<u8>> {
         if v & ((1 << (2 * pad)) - 1) != 0 {
             return None; // padding bits that are not zero
         }
-        v <<= 6 * pad as u32;
+        v <<= 6 * pad;
         out.extend_from_slice(&v.to_be_bytes()[1..4 - pad]);
     }
     Some(out)
@@ -364,6 +369,10 @@ fn key_start(key: &str) -> (i64, i64, i64) {
 }
 
 /// Lua's `tostring` of a number, as the addon's baseline key has it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "cast only for a whole number below 1e15, checked on the line before: exact in i64"
+)]
 fn lua_num(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
         format!("{}", n as i64)
@@ -430,12 +439,14 @@ fn counts(rec: &Value) -> Option<Counts> {
 }
 
 /// A fight record as the log keeps it: its key, its revision, and what it counts as.
+#[derive(Debug)]
 struct Rec {
     key: String,
     rev: f64,
     counts: Option<Counts>,
 }
 
+#[derive(Debug)]
 struct Char {
     guid: Option<String>,
     reset: Option<f64>,
@@ -443,11 +454,16 @@ struct Char {
 }
 
 /// Every character record of one saved data file, with its fight records.
+#[derive(Debug)]
 pub struct History {
     chars: BTreeMap<String, Char>,
 }
 
 /// The addon's median of the known times, rounded as the strip rounds, when at least 3 know it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a fight's time in seconds, rounded to whole (floor): far inside i64"
+)]
 fn usual(times: &mut [f64]) -> Option<i64> {
     if times.len() < 3 {
         return None;

@@ -2026,7 +2026,9 @@ impl Rig {
     /// The capability is turned on for it: the run turns it as its `--frames` says.
     fn order(&self, name: &str, more: &str) -> (u64, PathBuf) {
         let dir = fresh(name);
-        self.hands.orders.set_capability(true);
+        self.hands
+            .orders
+            .set_capability(hellolink::frames::Capability::On);
         let given = self
             .hands
             .orders

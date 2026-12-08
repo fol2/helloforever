@@ -157,7 +157,11 @@ fn run(args: &[String]) -> Result<(), String> {
             .as_deref()
             .and_then(capture::game_program)
             .map(|p| real(&p));
-        let mut world = World::real(args.colour, args.window(), program.clone());
+        let from = match args.window() {
+            true => capture::SearchFrom::Window,
+            false => capture::SearchFrom::Displays,
+        };
+        let mut world = World::real(args.colour, from, program.clone());
         let api = match args.serve.filter(|&port| port != 0) {
             None => None,
             Some(port) => {
@@ -241,8 +245,16 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         let root = opts.get("root").map_or(install::CHECKOUT, String::as_str);
         let has = |f: &str| given.iter().any(|g| g == f);
+        let output = match has("--check") {
+            true => package::Output::CheckOnly,
+            false => package::Output::Zip,
+        };
+        let tests = match has("--no-tests") {
+            true => package::Tests::Skip,
+            false => package::Tests::Run,
+        };
         let mut say = |line: String| println!("{line}");
-        return package::package(root.as_ref(), has("--check"), has("--no-tests"), &mut say);
+        return package::package(root.as_ref(), output, tests, &mut say);
     }
     if cmd == "install" {
         let (opts, rest) = parse(rest)?;
@@ -262,10 +274,11 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
             },
         };
-        if !(1..=999).contains(&n) {
-            return Err("--slots must be 1 to 999".into());
-        }
-        slots::install(addons.as_ref(), n as usize)?;
+        let slots_n = match usize::try_from(n) {
+            Ok(slots_n @ 1..=999) => slots_n,
+            _ => return Err("--slots must be 1 to 999".into()),
+        };
+        slots::install(addons.as_ref(), slots_n)?;
         println!(
             "installed HelloLink and {n} slots in {}",
             slots::python_path(addons)
@@ -369,7 +382,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             .map(|s| measure(d.measure(s)));
                         serde_json::json!({"image": f, "levels": d.levels, "px": d.px,
                             "wrong": d.wrong, "of": d.of, "apart": d.apart,
-                            "bits": 3.0 * (d.levels as f64).log2(), "lines": d.lines,
+                            "bits": 3.0 * f64::from(d.levels).log2(), "lines": d.lines,
                             "wrongByLine": d.wrong_by_line, "rampWrong": all.ramp_wrong,
                             "gap": all.gap, "leak": all.leak, "floors": floors, "given": given})
                     }
@@ -385,14 +398,14 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         // docs/specs/398.md: the strip's health over a span of a record
         "health" if files.len() == 3 && opts.keys().all(|k| k == "clock") => {
-            let by_t = match opts.get("clock").map(String::as_str) {
-                None | Some("unix") => false,
-                Some("t") => true,
+            let clock = match opts.get("clock").map(String::as_str) {
+                None | Some("unix") => hellolink::health::Clock::Unix,
+                Some("t") => hellolink::health::Clock::T,
                 Some(c) => return Err(format!("--clock unix or t, not {c}")),
             };
             let num = |s: &str| s.parse::<f64>().map_err(|_| format!("not a number: {s}"));
             let record = fs::read_to_string(&files[0]).map_err(|e| format!("{}: {e}", files[0]))?;
-            let got = hellolink::health::health(&record, num(&files[1])?, num(&files[2])?, by_t)
+            let got = hellolink::health::health(&record, num(&files[1])?, num(&files[2])?, clock)
                 .map_err(|e| format!("{}: {e}", files[0]))?;
             writeln!(out, "{}", hellolink::rows::dumps(&got)).map_err(io)
         }

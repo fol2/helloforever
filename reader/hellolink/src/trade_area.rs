@@ -10,7 +10,7 @@ pub const MAX_SQUARES: usize = 4000;
 
 /// A 3-bit digit: each channel on above half (docs/STRIP.md, section 1).
 fn digit(c: [u8; 3]) -> u32 {
-    (c[0] > 127) as u32 * 4 + (c[1] > 127) as u32 * 2 + (c[2] > 127) as u32
+    u32::from(c[0] > 127) * 4 + u32::from(c[1] > 127) * 2 + u32::from(c[2] > 127)
 }
 
 /// How a square's colour is named: by the 9-bit ramp, channel by channel, or by the 64 colours.
@@ -26,9 +26,9 @@ impl Names {
     fn ramp(refs: &[[u8; 3]]) -> Option<Names> {
         let mut levels = [[0i32; 8]; 3];
         for (c, row) in levels.iter_mut().enumerate() {
-            row[0] = refs[0][c] as i32;
+            row[0] = i32::from(refs[0][c]);
             for l in 1..8 {
-                row[l] = refs[c * 7 + l][c] as i32;
+                row[l] = i32::from(refs[c * 7 + l][c]);
                 if row[l] <= row[l - 1] {
                     return None;
                 }
@@ -58,18 +58,26 @@ impl Names {
     /// `(red × 8 + green) × 8 + blue`; at 6 bits the nearest palette colour's index.
     fn code(&self, c: [u8; 3]) -> u32 {
         match self {
+            // min_by_key gives the first of equal minimums; each range or list below has items,
+            // so the fall-back 0 is never taken
             Names::Ramp(levels) => (0..3).fold(0, |code, ch| {
-                let v = c[ch] as i32;
-                let level = (0..8).min_by_key(|&l| (v - levels[ch][l]).abs()).unwrap() as u32;
+                let v = i32::from(c[ch]);
+                let level = (0..8u32)
+                    .zip(levels[ch])
+                    .min_by_key(|&(_, at)| (v - at).abs())
+                    .map_or(0, |(l, _)| l);
                 code << 3 | level
             }),
             Names::Palette(colours) => {
                 let distance = |p: &[u8; 3]| -> i32 {
-                    (0..3).map(|k| (c[k] as i32 - p[k] as i32).pow(2)).sum()
+                    (0..3)
+                        .map(|k| (i32::from(c[k]) - i32::from(p[k])).pow(2))
+                        .sum()
                 };
-                (0..colours.len())
-                    .min_by_key(|&i| distance(&colours[i]))
-                    .unwrap() as u32
+                (0u32..)
+                    .zip(colours)
+                    .min_by_key(|&(_, p)| distance(p))
+                    .map_or(0, |(i, _)| i)
             }
         }
     }
@@ -84,10 +92,11 @@ fn bytes_of(codes: &[u32], bits: u32) -> Vec<u8> {
         0u32,
     );
     for &code in codes {
-        acc = acc << bits | code as u64;
+        acc = acc << bits | u64::from(code);
         have += bits;
         while have >= 8 {
-            out.push((acc >> (have - 8)) as u8);
+            // the low byte, as the cast gave it
+            out.push((acc >> (have - 8)).to_le_bytes()[0]);
             have -= 8;
             acc &= (1 << have) - 1;
         }
@@ -106,7 +115,7 @@ fn marker(at: &dyn Fn(usize) -> Option<[u8; 3]>) -> Option<(u32, Names)> {
         5 => 6,
         _ => return None,
     };
-    let first = trade::first_data_square(bits).expect("9 or 6 bits");
+    let first = trade::first_data_square(bits)?; // 9 or 6 bits: always Some
     let refs: Vec<[u8; 3]> = (9..first).map(at).collect::<Option<_>>()?;
     let names = match bits {
         9 => Names::ramp(&refs)?,
@@ -141,6 +150,11 @@ pub fn read(
     if side < 1.0 {
         return Ok(None);
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a window's width in pixels over a side of at least 1 (checked above): a small count, not below 0"
+    )]
     let per = (width as f64 / side).floor() as usize;
     if per < 9 {
         return Ok(None); // not even the finder and the depth square fit a line
@@ -154,7 +168,8 @@ pub fn read(
     let Some((bits, names)) = marker(&at) else {
         return Ok(None);
     };
-    let first = trade::first_data_square(bits).expect("9 or 6 bits");
+    // 9 or 6 bits (the marker's): always Some
+    let first = trade::first_data_square(bits).ok_or("the area's marker has no bits")?;
     let name = |k: usize| at(k).map(|c| names.code(c));
     // the geometry from the header's first 9 bytes, before the rest is read; like every square,
     // they go on to the next line when the line ends
@@ -163,7 +178,7 @@ pub fn read(
     let head = head.ok_or("the area's header runs off the capture")?;
     let (g_side, lines, g_per) = trade::geometry(&bytes_of(&head, bits))
         .ok_or("the area's header is not a trade frame's")?;
-    if g_side as f64 != side {
+    if f64::from(g_side) != side {
         return Err(format!("the area's side is {g_side}, the row's {side}"));
     }
     if g_per as usize != per {

@@ -87,11 +87,14 @@ fn hover_of(m: &Message) -> Option<(u64, String)> {
     let [0, what @ 0..=3, count, bytes @ ..] = m.values.as_slice() else {
         return None;
     };
-    if *count as usize != bytes.len() || bytes.len() > HOVER_TEXT || bytes.iter().any(|&b| b > 255)
-    {
+    if usize::try_from(*count) != Ok(bytes.len()) || bytes.len() > HOVER_TEXT {
         return None;
     }
-    let bytes: Vec<u8> = bytes.iter().map(|&b| b as u8).collect();
+    // None for a value above 255
+    let bytes: Vec<u8> = bytes
+        .iter()
+        .map(|&b| u8::try_from(b).ok())
+        .collect::<Option<_>>()?;
     String::from_utf8(bytes).ok().map(|text| (*what, text))
 }
 
@@ -312,7 +315,10 @@ impl TradeState {
         }
         pending.have.insert(index, items);
         if pending.have.len() == pending.chunks as usize {
-            let done = self.pending.take().expect("pending");
+            // `pending` is Some here (it was borrowed above): never the early return
+            let Some(done) = self.pending.take() else {
+                return;
+            };
             self.complete = Some(Arc::new(Scan {
                 session: h.session,
                 scan_id: done.scan_id,
@@ -382,7 +388,10 @@ impl TradeState {
             return;
         }
         // whole: read in index order and checked before it is published
-        let done = self.list_pending.take().expect("pending");
+        // `list_pending` is Some here (it was borrowed above): never the early return
+        let Some(done) = self.list_pending.take() else {
+            return;
+        };
         let mut head = None;
         let mut auctions = Vec::new();
         for (_, (h0, rows)) in done.have {
@@ -504,10 +513,9 @@ fn message_json(m: &Message) -> Value {
     match trade::body_names(m.kind) {
         Some(names) => {
             for (name, &v) in names.iter().zip(&m.values) {
-                let value = if *name == "result" && v < 256 {
-                    named(&RESULTS, v as u8)
-                } else {
-                    json!(v)
+                let value = match u8::try_from(v) {
+                    Ok(result) if *name == "result" => named(&RESULTS, result),
+                    _ => json!(v),
                 };
                 out.insert((*name).into(), value);
             }

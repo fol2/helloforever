@@ -167,7 +167,11 @@ fn main() -> Result<(), String> {
         s.binary += binary.len();
         s.binary_deflated += compress_to_vec(&binary, 6).len();
         s.refs += by_ref.len();
-        if let Some(shape) = hellolink_format::objects::shape(*id as u8) {
+        // an object id is one byte on the wire; a larger one has no shape
+        if let Some(shape) = u8::try_from(*id)
+            .ok()
+            .and_then(hellolink_format::objects::shape)
+        {
             let mut b = vec![];
             encode(&shape, v, &mut b).map_err(|e| format!("object {id} in its shape: {e}"))?;
             s.schema += b.len() + 3;

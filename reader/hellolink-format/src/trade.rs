@@ -152,7 +152,26 @@ impl<'a> Bytes<'a> {
         Ok(self
             .take(n, what)?
             .iter()
-            .fold(0u64, |v, &b| v << 8 | b as u64))
+            .fold(0u64, |v, &b| v << 8 | u64::from(b)))
+    }
+
+    /// The next N bytes, as an array for `from_be_bytes`.
+    fn array<const N: usize>(&mut self, what: &str) -> Result<[u8; N], String> {
+        let mut out = [0; N];
+        out.copy_from_slice(self.take(N, what)?);
+        Ok(out)
+    }
+
+    fn u8(&mut self, what: &str) -> Result<u8, String> {
+        Ok(u8::from_be_bytes(self.array(what)?))
+    }
+
+    fn u16(&mut self, what: &str) -> Result<u16, String> {
+        Ok(u16::from_be_bytes(self.array(what)?))
+    }
+
+    fn u32(&mut self, what: &str) -> Result<u32, String> {
+        Ok(u32::from_be_bytes(self.array(what)?))
     }
 }
 
@@ -164,7 +183,7 @@ pub fn varints(bytes: &[u8]) -> Result<Vec<u64>, String> {
         if shift > 63 || (shift == 63 && b & 0x7E != 0) {
             return Err("a varint above 64 bits".into());
         }
-        value |= ((b & 0x7F) as u64) << shift;
+        value |= u64::from(b & 0x7F) << shift;
         if b & 0x80 == 0 {
             out.push(value);
             (value, shift) = (0, 0);
@@ -185,34 +204,34 @@ pub const LIST_CHUNKS: u16 = 64;
 /// is not 1 or 2, the frame ends early, or the frame's check is wrong: a reader drops it whole.
 pub fn decode(data: &[u8]) -> Result<Frame, String> {
     let mut b = Bytes { data, at: 0 };
-    let format = b.uint(1, "format")? as u8;
+    let format = b.u8("format")?;
     if format != 1 && format != 2 {
         return Err(format!("format {format}, not 1 or 2"));
     }
     let mut header = Header {
         format,
-        session: b.uint(2, "session")? as u16,
-        seq: b.uint(2, "seq")? as u16,
-        side: b.uint(1, "side")? as u8,
-        lines: b.uint(1, "lines")? as u8,
-        per_line: b.uint(2, "per line")? as u16,
-        flags: b.uint(1, "flags")? as u8,
+        session: b.u16("session")?,
+        seq: b.u16("seq")?,
+        side: b.u8("side")?,
+        lines: b.u8("lines")?,
+        per_line: b.u16("per line")?,
+        flags: b.u8("flags")?,
         money: b.uint(6, "money")?,
-        bag_slots: b.uint(1, "bag slots")? as u8,
-        last_seq: b.uint(2, "last seq")? as u16,
-        last_result: b.uint(1, "last result")? as u8,
-        request: b.uint(1, "request")? as u8,
-        request_age: b.uint(1, "request age")? as u8,
-        mail_seq: b.uint(2, "mail seq")? as u16,
-        scan_id: b.uint(4, "scan id")? as u32,
-        cut: b.uint(1, "cut")? as u8,
-        chunks: b.uint(2, "chunks")? as u16,
+        bag_slots: b.u8("bag slots")?,
+        last_seq: b.u16("last seq")?,
+        last_result: b.u8("last result")?,
+        request: b.u8("request")?,
+        request_age: b.u8("request age")?,
+        mail_seq: b.u16("mail seq")?,
+        scan_id: b.u32("scan id")?,
+        cut: b.u8("cut")?,
+        chunks: b.u16("chunks")?,
         list_id: 0,
         list_chunks: 0,
     };
     if format == 2 {
-        header.list_id = b.uint(4, "list id")? as u32;
-        header.list_chunks = b.uint(2, "list chunks")? as u16;
+        header.list_id = b.u32("list id")?;
+        header.list_chunks = b.u16("list chunks")?;
     }
     if !(1..=4).contains(&header.side) || header.lines == 0 || header.per_line == 0 {
         return Err(format!(
@@ -220,12 +239,12 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
             header.side, header.lines, header.per_line
         ));
     }
-    let count = b.uint(1, "message count")?;
-    let mut messages = Vec::with_capacity(count as usize);
+    let count = b.u8("message count")?;
+    let mut messages = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
-        let number = b.uint(2, "message number")? as u16;
-        let kind = b.uint(1, "message kind")? as u8;
-        let length = b.uint(1, "message length")? as usize;
+        let number = b.u16("message number")?;
+        let kind = b.u8("message kind")?;
+        let length = usize::from(b.u8("message length")?);
         let values = varints(b.take(length, "message body")?)?;
         // A known kind has exactly its values; an unknown kind is kept for a newer encoder, and a
         // reader may pass it on or leave it.
@@ -247,11 +266,11 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
     // the chunk's own check covers its stream byte (format 2), index, length and bytes
     let chunk_at = b.at;
     let stream = match format {
-        2 => b.uint(1, "chunk stream")? as u8,
+        2 => b.u8("chunk stream")?,
         _ => 0,
     };
-    let index = b.uint(2, "chunk index")? as u16;
-    let length = b.uint(2, "chunk length")? as usize;
+    let index = b.u16("chunk index")?;
+    let length = usize::from(b.u16("chunk length")?);
     // index 65535 is "no chunk" for stream 0 only (section 8); another stream's chunk at that
     // index is read and dropped below, the frame kept
     let none = index == NO_CHUNK && stream == 0;
@@ -324,7 +343,7 @@ pub fn items(bytes: &[u8]) -> Result<Vec<Item>, String> {
         if count > 4 {
             return Err(format!("{count} further levels, more than 4"));
         }
-        let mut levels = Vec::with_capacity(count as usize);
+        let mut levels = Vec::new();
         let mut price = lowest;
         for _ in 0..count {
             let above = next(&mut v, "level price")?;
@@ -336,9 +355,10 @@ pub fn items(bytes: &[u8]) -> Result<Vec<Item>, String> {
         }
         let vendor = next(&mut v, "vendor price")?;
         let commodity = next(&mut v, "commodity flag")?;
-        if commodity > 2 {
-            return Err(format!("commodity flag {commodity}"));
-        }
+        let commodity = u8::try_from(commodity)
+            .ok()
+            .filter(|&c| c <= 2)
+            .ok_or_else(|| format!("commodity flag {commodity}"))?;
         out.push(Item {
             id,
             units,
@@ -346,7 +366,7 @@ pub fn items(bytes: &[u8]) -> Result<Vec<Item>, String> {
             at_lowest,
             levels,
             vendor,
-            commodity: commodity as u8,
+            commodity,
         });
     }
     Ok(out)
@@ -400,18 +420,18 @@ pub fn owned(index: u16, bytes: &[u8]) -> Result<(Option<OwnedHead>, Vec<Auction
         return Ok((None, auctions(&varints(bytes)?)?));
     }
     let mut b = Bytes { data: bytes, at: 0 };
-    let seq = b.uint(2, "list seq")? as u16;
-    let flags = b.uint(1, "list flags")?;
-    let count = b.uint(2, "list count")? as u16;
-    let missing = b.uint(2, "list missing")? as u16;
-    let check_of = b.uint(2, "list check of")? as u16;
-    let sends = b.uint(1, "list sends")? as u8;
-    let own_calls = b.uint(1, "list own calls")? as u8;
+    let seq = b.u16("list seq")?;
+    let flags = b.u8("list flags")?;
+    let count = b.u16("list count")?;
+    let missing = b.u16("list missing")?;
+    let check_of = b.u16("list check of")?;
+    let sends = b.u8("list sends")?;
+    let own_calls = b.u8("list own calls")?;
     let rest = varints(&bytes[b.at..])?;
     if rest.len() < 2 {
         return Err("the list's head ends before its item and bag count".into());
     }
-    if rest[0] > u32::MAX as u64 || rest[1] > u32::MAX as u64 {
+    if rest[0] > u64::from(u32::MAX) || rest[1] > u64::from(u32::MAX) {
         return Err("the list's item or bag count above 2^32 - 1".into());
     }
     let head = OwnedHead {
@@ -435,7 +455,7 @@ fn auctions(v: &[u64]) -> Result<Vec<Auction>, String> {
             v.len()
         ));
     }
-    let id_max = u32::MAX as u64;
+    let id_max = u64::from(u32::MAX);
     v.chunks(6)
         .map(|a| {
             let (id, item, quantity, price, time_left, status) =
@@ -446,19 +466,19 @@ fn auctions(v: &[u64]) -> Result<Vec<Auction>, String> {
             if price >= 1 << 48 {
                 return Err(format!("auction {id}: a price above 2^48 - 1"));
             }
-            if !(time_left <= 3 || time_left == 255) || status > 1 {
-                return Err(format!(
+            match (u8::try_from(time_left), u8::try_from(status)) {
+                (Ok(time_left @ (0..=3 | 255)), Ok(status @ 0..=1)) => Ok(Auction {
+                    auction_id: id,
+                    item_id: item,
+                    quantity,
+                    price,
+                    time_left,
+                    status,
+                }),
+                _ => Err(format!(
                     "auction {id}: time left {time_left}, status {status}"
-                ));
+                )),
             }
-            Ok(Auction {
-                auction_id: id,
-                item_id: item,
-                quantity,
-                price,
-                time_left: time_left as u8,
-                status: status as u8,
-            })
         })
         .collect()
 }
@@ -505,18 +525,19 @@ pub fn squares(bytes: &[u8], bits: u32) -> Result<Vec<u32>, String> {
     let mut out: Vec<u32> = FINDER.to_vec();
     out.push(depth);
     out.extend(references);
-    let (mut acc, mut have) = (0u64, 0u32);
+    // `acc` holds under `bits` + 8 bits (at most 17): u32 is wide enough
+    let (mut acc, mut have) = (0u32, 0u32);
     for &b in bytes {
-        acc = acc << 8 | b as u64;
+        acc = acc << 8 | u32::from(b);
         have += 8;
         while have >= bits {
-            out.push((acc >> (have - bits)) as u32 & ((1 << bits) - 1));
+            out.push((acc >> (have - bits)) & ((1 << bits) - 1));
             have -= bits;
             acc &= (1 << have) - 1;
         }
     }
     if have > 0 {
-        out.push(((acc << (bits - have)) as u32) & ((1 << bits) - 1));
+        out.push((acc << (bits - have)) & ((1 << bits) - 1));
     }
     Ok(out)
 }

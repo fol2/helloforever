@@ -1,6 +1,15 @@
 //! Format 3 rows with the computed palette (docs/specs/232.md, part C, "The computed palette"):
 //! the hand-written rows of tests/vectors/ramp3.json, as captured colours with the game around
 //! them, read by the reader; the fall-back rule for ramp rows; the record and the lines.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 use hellolink::bitmap::Bitmap;
 use hellolink::capture::Colour;

@@ -58,7 +58,9 @@
 #![forbid(unsafe_code)]
 
 use hellolink::bitmap::{Bitmap, render};
-use hellolink::strip1::{Chunk, chunks_of, pack_fast, pack_frame, pack_object, row_colours};
+use hellolink::strip1::{
+    Chunk, Packing, chunks_of, pack_fast, pack_frame, pack_object, row_colours,
+};
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -108,8 +110,13 @@ fn tiny() -> Vec<u8> {
 /// One frame of the script on the pipe, HLC1.
 fn frame(token: &str) -> Result<Vec<u8>, String> {
     let mut out = b"HLC1".to_vec();
-    out.extend((WIDTH as u32).to_le_bytes());
-    out.extend((HEIGHT as u32).to_le_bytes());
+    for side in [WIDTH, HEIGHT] {
+        out.extend(
+            u32::try_from(side)
+                .map_err(|e| e.to_string())?
+                .to_le_bytes(),
+        );
+    }
     out.extend(pixels(token)?);
     Ok(out)
 }
@@ -134,13 +141,14 @@ fn pixels(token: &str) -> Result<Vec<u8>, String> {
                 Some(("health", v)) => health = v.parse().map_err(|_| token.to_string())?,
                 Some(("session", v)) => session = v.parse().map_err(|_| token.to_string())?,
                 Some(("obj", v)) => {
-                    let parts = chunks_of(&pack_object(Some(OBJECT), false), 20);
+                    let parts = chunks_of(&pack_object(Some(OBJECT), Packing::Plain), 20);
                     let index: usize = v.parse().map_err(|_| token.to_string())?;
                     chunk = Some(Chunk {
                         oid: 3,
                         version: 500,
-                        index: index as u8,
-                        count: parts.len() as u8,
+                        // an index or a count above 255: the token's error, as a missing part
+                        index: u8::try_from(index).map_err(|_| token.to_string())?,
+                        count: u8::try_from(parts.len()).map_err(|_| token.to_string())?,
                         data: parts.get(index).ok_or(token.to_string())?.clone(),
                     });
                 }
@@ -184,11 +192,15 @@ struct Band {
 fn inside([x, y, w, h]: [i64; 4]) -> Option<Band> {
     let (width, height) = (WIDTH as i64, HEIGHT as i64);
     let ok = x >= 0 && y >= 0 && w > 0 && h > 0 && w <= width && h <= height;
-    (ok && x <= width - w && y <= height - h).then_some(Band {
-        x: x as usize,
-        y: y as usize,
-        w: w as usize,
-        h: h as usize,
+    if !(ok && x <= width - w && y <= height - h) {
+        return None;
+    }
+    // all at least 0 (checked above): the conversions never fail
+    Some(Band {
+        x: usize::try_from(x).ok()?,
+        y: usize::try_from(y).ok()?,
+        w: usize::try_from(w).ok()?,
+        h: usize::try_from(h).ok()?,
     })
 }
 
@@ -288,7 +300,17 @@ fn control(cut: Option<Arc<Mutex<Band>>>) {
     }
 }
 
+/// Nanoseconds since `start`, from 1: a record's display time.
+fn display_ns(start: Instant) -> u64 {
+    // u64 nanoseconds last 584 years: the fall-back is never taken
+    u64::try_from(start.elapsed().as_nanos()).map_or(u64::MAX, |ns| ns.saturating_add(1))
+}
+
 /// The HLC2 header of a record (docs/specs/409.md, section 5), order 0.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a band inside the fake window or a layout record: at most 2560 x 4 pixels"
+)]
 fn hlc2(w: usize, h: usize, flags: u32, display_ns: u64) -> Vec<u8> {
     let mut out = b"HLC2".to_vec();
     out.extend((w as u32).to_le_bytes());
@@ -302,8 +324,7 @@ fn hlc2(w: usize, h: usize, flags: u32, display_ns: u64) -> Vec<u8> {
 /// One frame of a `--shots` run: the band as it is now, cut from the frame, in HLC2.
 fn shots_frame(raw: &[u8], cut: &Mutex<Band>, start: Instant) -> Result<Vec<u8>, String> {
     let band = *cut.lock().map_err(|_| "the band's lock".to_string())?;
-    let display_ns = start.elapsed().as_nanos() as u64 + 1;
-    let mut out = hlc2(band.w, band.h, 0, display_ns);
+    let mut out = hlc2(band.w, band.h, 0, display_ns(start));
     for y in band.y..band.y + band.h {
         let at = (y * WIDTH + band.x) * 4;
         out.extend_from_slice(&raw[at..at + band.w * 4]);
@@ -398,7 +419,7 @@ fn script(path: &str, state: &str, args: &[String]) -> Result<u8, String> {
                     (JUNK.to_vec(), false)
                 } else if token == "tiny" && cut.is_some() {
                     // a sample that is not 1:1: a layout record on a --shots run
-                    (hlc2(0, 0, 1, start.elapsed().as_nanos() as u64 + 1), false)
+                    (hlc2(0, 0, 1, display_ns(start)), false)
                 } else if token == "tiny" {
                     (tiny(), true)
                 } else if let Some(cut) = &cut {

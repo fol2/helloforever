@@ -64,7 +64,7 @@ pub struct Two {
 }
 
 fn be(data: &[u8]) -> u32 {
-    data.iter().fold(0, |n, &b| n << 8 | b as u32)
+    data.iter().fold(0, |n, &b| n << 8 | u32::from(b))
 }
 
 fn bit(mask: &[u8], i: usize) -> bool {
@@ -77,7 +77,7 @@ fn varint(data: &[u8], at: &mut usize) -> Result<i64, String> {
     for shift in (0..21).step_by(7) {
         let b = *data.get(*at).ok_or("position cut short")?;
         *at += 1;
-        z |= ((b & 0x7f) as u64) << shift;
+        z |= u64::from(b & 0x7f) << shift;
         if b & 0x80 == 0 {
             return Ok(if z.is_multiple_of(2) {
                 (z / 2) as i64
@@ -99,11 +99,18 @@ fn fields(data: &[u8], at: &mut usize, g: usize) -> Result<Vec<(&'static str, u3
     Ok(out)
 }
 
+/// The kind of a frame's fast part (section 6): a keyframe's or a delta's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartKind {
+    Key,
+    Delta,
+}
+
 /// The fast part (section 6).
-pub fn unpack_part(data: &[u8], key: bool) -> Result<Part, String> {
+pub fn unpack_part(data: &[u8], kind: PartKind) -> Result<Part, String> {
     let mask = data.get(..MASK).ok_or("fast part cut short")?;
     let mut at = MASK;
-    let part = if key {
+    let part = if kind == PartKind::Key {
         let mut fast = Vec::new();
         for (g, (name, _)) in GROUPS.iter().enumerate() {
             let known = bit(mask, g);
@@ -132,7 +139,7 @@ pub fn unpack_part(data: &[u8], key: bool) -> Result<Part, String> {
                 Change::Gone
             } else if g == POSITION {
                 let (dx, dy) = (varint(data, &mut at)?, varint(data, &mut at)?);
-                let facing = *data.get(at).ok_or("position cut short")? as u32;
+                let facing = u32::from(*data.get(at).ok_or("position cut short")?);
                 at += 1;
                 Change::Moved { dx, dy, facing }
             } else {
@@ -185,21 +192,22 @@ pub fn unpack_frame(data: &[u8]) -> Result<Frame, String> {
     if check(&data[..length - 2]) != data[length - 2..] {
         return Err("frame check failed".into());
     }
-    let session = be(&data[1..3]) as u16;
+    let session = u16::from_be_bytes([data[1], data[2]]);
     let dwell = data[3];
     if session == 0 || !(5..=100).contains(&dwell) {
         return Err("bad session or dwell".into());
     }
-    let key = match data[6] {
-        KEYFRAME => true,
-        0 => false,
+    let kind = match data[6] {
+        KEYFRAME => PartKind::Key,
+        0 => PartKind::Delta,
         k => return Err(format!("unknown kind {k}")),
     };
+    let key = kind == PartKind::Key;
     if key && data[7] != data[5] {
         return Err("a keyframe whose keySeq is not its own seq".into());
     }
     let oid_at = 9 + data[8] as usize;
-    let part = unpack_part(&data[9..oid_at], key)?;
+    let part = unpack_part(&data[9..oid_at], kind)?;
     let chunk = match data[oid_at] {
         0 => None,
         oid => {
@@ -210,7 +218,7 @@ pub fn unpack_frame(data: &[u8]) -> Result<Frame, String> {
             }
             Some(Chunk {
                 oid,
-                version: be(&p[1..3]) as u16,
+                version: u16::from_be_bytes([p[1], p[2]]),
                 index,
                 count,
                 data: data[oid_at + 6..oid_at + 6 + size].to_vec(),
@@ -220,7 +228,7 @@ pub fn unpack_frame(data: &[u8]) -> Result<Frame, String> {
     Ok(Frame {
         version: VERSION,
         session,
-        seq: be(&data[4..6]) as u16,
+        seq: u16::from_be_bytes([data[4], data[5]]),
         dwell,
         fast: match &part {
             Part::Key(f) => f.clone(),
@@ -315,7 +323,8 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
         }),
         two: Some(Two {
             key: true,
-            key_seq: (f.seq % 256) as u8,
+            // seq modulo 256: its low byte
+            key_seq: f.seq.to_le_bytes()[0],
             part: Part::Key(fast),
         }),
         directory: Some(directory),
@@ -334,15 +343,16 @@ pub fn apply(key: &Fast, delta: &[(&'static str, Change)]) -> Option<Fast> {
             Change::Fields(f) => Some(f.clone()),
             Change::Moved { dx, dy, facing } => {
                 let at = key.iter().find(|(n, _)| n == name)?.1.as_ref()?;
-                let get = |f: &str| at.iter().find(|(n, _)| *n == f).map(|(_, v)| *v as i64);
-                let (x, y) = (get("x")? + dx, get("y")? + dy);
-                if !(0..=65535).contains(&x) || !(0..=65535).contains(&y) {
+                let get = |f: &str| at.iter().find(|(n, _)| *n == f).map(|(_, v)| *v);
+                let (x, y) = (i64::from(get("x")?) + dx, i64::from(get("y")?) + dy);
+                // u16 holds exactly the map's range, 0 to 65535: outside it, None
+                let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
                     return None;
-                }
+                };
                 Some(vec![
-                    ("map", get("map")? as u32),
-                    ("x", x as u32),
-                    ("y", y as u32),
+                    ("map", get("map")?),
+                    ("x", u32::from(x)),
+                    ("y", u32::from(y)),
                     ("facing", *facing),
                 ])
             }
@@ -352,7 +362,7 @@ pub fn apply(key: &Fast, delta: &[(&'static str, Change)]) -> Option<Fast> {
 }
 
 /// The kept keyframe of a reader (section 6, "The reader's rules").
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Keys {
     /// The low byte of its seq, its groups, and when it came.
     kept: Option<(u8, Fast, f64)>,
@@ -402,7 +412,7 @@ type Partial = (u16, Vec<Option<Vec<u8>>>);
 
 /// Joins objects from chunks in any order and with frames between them (section 7). Keeps
 /// the chunks of each object's newest version until it is whole; a newer version drops them.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Joiner {
     /// objectId -> (version, the chunks so far by index).
     partial: BTreeMap<u8, Partial>,

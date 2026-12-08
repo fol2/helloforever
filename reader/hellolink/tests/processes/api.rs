@@ -491,7 +491,7 @@ fn frames_refusals_start_stop_and_status() {
         (409, OFF),
         "an order to a reader with the capability off is refused, with its reason"
     );
-    api.orders.set_capability(true);
+    api.orders.set_capability(hellolink::frames::Capability::On);
     api.orders.set_game(Box::new(|| false));
     let (code, body) = ask(port, "POST", &format!("/frames/start?dir={d}"), &[]);
     assert_eq!(

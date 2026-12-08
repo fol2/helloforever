@@ -73,14 +73,15 @@ pub struct Frame {
 pub fn check(data: &[u8]) -> [u8; 2] {
     let (mut s1, mut s2) = (0u32, 0u32);
     for &b in data {
-        s1 = (s1 + b as u32) % 255;
+        s1 = (s1 + u32::from(b)) % 255;
         s2 = (s2 + s1) % 255;
     }
-    [s1 as u8, s2 as u8]
+    // both sums are under 255: the low byte is the whole value
+    [s1.to_le_bytes()[0], s2.to_le_bytes()[0]]
 }
 
 fn be(data: &[u8]) -> u32 {
-    data.iter().fold(0, |n, &b| n << 8 | b as u32)
+    data.iter().fold(0, |n, &b| n << 8 | u32::from(b))
 }
 
 // --- the fast block (section 5) ---
@@ -99,7 +100,7 @@ pub fn pack_fast(state: &[(&str, &[(&str, i64)])]) -> Vec<u8> {
             let value = values
                 .and_then(|v| v.iter().find(|(f, _)| f == field))
                 .map_or(0, |(_, v)| *v);
-            let value = value.clamp(0, (1i64 << (8 * size)) - 1) as u64;
+            let value = value.clamp(0, (1i64 << (8 * size)) - 1).cast_unsigned();
             body.extend_from_slice(&value.to_be_bytes()[8 - size..]);
         }
     }
@@ -143,8 +144,10 @@ pub fn pack_frame(
     let mut body = vec![VERSION];
     body.extend(session.to_be_bytes());
     body.push(dwell);
-    body.extend(((seq % 65536) as u16).to_be_bytes());
-    body.push(fast.len() as u8);
+    // seq modulo 65536: its low two bytes
+    body.extend(&seq.to_be_bytes()[2..]);
+    // the length's low byte, as the cast gave before
+    body.push(fast.len().to_le_bytes()[0]);
     body.extend(fast);
     match chunk {
         None => body.extend([0; 6]),
@@ -158,7 +161,9 @@ pub fn pack_frame(
             }
             body.push(c.oid);
             body.extend(c.version.to_be_bytes());
-            body.extend([c.index, c.count, c.data.len() as u8]);
+            // the check above holds the length to 1 to MAX_CHUNK (255): this never fails
+            let size = u8::try_from(c.data.len()).map_err(|_| "bad chunk")?;
+            body.extend([c.index, c.count, size]);
             body.extend(&c.data);
         }
     }
@@ -207,13 +212,13 @@ pub fn unpack_frame(data: &[u8]) -> Result<Frame, String> {
         }
         Some(Chunk {
             oid,
-            version: be(&part[1..3]) as u16,
+            version: u16::from_be_bytes([part[1], part[2]]),
             index,
             count,
             data: data[at + 6..at + 6 + size].to_vec(),
         })
     };
-    let session = be(&data[1..3]) as u16;
+    let session = u16::from_be_bytes([data[1], data[2]]);
     let dwell = data[3];
     if session == 0 || !(5..=100).contains(&dwell) {
         return Err("bad session or dwell".into());
@@ -221,7 +226,7 @@ pub fn unpack_frame(data: &[u8]) -> Result<Frame, String> {
     Ok(Frame {
         version: data[0],
         session,
-        seq: be(&data[4..6]) as u16,
+        seq: u16::from_be_bytes([data[4], data[5]]),
         dwell,
         fast: unpack_fast(&data[7..at])?,
         chunk,
@@ -233,11 +238,18 @@ pub fn unpack_frame(data: &[u8]) -> Result<Frame, String> {
 
 // --- objects (section 6) ---
 
+/// How an object's text is packed: format 1 (deflated) or format 0 (as it is).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Packing {
+    Deflate,
+    Plain,
+}
+
 /// The object bytes for a text; None gives format 255 (the addon cannot read it now).
-pub fn pack_object(text: Option<&str>, compress: bool) -> Vec<u8> {
+pub fn pack_object(text: Option<&str>, packing: Packing) -> Vec<u8> {
     let mut body = match text {
         None => vec![255],
-        Some(t) if compress => {
+        Some(t) if packing == Packing::Deflate => {
             let mut b = vec![1];
             b.extend(miniz_oxide::deflate::compress_to_vec(t.as_bytes(), 9));
             b
@@ -328,7 +340,7 @@ pub type Held = (u16, u8, Option<String>, f64);
 type Partial = ((u8, u16, u8), Vec<Vec<u8>>, f64);
 
 /// Section 6, "Joining": builds objects from consecutive chunks.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Assembler {
     session: Option<u16>,
     partial: Option<Partial>,
@@ -350,7 +362,7 @@ impl Assembler {
             };
         }
         // The limit was set when the last chunk was accepted, from that frame's dwell.
-        let limit = now + (5 * frame.dwell as u32) as f64 / 100.0;
+        let limit = now + f64::from(5 * u32::from(frame.dwell)) / 100.0;
         if self.partial.as_ref().is_some_and(|p| now > p.2) {
             self.partial = None;
         }
@@ -403,7 +415,7 @@ pub fn bytes_to_squares(data: &[u8], bits: usize) -> Vec<u8> {
             (0..bits).fold(0u8, |n, k| {
                 let at = s * bits + k;
                 let bit = at < total && data[at / 8] >> (7 - at % 8) & 1 == 1;
-                n << 1 | bit as u8
+                n << 1 | u8::from(bit)
             })
         })
         .collect()
@@ -427,14 +439,18 @@ pub fn squares_for(count: usize, bits: usize) -> usize {
 }
 
 fn digit_colour(d: u8) -> [f64; 3] {
-    [(d >> 2 & 1) as f64, (d >> 1 & 1) as f64, (d & 1) as f64]
+    [
+        f64::from(d >> 2 & 1),
+        f64::from(d >> 1 & 1),
+        f64::from(d & 1),
+    ]
 }
 
 fn palette_colour(i: u8) -> [f64; 3] {
     [
-        (i / 16) as f64 / 3.0,
-        (i / 4 % 4) as f64 / 3.0,
-        (i % 4) as f64 / 3.0,
+        f64::from(i / 16) / 3.0,
+        f64::from(i / 4 % 4) / 3.0,
+        f64::from(i % 4) / 3.0,
     ]
 }
 
@@ -443,6 +459,11 @@ fn level_digits(per_cent: Option<f64>) -> [u8; 3] {
     match per_cent {
         None => [0, 0, 0],
         Some(p) => {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "min() caps the level at 127 (NaN too); a per cent below 0 saturates to level 0"
+            )]
             let level = (p * 128.0).floor().min(127.0) as u8;
             [
                 level / 16,
@@ -465,8 +486,9 @@ pub fn row_colours(
         digits.extend(level_digits(value));
     }
     digits.push(depth);
-    let s = session as u32;
-    digits.extend(bytes_to_squares(&[(s >> 16) as u8, (s >> 8) as u8, s as u8], 3)[2..].iter());
+    let s = u32::from(session);
+    // bits 23 to 0 of the session: its three low bytes, most significant first
+    digits.extend(bytes_to_squares(&s.to_be_bytes()[1..], 3)[2..].iter());
     let mut out: Vec<[f64; 3]> = digits.into_iter().map(digit_colour).collect();
     if depth == 4 {
         out.extend((0..64).map(palette_colour));
@@ -518,7 +540,9 @@ pub struct Row {
 impl Row {
     /// The bits a square: 3 at depth 2, 6 at depth 4, 9 at depth 8 (a ramp of 8 levels).
     pub fn bits(&self) -> Option<u8> {
-        self.depth.map(|d| 3 * d.trailing_zeros() as u8)
+        // a u8 has at most 8 trailing zeros, so 3 × that fits a u8: this never gives None
+        self.depth
+            .and_then(|d| u8::try_from(3 * d.trailing_zeros()).ok())
     }
 }
 
@@ -666,15 +690,19 @@ pub fn read_row(bmp: &Bitmap, hint: Option<(f64, i64, f64)>) -> Option<Row> {
             }
             // First the grid that fits the edges along the whole row; then the widths and
             // origins around the measured one, nearest first.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "top is at least 0 and measured at least 1: a pixel line, far inside i64"
+            )]
             let line = (top as f64 + measured / 2.0) as i64;
-            let mut tries = if line < bmp.height as i64 {
-                fit(&edges(bmp, line as usize, m[1].0), &m)
-            } else {
-                vec![]
+            // line is at least 0 (top >= 0, measured >= 1), so try_from never fails here
+            let mut tries = match usize::try_from(line) {
+                Ok(line) if line < bmp.height => fit(&edges(bmp, line, m[1].0), &m),
+                _ => vec![],
             };
             for k in 0..61i32 {
                 let sign = if k % 2 == 1 { 1.0 } else { -1.0 };
-                let wide = measured + ((k + 1) / 2) as f64 * 0.01 * sign;
+                let wide = measured + f64::from((k + 1) / 2) * 0.01 * sign;
                 tries.extend([0.0, -0.5, 0.5].map(|shift| (start - wide + shift, wide)));
             }
             let mut best = None;
@@ -714,7 +742,7 @@ fn edges(bmp: &Bitmap, line: usize, start: usize) -> Vec<usize> {
     for x in start..bmp.width {
         let now = bmp.rgb(x as f64, y);
         if let (Some(a), Some(b)) = (now, before)
-            && (0..3).any(|i| (a[i] as i32 - b[i] as i32).abs() >= NEAR)
+            && (0..3).any(|i| (i32::from(a[i]) - i32::from(b[i])).abs() >= NEAR)
         {
             out.push(x);
         }
@@ -766,6 +794,10 @@ fn best_width(some: &[usize], w: f64, reach: f64) -> (f64, f64) {
     let span = (some[some.len() - 1] - some[0]).max(1);
     let step = w * w / (4 * span) as f64;
     let (mut best, mut best_w) = (-1.0, w);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "reach / step is a positive count of steps, far inside i64; `as` drops the fraction"
+    )]
     let steps = (reach / step) as i64 + 1;
     for n in -steps..=steps {
         let cand = w + n as f64 * step;
@@ -830,7 +862,7 @@ fn fit(edges: &[usize], m: &Match) -> Vec<(f64, f64)> {
 pub fn apart(palette: &[[u8; 3]]) -> Option<i32> {
     let gap = |a: &[u8; 3], b: &[u8; 3]| {
         (0..3)
-            .map(|k| (a[k] as i32 - b[k] as i32).abs())
+            .map(|k| (i32::from(a[k]) - i32::from(b[k])).abs())
             .max()
             .unwrap_or(0)
     };
@@ -882,12 +914,14 @@ impl LastPalette {
         }
         let dist = |p: &[u8; 3]| {
             (0..3)
-                .map(|k| (c[k] as i32 - p[k] as i32).pow(2))
+                .map(|k| (i32::from(c[k]) - i32::from(p[k])).pow(2))
                 .sum::<i32>()
         };
+        // the index's low byte, as the cast gave before: a palette as read has 64 colours
         let n = (0..self.colours.len())
             .min_by_key(|&n| dist(&self.colours[n]))
-            .unwrap_or(0) as u8;
+            .unwrap_or(0)
+            .to_le_bytes()[0];
         self.nearest.insert(c, n);
         n
     }
@@ -918,14 +952,20 @@ impl LastRamp {
         // the nearest level; of two equally near, the lower (the first found)
         self.tables = (0..3)
             .map(|c| {
+                // x runs 0 to 255, so its low byte is the whole value
                 std::array::from_fn(|x| {
-                    let far = |k| (x as i32 - v(c, k)).abs();
-                    (1..l).fold(0, |best, k| if far(k) < far(best) { k } else { best }) as u8
+                    let far = |k| (i32::from(x.to_le_bytes()[0]) - v(c, k)).abs();
+                    // the level's low byte, as the cast gave before: a ramp as read has 4 or 8
+                    (1..l)
+                        .fold(0usize, |best, k| if far(k) < far(best) { k } else { best })
+                        .to_le_bytes()[0]
                 })
             })
             .collect();
         self.colours = ramp.colours.clone();
-        self.levels = l as u16;
+        // L's low two bytes, as the cast gave before: a ramp as read has 4 or 8 levels
+        let [lo, hi, ..] = l.to_le_bytes();
+        self.levels = u16::from_le_bytes([lo, hi]);
     }
 
     /// The code of a colour: `(red × L + green) × L + blue`, each channel named alone.
@@ -935,9 +975,21 @@ impl LastRamp {
     }
 }
 
+/// A level triple's per cent, 0 to 100, or None when its last digit is not 2 or 6.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "round() gives a whole number; 100 × level / 127 is far inside i64"
+)]
+fn per_cent([a, b, c]: [u8; 3]) -> Option<i64> {
+    matches!(c, 2 | 6).then(|| {
+        let level = i64::from(a) * 16 + i64::from(b) * 2 + i64::from(c == 6);
+        round(100.0 * level as f64 / 127.0) as i64
+    })
+}
+
 /// The digits of the six session squares as one number, most significant first.
 fn octal(digits: &[u8]) -> u32 {
-    digits.iter().fold(0, |n, &d| n << 3 | d as u32)
+    digits.iter().fold(0, |n, &d| n << 3 | u32::from(d))
 }
 
 fn row_at(bmp: &Bitmap, x0: f64, top: i64, w: f64) -> Option<Row> {
@@ -982,11 +1034,7 @@ fn row_at(bmp: &Bitmap, x0: f64, top: i64, w: f64) -> Option<Row> {
         _ => 2,
     };
     let session = octal(&head[SESSION_AT + shift..PALETTE_AT + shift]);
-    let levels = std::array::from_fn(|v| {
-        let [a, b, c] = [0, 1, 2].map(|k| head[LEVELS_AT + 3 * v + k] as i64);
-        matches!(c, 2 | 6)
-            .then(|| round(100.0 * (a * 16 + b * 2 + (c == 6) as i64) as f64 / 127.0) as i64)
-    });
+    let levels = std::array::from_fn(|v| per_cent([0, 1, 2].map(|k| head[LEVELS_AT + 3 * v + k])));
     if session == 0 {
         return None;
     }
@@ -1005,7 +1053,8 @@ fn row_at(bmp: &Bitmap, x0: f64, top: i64, w: f64) -> Option<Row> {
         raw: None,
         palette: None,
         ramp: None,
-        lanes: lanes as u8,
+        // lanes is 1 to 4 here (refused above when over 4): this `?` never returns
+        lanes: u8::try_from(lanes).ok()?,
     };
     let ramp = head[DEPTH_AT] == 1;
     let bits = out.bits()? as usize;
@@ -1049,10 +1098,7 @@ fn row_at(bmp: &Bitmap, x0: f64, top: i64, w: f64) -> Option<Row> {
         out.more = (0..more)
             .map(|v| {
                 let at = first + 2 + 3 * v;
-                let [a, b, c] = [digit(at)?, digit(at + 1)?, digit(at + 2)?].map(|d| d as i64);
-                Some(matches!(c, 2 | 6).then(|| {
-                    round(100.0 * (a * 16 + b * 2 + (c == 6) as i64) as f64 / 127.0) as i64
-                }))
+                Some(per_cent([digit(at)?, digit(at + 1)?, digit(at + 2)?]))
             })
             .collect::<Option<_>>()?;
         first += 2 + 3 * more;
@@ -1069,6 +1115,11 @@ fn row_at(bmp: &Bitmap, x0: f64, top: i64, w: f64) -> Option<Row> {
     // Lanes (docs/specs/232.md, part C): the frame's squares run along lane 1 to the image's right
     // edge, then along each line under it, from under the frame's first square. A lane holds
     // `per` squares; one lane runs on until the image ends.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the squares from x0 to the image's right edge; a negative or NaN count saturates to 0"
+    )]
     let per = if lanes > 1 {
         (((bmp.width as f64 - x0) / w).round() as usize).saturating_sub(first)
     } else {
@@ -1166,18 +1217,23 @@ fn row_at(bmp: &Bitmap, x0: f64, top: i64, w: f64) -> Option<Row> {
             return Some(out);
         }
     };
-    if frame.session as u32 != session {
+    if u32::from(frame.session) != session {
         out.why = Some("the frame's session is not the row's".into());
         return Some(out);
     }
     out.frame = Some(frame);
     let (across, down) = (have.len().min(per), have.len().div_ceil(per).max(1));
-    out.r#box = Some((
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "round() gives whole pixel positions in a bitmap, far inside i64"
+    )]
+    let bounds = (
         round(x0) as i64,
         top,
         round(x0 + (first + across) as f64 * w) as i64 + 1,
         round(top as f64 + down as f64 * w) as i64 + 1,
-    ));
+    );
+    out.r#box = Some(bounds);
     Some(out)
 }
 
@@ -1194,10 +1250,11 @@ mod tests {
         assert_eq!(last.take(&palette), Some(85));
         let mut fresh = LastPalette::default();
         for n in 0..5000u32 {
+            // each value modulo 256: its low byte
             let c = [
-                (n % 256) as u8,
-                (n / 256 * 13 % 256) as u8,
-                (n * 7 % 256) as u8,
+                n.to_le_bytes()[0],
+                (n / 256 * 13).to_le_bytes()[0],
+                (n * 7).to_le_bytes()[0],
             ];
             let want = last.nearest(c);
             fresh.take(&palette);

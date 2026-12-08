@@ -2,6 +2,15 @@
 //! the fast block, the frame's limits, objects, joining chunks (section 6), the row through
 //! an image and the request to fall back. Each assert's message is the Python check's name,
 //! word for word.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+)]
 
 mod common;
 
@@ -209,7 +218,7 @@ const TEXT: &str = r#"{"free": 12, "items": [[2318, 14], [4234, 3]]}"#;
 
 #[test]
 fn objects() {
-    let mut spoiled = pack_object(Some(TEXT), true);
+    let mut spoiled = pack_object(Some(TEXT), Packing::Deflate);
     spoiled[3] ^= 1;
     assert!(
         unpack_object(&spoiled).is_err(),
@@ -219,7 +228,7 @@ fn objects() {
     let long: String = (0..3000u32)
         .map(|i| char::from_u32(0x4E00 + i * 7919 % 20000).unwrap())
         .collect();
-    let parts = chunks_of(&pack_object(Some(&long), true), 100);
+    let parts = chunks_of(&pack_object(Some(&long), Packing::Deflate), 100);
     assert!(
         parts.len() == 1 && unpack_object(&parts[0]) == Ok((254, None)),
         "an object of more than 12 chunks is sent as format 254"
@@ -236,7 +245,7 @@ fn objects() {
 
 /// The frames that carry `text` as object 4 in chunks of 10 bytes, at a dwell of 0.1 s.
 fn frames_for(text: &str, version: u16, session: u16) -> Vec<Frame> {
-    let parts = chunks_of(&pack_object(Some(text), false), 10);
+    let parts = chunks_of(&pack_object(Some(text), Packing::Plain), 10);
     let n = parts.len() as u8;
     parts
         .iter()
@@ -529,7 +538,7 @@ fn the_longest_frame_at_every_scale() {
 #[test]
 fn hard_rows_at_1_0015() {
     let a252 = "A".repeat(252);
-    let letter = pack_object(Some(&a252), false);
+    let letter = pack_object(Some(&a252), Packing::Plain);
     let same = pack_frame(4711, 9, 10, &fast(), Some(&chunk(4, 7, 0, 1, &letter))).unwrap();
     let clock: State = &[("clock", &[("clock", 1)])];
     let sparse = pack_frame(
