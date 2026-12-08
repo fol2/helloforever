@@ -3957,11 +3957,15 @@ fn a_stream_that_ends_before_its_first_frame_is_a_failed_start() {
     rig.find.set(true);
     rig.size.set((1280, 200));
     rig.run(&["--json"], GAME_WINDOW_INDEX, |_, _| None);
-    let starts = rig.hands.tape.borrow().starts.clone();
-    assert_eq!(
-        starts.len(),
-        3,
-        "3 failed starts, then a wait for the next game event ({starts:?})"
+    let (starts, commands) = (rig.hands.tape.borrow().starts.clone(), rig.commands());
+    assert!(
+        commands.len() > 3
+            && commands[..3].iter().all(|c| c[1..] == WHOLE)
+            && commands[3][1..] != WHOLE
+            && !rig.looks.borrow().is_empty(),
+        "3 failed starts, then the search by one-frame looks (the live fault of 8 Dec 2026: no \
+         wait for a game event) ({:?})",
+        &starts[..starts.len().min(6)]
     );
     let err = rig.err.text();
     assert!(
@@ -3984,12 +3988,17 @@ fn a_stream_of_layout_records_only_is_a_failed_start() {
         h.advance(0.1);
         layout()
     });
-    let starts = rig.hands.tape.borrow().starts.clone();
+    let (starts, commands) = (rig.hands.tape.borrow().starts.clone(), rig.commands());
     let gaps: Vec<f64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    let looks = rig.looks.borrow().clone();
     assert!(
-        starts.len() == 3 && gaps.iter().all(|g| (5.0..5.3).contains(g)),
-        "layout records only: no frame in 5 s, a failed start; 3, then a wait for the next game \
-         event ({starts:?})"
+        starts.len() > 3
+            && gaps[..2].iter().all(|g| (5.0..5.3).contains(g))
+            && commands[..3].iter().all(|c| c[1..] == WHOLE)
+            && commands[3][1..] != WHOLE
+            && looks.first().is_some_and(|&l| (15.0..16.0).contains(&l)),
+        "layout records only: no frame in 5 s, a failed start; after 3, the search by one-frame \
+         looks at once ({starts:?}, {looks:?})"
     );
 }
 
@@ -4130,7 +4139,7 @@ fn a_refused_row_band_is_a_failed_start_and_the_window_is_listed_again() {
 }
 
 #[test]
-fn a_stream_with_no_first_frame_in_5_s_starts_again_at_once_three_times_then_waits_for_the_game() {
+fn a_stream_with_no_first_frame_in_5_s_starts_again_at_once_three_times_then_falls_back() {
     let rig = Rig::new();
     rig.find.set(true);
     rig.size.set((1280, 200));
@@ -4151,14 +4160,23 @@ fn a_stream_with_no_first_frame_in_5_s_starts_again_at_once_three_times_then_wai
         starts.len() >= 4 && gaps[..2].iter().all(|g| (5.0..5.6).contains(g)),
         "no first frame in 5 s: a new start at once, no pause ({starts:?})"
     );
+    // the live fault of 8 Dec 2026 (reader 6c90d83): after 3 failed starts the reader waited for
+    // a game event and stayed blind while the game ran. Now: the search by one-frame looks at
+    // once, for the rest of this game start; the next game start streams the window again.
+    let commands = rig.commands();
+    let looks = rig.looks.borrow().clone();
     assert!(
-        (24.0..27.0).contains(&starts[3]),
-        "after 3 failures in a row no new start until the game's next start ({starts:?})"
+        commands[..3].iter().all(|c| c[1..] == WHOLE)
+            && looks.first().is_some_and(|&l| (15.0..16.0).contains(&l)),
+        "after 3 failures in a row, the search by one-frame looks at once ({starts:?}, \
+         {looks:?})"
     );
     assert!(
-        rig.commands().iter().all(|c| c[1..] == WHOLE),
-        "each start on the whole window ({:?})",
-        rig.commands()
+        starts
+            .iter()
+            .zip(&commands)
+            .any(|(&at, c)| (24.0..27.0).contains(&at) && c[1..] == WHOLE),
+        "the game's next start streams the whole window again ({starts:?}, {commands:?})"
     );
 }
 
@@ -4343,7 +4361,7 @@ fn a_still_picture_while_the_find_runs_keeps_the_stream() {
 }
 
 #[test]
-fn row_band_refusals_are_failed_starts_at_once_and_three_wait_for_the_game() {
+fn row_band_refusals_are_failed_starts_at_once_and_three_fall_back_to_the_search() {
     // round 3 of #655, P1 2: each tool shows the row once, then no new sample; each refuses the
     // row's band. The game ends at 6 s and starts again at 9 s.
     let rig = Rig::new();
@@ -4370,9 +4388,65 @@ fn row_band_refusals_are_failed_starts_at_once_and_three_wait_for_the_game() {
         starts.len() >= 4 && gaps[..2].iter().all(|&g| g < 1.0),
         "a refusal is a failed start at once, with no wait for another frame ({starts:?})"
     );
+    let commands = rig.commands();
     assert!(
-        (9.0..11.5).contains(&starts[3]),
-        "after 3 refused starts in a row, no new start until the game's next start ({starts:?})"
+        starts[3] < 1.0
+            && commands[3][1..] != WHOLE
+            && rig.looks.borrow().first().is_some_and(|&l| l < 1.0),
+        "after 3 refused starts in a row, the search by one-frame looks at once ({starts:?}, \
+         {commands:?})"
+    );
+    assert!(
+        starts
+            .iter()
+            .zip(&commands)
+            .any(|(&at, c)| (9.0..11.5).contains(&at) && c[1..] == WHOLE),
+        "the game's next start streams the whole window again ({starts:?}, {commands:?})"
+    );
+}
+
+#[test]
+fn three_interrupted_window_starts_fall_back_to_the_search_while_the_game_runs() {
+    // the MacBook Pro, 8 Dec 2026 at 18:14 (reader 6c90d83): the window's first 3 streams ended
+    // within 1.3 s of its listing with macOS's error; the reader then waited for a game event
+    // and missed the 18:18 slot. Now the search by one-frame looks goes on, and the row is live.
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    let (h, seq) = (rig.hands.clone(), Rc::new(Cell::new(0)));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        h.advance(1.0 / 60.0);
+        if h.now() > 5.0 {
+            return stop();
+        }
+        if tool < 3 {
+            return Some(Err(Halt::Failed(
+                "the capture tool: Failed during stream due to application connection being \
+                 interrupted"
+                    .into(),
+            )));
+        }
+        seq.set(seq.get() + 1);
+        Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
+    });
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    assert!(
+        commands.len() == 4
+            && commands[..3].iter().all(|c| c[1..] == WHOLE)
+            && !commands[3].contains(&"--shots".to_string())
+            && rig.looks.borrow().len() == 1
+            && starts[3] < 1.0,
+        "3 failed window starts, then at once the search and its stream ({starts:?}, \
+         {commands:?})"
+    );
+    assert!(
+        first_state(&rig).is_some_and(|c| c < 1.0),
+        "the row live on the search's stream, while the game runs"
+    );
+    let err = rig.err.text();
+    assert!(
+        err.contains("the search by one-frame looks"),
+        "the fall-back is said on stderr ({err})"
     );
 }
 
