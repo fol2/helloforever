@@ -693,6 +693,9 @@ window first, the row is found by the window's own stream, not by one-frame look
 4. The row found: a `band` line narrows the stream to the row's band (or the trade area's band,
    with the row in it). The frames of that size are the strip: the first one gives the first
    decided state. The tool is not started again.
+5. A failed start is started again at once. After 3 in a row: the search by one-frame looks (the
+   fall-back, below). Its first frame of the game's window is the trigger for step 2 again, once
+   a game start.
 
 One switch at a time. After a `band` line, no frame is the new band until `band: on`; from then
 on its frames are told by their size. Each band of the window starts at x 0 and the window's top
@@ -707,17 +710,42 @@ picture while the find runs (a login or loading screen: frames came, then no new
 failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row, so a
 still picture never counts as a failed start. Only a failed start of the window's own stream
 counts; a failed stream of the search or of a display does not, and is tried again after its pause
-(`STREAM_PAUSES`). What changed after 3 failed starts in a row (#659, the live fault of 8 Dec
+(`STREAM_PAUSES`). What changed after 3 failed starts in a row (#660, the live fault of 8 Dec
 2026: the MacBook Pro's window gave 3 interrupted streams within 1.3 s of its listing at 18:14;
 the reader of #655 then waited for a game event, and it read nothing until the game closed): the
 reader no longer waits for a game event. It goes at once to the search by one-frame looks below,
-and retries by that search with its pauses until the game's next start, which uses the window's
-own stream again. The note `the game's window gave no stream 3 times in a row: the search by
-one-frame looks, until the game's next start` says so. A game start or end is a change of the
+and retries by that search with its pauses. The note `the game's window gave no stream 3 times in
+a row: the search by one-frame looks, until a frame of the window comes or the game's next start`
+says so.
+
+The trigger to leave the fall-back (#662, which replaces #661; on the mini on 8 Dec 2026 the
+window's 3 streams failed from 35 to 57 s while the game loaded, the looks gave frames from
+63.3 s, but the search's samples showed the strip's first frame only at 80.4 s) is the first
+frame of the game's window, with the row or not, by any path: the search's look, or the look at
+the window from a display's stream (#395). In the fall-back, a look at
+the window ends at its first frame (`LookUntil::WindowFrame`): it does not wait up to 15 s for a
+capture of the whole window. A frame with no row ends it with `no row in the game's window's first
+frame` (a thumbnail is named, as above). A look that gives no frame of the window (a row on a
+display, or no frame) is no trigger. At the trigger the reader lists the window, then starts the
+window's own stream on the whole window, as in step 2; the note `a frame of the game's window
+came: its own stream again` says so. A frame of the window came (the window is capturable). That
+the window then stays capturable is a hypothesis, until a live start shows it. The reader stays in
+the fall-back until the first frame of that stream: that frame ends the fall-back, and the count of
+failed starts begins again from it (the only first frame of a tool that does). When the listing
+gives no window, or when that stream fails before its first frame (the note `the game's window
+gave no frame on its own stream again: the search by one-frame looks, until the game's next
+start`), the search goes on as before, with its own pauses: no 60 s wait for a listing, and no
+wait for a game event. After a listing with no window the trigger stays for the next frame of the
+window; after a failed stream it is used up. There is no clock: the frame is the trigger. This is done once a game start, so that failed
+starts and looks make no loop: after it, the looks wait for the row again, and when the stream
+opened again fails 3 times in a row after its first frame, the note `the game's window gave no
+stream 3 times in a row again: the search by one-frame looks, until the game's next start` says
+that the search and its stream carry the row until the game's next start, which uses the window's
+own stream again. A game start or end is a change of the
 game's process id at a check that could see the process: a game that the reader saw end, or a new
 process id with no check between that saw the game not running (a restart during a pause of the
 search). Each one clears the count of failed starts. A check that fails (a timeout) takes no
-picture, as before, but is no game start or end. Only the row's band in use ends a run of failed
+picture, as before, but is no game start or end. Outside the fall-back, only the row's band in use ends a run of failed
 starts (a tool's first frame does not). At the first frame of a start with no row, the reader lists the
 window again: a window that grew after its listing gives the old size, which the tool takes and
 which then shows as the whole window; a new size is a failed start, and the next start streams
