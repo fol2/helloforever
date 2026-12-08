@@ -362,13 +362,6 @@ func dropsTotal(_ dir: String) -> UInt64 {
 }
 
 func jpegs(_ dir: String) -> [String] { names(dir).filter { $0.hasSuffix(".jpg") } }
-
-/// The band that a 1:1 sample at `t` gets, or nil when it is held back (or is a layout record).
-func bandAt(_ band: BandControl?, _ t: UInt64) -> BandRect? {
-    if case .band(let rect)? = band?.take(oneToOne: true, nowNs: t) { return rect }
-    return nil
-}
-
 @main
 enum RulesTest {
     static func main() {
@@ -395,7 +388,6 @@ enum RulesTest {
         offDuringOwnEnd()
         writeDuringStop()
         bandLine()
-        findPace()
         print("== \(checks) checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -480,26 +472,27 @@ enum RulesTest {
         check(parseControl("band 1 2 3") == .unknown, "parse: a band with three numbers refused")
         check(parseControl("band 1 2 3 4 5") == .unknown, "parse: a band with five numbers refused")
         check(parseControl("band 1 2 3 x") == .unknown, "parse: a band with a word for a number refused")
+        check(parseControl("band 2 1 bad 40 2") == .unknown, "parse: a band with a word among four numbers refused")
         check(parseControl("band") == .unknown, "parse: a band with no numbers refused")
     }
 
     // a `band` line (#651): checked against the window, applied from the next sample, answered on stderr
     static func bandLine() {
         let whole = BandRect(x: 0, y: 0, w: 2560, h: 1440)
-        let band = BandControl(band: whole, width: 2560, height: 1440, find: false)
-        check(bandAt(band, 1) == whole, "band: the stream's band before any band line")
+        let band = BandControl(band: whole, width: 2560, height: 1440)
+        check(band.current == whole, "band: the stream's band before any band line")
         check(band.set(BandRect(x: 2, y: 1, w: 40, h: 8)) == "band: on 2 1 40 8", "band: a band inside the window is on")
-        check(bandAt(band, 2) == BandRect(x: 2, y: 1, w: 40, h: 8), "band: the next sample takes the new band")
+        check(band.current == BandRect(x: 2, y: 1, w: 40, h: 8), "band: the next sample takes the new band")
         check(band.set(BandRect(x: 2530, y: 0, w: 40, h: 8)) == "band: refused 2530 0 40 8 outside the window",
               "band: a band past the right edge is refused")
         check(band.set(BandRect(x: -1, y: 0, w: 40, h: 8)) == "band: refused -1 0 40 8 outside the window",
               "band: a negative x is refused")
         check(band.set(BandRect(x: 0, y: 0, w: 0, h: 8)) == "band: refused 0 0 0 8 outside the window",
               "band: an empty band is refused")
-        check(bandAt(band, 3) == BandRect(x: 2, y: 1, w: 40, h: 8), "band: a refused band keeps the band before it")
-        check(band.set(whole) == "band: on 0 0 2560 1440" && bandAt(band, 4) == whole, "band: the whole window again")
+        check(band.current == BandRect(x: 2, y: 1, w: 40, h: 8), "band: a refused band keeps the band before it")
+        check(band.set(whole) == "band: on 0 0 2560 1440" && band.current == whole, "band: the whole window again")
 
-        let rig = Rig(band: BandControl(band: whole, width: 2560, height: 1440, find: true))
+        let rig = Rig(band: BandControl(band: whole, width: 2560, height: 1440))
         rig.control.handle("band 2 1 40 8")
         rig.control.handle("band 2600 0 10 8")
         rig.control.handle("band 2 1 40")
@@ -507,60 +500,17 @@ enum RulesTest {
         check(rig.said == ["band: on 2 1 40 8", "band: refused 2600 0 10 8 outside the window",
                            "control: not understood: band 2 1 40", "control: not understood: band 2 1 bad 40 2"],
               "band: the control answers each band line, in order (\(rig.said))")
-        check(bandAt(rig.control.band, 5) == BandRect(x: 2, y: 1, w: 40, h: 8), "band: the control's line moves the band")
+        check(rig.control.band?.current == BandRect(x: 2, y: 1, w: 40, h: 8),
+              "band: the control's line moves the band; the lines that are not understood keep it")
 
-        let malformed = Rig(band: BandControl(band: whole, width: 2560, height: 1440, find: true))
-        check(bandAt(malformed.control.band, 10) == whole, "band: a find stream's first sample")
-        malformed.control.band?.sent(endNs: 11)
+        let malformed = Rig(band: BandControl(band: whole, width: 2560, height: 1440))
         malformed.control.handle("band 2 1 bad 40 2")
         check(malformed.saidLine("control: not understood: band 2 1 bad 40 2"), "band: a band line with a word inside is not understood")
-        check(bandAt(malformed.control.band, 12) == nil, "band: a malformed band line keeps the pace")
-        check(bandAt(malformed.control.band, 11 + BandControl.findPaceNs) == whole, "band: a malformed band line keeps the band")
+        check(malformed.control.band?.current == whole, "band: a malformed band line keeps the band")
 
         let bandOnly = Rig(shotsMode: false)
         bandOnly.control.handle("band 2 1 40 8")
         check(bandOnly.saidLine("band: refused 2 1 40 8 not started with --shots"), "band: a tool with no --shots refuses band")
-    }
-
-    // `--find` (#651): until the first accepted band, at most one pixel frame each 100 ms, counted
-    // from the end of the last pixel frame's write (round 1 of #653); layout records are not paced
-    // and start no wait; after the band, every sample
-    static func findPace() {
-        let ms: UInt64 = 1_000_000
-        let t0: UInt64 = 5_000 * ms
-        let whole = BandRect(x: 0, y: 0, w: 2560, h: 1440)
-        let band = BandControl(band: whole, width: 2560, height: 1440, find: true)
-        check(bandAt(band, t0) == whole, "find: the first sample is sent at once")
-        check(bandAt(band, t0 + 1) == whole, "find: a pixel frame that was not written starts no wait")
-        band.sent(endNs: t0 + 120 * ms)   // a slow writer: the write ends 120 ms after the sample
-        check(bandAt(band, t0 + 121 * ms) == nil,
-              "find: a sample right after a slow write is held back (the wait counts from the write's end)")
-        check(bandAt(band, t0 + 220 * ms - 1) == nil, "find: just under 100 ms after the write's end: held back")
-        check(bandAt(band, t0 + 220 * ms) == whole, "find: 100 ms after the write's end: sent")
-        band.sent(endNs: t0 + 225 * ms)
-        check(band.take(oneToOne: false, nowNs: t0 + 230 * ms) == .layout,
-              "find: a layout record passes while the wait holds pixel frames back")
-        check(bandAt(band, t0 + 240 * ms) == nil, "find: a layout record does not end the wait")
-        check(band.take(oneToOne: false, nowNs: t0 + 300 * ms) == .layout, "find: a second layout record passes")
-        check(bandAt(band, t0 + 325 * ms - 1) == nil && bandAt(band, t0 + 325 * ms) == whole,
-              "find: the wait counts from the last pixel write, not from a layout record")
-        band.sent(endNs: t0 + 330 * ms)
-        check(band.set(BandRect(x: 9000, y: 0, w: 10, h: 8)) == "band: refused 9000 0 10 8 outside the window",
-              "find: a refused band")
-        check(bandAt(band, t0 + 331 * ms) == nil, "find: a refused band keeps the wait")
-        let row = BandRect(x: 0, y: 0, w: 2560, h: 8)
-        check(band.set(row) == "band: on 0 0 2560 8", "find: an accepted band")
-        check(bandAt(band, t0 + 332 * ms) == row, "find: after the first accepted band, the next sample is sent, with the new band")
-        band.sent(endNs: t0 + 333 * ms)
-        check(bandAt(band, t0 + 333 * ms + 1) == row, "find: after the first accepted band, no wait after a write")
-        check(band.set(whole) == "band: on 0 0 2560 1440" && bandAt(band, t0 + 334 * ms) == whole,
-              "find: a later band brings no wait back")
-
-        let plain = BandControl(band: whole, width: 2560, height: 1440, find: false)
-        check(bandAt(plain, t0) == whole, "find: without --find a sample is sent")
-        plain.sent(endNs: t0 + 1)
-        check(bandAt(plain, t0 + 2) == whole, "find: without --find no wait after a write")
-        check(plain.take(oneToOne: false, nowNs: t0 + 3) == .layout, "find: without --find a layout record passes")
     }
 
     // ready, go, the scope of each reply; frames gone; shots while open is busy

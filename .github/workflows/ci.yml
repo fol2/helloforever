@@ -113,13 +113,6 @@ jobs:
           code=$?
           cat "$RUNNER_TEMP/err"
           [ "$code" = 1 ] && grep -q '^usage:' "$RUNNER_TEMP/err"
-      - name: The built tool refuses --find without --shots with usage (exit 1, #651)
-        run: |
-          set +e
-          "$RUNNER_TEMP/strip_capture" --window Wow --find stream 0 0 0 10 4 60 2> "$RUNNER_TEMP/err"
-          code=$?
-          cat "$RUNNER_TEMP/err"
-          [ "$code" = 1 ] && grep -q '^usage: --find needs --shots' "$RUNNER_TEMP/err"
       - name: The capture tool's rules on macOS
         run: |
           swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o "$RUNNER_TEMP/strip_rules"

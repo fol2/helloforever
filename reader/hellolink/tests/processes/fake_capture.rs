@@ -1,7 +1,7 @@
 //! The fake capture tool (src/bin/fake_capture.rs) keeps the real tool's contract for the
-//! `band` line and `--find` (docs/specs/409.md, section 4; #651): the answers and their order,
-//! the HLC2 frame sizes after a band, and the pace of `--find`. The reader's tests of the find
-//! stream rely on it.
+//! `band` line (docs/specs/409.md, section 4; #651): the answers and their order, and the HLC2
+//! frame sizes after a band. It refuses at its start the commands that the tool refuses. The
+//! reader's tests of a band moved in place rely on it.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,7 +12,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake_capture");
-const PACE_NS: u64 = 100_000_000;
 
 /// One HLC2 record of the pipe.
 struct Record {
@@ -184,12 +183,6 @@ fn a_band_line_narrows_a_shots_stream_from_the_next_frame() {
         first.flags,
         first.display_ns
     );
-    let second = tool.record(3.0);
-    assert!(
-        second.display_ns - first.display_ns < PACE_NS,
-        "without --find the frames are not paced ({} ns apart)",
-        second.display_ns - first.display_ns
-    );
     tool.line("band 2600 0 10 4");
     assert_eq!(
         tool.answer(),
@@ -243,57 +236,9 @@ fn a_band_line_without_shots_is_refused() {
 }
 
 #[test]
-fn find_paces_the_frames_until_the_first_accepted_band() {
-    let mut tool = Tool::start("find", &frames(150, "0.02"), &args(&["--shots", "--find"]));
-    let mut wide = vec![tool.record(5.0)];
-    for _ in 0..3 {
-        wide.push(tool.record(3.0));
-    }
-    tool.line("band 9000 0 10 4");
-    assert_eq!(
-        tool.answer(),
-        "band: refused 9000 0 10 4 outside the window",
-        "a band outside the window is refused"
-    );
-    wide.push(tool.record(3.0));
-    tool.line("band 0 0 2560 2");
-    assert_eq!(tool.answer(), "band: on 0 0 2560 2", "the band is on");
-    let (first, before) = tool.until_size(2560, 2, 3.0);
-    wide.extend(before);
-    assert!(
-        wide.iter().all(|r| (r.w, r.h) == (2560, 4)),
-        "before the band, the whole window"
-    );
-    let gaps: Vec<u64> = wide
-        .windows(2)
-        .map(|p| p[1].display_ns - p[0].display_ns)
-        .collect();
-    assert!(
-        gaps.iter().all(|&g| g >= PACE_NS),
-        "--find: until the first accepted band, at most one frame each 100 ms (gaps in ns: {gaps:?})"
-    );
-    let mut narrow = vec![first];
-    for _ in 0..5 {
-        narrow.push(tool.record(3.0));
-    }
-    let after: Vec<u64> = narrow
-        .windows(2)
-        .map(|p| p[1].display_ns - p[0].display_ns)
-        .collect();
-    assert!(
-        narrow.iter().all(|r| (r.w, r.h) == (2560, 2)) && after.iter().any(|&g| g < PACE_NS),
-        "after the band, every frame of the new band, with no pace (gaps in ns: {after:?})"
-    );
-}
-
-#[test]
-fn a_malformed_band_line_keeps_the_band_and_the_pace() {
+fn a_malformed_band_line_keeps_the_band() {
     // round 1 of #653: a word among the numbers is no band, as in the tool
-    let mut tool = Tool::start(
-        "band-malformed",
-        &frames(150, "0.02"),
-        &args(&["--shots", "--find"]),
-    );
+    let mut tool = Tool::start("band-malformed", &frames(150, "0.02"), &args(&["--shots"]));
     let mut seen = vec![tool.record(5.0)];
     tool.line("band 2 1 bad 40 2");
     assert_eq!(
@@ -307,16 +252,14 @@ fn a_malformed_band_line_keeps_the_band_and_the_pace() {
         "control: not understood: band 2 1 40 2 7",
         "a band line with five numbers is not understood"
     );
+    // the frames written after the second answer
     for _ in 0..4 {
         seen.push(tool.record(3.0));
     }
-    let gaps: Vec<u64> = seen
-        .windows(2)
-        .map(|p| p[1].display_ns - p[0].display_ns)
-        .collect();
+    let sizes: Vec<(u32, u32)> = seen.iter().map(|r| (r.w, r.h)).collect();
     assert!(
-        seen.iter().all(|r| (r.w, r.h) == (2560, 4)) && gaps.iter().all(|&g| g >= PACE_NS),
-        "a malformed band line keeps the band and the pace (gaps in ns: {gaps:?})"
+        sizes.iter().all(|&s| s == (2560, 4)),
+        "a malformed band line keeps the band ({sizes:?})"
     );
 }
 
@@ -335,15 +278,21 @@ fn refused_at_start(name: &str, args: &[&str], line: &str) {
 fn the_fake_refuses_the_commands_that_the_tool_refuses() {
     // round 1 of #653: part 2's tests must catch a malformed command
     let shots = "usage: --shots needs --window and the sRGB stream (docs/specs/409.md)";
-    let window = "usage: strip_capture --window <application> [--shots [--find]] list | stream 0";
+    let window = "usage: strip_capture --window <application> [--shots] list | stream 0";
     let display = "usage: strip_capture [--colour srgb|display] list | stream <display>";
-    let cases: [(&str, &[&str], &str); 10] = [
+    let cases: [(&str, &[&str], &str); 11] = [
         (
             "no-window",
-            &[
-                "--shots", "--find", "stream", "0", "0", "0", "2560", "4", "60",
-            ],
+            &["--shots", "stream", "0", "0", "0", "2560", "4", "60"],
             shots,
+        ),
+        (
+            // the owner, 8 Dec 2026: no timed pace; the tool has no --find
+            "no-find",
+            &[
+                "--window", "Wow", "--shots", "--find", "stream", "0", "0", "0", "2560", "4", "60",
+            ],
+            window,
         ),
         (
             "display-colour",
@@ -411,16 +360,7 @@ fn the_fake_refuses_the_commands_that_the_tool_refuses() {
 }
 
 #[test]
-fn find_without_shots_and_a_band_outside_the_window_end_with_usage() {
-    let mut find = Tool::start("find-no-shots", &frames(3, "0.05"), &args(&["--find"]));
-    let (code, errs) = find.ended(5.0);
-    assert!(
-        code == Some(1)
-            && errs
-                .iter()
-                .any(|l| l.starts_with("usage: --find needs --shots")),
-        "--find without --shots: usage, exit 1 ({code:?}, {errs:?})"
-    );
+fn a_shots_band_outside_the_window_ends_with_exit_1() {
     let mut outside = Tool::start(
         "band-outside",
         &frames(3, "0.05"),
