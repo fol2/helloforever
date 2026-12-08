@@ -730,23 +730,28 @@ display, or no frame) is no trigger. At the trigger the reader lists the window,
 window's own stream on the whole window, as in step 2; the note `a frame of the game's window
 came: its own stream again` says so. A frame of the window came (the window is capturable). That
 the window then stays capturable is a hypothesis, until a live start shows it. The reader stays in
-the fall-back until the first frame of that stream: that frame ends the fall-back, and the count of
-failed starts begins again from it (the only first frame of a tool that does). When the listing
-gives no window, or when that stream fails before its first frame (the note `the game's window
-gave no frame on its own stream again: the search by one-frame looks, until the game's next
-start`), the search goes on as before, with its own pauses: no 60 s wait for a listing, and no
-wait for a game event. After a listing with no window the trigger stays for the next frame of the
-window; after a failed stream it is used up. There is no clock: the frame is the trigger. This is done once a game start, so that failed
-starts and looks make no loop: after it, the looks wait for the row again, and when the stream
-opened again fails 3 times in a row after its first frame, the note `the game's window gave no
-stream 3 times in a row again: the search by one-frame looks, until the game's next start` says
-that the search and its stream carry the row until the game's next start, which uses the window's
-own stream again. A game start or end is a change of the
-game's process id at a check that could see the process: a game that the reader saw end, or a new
-process id with no check between that saw the game not running (a restart during a pause of the
-search). Each one clears the count of failed starts. A check that fails (a timeout) takes no
-picture, as before, but is no game start or end. Outside the fall-back, only the row's band in use ends a run of failed
-starts (a tool's first frame does not). At the first frame of a start with no row, the reader lists the
+the fall-back until the first frame of that stream: that frame ends the fall-back. The count of
+failed starts was cleared when the fall-back started, and the fall-back counts none, so the count
+begins again at that stream. When the listing gives no window, or when that stream fails before
+its first frame (the note `the game's window gave no frame on its own stream again: the search by
+one-frame looks, until the game's next start`), the search goes on as before, with its own
+pauses: no 60 s wait for a listing, and no wait for a game event. When a display's look opened
+that stream, the display is streamed again at once, with no new search (a search for the row may
+wait up to 15 s for a capture of the whole window). After a listing with no window the trigger
+stays for the next frame of the window; after a failed stream it is used up. There is no clock:
+the frame is the trigger. This is done once a game start, so that failed starts and looks make no
+loop: after it, the looks wait for the row again, and when the stream opened again fails 3 times
+in a row after its first frame, the note `the game's window gave no stream 3 times in a row
+again: the search by one-frame looks, until the game's next start` says that the search and its
+stream carry the row until the game's next start, which uses the window's own stream again. Only a
+capture that gave pixels of the window is a frame: a failed listing or capture of the window is
+none, whatever its text. A game start or end is a change of the game's process id at a check that
+could see the process: a game that the reader saw end, or a new process id with no check between
+that saw the game not running (a restart during a pause of the search). Each one clears the count
+of failed starts, the reopen of the last game and the start's times; a stream prepared for the
+last game is not started, and the window is listed again. A check that fails (a timeout) takes no
+picture, as before, but is no game start or end. Only the row's band in use ends a run of failed
+starts (a tool's first frame does not); the fall-back's start clears the count too. At the first frame of a start with no row, the reader lists the
 window again: a window that grew after its listing gives the old size, which the tool takes and
 which then shows as the whole window; a new size is a failed start, and the next start streams
 the new size. A remembered place starts no stream and gives no band, and a find run does not write
