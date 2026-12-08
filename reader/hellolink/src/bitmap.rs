@@ -362,11 +362,13 @@ pub fn render(
     width: usize,
     height: usize,
 ) -> Result<Vec<u8>, String> {
-    // The header screencapture writes: 14 + 124 bytes, then 4 bytes a pixel. The sides and the
-    // whole file's size must fit the header's fields, checked before the pixels are made.
+    // The header screencapture writes: 14 + 124 bytes, then 4 bytes a pixel. Each side must be
+    // above 0 and fit the header's signed fields, and the whole file's size its unsigned one:
+    // checked before the pixels are made.
     const HEAD: u32 = 14 + 124;
-    let too_large = || format!("an image of {width} x {height} is too large for a BMP");
-    let (Ok(bmp_width), Ok(bmp_height)) = (u32::try_from(width), i32::try_from(height)) else {
+    let too_large = || format!("an image of {width} x {height} does not fit a BMP");
+    let side = |s: usize| i32::try_from(s).ok().filter(|&s| s > 0);
+    let (Some(bmp_width), Some(bmp_height)) = (side(width), side(height)) else {
         return Err(too_large());
     };
     let size = width
@@ -377,11 +379,13 @@ pub fn render(
         .ok_or_else(too_large)?;
     let (w, h) = (i64::from(bmp_width), i64::from(bmp_height));
     let mut px = noise(width, height);
-    let mut rect = |x: i64, y: i64, cw: i64, ch: i64, rgb: [u8; 3]| {
-        let (left, right) = (x.max(0), w.min(x.saturating_add(cw)));
-        for yy in y.max(0)..h.min(y.saturating_add(ch)) {
+    // A rectangle by its edges, each clamped to the image before use: no subtraction, so no
+    // overflow, and the result of main's `x + (right - x)`, which gave the right edge back.
+    let mut rect = |left: i64, top: i64, right: i64, bottom: i64, rgb: [u8; 3]| {
+        let (left, right) = (left.clamp(0, w), right.clamp(0, w));
+        for yy in top.clamp(0, h)..bottom.clamp(0, h) {
             for xx in left..right {
-                // both are at least 0 (from max(0)): the conversions never fail
+                // both are at least 0 (clamped): the conversions never fail
                 let (Ok(yy), Ok(xx)) = (usize::try_from(yy), usize::try_from(xx)) else {
                     continue;
                 };
@@ -390,15 +394,16 @@ pub fn render(
             }
         }
     };
-    rect(w - 90, h - 40, 80, 30, [255, 0, 0]);
+    rect(w - 90, h - 40, w - 10, h - 10, [255, 0, 0]);
     for (i, d) in FINDER[..5].iter().enumerate() {
         let on = |bit: u8| 255 * (d >> bit & 1);
-        rect(w - 200 + i as i64 * 9, h - 80, 9, 9, [on(2), on(1), on(0)]);
+        let x = w - 200 + i as i64 * 9;
+        rect(x, h - 80, x + 9, h - 71, [on(2), on(1), on(0)]);
     }
     // Python's round(): halves to the even number.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "the cast is kept as it was: `as` saturates a float outside i64 to i64's limit and gives 0 for NaN; a colour out of 0 to 255 is refused, and a rectangle is clipped to the image with saturating arithmetic"
+        reason = "the cast is kept as it was: `as` saturates a float outside i64 to i64's limit and gives 0 for NaN; a colour out of 0 to 255 is refused, and each edge of a rectangle is clamped to the image"
     )]
     let round = |v: f64| v.round_ties_even() as i64;
     for line in cells.lines() {
@@ -421,14 +426,14 @@ pub fn render(
         rect(
             left,
             top,
-            round(dx as f64 + (x + cw) * scale).saturating_sub(left),
-            round(dy as f64 + (y + ch) * scale).saturating_sub(top),
+            round(dx as f64 + (x + cw) * scale),
+            round(dy as f64 + (y + ch) * scale),
             colour,
         );
     }
     // The header: 124 bytes, 32 bits, bit fields, rows from the top.
     let mut header = Vec::with_capacity(124);
-    for v in [124u32, bmp_width, (-bmp_height).cast_unsigned()] {
+    for v in [124, bmp_width, -bmp_height].map(i32::cast_unsigned) {
         header.extend(v.to_le_bytes());
     }
     header.extend(1u16.to_le_bytes());

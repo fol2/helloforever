@@ -171,7 +171,7 @@ fn black_after_the_frame_changes_nothing() {
 #[test]
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "a test value: a square code below 256"
+    reason = "fixture values: each square code fits in nine bits (511 is one of them), and the bit count is small; the casts store them in u32"
 )]
 fn the_square_codes_are_the_vectors() {
     let mut seen = 0;

@@ -199,3 +199,20 @@ fn hlc2_decodes_as_hlc1_and_a_layout_record_is_its_own_item() {
         "a layout record with a size is refused: the pipe would lose its step"
     );
 }
+
+/// Review of #656, round 2: a cell whose left edge saturates still keeps its right edge, as on
+/// main, so the clip paints column 0 of row 0.
+#[test]
+fn a_cell_whose_left_edge_saturates_keeps_its_right_edge() {
+    let bmp = Bitmap::new(&render("-1e20 0 1e20 1 1 0 0", 1.0, 1, 0, 800, 300).unwrap()).unwrap();
+    assert_eq!(
+        bmp.rgb(0.0, 0.0),
+        Some([255, 0, 0]),
+        "pixel (0,0) is red, as on main"
+    );
+    assert_ne!(
+        bmp.rgb(1.0, 0.0),
+        Some([255, 0, 0]),
+        "the right edge is 1: pixel (1,0) is not painted"
+    );
+}
