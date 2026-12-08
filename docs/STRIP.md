@@ -704,10 +704,21 @@ that brings the refusal: the next start lists the window again. A stream that en
 gives only layout records before its first frame with pixels (at most 5 s awaited, checked at each
 receive) is a failed start too, and the next one starts at once on the whole window. A still
 picture while the find runs (a login or loading screen: frames came, then no new sample) is no
-failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row. After
-3 failed starts in a row the reader waits for the game's next start or a change of the window's
-listing, and says `waiting` meanwhile; only the row's band in use ends a run of failed starts (a
-tool's first frame does not). At the first frame of a start with no row, the reader lists the
+failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row, so a
+still picture never counts as a failed start. Only a failed start of the window's own stream
+counts; a failed stream of the search or of a display does not, and is tried again after its pause
+(`STREAM_PAUSES`). What changed after 3 failed starts in a row (#659, the live fault of 8 Dec
+2026: the MacBook Pro's window gave 3 interrupted streams within 1.3 s of its listing at 18:14;
+the reader of #655 then waited for a game event, and it read nothing until the game closed): the
+reader no longer waits for a game event. It goes at once to the search by one-frame looks below,
+and retries by that search with its pauses until the game's next start, which uses the window's
+own stream again. The note `the game's window gave no stream 3 times in a row: the search by
+one-frame looks, until the game's next start` says so. A game start or end is a change of the
+game's process id at a check that could see the process: a game that the reader saw end, or a new
+process id with no check between that saw the game not running (a restart during a pause of the
+search). Each one clears the count of failed starts. A check that fails (a timeout) takes no
+picture, as before, but is no game start or end. Only the row's band in use ends a run of failed
+starts (a tool's first frame does not). At the first frame of a start with no row, the reader lists the
 window again: a window that grew after its listing gives the old size, which the tool takes and
 which then shows as the whole window; a new size is a failed start, and the next start streams
 the new size. A remembered place starts no stream and gives no band, and a find run does not write
