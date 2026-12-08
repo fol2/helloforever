@@ -1,15 +1,6 @@
 //! A script that a test writes and runs at once starts, while other threads of the same test
 //! program start processes too. CI, 20 Nov 2026 (PR #214): "could not be started: Text file
 //! busy (os error 26)" for a script `tests/processes/capture.rs` had just written.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
-)]
 
 #[path = "common/mod.rs"]
 mod common;

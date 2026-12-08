@@ -80,6 +80,10 @@ fn child(dir: &Path, mark: &str, what: &str) -> (Vec<String>, PathBuf) {
 
 /// Every item of a stream, to its end; a stream that does not end in 20 s fails the test
 /// instead of holding it.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of tests: a failed expect is the test's failure"
+)]
 fn whole(
     command: Vec<String>,
     idle: f64,

@@ -3,15 +3,6 @@
 //! to a Watcher with a Recorder. Every event must be the line Python wrote, byte for byte, and
 //! the record the file Python's Recorder wrote. One change by hand since: the `ask` events carry
 //! `bits` (docs/specs/232.md, part C, the fall-back by bits).
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
-)]
 
 mod common;
 
@@ -29,6 +20,12 @@ use std::path::{Path, PathBuf};
 /// Python writes it 1794516378.0039062; Rust's shortest text is 1794516378.0039063 (#197).
 const STARTED: f64 = 1794516378.0 + 1.0 / 256.0;
 
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    reason = "a helper of tests: a failed unwrap or a panic is the test's failure, and the cast makes a small test value"
+)]
 fn image(step: &Value, fixtures: &Path) -> Bitmap {
     if step.get("blank").is_some() {
         return blank();

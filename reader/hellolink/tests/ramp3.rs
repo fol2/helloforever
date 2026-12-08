@@ -1,14 +1,10 @@
 //! Format 3 rows with the computed palette (docs/specs/232.md, part C, "The computed palette"):
 //! the hand-written rows of tests/vectors/ramp3.json, as captured colours with the game around
 //! them, read by the reader; the fall-back rule for ramp rows; the record and the lines.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast widens a test value without loss"
 )]
 
 use hellolink::bitmap::Bitmap;
@@ -60,6 +56,10 @@ fn levels_of(codes: &str, depth: u64) -> Vec<[usize; 3]> {
 }
 
 /// The capture of a case: 3 lines; the row on line 1 from x = 40, 1 pixel a square.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a test value: a pixel count of a small image"
+)]
 fn capture(v: &Value, case: &Value) -> Bitmap {
     let around: Vec<[u8; 3]> = v["around"].as_array().unwrap().iter().map(colour).collect();
     let digit = |d: &Value| {

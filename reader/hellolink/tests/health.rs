@@ -1,13 +1,8 @@
 //! `hellolink health` (docs/specs/398.md): the strip's health over a span of a record, as the
 //! reader judged it. The frames come from the committed vectors (tests/vectors/strip1.json).
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
 )]
 
 use hellolink::health::{Clock, Health, frames, health, objects};

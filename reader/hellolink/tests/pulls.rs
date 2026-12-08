@@ -1,19 +1,13 @@
 //! `--pulls` (docs/PULLS.md, #361): the line of a pull, from the reader's events.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    clippy::fn_params_excessive_bools,
-    reason = "test program: a failed unwrap or a panic is the test's failure, a cast makes a test value, and a helper's bool picks a test case; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
-)]
 
 use hellolink::pulls::{Pulls, append, file_for, from_replay};
 use serde_json::{Value, json};
 
 /// A `state` event: the in-combat bit as asked, a position, the target's threat and a cast.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "a helper of tests: the bool picks a test case"
+)]
 fn state(fighting: bool, x: i64) -> Value {
     json!({"kind": "state", "session": 1, "seq": x,
         "levels": {"health": 100, "power": 50, "targetHealth": 0, "petHealth": null},
@@ -374,6 +368,10 @@ fn a_half_line_left_by_a_failed_write_stays_alone() {
 }
 
 /// A replayed run: its header's `started`, then frames `(fighting, t, the Unix second drawn)`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of tests: a failed unwrap is the test's failure"
+)]
 fn replayed(started: f64, frames: &[(bool, f64, i64)]) -> Vec<Value> {
     let mut events = format!("{}\n", json!({"kind": "record", "started": started}));
     for (i, &(fighting, t, drawn)) in frames.iter().enumerate() {

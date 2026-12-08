@@ -1,14 +1,9 @@
 //! `hellolink depth`: the rows of `/hlink probe depth` (HelloLink/HelloLink.lua, `probeDepth`)
 //! read from a screenshot (#213, step 4). The rows are drawn here from that Lua code, on the
 //! noisy background of `render`, not by the reader's own code.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
 )]
 
 use hellolink::bitmap::{Bitmap, render};
@@ -20,6 +15,10 @@ const LINE: usize = 256;
 const PATTERN: usize = 240;
 
 /// The squares of `probeDepth(levels, px, lines)`, as (red, green, blue) from 0 to 1, in order.
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn probe_colours(levels: u32, lines: u32) -> Vec<Option<[f64; 3]>> {
     let digit = |d: u32| {
         [

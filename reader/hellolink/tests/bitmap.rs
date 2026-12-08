@@ -1,14 +1,10 @@
 //! The checks of tests/hellolink_strip_test.py (deleted in #195 step 3c) that read no depth
 //! probe: the bitmap refuses what is not one, and the screenshot fall-back leaves nothing
 //! behind. The depth probe itself was the spike's measurement and was not ported (#195).
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
 )]
 
 use hellolink::bitmap::{Bitmap, render};
@@ -20,6 +16,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// A rendered image of some squares on the renderer's noisy background, 1400 x 300.
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn shot() -> Vec<u8> {
     let cells: String = (0..40)
         .map(|i| {

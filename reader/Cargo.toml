@@ -8,6 +8,7 @@ opt-level = 1
 
 # The ohmyrust lint set (github agnogad/ohmyrust, assets/lints.toml, MIT), every lint at deny
 # (owner, 8 Dec 2026: docs/owner-decisions.md). Each crate takes it with `[lints] workspace = true`.
+# tools/diagnostics/record-tools/Cargo.toml has the same set; clippy.toml is at the repository's root.
 # `unsafe_code` is forbid in both crate roots (`#![forbid(unsafe_code)]`), stricter than deny.
 [workspace.lints.rust]
 unsafe_code = "deny"

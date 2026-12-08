@@ -1,14 +1,9 @@
 //! The trade strip's frames (docs/specs/414-strip.md, section 8) against the shared vectors
 //! (tests/vectors/trade/*.json): each frame decodes to the fields the vector names, or is refused
 //! or loses its chunk as its `expect` says; the square codes of a frame are the vector's.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
 )]
 
 use hellolink_format::three::check;
@@ -40,6 +35,10 @@ fn vectors() -> Vec<(String, Value)> {
     out
 }
 
+#[expect(
+    clippy::panic,
+    reason = "a helper of tests: its panic is the test's failure"
+)]
 fn n(v: &Value) -> u64 {
     v.as_u64().unwrap_or_else(|| panic!("not a number: {v}"))
 }
@@ -50,6 +49,10 @@ fn there_are_the_eleven_vectors() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn every_vector_decodes_as_it_says() {
     for (name, v) in vectors() {
         let bytes = hex(v["frame"].as_str().unwrap());
@@ -166,6 +169,10 @@ fn black_after_the_frame_changes_nothing() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a test value: a square code below 256"
+)]
 fn the_square_codes_are_the_vectors() {
     let mut seen = 0;
     for (name, v) in vectors() {

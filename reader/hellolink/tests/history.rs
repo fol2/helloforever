@@ -1,12 +1,7 @@
 //! The saved data reader and the history's usual time (docs/specs/331.md).
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
 )]
 
 use hellolink::history::{History, read_str};
@@ -29,6 +24,10 @@ fn expected() -> String {
     .to_string()
 }
 
+#[expect(
+    clippy::panic,
+    reason = "a helper of tests: its panic is the test's failure"
+)]
 fn err(text: &str) -> String {
     match read_str(text) {
         Ok(_) => panic!("read, but should fail:\n{text}"),

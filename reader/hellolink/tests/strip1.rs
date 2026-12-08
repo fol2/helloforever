@@ -2,14 +2,12 @@
 //! the fast block, the frame's limits, objects, joining chunks (section 6), the row through
 //! an image and the request to fall back. Each assert's message is the Python check's name,
 //! word for word.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value, never below 0"
 )]
 
 mod common;

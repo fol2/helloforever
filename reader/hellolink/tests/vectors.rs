@@ -1,13 +1,9 @@
 //! The format-1 codec against the spec (docs/STRIP.md) and the committed vectors
 //! (tests/vectors/ at the repository's top), not against its own encoder alone.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast widens a test value without loss"
 )]
 
 use hellolink::bitmap::{Bitmap, render};
@@ -189,6 +185,10 @@ fn objects() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a test value: a small whole number"
+)]
 fn the_committed_vectors() {
     let v = vector();
     let raw = hex(&v["frame"]);

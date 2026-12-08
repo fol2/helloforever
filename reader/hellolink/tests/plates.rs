@@ -1,12 +1,8 @@
 //! `--plates` (docs/PLATES.md, #378): a line when the hostile nameplates change.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
 )]
 
 mod common;
@@ -530,6 +526,11 @@ fn an_expired_observation_gives_way_to_a_new_one_of_the_same_pair() {
 /// from `started`, whose chunks carry object 24 of `units` in shape revision `rev`, as object
 /// format `format` (deflated when it is odd). Frame `i` has seq `i + 1` and the clock of its
 /// second. Gives the lines and the time from the first frame to the last.
+#[expect(
+    clippy::cast_sign_loss,
+    clippy::expect_used,
+    reason = "a helper of tests: a failed expect is the test's failure, and the cast makes a test value that is never below 0"
+)]
 fn replay_plates(
     name: &str,
     units: &Value,

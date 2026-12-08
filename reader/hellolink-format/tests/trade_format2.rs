@@ -1,14 +1,11 @@
 //! Format 2 of the trade strip's frame (docs/specs/414-strip.md, section 8, "The owned list")
 //! against the shared vectors of tests/vectors/trade/format2/: the header with its list id and
 //! list chunks, the chunk's stream byte, the owned list's chunks, and what a reader drops.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap or a panic in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast widens a test value without loss"
 )]
 
 use hellolink_format::trade::{self, Chunk};
@@ -226,6 +223,10 @@ fn owned_chunks_out_of_bounds_are_refused() {
 /// A format 2 frame made here: one `result` message, then a chunk of `stream` at `index` with
 /// `bytes` and a right chunk check (`None`: stream 0 at index 65535, no chunk), the frame's check
 /// right; the header names `list` with `chunks` chunks.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a test value: a short test chunk's length"
+)]
 fn frame2(list: u32, chunks: u16, chunk: Option<(u8, u16, &[u8])>) -> Vec<u8> {
     use hellolink_format::three::check;
     let mut f = vec![2, 0x12, 0x67, 0, 9, 2, 5, 0x03, 0xC0, 3];

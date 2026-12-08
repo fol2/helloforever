@@ -1,6 +1,11 @@
 //! The captures of tests/strip_watch_test.py and tests/strip_record_test.py, built the same
 //! way: the row's squares from x = 2, drawn by `render` on 2560 x 4, as a stream gives them.
 #![allow(dead_code, reason = "each test program uses a part")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "helpers of tests: a failed unwrap or expect is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
+)]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::strip1::{Chunk, pack_fast, pack_frame, row_colours};
@@ -26,6 +31,10 @@ pub fn darker(c: [u8; 3]) -> [u8; 3] {
 }
 
 /// The capture's pixels (blue, green, red, alpha), `width` of the 2560 columns drawn.
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 pub fn capture(
     session: u16,
     depth: u8,
@@ -141,6 +150,10 @@ pub fn run_within(command: &mut std::process::Command, seconds: f64) -> std::pro
 
 /// Waits for `child` to end, within `seconds`: past them it is killed and reaped, and the test
 /// fails.
+#[expect(
+    clippy::panic,
+    reason = "a helper of tests: its panic is the test's failure"
+)]
 pub fn wait_within(mut child: std::process::Child, seconds: f64) -> std::process::ExitStatus {
     let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds);
     loop {

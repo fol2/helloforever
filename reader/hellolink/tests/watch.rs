@@ -1,14 +1,9 @@
 //! The checks of tests/strip_watch_test.py on the stream's framing, the Watcher and the
 //! request to fall back. Each assert's message is the Python check's name, word for word.
 //! The checks of the capture processes, the slot writer and HTTP are not here (step 2b).
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
+#![expect(
     clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: each cast widens a test value without loss"
 )]
 
 mod common;
@@ -80,6 +75,10 @@ fn the_streams_framing() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a test value: a small whole number"
+)]
 fn the_watcher() {
     let mut w = Watcher::default();
     let first = w.feed(&seq(1), 0.0);

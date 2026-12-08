@@ -1,6 +1,7 @@
 # From github agnogad/ohmyrust, assets/clippy.toml (MIT licence), copied unchanged, then one
-# setting that this repository adds (the last). The lint levels are in Cargo.toml
-# ([workspace.lints]).
+# setting that this repository adds (the last). It is at the repository's root, so that clippy
+# finds it from every Rust workspace here (reader/, tools/diagnostics/record-tools). The lint
+# levels are in each workspace's Cargo.toml ([workspace.lints]).
 
 # Ban raw boolean parameters; prefer descriptive two-variant enums.
 max-fn-params-bools = 0

@@ -3638,6 +3638,10 @@ fn a_crop_that_never_showed_the_row_is_not_kept_in_the_band() {
 /// The game's window, 1280 x 200, cut to the band `[x, y, w, h]` from its top-left corner, as a
 /// stream of that band gives it (#651): the row of seq `seq` from x 0 at line `row` of the
 /// window, when it lies inside the band; else no row.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "a test value: the band's width, never below 0"
+)]
 fn window_cut(seq: u32, row: Option<i64>, [x, y, w, h]: [i64; 4]) -> Bitmap {
     let cells: String = match row.filter(|&r| r >= y && r + 2 <= y + h) {
         Some(r) => row_colours(4711, 4, LEVELS, &frame(seq))

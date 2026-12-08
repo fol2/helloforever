@@ -362,10 +362,24 @@ pub fn render(
     width: usize,
     height: usize,
 ) -> Result<Vec<u8>, String> {
+    // The header screencapture writes: 14 + 124 bytes, then 4 bytes a pixel. The sides and the
+    // whole file's size must fit the header's fields, checked before the pixels are made.
+    const HEAD: u32 = 14 + 124;
+    let too_large = || format!("an image of {width} x {height} is too large for a BMP");
+    let (Ok(bmp_width), Ok(bmp_height)) = (u32::try_from(width), i32::try_from(height)) else {
+        return Err(too_large());
+    };
+    let size = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| n.checked_add(HEAD).is_some())
+        .ok_or_else(too_large)?;
+    let (w, h) = (i64::from(bmp_width), i64::from(bmp_height));
     let mut px = noise(width, height);
-    let mut rect = |x: i64, y: i64, w: i64, h: i64, rgb: [u8; 3]| {
-        let (left, right) = (x.max(0), (width as i64).min(x + w));
-        for yy in y.max(0)..(height as i64).min(y + h) {
+    let mut rect = |x: i64, y: i64, cw: i64, ch: i64, rgb: [u8; 3]| {
+        let (left, right) = (x.max(0), w.min(x.saturating_add(cw)));
+        for yy in y.max(0)..h.min(y.saturating_add(ch)) {
             for xx in left..right {
                 // both are at least 0 (from max(0)): the conversions never fail
                 let (Ok(yy), Ok(xx)) = (usize::try_from(yy), usize::try_from(xx)) else {
@@ -376,7 +390,6 @@ pub fn render(
             }
         }
     };
-    let (w, h) = (width as i64, height as i64);
     rect(w - 90, h - 40, 80, 30, [255, 0, 0]);
     for (i, d) in FINDER[..5].iter().enumerate() {
         let on = |bit: u8| 255 * (d >> bit & 1);
@@ -385,7 +398,7 @@ pub fn render(
     // Python's round(): halves to the even number.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "a whole number after round_ties_even; one beyond i64 saturates, then fails the colour check or is clipped to the image"
+        reason = "the cast is kept as it was: `as` saturates a float outside i64 to i64's limit and gives 0 for NaN; a colour out of 0 to 255 is refused, and a rectangle is clipped to the image with saturating arithmetic"
     )]
     let round = |v: f64| v.round_ties_even() as i64;
     for line in cells.lines() {
@@ -408,20 +421,14 @@ pub fn render(
         rect(
             left,
             top,
-            round(dx as f64 + (x + cw) * scale) - left,
-            round(dy as f64 + (y + ch) * scale) - top,
+            round(dx as f64 + (x + cw) * scale).saturating_sub(left),
+            round(dy as f64 + (y + ch) * scale).saturating_sub(top),
             colour,
         );
     }
-    // The header screencapture writes: 124 bytes, 32 bits, bit fields, rows from the top.
-    let too_large = |_| format!("an image of {width} x {height} is too large for a BMP");
-    let (width, height) = (
-        u32::try_from(width).map_err(too_large)?,
-        i32::try_from(height).map_err(too_large)?,
-    );
-    let size = u32::try_from(px.len()).map_err(too_large)?;
+    // The header: 124 bytes, 32 bits, bit fields, rows from the top.
     let mut header = Vec::with_capacity(124);
-    for v in [124u32, width, (-height).cast_unsigned()] {
+    for v in [124u32, bmp_width, (-bmp_height).cast_unsigned()] {
         header.extend(v.to_le_bytes());
     }
     header.extend(1u16.to_le_bytes());
@@ -433,9 +440,9 @@ pub fn render(
     }
     header.resize(124, 0);
     let mut out = b"BM".to_vec();
-    out.extend((14 + 124 + size).to_le_bytes());
+    out.extend((HEAD + size).to_le_bytes()); // checked above: it fits
     out.extend([0; 4]);
-    out.extend((14u32 + 124).to_le_bytes());
+    out.extend(HEAD.to_le_bytes());
     out.extend(header);
     out.extend(px);
     Ok(out)

@@ -460,10 +460,6 @@ pub struct History {
 }
 
 /// The addon's median of the known times, rounded as the strip rounds, when at least 3 know it.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a fight's time in seconds, rounded to whole (floor): far inside i64"
-)]
 fn usual(times: &mut [f64]) -> Option<i64> {
     if times.len() < 3 {
         return None;
@@ -475,7 +471,12 @@ fn usual(times: &mut [f64]) -> Option<i64> {
     } else {
         (times[n / 2 - 1] + times[n / 2]) / 2.0
     };
-    Some((m + 0.5).floor() as i64)
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the cast is kept as it was: `as` saturates a float outside i64 to i64's limit and gives 0 for NaN; floor() leaves a whole number, so a time inside i64 is exact"
+    )]
+    let usual = (m + 0.5).floor() as i64;
+    Some(usual)
 }
 
 /// The counted fights of some records: each fight once, by its highest revision (a later

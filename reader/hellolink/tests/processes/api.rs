@@ -727,6 +727,10 @@ fn the_trade_block_and_the_scan() {
 // --- the owned lists (docs/specs/414-strip.md, section 8, "The owned list") ---
 
 #[test]
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn the_owned_lists_newest_and_by_seq() {
     use hellolink::trade_state::OwnedList;
     use hellolink_format::trade::{Auction, OwnedHead};

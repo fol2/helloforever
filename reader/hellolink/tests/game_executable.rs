@@ -1,15 +1,6 @@
 //! The game check (#348) is the game's own executable, as the kernel knows it: not a process that
 //! names itself so (its `argv[0]`, which macOS's `pgrep` compares), and not the game's launcher,
 //! whose name begins as the game's ("World of Warcraft Launcher"; review of #351, round 2).
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
-)]
 
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
@@ -19,6 +10,10 @@ use std::process::{Child, Command};
 struct Named(Child);
 
 impl Named {
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a helper of tests: a failed start is the test's failure"
+    )]
     fn start(arg0: &str) -> Named {
         let child = Command::new("/bin/sleep")
             .arg0(arg0)

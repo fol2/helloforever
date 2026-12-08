@@ -1,13 +1,10 @@
 //! Format 3 (docs/specs/232.md, section 6) through the reader: the hand-written vectors
 //! (tests/vectors/strip3.json) read as the reader's frames, the fast state as written.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
 )]
 
 use hellolink::strip2::unpack_any;

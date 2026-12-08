@@ -3,14 +3,10 @@
 //! tests/install_reader_test.py, `package` against tools/package.py.
 //! A test program of its own: these scan every process (`ps`, `lsof`) and start many, so they
 //! run after `processes`, not beside its clock-bound tests.
-#![allow(
+#![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_lossless,
-    reason = "test program: a failed unwrap or a panic is the test's failure, and a cast makes a test value; clippy.toml's allow-*-in-tests reaches #[test] functions only, not their helpers"
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
 )]
 
 #[path = "common/mod.rs"]
@@ -49,6 +45,10 @@ trait Limited {
 }
 
 impl Limited for Command {
+    #[expect(
+        clippy::panic,
+        reason = "a helper of tests: its panic is the test's failure"
+    )]
     fn limited(&mut self) -> Output {
         let shown = format!("{self:?}");
         let child = self
