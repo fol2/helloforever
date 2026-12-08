@@ -162,16 +162,25 @@ fn run(args: &[String]) -> Result<(), String> {
             None => None,
             Some(port) => {
                 let api = Arc::new(
-                    Api::start(port, Duration::from_secs_f64(SEND_WAIT))
-                        .map_err(|e| format!("--serve {port}: {e}"))?,
+                    // each /events client's join and end on stderr, a line each, from the first
+                    // connection on, by a writer of their own that never holds a client
+                    Api::start_noted(
+                        port,
+                        Duration::from_secs_f64(SEND_WAIT),
+                        Some(Box::new(io::stderr())),
+                    )
+                    .map_err(|e| format!("--serve {port}: {e}"))?,
                 );
-                // through the World's writer thread: a stderr nobody reads does not hold the start
-                writeln!(
-                    world.err,
-                    "the local API is at http://127.0.0.1:{} (GET /state, GET /events)",
+                // through the World's writer thread: a stderr nobody reads does not hold the start;
+                // one write, one line (the API's notes go to stderr through a writer of their own)
+                let line = format!(
+                    "the local API is at http://127.0.0.1:{} (GET /state, GET /events)\n",
                     api.port
-                )
-                .map_err(|e| format!("stderr: {e}"))?;
+                );
+                world
+                    .err
+                    .write_all(line.as_bytes())
+                    .map_err(|e| format!("stderr: {e}"))?;
                 if let Some(path) = &args.names {
                     api.keep_names(path)?;
                 }

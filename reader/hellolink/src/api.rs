@@ -8,6 +8,8 @@
 //! GET /events   server-sent events, `data: <JSON>` and an empty line: first the present
 //!               (`{"kind": "snapshot", ...}`, what /state gives), then every event after
 //!               it, the JSON that `watch --json` prints; nothing is missed in between
+//! GET /clients  the /events clients now, each one's id, age, events written and events behind;
+//!               each client's join and end are noted too, a line each (`Api::start_noted`)
 //! GET /trade/scan  the last complete trade scan (docs/plans/414-T2.md, step 7); 404 before one
 //! GET /trade/owned the newest complete owned list (docs/specs/414-strip.md, section 8); with
 //!               ?seq=N the newest held list an `owned` command of that seq made; 404 without one
@@ -33,7 +35,7 @@ use crate::watch::KEY_OLD;
 use serde_json::{Map, Value, json};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -51,18 +53,111 @@ const HEAD_MAX: u64 = 65536;
 
 type Event = Arc<Value>;
 
-/// One /events client: its queue (None wakes it to leave) and its flag to leave.
+/// What an /events client's thread and `tell` share: the events told to it (put in its queue) and
+/// written, and why it ends (0 while it does not).
+#[derive(Default)]
+struct Client {
+    told: AtomicU64,
+    written: AtomicU64,
+    end: AtomicU8,
+    /// Events behind when `tell` dropped it: its queue full then, and any in its write.
+    behind: AtomicU64,
+}
+/// Why a client ends: `tell` found its queue full, or the reader closes the API. Any other end
+/// is the client's: a write that failed.
+const DROPPED: u8 = 1;
+const CLOSED: u8 = 2;
+
+/// One /events client: its queue (None wakes it to leave), when it joined, and what it shares.
 struct Listener {
     id: u64,
+    since: Instant,
     tx: SyncSender<Option<Event>>,
-    gone: Arc<AtomicBool>,
+    client: Arc<Client>,
 }
 
 impl Listener {
-    /// Tells the client's thread to end, and wakes it when it waits for an event.
-    fn leave(&self) {
-        self.gone.store(true, Ordering::Relaxed);
+    /// Tells the client's thread to end (the first reason stays), and wakes it when it waits for
+    /// an event.
+    fn leave(&self, why: u8) {
+        let _ = self
+            .client
+            .end
+            .compare_exchange(0, why, Ordering::Relaxed, Ordering::Relaxed);
         let _ = self.tx.try_send(None); // a full queue: it sees the flag after its write
+    }
+}
+
+/// Notes waiting for their writer, at most.
+const NOTES_QUEUE: usize = 256;
+/// Seconds the API's close waits for its clients' end notes, and then for their writer.
+const CLOSE_WAIT: f64 = 1.0;
+
+/// The API's notes (the reader: its stderr), a line each, written by a thread of their own. A note
+/// never waits: one that finds NOTES_QUEUE notes waiting is lost, and the writer says how many were,
+/// in a line of its own after the line it wrote next. None given: no note.
+struct Notes {
+    tx: Mutex<Option<SyncSender<String>>>,
+    done: Mutex<Option<mpsc::Receiver<()>>>,
+    lost: Arc<AtomicU64>,
+}
+
+impl Notes {
+    fn new(to: Option<Box<dyn Write + Send>>) -> Notes {
+        let (mut tx, mut done) = (None, None);
+        let lost = Arc::new(AtomicU64::new(0));
+        if let Some(mut to) = to {
+            let (line_tx, rx) = mpsc::sync_channel::<String>(NOTES_QUEUE);
+            let (done_tx, done_rx) = mpsc::channel::<()>();
+            let counted = Arc::clone(&lost);
+            let writer = thread::Builder::new().spawn(move || {
+                let _done = done_tx;
+                let mut write = |line: &str| to.write_all(line.as_bytes()).and_then(|_| to.flush());
+                for line in rx {
+                    if write(&line).is_err() {
+                        return; // nobody reads them: the notes go
+                    }
+                    // the queue was full while this line waited: said now, with no note to wait for
+                    let n = counted.swap(0, Ordering::Relaxed);
+                    if n > 0
+                        && write(&format!(
+                            "the local API: {n} notes lost: the notes' queue was full\n"
+                        ))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+            // no thread for it: no notes, the API as before
+            if writer.is_ok() {
+                (tx, done) = (Some(line_tx), Some(done_rx));
+            }
+        }
+        Notes {
+            tx: Mutex::new(tx),
+            done: Mutex::new(done),
+            lost,
+        }
+    }
+
+    /// One line to the writer, never waiting (also called under no lock of the present).
+    fn note(&self, line: &str) {
+        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(tx) = tx.as_ref() else {
+            return;
+        };
+        if tx.try_send(format!("{line}\n")).is_err() {
+            self.lost.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// No note after this; waits up to `wait` for the writer to write those waiting.
+    fn finish(&self, wait: Duration) {
+        drop(self.tx.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(done) = self.done.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = done.recv_timeout(wait);
+        }
     }
 }
 
@@ -94,6 +189,8 @@ struct Present {
     merchant: Option<(Value, Value, Instant)>,
     listeners: Vec<Listener>,
     next_id: u64,
+    /// /events clients whose end is not yet noted (the close waits for them, CLOSE_WAIT at most).
+    open: usize,
     closed: bool,
 }
 
@@ -227,6 +324,7 @@ pub struct Api {
     present: Arc<Mutex<Present>>,
     /// The order for frames of the game's window, which `follow` carries out.
     pub orders: Arc<Orders>,
+    notes: Arc<Notes>,
     stop: Arc<AtomicBool>,
     server: Option<JoinHandle<()>>,
     pub port: u16,
@@ -237,8 +335,18 @@ fn lock(present: &Mutex<Present>) -> MutexGuard<'_, Present> {
 }
 
 impl Api {
-    /// Listens on 127.0.0.1:port (0: a free port); `send_wait` limits each read and write.
+    /// Listens on 127.0.0.1:port (0: a free port); `send_wait` limits each read and write. No notes.
     pub fn start(port: u16, send_wait: Duration) -> io::Result<Api> {
+        Api::start_noted(port, send_wait, None)
+    }
+
+    /// As `start`, and each /events client's join and end are noted to `notes`, a line each (the
+    /// reader: its stderr), from the first connection on.
+    pub fn start_noted(
+        port: u16,
+        send_wait: Duration,
+        notes: Option<Box<dyn Write + Send>>,
+    ) -> io::Result<Api> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
         // polled, so that close can end the accept loop and free the port without unsafe code
@@ -249,16 +357,22 @@ impl Api {
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let orders = Arc::new(Orders::default());
-        let (p, s, o) = (Arc::clone(&present), Arc::clone(&stop), Arc::clone(&orders));
+        let notes = Arc::new(Notes::new(notes));
+        let (p, s, o, n) = (
+            Arc::clone(&present),
+            Arc::clone(&stop),
+            Arc::clone(&orders),
+            Arc::clone(&notes),
+        );
         let server = thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        let (p, o) = (Arc::clone(&p), Arc::clone(&o));
+                        let (p, o, n) = (Arc::clone(&p), Arc::clone(&o), Arc::clone(&n));
                         // no thread for it (the system has none to give): the connection is
                         // closed, and the API stays up
                         let _ = thread::Builder::new().spawn(move || {
-                            let _ = serve(stream, &p, &o, port, send_wait); // a client that left
+                            let _ = serve(stream, &p, &o, &n, port, send_wait); // a client that left
                         });
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -271,6 +385,7 @@ impl Api {
         Ok(Api {
             present,
             orders,
+            notes,
             stop,
             server: Some(server),
             port,
@@ -406,30 +521,46 @@ impl Api {
             _ => {}
         }
         let event: Event = Arc::new(event.clone());
-        p.listeners
-            .retain(|l| match l.tx.try_send(Some(Arc::clone(&event))) {
+        p.listeners.retain(|l| {
+            // counted before the send: its thread may write it before this line runs again
+            l.client.told.fetch_add(1, Ordering::Relaxed);
+            match l.tx.try_send(Some(Arc::clone(&event))) {
                 Err(TrySendError::Full(_)) => {
-                    l.leave();
+                    let told = l.client.told.fetch_sub(1, Ordering::Relaxed) - 1;
+                    let written = l.client.written.load(Ordering::Relaxed);
+                    // now, not at its end: its thread may write more before it sees why
+                    l.client
+                        .behind
+                        .store(told.saturating_sub(written), Ordering::Relaxed);
+                    l.leave(DROPPED);
                     false
                 }
                 _ => true,
-            });
+            }
+        });
     }
 
     /// No new client after this; every client is told to leave, and the port is free when
-    /// it returns.
+    /// it returns. It waits CLOSE_WAIT at most for the clients' end notes, and as long again for
+    /// their writer (a client in a write ends when the write does: its note may come later).
     pub fn close(&mut self) {
         {
             let mut p = lock(&self.present);
             p.closed = true;
             for l in p.listeners.drain(..) {
-                l.leave();
+                l.leave(CLOSED);
             }
         }
         self.stop.store(true, Ordering::Relaxed);
         if let Some(server) = self.server.take() {
             let _ = server.join();
         }
+        let wait = Duration::from_secs_f64(CLOSE_WAIT);
+        let end = Instant::now() + wait;
+        while lock(&self.present).open > 0 && Instant::now() < end {
+            thread::sleep(Duration::from_millis(10));
+        }
+        self.notes.finish(wait);
     }
 }
 
@@ -559,6 +690,7 @@ fn serve(
     stream: TcpStream,
     present: &Mutex<Present>,
     orders: &Orders,
+    notes: &Notes,
     port: u16,
     wait: Duration,
 ) -> io::Result<()> {
@@ -702,12 +834,32 @@ fn serve(
             None => answer(&mut out, 404, "text/plain", b"no whole merchant read yet\n"),
         };
     }
+    if route == "/clients" {
+        // the /events clients now, in the order they joined; written as text after the lock
+        let clients: Vec<Value> = lock(present)
+            .listeners
+            .iter()
+            .map(|l| {
+                let written = l.client.written.load(Ordering::Relaxed);
+                let behind = l
+                    .client
+                    .told
+                    .load(Ordering::Relaxed)
+                    .saturating_sub(written);
+                let age = (l.since.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+                json!({"id": l.id, "age": age, "written": written, "behind": behind})
+            })
+            .collect();
+        let body = dumps(&json!({ "clients": clients }));
+        return answer(&mut out, 200, "application/json", body.as_bytes());
+    }
     if path != "/events" {
         return answer(&mut out, 404, "text/plain", b"GET /state or GET /events\n");
     }
     let (tx, rx) = mpsc::sync_channel(QUEUE);
-    let gone = Arc::new(AtomicBool::new(false));
-    let id = {
+    let client = Arc::new(Client::default());
+    let since = Instant::now();
+    let (id, now) = {
         // the present and the place in the line, as one step
         let mut p = lock(present);
         if p.closed {
@@ -716,29 +868,62 @@ fn serve(
         }
         let mut snapshot = p.value();
         snapshot.insert("kind".into(), json!("snapshot"));
-        let _ = tx.try_send(Some(Arc::new(Value::Object(snapshot))));
+        if tx.try_send(Some(Arc::new(Value::Object(snapshot)))).is_ok() {
+            client.told.store(1, Ordering::Relaxed);
+        }
         p.next_id += 1;
         let id = p.next_id;
         p.listeners.push(Listener {
             id,
+            since,
             tx,
-            gone: Arc::clone(&gone),
+            client: Arc::clone(&client),
         });
-        id
+        p.open += 1;
+        (id, p.listeners.len())
     };
+    notes.note(&format!(
+        "the local API: /events client {id} joined ({now} now)"
+    ));
     let sent = (|| {
         answer(&mut out, 200, "text/event-stream", b"")?;
-        while !gone.load(Ordering::Relaxed) {
-            let line = match rx.recv_timeout(Duration::from_secs_f64(HEARTBEAT)) {
-                Ok(Some(event)) => format!("data: {}\n\n", dumps(&event)),
+        while client.end.load(Ordering::Relaxed) == 0 {
+            let event = match rx.recv_timeout(Duration::from_secs_f64(HEARTBEAT)) {
+                Ok(Some(event)) => Some(format!("data: {}\n\n", dumps(&event))),
                 Ok(None) | Err(RecvTimeoutError::Disconnected) => break, // dropped or closed
-                Err(RecvTimeoutError::Timeout) => ": still here\n\n".into(),
+                Err(RecvTimeoutError::Timeout) => None,
             };
-            out.write_all(line.as_bytes())?;
+            out.write_all(event.as_deref().unwrap_or(": still here\n\n").as_bytes())?;
             out.flush()?;
+            if event.is_some() {
+                client.written.fetch_add(1, Ordering::Relaxed);
+            }
         }
         Ok(())
     })();
-    lock(present).listeners.retain(|l| l.id != id);
+    let now = {
+        let mut p = lock(present);
+        p.listeners.retain(|l| l.id != id);
+        p.listeners.len()
+    };
+    let written = client.written.load(Ordering::Relaxed);
+    let how = match client.end.load(Ordering::Relaxed) {
+        DROPPED => format!(
+            "dropped, {} events behind,",
+            client.behind.load(Ordering::Relaxed)
+        ),
+        CLOSED => "ended by the reader's close".into(),
+        _ => "left".into(),
+    };
+    let write = sent
+        .as_ref()
+        .err()
+        .map_or(String::new(), |e| format!("; the write: {e}"));
+    notes.note(&format!(
+            "the local API: /events client {id} {how} after {:.1} s, {written} events written ({now} now){write}",
+            since.elapsed().as_secs_f64()
+        ),
+    );
+    lock(present).open -= 1; // noted: the close need not wait for it
     sent
 }

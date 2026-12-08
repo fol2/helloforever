@@ -850,6 +850,7 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
 |---|---|
 | `GET http://127.0.0.1:8787/state` | The present, as one JSON object (below). |
 | `GET http://127.0.0.1:8787/events` | Server-sent events: a line `data: <JSON>` and an empty line for each. The first is the present, `{"kind": "snapshot", ...}` with the keys of `/state`. Then comes every event after it, the JSON that `watch --json` prints. Nothing is missed between the two. A line that starts with `:` is a sign of life, sent after 15 s without an event. |
+| `GET http://127.0.0.1:8787/clients` | The `/events` clients now, in the order they joined: `{"clients": [{"age": 812.43, "behind": 0, "id": 3, "written": 6123}]}`. `id` counts from 1 in each run of the reader. `age` is seconds since the client joined. `written` counts the events written to it, the snapshot too. `behind` counts the events in its queue and in its write. |
 
 `/state`:
 
@@ -873,6 +874,32 @@ the events after it leave no gap, so it has no need of `/state`. `/state` is for
 that asks now and then. A client that is 1000 events behind is dropped. So is one that does
 not take what is sent to it for 10 s, or takes more than 10 s to send its request. In both
 cases listen again.
+
+The reader notes each `/events` client on its stderr: a line when it joins, and a line when it ends.
+
+    the local API: /events client 3 joined (1 now)
+    the local API: /events client 3 left after 812.4 s, 6123 events written (0 now); the write: Broken pipe (os error 32)
+
+`(1 now)` is the count of clients after the change. The end is one of these:
+
+- `left`: a write to the client failed, and the write's error follows. The client closed, or it took
+  nothing for 10 s. After a client closes, the next write can still succeed, so the line comes at the
+  first write that fails: an event or a sign of life.
+- `dropped, N events behind,`: N is counted just after the reader drops it: its 1000 queued events
+  and the one in its write, less any write that ended in that moment. The line comes when the
+  client's write in progress ends: at once, or when the write fails. Each part of a write may wait
+  10 s, so a large event can take longer; the line then waits for the notes' writer too.
+- `ended by the reader's close`. The close waits 1 s at most for these lines, and 1 s at most for
+  them to be written; a client in a write then is noted only if its write ends in that time.
+
+The notes have a writer thread of their own: a note never holds a client or the capture. When 256
+notes wait for it (a stderr that nobody reads), a new note is lost. When the writer can write again, a
+line of its own says how many were lost, after the next note it writes:
+
+    the local API: 44 notes lost: the notes' queue was full
+
+A program whose events stopped can put its own times beside these lines, and ask `/clients` whether
+the reader still lists it and how far behind it is.
 
 The API only reads. It listens on 127.0.0.1, sends no CORS header, and answers 403 to a
 request whose `Host` is not `127.0.0.1` or `localhost` with its own port: a web page in a
