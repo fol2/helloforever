@@ -3977,13 +3977,14 @@ fn a_stream_that_ends_before_its_first_frame_is_a_failed_start() {
     rig.run(&["--json"], GAME_WINDOW_INDEX, |_, _| None);
     let (starts, commands) = (rig.hands.tape.borrow().starts.clone(), rig.commands());
     assert!(
-        commands.len() > 3
-            && commands[..3].iter().all(|c| c[1..] == WHOLE)
-            && commands[3][1..] != WHOLE
+        commands.len() > 6
+            && commands[..6].iter().all(|c| c[1..] == WHOLE)
+            && commands[6][1..] != WHOLE
             && !rig.looks.borrow().is_empty(),
         "3 failed starts, then the search by one-frame looks (the live fault of 8 Dec 2026: no \
-         wait for a game event) ({:?})",
-        &starts[..starts.len().min(6)]
+         wait for a game event); its look gives a frame of the window, so the window's own stream \
+         again, once a game start; 3 more failed starts, then the search's stream ({:?})",
+        &starts[..starts.len().min(8)]
     );
     let err = rig.err.text();
     assert!(
@@ -4010,13 +4011,15 @@ fn a_stream_of_layout_records_only_is_a_failed_start() {
     let gaps: Vec<f64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
     let looks = rig.looks.borrow().clone();
     assert!(
-        starts.len() > 3
+        starts.len() > 6
             && gaps[..2].iter().all(|g| (5.0..5.3).contains(g))
-            && commands[..3].iter().all(|c| c[1..] == WHOLE)
-            && commands[3][1..] != WHOLE
-            && looks.first().is_some_and(|&l| (15.0..16.0).contains(&l)),
+            && commands[..6].iter().all(|c| c[1..] == WHOLE)
+            && commands[6][1..] != WHOLE
+            && looks.first().is_some_and(|&l| (15.0..16.0).contains(&l))
+            && (15.0..16.0).contains(&starts[3]),
         "layout records only: no frame in 5 s, a failed start; after 3, the search by one-frame \
-         looks at once ({starts:?}, {looks:?})"
+         looks at once; its look gives a frame of the window, so the window's own stream again at \
+         once; after 3 more, the search's stream ({starts:?}, {looks:?})"
     );
 }
 
@@ -4180,7 +4183,8 @@ fn a_stream_with_no_first_frame_in_5_s_starts_again_at_once_three_times_then_fal
     );
     // the live fault of 8 Dec 2026 (reader 6c90d83): after 3 failed starts the reader waited for
     // a game event and stayed blind while the game ran. Now: the search by one-frame looks at
-    // once, for the rest of this game start; the next game start streams the window again.
+    // once (its look gives a frame of the window, so the window's own stream again); the next
+    // game start streams the window again.
     let commands = rig.commands();
     let looks = rig.looks.borrow().clone();
     assert!(
@@ -4408,11 +4412,14 @@ fn row_band_refusals_are_failed_starts_at_once_and_three_fall_back_to_the_search
     );
     let commands = rig.commands();
     assert!(
-        starts[3] < 1.0
-            && commands[3][1..] != WHOLE
+        starts.len() > 6
+            && starts[6] < 1.0
+            && commands[..6].iter().all(|c| c[1..] == WHOLE)
+            && commands[6][1..] != WHOLE
             && rig.looks.borrow().first().is_some_and(|&l| l < 1.0),
-        "after 3 refused starts in a row, the search by one-frame looks at once ({starts:?}, \
-         {commands:?})"
+        "after 3 refused starts in a row, the search by one-frame looks at once; its look gives a \
+         frame of the window, so the window's own stream again, once a game start; after 3 more \
+         refusals, the search's stream ({starts:?}, {commands:?})"
     );
     assert!(
         starts
@@ -4428,6 +4435,9 @@ fn three_interrupted_window_starts_fall_back_to_the_search_while_the_game_runs()
     // the MacBook Pro, 8 Dec 2026 at 18:14 (reader 6c90d83): the window's first 3 streams ended
     // within 1.3 s of its listing with macOS's error; the reader then waited for a game event
     // and missed the 18:18 slot. Now the search by one-frame looks goes on, and the row is live.
+    // The search's look gives a frame of the window, so the window's own stream is opened again
+    // once (#651, the mini's start of 8 Dec 2026); its 3 failed starts fall back to the search
+    // again, and then the search's stream carries the row.
     let rig = Rig::new();
     rig.find.set(true);
     rig.size.set((1280, 200));
@@ -4437,25 +4447,21 @@ fn three_interrupted_window_starts_fall_back_to_the_search_while_the_game_runs()
         if h.now() > 5.0 {
             return stop();
         }
-        if tool < 3 {
-            return Some(Err(Halt::Failed(
-                "the capture tool: Failed during stream due to application connection being \
-                 interrupted"
-                    .into(),
-            )));
+        if tool < 6 {
+            return interrupted();
         }
         seq.set(seq.get() + 1);
         Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
     });
     let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
     assert!(
-        commands.len() == 4
-            && commands[..3].iter().all(|c| c[1..] == WHOLE)
-            && !commands[3].contains(&"--shots".to_string())
-            && rig.looks.borrow().len() == 1
-            && starts[3] < 1.0,
-        "3 failed window starts, then at once the search and its stream ({starts:?}, \
-         {commands:?})"
+        commands.len() == 7
+            && commands[..6].iter().all(|c| c[1..] == WHOLE)
+            && !commands[6].contains(&"--shots".to_string())
+            && rig.looks.borrow().len() == 2
+            && starts[6] < 1.0,
+        "3 failed window starts, the search's look, 3 more window starts, then at once the \
+         search and its stream ({starts:?}, {commands:?})"
     );
     assert!(
         first_state(&rig).is_some_and(|c| c < 1.0),
@@ -4463,15 +4469,29 @@ fn three_interrupted_window_starts_fall_back_to_the_search_while_the_game_runs()
     );
     // the whole line: the retry note of the first failure names the search too (review of #659)
     let err = rig.err.text();
-    assert!(
-        err.lines().any(|l| l == FALL_BACK_NOTE),
-        "the fall-back is said on stderr ({err})"
+    let said: Vec<&str> = err
+        .lines()
+        .filter(|l| [FALL_BACK_NOTE, REOPEN_NOTE, FALL_BACK_AGAIN_NOTE].contains(l))
+        .collect();
+    assert_eq!(
+        said,
+        [FALL_BACK_NOTE, REOPEN_NOTE, FALL_BACK_AGAIN_NOTE],
+        "each fall-back and the window's own stream again are said on stderr ({err})"
     );
 }
 
-/// The note of the fall-back to the search after 3 failed window starts (#651).
+/// The note of the first fall-back of a game start to the search after 3 failed window starts
+/// (#651).
 const FALL_BACK_NOTE: &str = "the game's window gave no stream 3 times in a row: the search by \
-                              one-frame looks, until the game's next start";
+                              one-frame looks, until a look gives a frame of the window or the \
+                              game's next start";
+
+/// The note of a fall-back after the window's own stream was opened again (#651).
+const FALL_BACK_AGAIN_NOTE: &str = "the game's window gave no stream 3 times in a row again: the \
+                                    search by one-frame looks, until the game's next start";
+
+/// The note when a look of the fall-back gives a frame of the window (#651).
+const REOPEN_NOTE: &str = "a look gave a frame of the game's window: its own stream again";
 
 /// The error of macOS in the live fault of 8 Dec 2026, as a failed stream.
 fn interrupted() -> Item {
@@ -4484,12 +4504,14 @@ fn interrupted() -> Item {
 #[test]
 fn a_failed_game_check_keeps_the_fall_back_and_a_restart_during_a_pause_ends_it() {
     // review of #659, P1 1: every stream fails at once. The 3 window starts fall back to the
-    // search, whose failures pause 2, 4 and 8 s. The game's process cannot be checked from 5.5 to
-    // 7 s (a check at 6 s); the game is a new process from 10 s, seen at the check after the
-    // pause, with no check between that saw it not running.
+    // search, whose looks give no frame of the window (so the window's own stream is not opened
+    // again) and pause 2 s each. The game's process cannot be checked from 5.5 to 7 s (a check at
+    // 6 s); the game is a new process from 10 s, seen at the check after a pause, with no check
+    // between that saw it not running.
     let rig = Rig::new();
     rig.find.set(true);
     rig.size.set((1280, 200));
+    rig.no_row.set(true);
     rig.hands.unchecked.set((5.5, 7.0));
     rig.hands.restart.set(10.0);
     let h = rig.hands.clone();
@@ -4674,6 +4696,81 @@ fn a_row_band_of_the_whole_window_gives_each_frame_one_strip_jsonl_line() {
             (json!(1005), json!(6))
         ],
         "one line for each selected frame, also when the row's band is the whole window"
+    );
+}
+
+#[test]
+fn a_look_of_the_fall_back_that_gives_a_window_frame_opens_the_window_s_own_stream_again() {
+    // the mini, 8 Dec 2026 (reader f2b4cef): the window was listed at 32.8 s; its 3 streams failed
+    // from 35 to 57 s while the game loaded ("application connection being interrupted"); the
+    // fall-back's looks gave frames from 63.3 s, but the search's samples showed the strip only at
+    // 80.4 s. Now the first look that gives a frame of the window is the trigger: the window's own
+    // `--shots` stream at once, and the strip reaches strip.jsonl through it.
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    let (order, dir) = rig.order("651-reopen", "");
+    rig.hands.tape.borrow_mut().answer = true;
+    let h = rig.hands.clone();
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| {
+            h.advance(1.0 / 60.0);
+            match (tool, n) {
+                (0..=2, _) => interrupted(),
+                // the order's start on the new tool, then the strip at the window's bottom: the
+                // row's band is the whole window
+                (3, 0..=2) => cut_hlc2(n as u32 + 1, None, h.band(tool), 0, 0),
+                (3, 3) => cut_hlc2(4, None, h.band(tool), order, 1003),
+                (3, 4 | 5) => cut_hlc2(
+                    n as u32 + 1,
+                    Some(190),
+                    h.band(tool),
+                    order,
+                    1000 + n as u64,
+                ),
+                _ => stop(),
+            }
+        },
+    );
+    rig.hands.orders.stop();
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    assert!(
+        commands.len() == 4
+            && commands.iter().all(|c| c[1..] == WHOLE)
+            && rig.looks.borrow().len() == 1
+            && starts[3] < 1.0,
+        "3 failed window starts, one look that gives a frame of the window, then at once the \
+         window's own stream with --shots ({starts:?}, {commands:?})"
+    );
+    // each frame line, after any tool line: the writer may still be at work when the run ends
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let frames = loop {
+        let frames: Vec<(Value, Value)> = lines_of(&dir.join("strip.jsonl"), 0)
+            .iter()
+            .filter(|l| l.get("display_ns").is_some())
+            .map(|l| (l["display_ns"].clone(), l["seq"].clone()))
+            .collect();
+        if frames.len() >= 3 || std::time::Instant::now() >= end {
+            break frames;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        frames,
+        [
+            (json!(1003), Value::Null),
+            (json!(1004), json!(5)),
+            (json!(1005), json!(6))
+        ],
+        "the strip reaches strip.jsonl through the window's own stream"
+    );
+    assert!(
+        rig.err.text().lines().any(|l| l == REOPEN_NOTE),
+        "said on stderr ({})",
+        rig.err.text()
     );
 }
 
