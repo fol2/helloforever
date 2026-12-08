@@ -10,6 +10,7 @@ mod api;
 mod assistant;
 mod capture;
 mod cli;
+mod fake_capture;
 mod follow;
 mod slots;
 mod stream_parity;

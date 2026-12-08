@@ -34,14 +34,35 @@
 //!         hold         60 s at the end, until the reader stops it
 //!         exit=C       exit C at the end (0 when not given)
 //!
+//! A `stream` run keeps the tool's contract for `--shots` and the `band` line
+//! (docs/specs/409.md, section 4; tools/strip_capture.swift). Its window is a frame of the
+//! script, 2560 x 4. It refuses at its start the commands that the tool refuses, with the
+//! tool's stderr line and exit 1 (`start_of`); it has no displays, so a display's index is not
+//! checked against them. With the optional `count`, it ends with exit 0 after that many
+//! frames, as the tool does; a layout record does not count.
+//!
+//!     --shots          each frame is HLC2 (`display_ns`: ns since the run's start, plus 1;
+//!                      order 0): the band of the arguments (`stream 0 <x> <y> <w> <h> ...`),
+//!                      cut from the frame; `tiny` is a layout record. A band outside the
+//!                      window: `shots: band outside window`, exit 1.
+//!     band X Y W H     a line on stdin (`--window` only): from the next frame on, that band,
+//!                      when it lies inside the window. The answer on stderr: `band: on X Y W H`,
+//!                      or `band: refused X Y W H outside the window` (or `... not started with
+//!                      --shots`). A line is split as the tool splits it, on each single
+//!                      space: a band line that is not `band` and four whole numbers, and any
+//!                      line the tool does not know, get `control: not understood: <line>`,
+//!                      and the band stays; `frames` gets `control: frames is gone (#409)`.
+//!                      A `shots` line is ignored: the fake has no saving.
+//!
 //! A SIGTERM ends it at once (the default), as it ends the real tool.
 #![forbid(unsafe_code)]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::strip1::{Chunk, chunks_of, pack_fast, pack_frame, pack_object, row_colours};
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 const STATE: &[(&str, &[(&str, i64)])] = &[
@@ -50,6 +71,12 @@ const STATE: &[(&str, &[(&str, i64)])] = &[
 ];
 const OBJECT: &str = r#"{"map": 1437, "zone": "Wetlands", "sub": ""}"#;
 const JUNK: &[u8] = b"JUNKJUNKJUNKJUNKJUNK";
+/// The fake's window, in pixels: each frame of the script.
+const WIDTH: usize = 2560;
+const HEIGHT: usize = 4;
+/// The tool's usage lines for a `stream` call that it refuses (tools/strip_capture.swift).
+const WINDOW_USAGE: &str = "usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]";
+const DISPLAY_USAGE: &str = "usage: strip_capture [--colour srgb|display] list | stream <display> <x> <y> <width> <height> <frames a second> [count]";
 
 fn nap(seconds: &str) -> Result<(), String> {
     let s: f64 = seconds
@@ -78,9 +105,19 @@ fn tiny() -> Vec<u8> {
     out
 }
 
-/// One frame of the script: the row's squares from x = 2 on 2560 x 4, as the tests draw it.
+/// One frame of the script on the pipe, HLC1.
 fn frame(token: &str) -> Result<Vec<u8>, String> {
-    let (width, height) = (2560usize, 4usize);
+    let mut out = b"HLC1".to_vec();
+    out.extend((WIDTH as u32).to_le_bytes());
+    out.extend((HEIGHT as u32).to_le_bytes());
+    out.extend(pixels(token)?);
+    Ok(out)
+}
+
+/// The pixels (BGRA) of one frame of the script: the row's squares from x = 2 on 2560 x 4, as
+/// the tests draw it.
+fn pixels(token: &str) -> Result<Vec<u8>, String> {
+    let (width, height) = (WIDTH, HEIGHT);
     let mut raw = vec![0u8; width * height * 4];
     if token != "blank" {
         let mut words = token.split(':');
@@ -131,10 +168,146 @@ fn frame(token: &str) -> Result<Vec<u8>, String> {
             }
         }
     }
-    let mut out = b"HLC1".to_vec();
-    out.extend((width as u32).to_le_bytes());
-    out.extend((height as u32).to_le_bytes());
-    out.extend(raw);
+    Ok(raw)
+}
+
+/// A band: pixels from the window's top-left corner.
+#[derive(Clone, Copy)]
+struct Band {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+}
+
+/// The band when it lies inside the window, as the tool's `bandInside`.
+fn inside([x, y, w, h]: [i64; 4]) -> Option<Band> {
+    let (width, height) = (WIDTH as i64, HEIGHT as i64);
+    let ok = x >= 0 && y >= 0 && w > 0 && h > 0 && w <= width && h <= height;
+    (ok && x <= width - w && y <= height - h).then_some(Band {
+        x: x as usize,
+        y: y as usize,
+        w: w as usize,
+        h: h as usize,
+    })
+}
+
+/// A `stream` call that passed the tool's checks: `--window`, and with `--shots` the band of
+/// its arguments.
+struct Start {
+    window: bool,
+    shots: Option<[i64; 4]>,
+    /// The strip frames before the end, exit 0 (the optional `count`); 0 or less: no end.
+    count: i64,
+}
+
+/// The tool's checks of a `stream` call (tools/strip_capture.swift, `runTool`), in its order:
+/// the first one that fails gives its stderr line (the caller exits 1). The fake has no
+/// displays, so a display's index is checked only for being 0 or more.
+fn start_of(args: &[String]) -> Result<Start, String> {
+    let verb = args
+        .iter()
+        .position(|a| a == "list" || a == "stream")
+        .unwrap_or(args.len());
+    let shots = args[..verb].iter().any(|a| a == "--shots");
+    // `--shots` goes from before the verb only, as in the tool
+    let mut rest: Vec<&str> = args[..verb]
+        .iter()
+        .map(String::as_str)
+        .filter(|a| *a != "--shots")
+        .chain(args[verb..].iter().map(String::as_str))
+        .collect();
+    let mut display = false;
+    if rest.len() >= 2 && rest[0] == "--colour" {
+        if rest[1] != "srgb" && rest[1] != "display" {
+            return Err(format!("--colour: srgb or display, not {}", rest[1]));
+        }
+        display = rest[1] == "display";
+        rest.drain(..2);
+    }
+    let window = rest.len() >= 2 && rest[0] == "--window";
+    if window {
+        rest.drain(..2);
+    }
+    if shots && (!window || display) {
+        return Err("usage: --shots needs --window and the sRGB stream (docs/specs/409.md)".into());
+    }
+    if window && display {
+        return Err("--window takes the sRGB stream only".into());
+    }
+    let n: Vec<i64> = rest.iter().skip(1).filter_map(|a| a.parse().ok()).collect();
+    let numbers =
+        rest.len() >= 7 && rest[0] == "stream" && n.len() >= 6 && n.len() == rest.len() - 1;
+    // a window stream is display 0; the fake has no displays to count
+    let index = |i: i64| i == 0 || (!window && i > 0);
+    if !(numbers && index(n[0]) && n[3] > 0 && n[4] > 0 && n[5] > 0) {
+        let usage = if window { WINDOW_USAGE } else { DISPLAY_USAGE };
+        return Err(usage.into());
+    }
+    let shots = shots.then(|| [n[1], n[2], n[3], n[4]]);
+    Ok(Start {
+        window,
+        shots,
+        count: n.get(6).copied().unwrap_or(0),
+    })
+}
+
+/// The control lines on stdin, until its end, split as the tool's `parseControl` splits them:
+/// on each single space, empty words kept. A `band` line is answered as the tool answers it;
+/// a `shots` line is ignored (the fake has no saving); any other line is not understood.
+fn control(cut: Option<Arc<Mutex<Band>>>) {
+    for line in io::stdin().lock().lines().map_while(Result::ok) {
+        let words: Vec<&str> = line.split(' ').collect();
+        match words[0] {
+            "frames" => {
+                eprintln!("control: frames is gone (#409)");
+                continue;
+            }
+            "shots" => continue,
+            _ => {}
+        }
+        // `band` and four whole numbers, nothing else (rounds 1 and 2 of #653)
+        let n: Vec<i64> = words[1..].iter().map_while(|w| w.parse().ok()).collect();
+        let ("band", 5, &[x, y, w, h]) = (words[0], words.len(), &n[..]) else {
+            eprintln!("control: not understood: {line}");
+            continue;
+        };
+        let (asked, text) = ([x, y, w, h], format!("{x} {y} {w} {h}"));
+        let Some(cut) = &cut else {
+            eprintln!("band: refused {text} not started with --shots");
+            continue;
+        };
+        let Some(band) = inside(asked) else {
+            eprintln!("band: refused {text} outside the window");
+            continue;
+        };
+        if let Ok(mut c) = cut.lock() {
+            *c = band;
+        }
+        eprintln!("band: on {text}");
+    }
+}
+
+/// The HLC2 header of a record (docs/specs/409.md, section 5), order 0.
+fn hlc2(w: usize, h: usize, flags: u32, display_ns: u64) -> Vec<u8> {
+    let mut out = b"HLC2".to_vec();
+    out.extend((w as u32).to_le_bytes());
+    out.extend((h as u32).to_le_bytes());
+    out.extend(flags.to_le_bytes());
+    out.extend(display_ns.to_le_bytes());
+    out.extend(0u64.to_le_bytes());
+    out
+}
+
+/// One frame of a `--shots` run: the band as it is now, cut from the frame, in HLC2.
+fn shots_frame(raw: &[u8], cut: &Mutex<Band>, start: Instant) -> Result<Vec<u8>, String> {
+    let band = *cut.lock().map_err(|_| "the band's lock".to_string())?;
+    let display_ns = start.elapsed().as_nanos() as u64 + 1;
+    let mut out = hlc2(band.w, band.h, 0, display_ns);
+    for y in band.y..band.y + band.h {
+        let at = (y * WIDTH + band.x) * 4;
+        out.extend_from_slice(&raw[at..at + band.w * 4]);
+    }
     Ok(out)
 }
 
@@ -177,28 +350,75 @@ fn script(path: &str, state: &str, args: &[String]) -> Result<u8, String> {
             Ok(3)
         }
         "stream" => {
+            let start = match start_of(args) {
+                Ok(start) => start,
+                Err(usage) => {
+                    eprintln!("{usage}");
+                    return Ok(1);
+                }
+            };
+            let cut = match start.shots {
+                None => None,
+                Some(asked) => {
+                    let Some(band) = inside(asked) else {
+                        eprintln!("shots: band outside window");
+                        return Ok(1);
+                    };
+                    Some(Arc::new(Mutex::new(band)))
+                }
+            };
+            // the tool reads control lines only in a window stream
+            if start.window {
+                let theirs = cut.clone();
+                thread::spawn(move || control(theirs));
+            }
+            let mut left = start.count;
+            let start = Instant::now();
+            let mut drawn: Option<(&str, Vec<u8>)> = None;
             let mut code = 0;
             for token in rest.split_whitespace() {
-                if let Some(s) = token.strip_prefix('+') {
+                // a record to write, and whether it is a strip frame that counts against
+                // `count` (a layout record does not, as in the tool's `send`)
+                let (record, counts) = if let Some(s) = token.strip_prefix('+') {
                     nap(s)?;
+                    continue;
                 } else if token == "hold" {
                     nap("60")?;
+                    continue;
                 } else if let Some(c) = token.strip_prefix("exit=") {
                     code = c.parse().map_err(|_| token.to_string())?;
+                    continue;
                 } else if let Some(text) = token.strip_prefix("err=") {
                     eprint!("{text}");
+                    continue;
                 } else if let Some(seconds) = token.strip_prefix("escape=") {
                     escape(seconds)?;
-                } else if token == "tiny" {
-                    out.write_all(&tiny())
-                        .and_then(|_| out.flush())
-                        .map_err(io)?;
+                    continue;
                 } else if token == "junk" {
-                    out.write_all(JUNK).and_then(|_| out.flush()).map_err(io)?;
+                    (JUNK.to_vec(), false)
+                } else if token == "tiny" && cut.is_some() {
+                    // a sample that is not 1:1: a layout record on a --shots run
+                    (hlc2(0, 0, 1, start.elapsed().as_nanos() as u64 + 1), false)
+                } else if token == "tiny" {
+                    (tiny(), true)
+                } else if let Some(cut) = &cut {
+                    // a token is drawn once: the time between frames is the script's naps
+                    if drawn.as_ref().map(|(t, _)| *t) != Some(token) {
+                        drawn = Some((token, pixels(token)?));
+                    }
+                    let raw = drawn.as_ref().map(|(_, raw)| raw.as_slice());
+                    (shots_frame(raw.unwrap_or_default(), cut, start)?, true)
                 } else {
-                    out.write_all(&frame(token)?)
-                        .and_then(|_| out.flush())
-                        .map_err(io)?;
+                    (frame(token)?, true)
+                };
+                out.write_all(&record)
+                    .and_then(|_| out.flush())
+                    .map_err(io)?;
+                if counts && left > 0 {
+                    left -= 1;
+                    if left == 0 {
+                        return Ok(0); // the tool's `finish(0)` after the last frame
+                    }
                 }
             }
             Ok(code)

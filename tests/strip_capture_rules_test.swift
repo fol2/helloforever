@@ -293,7 +293,8 @@ final class Rig {
     init(shotsMode: Bool = true,
          append: @escaping (Int32, [UInt8]) -> Int = posixAppend,
          cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) },
-         hook: @escaping (SaverStep) -> Void = { _ in }) {
+         hook: @escaping (SaverStep) -> Void = { _ in },
+         band: BandControl? = nil) {
         control = ShotsControl(
             shotsMode: shotsMode, pid: 4242,
             now: { [unowned self] in
@@ -316,7 +317,7 @@ final class Rig {
             },
             append: append, hook: hook,
             schedule: { [unowned self] ms, run in self.m.with { self.scheduledMs.append(ms); self.scheduled.append(run) } },
-            cut: cut)
+            cut: cut, band: band)
     }
 
     var said: [String] { m.with { replies } }
@@ -361,7 +362,6 @@ func dropsTotal(_ dir: String) -> UInt64 {
 }
 
 func jpegs(_ dir: String) -> [String] { names(dir).filter { $0.hasSuffix(".jpg") } }
-
 @main
 enum RulesTest {
     static func main() {
@@ -387,6 +387,7 @@ enum RulesTest {
         blockedFinalWrite()
         offDuringOwnEnd()
         writeDuringStop()
+        bandLine()
         print("== \(checks) checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -465,6 +466,51 @@ enum RulesTest {
         check(parseControl("shots 20 0.5 1000 1 7 1 2 tmp") == .unknown, "parse: a relative folder refused")
         check(parseControl("shots 20 0.5 1000 1 7 1 2") == .unknown, "parse: a shots line with no folder refused")
         check(parseControl("stop") == .unknown, "parse: another word refused")
+        check(parseControl("band 2 1 40 2") == .band(BandRect(x: 2, y: 1, w: 40, h: 2)), "parse: band <x> <y> <w> <h>")
+        check(parseControl("band -1 0 10 8") == .band(BandRect(x: -1, y: 0, w: 10, h: 8)),
+              "parse: a band with a negative x is parsed (the window check refuses it)")
+        check(parseControl("band 1 2 3") == .unknown, "parse: a band with three numbers refused")
+        check(parseControl("band 1 2 3 4 5") == .unknown, "parse: a band with five numbers refused")
+        check(parseControl("band 1 2 3 x") == .unknown, "parse: a band with a word for a number refused")
+        check(parseControl("band 2 1 bad 40 2") == .unknown, "parse: a band with a word among four numbers refused")
+        check(parseControl("band") == .unknown, "parse: a band with no numbers refused")
+    }
+
+    // a `band` line (#651): checked against the window, applied from the next sample, answered on stderr
+    static func bandLine() {
+        let whole = BandRect(x: 0, y: 0, w: 2560, h: 1440)
+        let band = BandControl(band: whole, width: 2560, height: 1440)
+        check(band.current == whole, "band: the stream's band before any band line")
+        check(band.set(BandRect(x: 2, y: 1, w: 40, h: 8)) == "band: on 2 1 40 8", "band: a band inside the window is on")
+        check(band.current == BandRect(x: 2, y: 1, w: 40, h: 8), "band: the next sample takes the new band")
+        check(band.set(BandRect(x: 2530, y: 0, w: 40, h: 8)) == "band: refused 2530 0 40 8 outside the window",
+              "band: a band past the right edge is refused")
+        check(band.set(BandRect(x: -1, y: 0, w: 40, h: 8)) == "band: refused -1 0 40 8 outside the window",
+              "band: a negative x is refused")
+        check(band.set(BandRect(x: 0, y: 0, w: 0, h: 8)) == "band: refused 0 0 0 8 outside the window",
+              "band: an empty band is refused")
+        check(band.current == BandRect(x: 2, y: 1, w: 40, h: 8), "band: a refused band keeps the band before it")
+        check(band.set(whole) == "band: on 0 0 2560 1440" && band.current == whole, "band: the whole window again")
+
+        let rig = Rig(band: BandControl(band: whole, width: 2560, height: 1440))
+        rig.control.handle("band 2 1 40 8")
+        rig.control.handle("band 2600 0 10 8")
+        rig.control.handle("band 2 1 40")
+        rig.control.handle("band 2 1 bad 40 2")
+        check(rig.said == ["band: on 2 1 40 8", "band: refused 2600 0 10 8 outside the window",
+                           "control: not understood: band 2 1 40", "control: not understood: band 2 1 bad 40 2"],
+              "band: the control answers each band line, in order (\(rig.said))")
+        check(rig.control.band?.current == BandRect(x: 2, y: 1, w: 40, h: 8),
+              "band: the control's line moves the band; the lines that are not understood keep it")
+
+        let malformed = Rig(band: BandControl(band: whole, width: 2560, height: 1440))
+        malformed.control.handle("band 2 1 bad 40 2")
+        check(malformed.saidLine("control: not understood: band 2 1 bad 40 2"), "band: a band line with a word inside is not understood")
+        check(malformed.control.band?.current == whole, "band: a malformed band line keeps the band")
+
+        let bandOnly = Rig(shotsMode: false)
+        bandOnly.control.handle("band 2 1 40 8")
+        check(bandOnly.saidLine("band: refused 2 1 40 8 not started with --shots"), "band: a tool with no --shots refuses band")
     }
 
     // ready, go, the scope of each reply; frames gone; shots while open is busy

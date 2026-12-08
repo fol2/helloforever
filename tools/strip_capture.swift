@@ -16,6 +16,7 @@
 //       another colour space.
 //       `--shots` (with `--window` only; docs/specs/409.md): the stream takes the whole window,
 //       cuts the rectangle (the band) from each sample, and can save JPEGs of the window (below).
+//       A `band` line (below) moves the band while the stream runs.
 //   strip_capture list
 //       one line a display: index, width and height in pixels (no line when the displays
 //       are asleep)
@@ -25,7 +26,11 @@
 //
 // A frame on the output: the four bytes "HLC1", the width and the height as 32-bit
 // little-endian numbers, then width * height * 4 bytes, blue green red alpha, rows from the
-// top. A frame comes when something in the rectangle changed, and once at the start.
+// top. A frame comes when something in the rectangle changed, and once at the start. There is
+// no timer: each frame is a sample of the stream. The handler writes each frame to the pipe
+// before it takes the next sample, and the tool keeps no queue of its own, so a slow reader
+// slows the frames. The samples that the stream makes meanwhile are ScreenCaptureKit's: it has
+// at most `queueDepth` surfaces (3, or 4 with `--shots`); how it drops the rest is not measured.
 // With `--shots` a frame is "HLC2": a header of 32 bytes (the magic, width, height, flags,
 // display_ns, order), then the band's pixels as in HLC1. Flag bit 0 marks a layout record:
 // a sample that is not 1:1 pixels, width 0, height 0, no pixels.
@@ -34,7 +39,15 @@
 //   shots <every> <scale> <ms_left> <cap> <order> <dev> <ino> <dir>
 //   shots go <order>
 //   shots off <order>
+//   band <x> <y> <width> <height>
 // The answers on the standard error: `shots: ready|on|off|refused|busy|write <order> ...`.
+// `band` (pixels from the window's top-left corner) is checked against the window and applies
+// from the next sample. The HLC2 header gives the band's width and height only: a band of
+// another size shows there from its first frame, but a move of the same size gives the same
+// width and height in the HLC2 header. Its answer is `band: on <x> <y> <width> <height>`, or
+// `band: refused <x> <y> <width> <height> <why>` (`outside the window`, or
+// `not started with --shots`). A `band` line without four whole numbers is answered
+// `control: not understood: <line>`.
 // A `frames` line (#377, gone) is answered `control: frames is gone (#409)`.
 //
 // macOS shows other programs' windows only to a program with Screen Recording consent.
@@ -180,10 +193,19 @@ struct ShotsLine: Equatable {
     let dir: String
 }
 
+/// A band: pixels from the window's top-left corner.
+struct BandRect: Equatable {
+    let x: Int
+    let y: Int
+    let w: Int
+    let h: Int
+}
+
 enum Control: Equatable {
     case shots(ShotsLine)
     case go(UInt64)
     case off(UInt64)
+    case band(BandRect)
     case frames
     case unknown
 }
@@ -192,6 +214,11 @@ enum Control: Equatable {
 func parseControl(_ line: String) -> Control {
     let words = line.split(separator: " ", maxSplits: 8, omittingEmptySubsequences: false).map(String.init)
     if words.first == "frames" { return .frames }
+    if words.first == "band" {
+        let numbers = words.dropFirst().compactMap { Int($0) }
+        guard words.count == 5, numbers.count == 4 else { return .unknown }
+        return .band(BandRect(x: numbers[0], y: numbers[1], w: numbers[2], h: numbers[3]))
+    }
     guard words.first == "shots", words.count >= 3 else { return .unknown }
     if words.count == 3, words[1] == "go" || words[1] == "off" {
         guard let order = UInt64(words[2]), order > 0 else { return .unknown }
@@ -205,6 +232,37 @@ func parseControl(_ line: String) -> Control {
           let dev = UInt64(words[6]), let ino = UInt64(words[7]), words[8].hasPrefix("/") else { return .unknown }
     return .shots(ShotsLine(every: every, scale: scale, msLeft: msLeft, cap: cap, order: order,
                             dev: dev, ino: ino, dir: words[8]))
+}
+
+/// The band that the capture handler cuts from each whole-window sample (`--shots`;
+/// docs/specs/409.md, section 4). The control thread changes it; the capture handler reads it
+/// at each sample. Both go through `m`.
+final class BandControl: @unchecked Sendable { // its state is guarded by `m`
+    let width: Int
+    let height: Int
+    private let m = Monitor()
+    private var band: BandRect
+
+    /// `band`: the stream's band, already checked against the window (`width` by `height` pixels).
+    init(band: BandRect, width: Int, height: Int) {
+        self.band = band
+        self.width = width
+        self.height = height
+    }
+
+    /// A `band` line: the band from the next sample on, when it lies inside the window. The
+    /// answer for the standard error.
+    func set(_ asked: BandRect) -> String {
+        let text = "\(asked.x) \(asked.y) \(asked.w) \(asked.h)"
+        guard bandInside(x: asked.x, y: asked.y, w: asked.w, h: asked.h, width: width, height: height) else {
+            return "band: refused \(text) outside the window"
+        }
+        m.with { band = asked }
+        return "band: on \(text)"
+    }
+
+    /// The band to cut from the sample in hand.
+    var current: BandRect { m.with { band } }
 }
 
 /// A JPEG and its size in pixels.
@@ -319,6 +377,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     let cut: (Int32, Int64) -> Int32
     let hook: (SaverStep) -> Void
     let schedule: (UInt64, @escaping @Sendable () -> Void) -> Void
+    /// The band of a `--shots` tool, which a `band` line changes; nil without `--shots`.
+    let band: BandControl?
 
     // all below are guarded by `m`
     let m = Monitor()
@@ -344,7 +404,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     init(shotsMode: Bool, pid: Int32, now: @escaping () -> UInt64, say: @escaping (String) -> Void,
          append: @escaping (Int32, [UInt8]) -> Int, hook: @escaping (SaverStep) -> Void,
          schedule: @escaping (UInt64, @escaping @Sendable () -> Void) -> Void,
-         cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) }) {
+         cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) }, band: BandControl? = nil) {
+        self.band = band
         self.shotsMode = shotsMode
         self.pid = pid
         self.now = now
@@ -365,6 +426,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         case .go(let order): go(order)
         case .off(let order): stop(order, end: "off")
         case .shots(let line): start(line)
+        case .band(let asked):
+            say(band?.set(asked) ?? "band: refused \(asked.x) \(asked.y) \(asked.w) \(asked.h) not started with --shots")
         }
     }
 
@@ -866,10 +929,10 @@ func finish(_ code: Int32) {
     DispatchQueue.global().asyncAfter(deadline: .now() + 4) { exit(code) }
 }
 
-/// With `--shots`: the window at the start and the band in its pixels.
+/// With `--shots`: the window at the start, and the band that is cut from it.
 struct ShotsLayout {
     let window: WindowGeometry
-    let x: Int, y: Int, w: Int, h: Int
+    let band: BandControl
 }
 
 var timebase = mach_timebase_info_data_t()
@@ -981,20 +1044,23 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
                        window: layout.window) else {
             return send(Data(hlc2Header(width: 0, height: 0, flags: 1, displayNs: displayNs, order: 0)), counts: false)
         }
+        let band = layout.band.current   // a `band` line applies from the next sample
         let order = control?.offer(displayNs: displayNs, callbackNs: uptimeNs()) { copyForJPEG(buffer) } ?? 0
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
         let stride = CVPixelBufferGetBytesPerRow(buffer)
-        var data = Data(capacity: 32 + layout.w * layout.h * 4)
-        data.append(contentsOf: hlc2Header(width: layout.w, height: layout.h, flags: 0, displayNs: displayNs, order: order))
-        for y in layout.y..<(layout.y + layout.h) {
-            data.append(Data(bytes: base + y * stride + layout.x * 4, count: layout.w * 4))
+        var data = Data(capacity: 32 + band.w * band.h * 4)
+        data.append(contentsOf: hlc2Header(width: band.w, height: band.h, flags: 0, displayNs: displayNs, order: order))
+        for y in band.y..<(band.y + band.h) {
+            data.append(Data(bytes: base + y * stride + band.x * 4, count: band.w * 4))
         }
         send(data)
     }
 
-    /// One record on the pipe, whole; a strip frame counts against `count`.
+    /// One record on the pipe, whole; a strip frame counts against `count`. The write blocks the
+    /// stream's sample queue until the reader takes it: the tool keeps no queue of frames, so a
+    /// slow reader bounds the frame rate (#651; docs/specs/409.md, section 4).
     func send(_ data: Data, counts: Bool = true) {
         do { try out.write(contentsOf: data) } catch { return finish(0) } // the reader closed the pipe
         if counts, left > 0 {
@@ -1121,15 +1187,17 @@ func runTool() {
                     guard bandInside(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4], width: width, height: height) else {
                         fail("shots: band outside window", 1)
                     }
+                    let band = BandControl(band: BandRect(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4]),
+                                           width: width, height: height)
                     layout = ShotsLayout(window: WindowGeometry(pointsW: Double(window.frame.width), pointsH: Double(window.frame.height),
                                                                 scale: Double(scale), pixelsW: width, pixelsH: height),
-                                         x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4])
+                                         band: band)
                 }
                 let control = ShotsControl(
                     shotsMode: withShots, pid: getpid(), now: uptimeNs, say: say, append: posixAppend, hook: { _ in },
                     schedule: { ms, run in
                         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(ms))) { controlQueue.async(execute: run) }
-                    })
+                    }, band: layout?.band)
                 publish(control)
                 try await start(filter: filter, scale: scale, numbers: numbers, space: nil, layout: layout, control: control)
                 Thread.detachNewThread { readControl(control) } // the reader's control lines (#409)
