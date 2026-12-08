@@ -679,6 +679,35 @@ command and a remembered -1, not a stubbed search. A window is taken in
 sRGB only: with `--colour display` the reader looks at the displays. Not seen yet: the window read
 while it is covered, on another Space or minimised (`plan/05`, the window-capture box).
 
+The start since #651 (target: under 1 s from the first frame of the window that shows the row to
+the first decided state; the owner, 8 Dec 2026: no time or schedule, all by triggers). With the
+window first, the row is found by the window's own stream, not by one-frame looks:
+
+1. The reader lists the game's window. Not listed: the search above (the displays), at once.
+2. It starts one tool on the whole window: `--window Wow --shots stream 0 0 0 <width> <height>
+   <fps>`. The first frame (at most 5 s awaited) is read for the row.
+3. No row in it: a `band` line narrows the stream to the find band, 64 lines from the row's last
+   known top (found in this run or the `--remember` place), else from the window's top. Each frame
+   of that band is read for the row; there is no look at the whole window after a time.
+4. The row found: a `band` line narrows the stream to the row's band (or the trade area's band,
+   with the row in it). The frames of that size are the strip: the first one gives the first
+   decided state. The tool is not started again.
+
+A `band` line takes effect at the first frame of the new size after `band: on`. Each band of the
+window starts at x 0 and is the window's width wide; a band of the same size as the one in use is
+asked 2 lines higher, so that every switch changes the size. A refused band is no row: the find
+band is asked once. A stream that ends or fails starts again at once, on the whole window. After
+3 failed starts in a row the reader waits for the game's next start or a change of the window's
+listing, and says `waiting` meanwhile. With `--remember`, the file keeps the row's place, not the
+band, and a remembered place starts no stream of its own: the find band starts at its lines. A
+tool that refuses `--shots` or the `band` line turns this off for the run: the search by one-frame
+looks, as before.
+
+Notes on stderr: `start: the game's window listed at A s, the strip's first frame at B s (seq S),
+the first decided state at C s` once at each game start (times from the reader's start); `the
+capture tool: <line>` for each line of a `--shots` tool's stderr that is not a `band:` answer or a
+`shots:` line; `the capture tool refused --shots: ...` at the fall-back.
+
 Frames of the game's window on demand (#409, `docs/specs/409.md`; it replaces the second stream
 of #377), for a program that needs to see the game, such as a test of movement. The strip's own
 stream saves them: the capture tool cuts the band from the same samples as before and, on an
@@ -914,7 +943,8 @@ there. A candidate row with the trade area's marker is never taken for this row.
 the row is found at a place or side, the reader grows the window's stream to the area's band
 at its largest, never smaller in a run (from x 0 and the window's top to the row's top + 8 + ceil(4,000 / per line) ×
 side), keeps that rectangle in the `--remember` file, and starts the stream again through the
-game check. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
+game check. With the window's own stream (the start since #651), that band is a `band` line on the
+same stream, and the `--remember` file keeps the row's place. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
 the header's fields by name, the last 64 messages, the scan's progress (`scan id`, `cut`,
 `chunks`, `have`) and the last complete scan (`complete`). `trade.hover` is the newest `hover` message (HelloTrade 0.4.6, `docs/specs/414.md`
 section 15.3): `number`, `what`, `text` (UTF-8), `at` (Unix time) and `age` (on the reader's monotonic clock, since a frame
