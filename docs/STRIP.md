@@ -699,22 +699,35 @@ on its frames are told by their size. Each band of the window starts at x 0 and 
 and is the window's width wide, so two bands of one size are the same band, and each switch (the
 whole window to the row's band, then to a larger band) changes the size. The trade area's larger
 band is a `band` line on the same stream; a refused one is not asked again on that stream. A
-refused row's band, or `shots: band outside window`, is a failed start: the next start lists the
-window again. A stream that ends, fails, or gives only layout records before its first frame with
-pixels (at most 5 s awaited, checked at each receive) is a failed start too, and the next one
-starts at once on the whole window. After 3 failed starts in a row the reader waits for the game's
-next start or a change of the window's listing, and says `waiting` meanwhile. A remembered place
-starts no stream and gives no band, and a find run does not write the `--remember` file (only the
-search below writes it). Only a tool that refuses `--shots` with `usage:`, or that answers
-`control: not understood: band ...`, turns this off for the run: the search by one-frame looks, as
-before. `GET /band` gives only frames read as the strip's band, never a frame of the whole window.
-Each frame of the find, and each frame of a band not answered yet, keeps its line in `strip.jsonl`
-while an order is in force (null fields when the row did not decode).
+refused row's band, or `shots: band outside window`, is a failed start at once, at the receive
+that brings the refusal: the next start lists the window again. A stream that ends, fails, or
+gives only layout records before its first frame with pixels (at most 5 s awaited, checked at each
+receive) is a failed start too, and the next one starts at once on the whole window. A still
+picture while the find runs (a login or loading screen: frames came, then no new sample) is no
+failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row. After
+3 failed starts in a row the reader waits for the game's next start or a change of the window's
+listing, and says `waiting` meanwhile; only the row's band in use ends a run of failed starts (a
+tool's first frame does not). At the first frame of a start with no row, the reader lists the
+window again: a window that grew after its listing gives the old size, which the tool takes and
+which then shows as the whole window; a new size is a failed start, and the next start streams
+the new size. A remembered place starts no stream and gives no band, and a find run does not write
+the `--remember` file (only the search below writes it); at each game start a find run drops the
+display's place of the last game, so that the window's listing comes first and the 60 s rule
+holds. Only a tool that refuses `--shots` with `usage:`, or that answers `control: not understood:
+band ...`, turns this off for the run: the search by one-frame looks, as before. `GET /band` gives
+only frames read as the strip's band, and never a frame of the whole window's size: while the
+row's band is the whole window (a strip near the window's bottom, or a window as small as the
+band), `GET /band` gives no new frame. Each selected frame has one line in `strip.jsonl` while an
+order is in force: a frame of the find, a frame of a band not answered yet, the frame that comes
+with a refusal and the frame in hand when the stream is left (null fields when the row was not
+decoded), and each frame read as the strip's band.
 
 Notes on stderr: `start: the game's window listed at A s, the strip's first frame at B s (seq S),
-the first decided state at C s` once at each game start. B and C are the frames' own display times
-(`display_ns`), put on the reader's clock by the first frame of the start with a display time;
-without one, the time the reader read the frame. A start by the search, with no listing of the
+the first decided state at C s` once at each game start. B is the strip frame's own display time
+(`display_ns`), put on the reader's clock by the first frame of the start with a display time
+(without one, the time the reader read the frame). C is the reader's clock when the first decided
+state is given to the callers (`/state`, `/events`, the output), so the queue, the decode and the
+hand-over after the sample are in C - B. A start by the search, with no listing of the
 window, gives `start: by the search, with no listing of the game's window: the first streamed frame
 that showed the strip at B s (seq S), the first decided state at C s` (B: the first frame of a
 stream that showed the row; the search's look before it is not counted). `watch --display` gives
@@ -737,7 +750,9 @@ order, also saves every n-th sample of the whole window as a JPEG. There is no s
   point an odd-width window was passed by 1 pixel) and, when the size changed since the last
   tool's start, drops the run's retained band and takes the search's.
 - **Fall-back.** A `--shots` tool that ends before its first frame with exit 1 and `usage:` (an
-  old tool) or `shots: band outside window` turns the capability off for the rest of the run.
+  old tool) turns the capability off for the rest of the run; so does `shots: band outside
+  window`, except on the window's own stream of the start since #651, where it is a failed start:
+  the window is listed again and a new tool starts, and the capability stays.
   The reader keeps the reason for `GET /frames` and ends the order in force. It runs band-only
   on the same source and rectangle first, as the refused tool had them (no new list of the
   window, no new rounding); only a failure of that stream gives a new search.
@@ -787,7 +802,8 @@ Three routes of the local API, and one to check the band:
   `reason` (the last refusal, fall-back, end, `shots: write` of the order in force, or other
   `shots:` line of the tool that is not a step).
 - **`GET /band`** gives the last strip frame as received: its header and its BGRA pixels, alpha
-  kept (404 before one). A stream keeps a frame's raw bytes only within 5 s of a `GET /band`:
+  kept (404 before one). On the window's own stream (#651) it is only a frame read as the strip's
+  band, never one of the whole window's size. A stream keeps a frame's raw bytes only within 5 s of a `GET /band`:
   the first one after 5 s without one answers 404, and the ones after it give the last strip
   frame. Without `--serve`, no frame keeps them. It is for the live 1:1 check of
   `docs/specs/409.md`, section 11.
