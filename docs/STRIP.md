@@ -683,7 +683,8 @@ The start since #651 (target: under 1 s from the first frame of the window that 
 the first decided state; the owner, 8 Dec 2026: no time or schedule, all by triggers). With the
 window first, the row is found by the window's own stream, not by one-frame looks:
 
-1. The reader lists the game's window. Not listed: the search above (the displays), at once.
+1. The reader lists the game's window at each game check. Not listed for 60 s since the game
+   start (a minimised or hidden window): the search above, the displays too.
 2. It starts one tool on the whole window: `--window Wow --shots stream 0 0 0 <width> <height>
    <fps>`. The first frame (at most 5 s awaited) is read for the row.
 3. No row in it: a `band` line narrows the stream to the find band, 64 lines from the row's last

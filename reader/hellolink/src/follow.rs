@@ -5,8 +5,8 @@
 
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
-    self, Colour, Found, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture, Stream, Unrun,
-    capture_tool, interrupted,
+    self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
+    Stream, Unrun, capture_tool, interrupted,
 };
 use crate::frames::{self, OLD_TOOL, Orders};
 use crate::plates::Plates;
@@ -464,6 +464,10 @@ const FIRST_FRAME_WAIT: f64 = 5.0;
 /// retries).
 const FIND_TRIES: usize = 3;
 
+/// Seconds of a game start with no listing of its window before the displays are read (#651): a
+/// minimised or hidden window. Until then the listing is asked at each game check.
+const UNLISTED_WAIT: f64 = 60.0;
+
 /// Lines of the find band (#651): the strip's default place is the window's top-left corner.
 const FIND_LINES: i64 = 64;
 
@@ -514,6 +518,9 @@ struct Start {
     strip: Option<(f64, Option<u16>)>,
     /// The note was given.
     said: bool,
+    /// The first game check of this start that found no listing of the window (the reader's
+    /// clock).
+    unlisted: Option<f64>,
 }
 
 /// A `band` line for `rect`.
@@ -1282,8 +1289,10 @@ impl Reader<'_> {
     }
 
     /// The next stream of a find run (#651): the game's window when it is listed, whole, with
-    /// `--shots` (its frames find the row, and a `band` line narrows it in place); else the search
-    /// (`place_of_stream`), the displays too. None when there is no stream now: after FIND_TRIES
+    /// `--shots` (its frames find the row, and a `band` line narrows it in place); else, after
+    /// UNLISTED_WAIT with no listing, the search (`place_of_stream`), the displays too. None when
+    /// there is no stream now: a window not listed yet, the listing asked again at the next game
+    /// check (a pause of GAME_PAUSE, as the game check's); after FIND_TRIES
     /// failed starts in a row and no change of the window's listing, a pause of GAME_PAUSE, as the
     /// game check's.
     fn find_place(
@@ -1311,8 +1320,16 @@ impl Reader<'_> {
         }
         self.listing = listed;
         let Some((width, height)) = listed else {
+            let since = *self.start.unlisted.get_or_insert(now);
+            if now - since < UNLISTED_WAIT {
+                let events = self.idle_only(now);
+                self.no_row("the game's window is not listed yet", events, now)?;
+                (self.world.sleep)(GAME_PAUSE)?;
+                return Ok(None);
+            }
             return self.place_of_stream(tool, place, recalled, seen_window);
         };
+        self.start.unlisted = None;
         if self.start.listed.is_none() {
             self.start.listed = Some(now - self.started);
         }
