@@ -475,9 +475,9 @@ const LOOKING_AGAIN: &str = "looking at the game's window again";
 /// It is then started again at once.
 const FIRST_FRAME_WAIT: f64 = 5.0;
 
-/// Starts of a stream that fail in a row in a find run (#651). Then no new start until the
-/// game's next start or a change of its window's listing (the owner, 8 Dec 2026: no timed
-/// retries).
+/// Starts of a stream that fail in a row in a find run (#651). Then the search by one-frame looks,
+/// with its STREAM_PAUSES, until the game's next start: the live fault of 8 Dec 2026 (reader
+/// 6c90d83 waited for a game event after 3 interrupted starts and stayed blind while the game ran).
 const FIND_TRIES: usize = 3;
 
 /// Seconds of a game start with no listing of its window before the displays are read (#651): a
@@ -841,15 +841,14 @@ struct Reader<'a> {
     /// tool's; None for a band-only tool.
     clamp: Option<(i64, i64)>,
     /// The run finds the row with the window's own stream (#651): World::find with the window
-    /// first; off for the rest of the run when the tool refuses `--shots` or the `band` line.
+    /// first; off for the rest of the run when the tool refuses `--shots` or the `band` line, and
+    /// off until the game's next start after FIND_TRIES failed starts (`fell_back`).
     find: bool,
     /// The bands of the window's own stream while it runs (#651).
     seek: Option<Seek>,
-    /// The window's last listing (#651).
-    listing: Option<(i64, i64)>,
-    /// After FIND_TRIES failed starts in a row, the listing then: no new start until it changes or
-    /// the game starts again (#651).
-    stuck: Option<Option<(i64, i64)>>,
+    /// After FIND_TRIES failed starts in a row, the find is off until the game's next start: the
+    /// search by one-frame looks meanwhile (#651, the live fault of 8 Dec 2026).
+    fell_back: bool,
     /// The clock at the reader's start, and the times of this game start (#651).
     started: f64,
     start: Start,
@@ -923,10 +922,11 @@ impl Reader<'_> {
         };
         if let Some(why) = &why {
             self.world.frames.end_now(why);
-            // the next game start has its own start note and its own tries (#651)
+            // the next game start has its own start note, and the window's own stream again
+            // with its own tries after a fall-back (#651)
             self.start = Start::default();
-            if self.stuck.take().is_some() {
-                self.tries = 0;
+            if self.fell_back {
+                (self.fell_back, self.find, self.tries) = (false, true, 0);
             }
         }
         why
@@ -1404,9 +1404,8 @@ impl Reader<'_> {
     /// `--shots` (its frames find the row, and a `band` line narrows it in place); else, after
     /// UNLISTED_WAIT with no listing, the search (`place_of_stream`), the displays too. None when
     /// there is no stream now: a window not listed yet, the listing asked again at the next game
-    /// check (a pause of GAME_PAUSE, as the game check's); after FIND_TRIES
-    /// failed starts in a row and no change of the window's listing, a pause of GAME_PAUSE, as the
-    /// game check's.
+    /// check (a pause of GAME_PAUSE, as the game check's). After FIND_TRIES failed starts in a row
+    /// the find is off until the game's next start (`fell_back`), so this is not asked.
     fn find_place(
         &mut self,
         tool: &Path,
@@ -1420,17 +1419,6 @@ impl Reader<'_> {
             return Ok(None);
         }
         let now = self.now();
-        if let Some(then) = self.stuck {
-            if then == listed {
-                let why = self.said.clone().unwrap_or_default();
-                let events = self.idle_only(now);
-                self.no_row(&why, events, now)?;
-                (self.world.sleep)(GAME_PAUSE)?;
-                return Ok(None);
-            }
-            (self.stuck, self.tries) = (None, 0);
-        }
-        self.listing = listed;
         let Some((width, height)) = listed else {
             let since = *self.start.unlisted.get_or_insert(now);
             if now - since < UNLISTED_WAIT {
@@ -2218,8 +2206,8 @@ impl Reader<'_> {
                 let again = match self.find {
                     // #651: the owner, 8 Dec 2026: no timed retries
                     true => format!(
-                        "started again at once, {FIND_TRIES} times in a row at most; then at the \
-                         game's next start or a change of its window"
+                        "started again at once, {FIND_TRIES} times in a row at most; then the \
+                         search by one-frame looks until the game's next start"
                     ),
                     false => {
                         format!("tried again, after {pause} s at first, then at most each 30 s")
@@ -2238,13 +2226,21 @@ impl Reader<'_> {
                      is not known.",
                 )?;
             }
-            if self.find && self.tries >= FIND_TRIES {
-                self.stuck = Some(self.listing);
+            // the window's own stream failed FIND_TRIES times: the search by one-frame looks at
+            // once, with its own pauses from the start, until the game's next start; never a
+            // wait with no tool while the game runs (the live fault of 8 Dec 2026)
+            let fall_back = self.find && self.tries >= FIND_TRIES;
+            if fall_back {
+                (self.find, self.fell_back, self.tries) = (false, true, 0);
+                self.note(&format!(
+                    "the game's window gave no stream {FIND_TRIES} times in a row: the search by \
+                     one-frame looks, until the game's next start"
+                ))?;
             }
             let now = self.now();
             let events = self.watcher.idle(now);
             self.no_row(&why, events, now)?;
-            if !self.find {
+            if !self.find && !fall_back {
                 (self.world.sleep)(pause as f64)?;
             }
         }
@@ -2310,8 +2306,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         clamp: None,
         find,
         seek: None,
-        listing: None,
-        stuck: None,
+        fell_back: false,
         started: 0.0,
         start: Start::default(),
     };
