@@ -94,29 +94,38 @@ const NOTES_QUEUE: usize = 256;
 const CLOSE_WAIT: f64 = 1.0;
 
 /// The API's notes (the reader: its stderr), a line each, written by a thread of their own. A note
-/// never waits: one that finds NOTES_QUEUE notes waiting is lost, and the next one written says how
-/// many were. None given: no note.
+/// never waits: one that finds NOTES_QUEUE notes waiting is lost, and the writer says how many were,
+/// in a line of its own after the line it wrote next. None given: no note.
 struct Notes {
     tx: Mutex<Option<SyncSender<String>>>,
     done: Mutex<Option<mpsc::Receiver<()>>>,
-    lost: AtomicU64,
+    lost: Arc<AtomicU64>,
 }
 
 impl Notes {
     fn new(to: Option<Box<dyn Write + Send>>) -> Notes {
         let (mut tx, mut done) = (None, None);
+        let lost = Arc::new(AtomicU64::new(0));
         if let Some(mut to) = to {
             let (line_tx, rx) = mpsc::sync_channel::<String>(NOTES_QUEUE);
             let (done_tx, done_rx) = mpsc::channel::<()>();
+            let counted = Arc::clone(&lost);
             let writer = thread::Builder::new().spawn(move || {
                 let _done = done_tx;
+                let mut write = |line: &str| to.write_all(line.as_bytes()).and_then(|_| to.flush());
                 for line in rx {
-                    if to
-                        .write_all(line.as_bytes())
-                        .and_then(|_| to.flush())
+                    if write(&line).is_err() {
+                        return; // nobody reads them: the notes go
+                    }
+                    // the queue was full while this line waited: said now, with no note to wait for
+                    let n = counted.swap(0, Ordering::Relaxed);
+                    if n > 0
+                        && write(&format!(
+                            "the local API: {n} notes lost: the notes' queue was full\n"
+                        ))
                         .is_err()
                     {
-                        return; // nobody reads them: the notes go
+                        return;
                     }
                 }
             });
@@ -128,7 +137,7 @@ impl Notes {
         Notes {
             tx: Mutex::new(tx),
             done: Mutex::new(done),
-            lost: AtomicU64::new(0),
+            lost,
         }
     }
 
@@ -138,13 +147,8 @@ impl Notes {
         let Some(tx) = tx.as_ref() else {
             return;
         };
-        let lost = self.lost.swap(0, Ordering::Relaxed);
-        let line = match lost {
-            0 => format!("{line}\n"),
-            n => format!("{line} ({n} notes lost before it: the notes' queue was full)\n"),
-        };
-        if tx.try_send(line).is_err() {
-            self.lost.fetch_add(lost + 1, Ordering::Relaxed);
+        if tx.try_send(format!("{line}\n")).is_err() {
+            self.lost.fetch_add(1, Ordering::Relaxed);
         }
     }
 
