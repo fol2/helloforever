@@ -181,24 +181,37 @@ pub fn game_runs() -> Result<bool, String> {
 /// HELLOLINK_GAME_PROCESS, as they give the fake capture tool its script (HELLOLINK_FAKE_SCRIPT); an
 /// empty one is not taken.
 pub fn game_runs_for(program: Option<&Path>) -> Result<bool, String> {
+    game_process_for(program).map(|pid| pid.is_some())
+}
+
+/// The game's process id, by the check of `game_runs_for`: None when the game does not run. A new
+/// id is a new game (review of #659). ACCEPTED: the id alone, with no start time. macOS gives ids
+/// in rising order and wraps only after 99,998, so a new game with the old id needs all the ids
+/// used between two checks of the reader (at most 30 s apart while the game runs).
+pub fn game_process_for(program: Option<&Path>) -> Result<Option<u32>, String> {
     if let Ok(pattern) = std::env::var("HELLOLINK_GAME_PROCESS")
         && !pattern.is_empty()
     {
-        return process_runs(&pattern);
+        return first_process(&pattern);
     }
     let end = Instant::now() + Duration::from_secs_f64(GAME_CHECK_WAIT);
     for pid in pgrep(&[GAME_NAME], end)? {
         if executable_by(pid, end)?.is_some_and(|exe| is_game(&exe, program)) {
-            return Ok(true);
+            return Ok(Some(pid));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Whether a process whose command line matches `pattern` (an extended regex) runs: `pgrep -f`.
 pub fn process_runs(pattern: &str) -> Result<bool, String> {
+    first_process(pattern).map(|pid| pid.is_some())
+}
+
+/// The first process whose command line matches `pattern`: `pgrep -f`.
+fn first_process(pattern: &str) -> Result<Option<u32>, String> {
     let end = Instant::now() + Duration::from_secs_f64(GAME_CHECK_WAIT);
-    Ok(!pgrep(&["-f", pattern], end)?.is_empty())
+    Ok(pgrep(&["-f", pattern], end)?.first().copied())
 }
 
 /// The path of a process's executable as the kernel knows it, not its `argv[0]` (which a process
