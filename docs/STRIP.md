@@ -768,8 +768,11 @@ decoded), and each frame read as the strip's band.
 
 Notes on stderr: `start: the game's window listed at A s, the strip's first frame at B s (seq S),
 the first decided state at C s` once at each game start. B is the strip frame's own display time
-(`display_ns`), put on the reader's clock by the first frame of the start with a display time
-(without one, the time the reader read the frame). C is the reader's clock when the first decided
+(`display_ns`), put on the reader's clock by the least offset (the read time less the display
+time) of the start's frames with a display time (without one, the time the reader read the
+frame). So B is never after the frame's own read, and never after C. B is late only by the least
+queue delay seen in the start (#651; before, the first frame's delay, which gave B after C on the
+mini on 8 Dec 2026 at 23:37). C is the reader's clock when the first decided
 state is given to the callers (`/state`, `/events`, the output), so the queue, the decode and the
 hand-over after the sample are in C - B. A start by the search, with no listing of the
 window, gives `start: by the search, with no listing of the game's window: the first streamed frame
