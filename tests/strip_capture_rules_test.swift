@@ -293,7 +293,8 @@ final class Rig {
     init(shotsMode: Bool = true,
          append: @escaping (Int32, [UInt8]) -> Int = posixAppend,
          cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) },
-         hook: @escaping (SaverStep) -> Void = { _ in }) {
+         hook: @escaping (SaverStep) -> Void = { _ in },
+         band: BandControl? = nil) {
         control = ShotsControl(
             shotsMode: shotsMode, pid: 4242,
             now: { [unowned self] in
@@ -316,7 +317,7 @@ final class Rig {
             },
             append: append, hook: hook,
             schedule: { [unowned self] ms, run in self.m.with { self.scheduledMs.append(ms); self.scheduled.append(run) } },
-            cut: cut)
+            cut: cut, band: band)
     }
 
     var said: [String] { m.with { replies } }
@@ -387,6 +388,8 @@ enum RulesTest {
         blockedFinalWrite()
         offDuringOwnEnd()
         writeDuringStop()
+        bandLine()
+        findPace()
         print("== \(checks) checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -465,6 +468,70 @@ enum RulesTest {
         check(parseControl("shots 20 0.5 1000 1 7 1 2 tmp") == .unknown, "parse: a relative folder refused")
         check(parseControl("shots 20 0.5 1000 1 7 1 2") == .unknown, "parse: a shots line with no folder refused")
         check(parseControl("stop") == .unknown, "parse: another word refused")
+        check(parseControl("band 2 1 40 2") == .band(BandRect(x: 2, y: 1, w: 40, h: 2)), "parse: band <x> <y> <w> <h>")
+        check(parseControl("band -1 0 10 8") == .band(BandRect(x: -1, y: 0, w: 10, h: 8)),
+              "parse: a band with a negative x is parsed (the window check refuses it)")
+        check(parseControl("band 1 2 3") == .unknown, "parse: a band with three numbers refused")
+        check(parseControl("band 1 2 3 4 5") == .unknown, "parse: a band with five numbers refused")
+        check(parseControl("band 1 2 3 x") == .unknown, "parse: a band with a word for a number refused")
+        check(parseControl("band") == .unknown, "parse: a band with no numbers refused")
+    }
+
+    // a `band` line (#651): checked against the window, applied from the next sample, answered on stderr
+    static func bandLine() {
+        let whole = BandRect(x: 0, y: 0, w: 2560, h: 1440)
+        let band = BandControl(band: whole, width: 2560, height: 1440, find: false)
+        check(band.next(nowNs: 1) == whole, "band: the stream's band before any band line")
+        check(band.set(BandRect(x: 2, y: 1, w: 40, h: 8)) == "band: on 2 1 40 8", "band: a band inside the window is on")
+        check(band.next(nowNs: 2) == BandRect(x: 2, y: 1, w: 40, h: 8), "band: the next sample takes the new band")
+        check(band.set(BandRect(x: 2530, y: 0, w: 40, h: 8)) == "band: refused 2530 0 40 8 outside the window",
+              "band: a band past the right edge is refused")
+        check(band.set(BandRect(x: -1, y: 0, w: 40, h: 8)) == "band: refused -1 0 40 8 outside the window",
+              "band: a negative x is refused")
+        check(band.set(BandRect(x: 0, y: 0, w: 0, h: 8)) == "band: refused 0 0 0 8 outside the window",
+              "band: an empty band is refused")
+        check(band.next(nowNs: 3) == BandRect(x: 2, y: 1, w: 40, h: 8), "band: a refused band keeps the band before it")
+        check(band.set(whole) == "band: on 0 0 2560 1440" && band.next(nowNs: 4) == whole, "band: the whole window again")
+
+        let rig = Rig(band: BandControl(band: whole, width: 2560, height: 1440, find: false))
+        rig.control.handle("band 2 1 40 8")
+        rig.control.handle("band 2600 0 10 8")
+        rig.control.handle("band 2 1 40")
+        check(rig.said == ["band: on 2 1 40 8", "band: refused 2600 0 10 8 outside the window",
+                           "control: not understood: band 2 1 40"],
+              "band: the control answers each band line, in order (\(rig.said))")
+        check(rig.control.band?.next(nowNs: 5) == BandRect(x: 2, y: 1, w: 40, h: 8), "band: the control's line moves the band")
+
+        let bandOnly = Rig(shotsMode: false)
+        bandOnly.control.handle("band 2 1 40 8")
+        check(bandOnly.saidLine("band: refused 2 1 40 8 not started with --shots"), "band: a tool with no --shots refuses band")
+    }
+
+    // `--find` (#651): until the first accepted band, at most one frame each 100 ms; then every sample
+    static func findPace() {
+        let ms: UInt64 = 1_000_000
+        let t0: UInt64 = 5_000 * ms
+        let whole = BandRect(x: 0, y: 0, w: 2560, h: 1440)
+        let band = BandControl(band: whole, width: 2560, height: 1440, find: true)
+        check(band.next(nowNs: t0) == whole, "find: the first sample is sent at once")
+        check(band.next(nowNs: t0 + 1) == nil, "find: a sample 1 ns later is held back")
+        check(band.next(nowNs: t0 + 100 * ms - 1) == nil, "find: a sample just under 100 ms later is held back")
+        check(band.next(nowNs: t0 + 100 * ms) == whole, "find: a sample 100 ms after the last sent one is sent")
+        check(band.next(nowNs: t0 + 150 * ms) == nil, "find: the pace counts from the last sent sample")
+        check(band.next(nowNs: t0 + 230 * ms) == whole, "find: 130 ms after the last sent one: sent")
+        check(band.set(BandRect(x: 9000, y: 0, w: 10, h: 8)) == "band: refused 9000 0 10 8 outside the window",
+              "find: a refused band")
+        check(band.next(nowNs: t0 + 231 * ms) == nil, "find: a refused band keeps the pace")
+        let row = BandRect(x: 0, y: 0, w: 2560, h: 8)
+        check(band.set(row) == "band: on 0 0 2560 8", "find: an accepted band")
+        check(band.next(nowNs: t0 + 232 * ms) == row && band.next(nowNs: t0 + 232 * ms + 1) == row,
+              "find: after the first accepted band, every sample is sent, with the new band")
+        check(band.set(whole) == "band: on 0 0 2560 1440" && band.next(nowNs: t0 + 233 * ms) == whole
+              && band.next(nowNs: t0 + 233 * ms + 1) == whole, "find: a later band brings no pace back")
+
+        let plain = BandControl(band: whole, width: 2560, height: 1440, find: false)
+        check(plain.next(nowNs: t0) == whole && plain.next(nowNs: t0) == whole && plain.next(nowNs: t0 + 1) == whole,
+              "find: without --find every sample is sent")
     }
 
     // ready, go, the scope of each reply; frames gone; shots while open is busy
