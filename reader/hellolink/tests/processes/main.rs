@@ -19,5 +19,6 @@ mod capture;
 mod cli;
 mod fake_capture;
 mod follow;
+mod reopen;
 mod slots;
 mod stream_parity;

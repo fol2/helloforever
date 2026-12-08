@@ -8,7 +8,10 @@
 
 use crate::common::*;
 use hellolink::bitmap::{Bitmap, frames_kept, render};
-use hellolink::capture::{Colour, Found, GAME_WINDOW_INDEX, NO_GAME, Screencapture, Unrun, look};
+use hellolink::capture::{
+    Colour, Found, GAME_WINDOW_INDEX, LookUntil, NO_GAME, NO_ROW_IN_WINDOW, Screencapture, Unrun,
+    WINDOW_FRAME, look,
+};
 use hellolink::follow::{
     Args, Capture, Closed, Frames, Halt, NoProcess, Reap, TRADE_ON_DISPLAY, World, follow,
     parse_watch,
@@ -121,8 +124,8 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
             Ok(())
         }),
         capture_tool: Box::new(|_| Ok(PathBuf::from("tool"))),
-        locate: Box::new(|_, _| Err(Halt::Stop)),
-        window_look: Box::new(|_, _| Ok(None)),
+        locate: Box::new(|_, _, _| Err(Halt::Stop)),
+        window_look: Box::new(|_, _, _| Ok(Err("no frame of the game's window".into()))),
         stream: Box::new(|_, _| Box::new(NoProcess(std::iter::once(Err(Halt::Stop))))),
         screencapture: Box::new(|_| Err(Halt::Stop)),
         out: Box::new(out.clone()),
@@ -188,7 +191,7 @@ fn waiting_while_no_display_shows_the_row() {
     let (clock, out, err) = (Rc::new(Cell::new(1000.0)), Buf::default(), Buf::default());
     let mut w = world(&clock, &out, &err);
     w.sleep = sleep_until(&clock, 1150.0); // 150 s with no row
-    w.locate = Box::new(|_, _| Ok(Err("no row on any display".into())));
+    w.locate = Box::new(|_, _, _| Ok(Err("no row on any display".into())));
     follow(&args(&["--json"]), &mut w).unwrap();
     let events = out.events();
     let kinds = kinds(&events);
@@ -221,7 +224,7 @@ fn every_event_printed_is_told() {
     let heard = Rc::new(RefCell::new(Vec::new()));
     let mut w = world(&clock, &out, &err);
     w.sleep = sleep_until(&clock, 1150.0);
-    w.locate = Box::new(|_, _| Ok(Err("no row on any display".into())));
+    w.locate = Box::new(|_, _, _| Ok(Err("no row on any display".into())));
     let h = Rc::clone(&heard);
     w.tell = Box::new(move |e| h.borrow_mut().push(e.clone()));
     follow(&args(&["--json"]), &mut w).unwrap();
@@ -298,7 +301,7 @@ fn again(tool: bool, answers: fn(usize) -> bool, seconds: f64) -> (Vec<f64>, Vec
         w.capture_tool = Box::new(|_| Err("no tool".into()));
     }
     let (c, l) = (clock.clone(), looks.clone());
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         l.borrow_mut().push(c.get());
         if !answers(l.borrow().len()) {
             return Err(Halt::Failed("no frame in 3 s".into()));
@@ -384,7 +387,7 @@ fn slow(silent_for: f64, before: u32, jump: bool) -> Slow {
     );
     let mut w = world(&clock, &out, &err);
     let (c, s, l) = (clock.clone(), seq.clone(), looks.clone());
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         l.borrow_mut().push(c.get());
         if l.borrow().len() > 3 {
             return Err(Halt::Stop);
@@ -494,7 +497,7 @@ fn the_note_about_replayd_comes_once() {
     let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
     let streams = Rc::new(Cell::new(0));
     let mut w = world(&clock, &out, &err);
-    w.locate = Box::new(|_, _| Ok(Ok(found(1, &display(1, true)))));
+    w.locate = Box::new(|_, _, _| Ok(Ok(found(1, &display(1, true)))));
     let (c, st) = (clock.clone(), streams.clone());
     w.stream = Box::new(move |_, _| {
         let (c, st) = (c.clone(), st.clone());
@@ -542,7 +545,7 @@ fn the_stream_answers_again() {
     let mut w = world(&clock, &out, &err);
     w.sleep = Box::new(|_| Ok(())); // Python's test left time.sleep alone: the clock stands
     let (looks, im) = (Rc::new(Cell::new(0)), image.clone());
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         looks.set(looks.get() + 1);
         if looks.get() == 1 {
             return Err(Halt::Failed("no frame in 3 s".into()));
@@ -672,7 +675,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
         Ok(PathBuf::from("tool"))
     });
     let (o, l, f) = (order.clone(), looks.clone(), frame.clone());
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         l.set(l.get() + 1);
         o.borrow_mut().push("look");
         if l.get() > 3 {
@@ -736,7 +739,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
     });
     let window_looks = Rc::new(RefCell::new(vec![]));
     let (c, wl, f) = (clock.clone(), window_looks.clone(), frame_for_window);
-    w.window_look = Box::new(move |_, _| {
+    w.window_look = Box::new(move |_, _, _| {
         wl.borrow_mut().push(c.get());
         Ok(match stream_of {
             StreamOf::Long => Some(found(-1, &f(true))),
@@ -744,7 +747,8 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
                 Some(found(-1, &f(true)))
             }
             _ => None,
-        })
+        }
+        .ok_or_else(|| "no frame of the game's window".to_string()))
     });
     let o = order.clone();
     w.screencapture = Box::new(move |_| {
@@ -1285,7 +1289,7 @@ fn watch_record(argv: &[&str]) {
     w.sleep = Box::new(|_| Ok(()));
     let c = clock.clone();
     let mut looks = vec![blank(), blank(), shot(1), shot(1)].into_iter();
-    w.locate = Box::new(move |tool, note| {
+    w.locate = Box::new(move |tool, _, note| {
         let c = c.clone();
         let mut one_frame = |_: &[String]| {
             c.set(c.get() + 0.1);
@@ -1498,7 +1502,7 @@ fn the_colour_reaches_every_capture_and_the_record() {
         let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
         let mut w = world(&clock, &out, &err);
         let image = display(1, true);
-        w.locate = Box::new(move |_, _| Ok(Ok(found(1, &image))));
+        w.locate = Box::new(move |_, _, _| Ok(Ok(found(1, &image))));
         let streams = Rc::new(RefCell::new(vec![]));
         let s = streams.clone();
         w.stream = Box::new(move |command, _| {
@@ -1574,7 +1578,7 @@ type Asked = Rc<RefCell<Vec<(&'static str, f64)>>>;
 fn counted(clock: &Clock, out: &Buf, err: &Buf, asked: &Asked) -> World {
     let mut w = world(clock, out, err);
     let (a, c) = (asked.clone(), clock.clone());
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         a.borrow_mut().push(("look", c.get()));
         Err(Halt::Stop)
     });
@@ -1663,7 +1667,7 @@ fn a_stream_is_left_when_the_game_quits() {
     let c = clock.clone();
     w.game = Box::new(move || Ok((c.get() < 1010.0).then_some(1)));
     let (a, c) = (asked.clone(), clock.clone());
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         a.borrow_mut().push(("look", c.get()));
         Ok(Ok(found(1, &display(1, true))))
     });
@@ -1730,7 +1734,7 @@ fn a_row_found_as_the_game_ends_is_not_streamed() {
     let mut w = counted(&clock, &out, &err, &asked);
     w.sleep = sleep_until(&clock, 1020.0);
     let (a, c) = (asked.clone(), clock.clone());
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         a.borrow_mut().push(("look", c.get()));
         Ok(Ok(found(1, &display(1, true))))
     });
@@ -1994,6 +1998,17 @@ struct Rig {
     looks: Rc<RefCell<Vec<f64>>>,
     /// Each event told, with the clock (#651).
     told: Rc<RefCell<Vec<(f64, Value)>>>,
+    /// What each search (`locate`) waited for (#651, review of #661).
+    untils: Rc<RefCell<Vec<LookUntil>>>,
+    /// Each search's answer, when it is not the row (#651, review of #661): a reason.
+    look_why: RefCell<Option<String>>,
+    /// The listings of the window (1 the first) that give no window (#651, review of #661).
+    unlisted_at: RefCell<Vec<usize>>,
+    /// The clock and what it waited for at each look at the window from a display (#395).
+    window_looks: Rc<RefCell<Vec<(f64, LookUntil)>>>,
+    /// The answer of each look at the window from a display: the reason (none: a frame of the
+    /// window with no row, `WINDOW_FRAME`).
+    window_look_why: RefCell<Option<String>>,
 }
 
 impl Rig {
@@ -2028,6 +2043,11 @@ impl Rig {
             no_row: Cell::new(false),
             looks: Rc::default(),
             told: Rc::default(),
+            untils: Rc::default(),
+            look_why: RefCell::new(None),
+            unlisted_at: RefCell::new(vec![]),
+            window_looks: Rc::default(),
+            window_look_why: RefCell::new(Some("no frame of the game's window".into())),
         }
     }
 
@@ -2087,10 +2107,15 @@ impl Rig {
             self.no_row.get(),
             Arc::clone(&self.hands.clock),
         );
-        w.locate = Box::new(move |_, _| {
+        let (untils, why) = (self.untils.clone(), self.look_why.borrow().clone());
+        w.locate = Box::new(move |_, until, _| {
             looks.borrow_mut().push(*c4.lock().unwrap());
+            untils.borrow_mut().push(until);
             if no_row {
                 return Ok(Err("no row on any display".into()));
+            }
+            if let Some(why) = &why {
+                return Ok(Err(why.clone()));
             }
             let mut ws = widths.borrow_mut();
             let width = if ws.len() > 1 { ws.remove(0) } else { ws[0] };
@@ -2098,9 +2123,19 @@ impl Rig {
         });
         let (size, lists) = (self.size.clone(), self.lists.clone());
         let (from, c5) = (self.listed_from.get(), Arc::clone(&self.hands.clock));
+        let unlisted = self.unlisted_at.borrow().clone();
         w.window_size = Box::new(move |_| {
             lists.set(lists.get() + 1);
-            (*c5.lock().unwrap() >= from).then(|| size.get())
+            let listed = *c5.lock().unwrap() >= from && !unlisted.contains(&lists.get());
+            listed.then(|| size.get())
+        });
+        let (window_looks, c7) = (self.window_looks.clone(), Arc::clone(&self.hands.clock));
+        let window_why = self.window_look_why.borrow().clone();
+        w.window_look = Box::new(move |_, until, _| {
+            window_looks.borrow_mut().push((*c7.lock().unwrap(), until));
+            Ok(Err(window_why
+                .clone()
+                .unwrap_or_else(|| WINDOW_FRAME.into())))
         });
         w.find = self.find.get();
         let (told, c6) = (self.told.clone(), Arc::clone(&self.hands.clock));
@@ -3416,7 +3451,7 @@ fn traded(name: &str, run: Run) -> (Traded, PathBuf) {
         width_now.map(|w| (w, 1200))
     });
     let image = trade_image(1, 1920, 120);
-    w.locate = Box::new(move |_, _| {
+    w.locate = Box::new(move |_, _, _| {
         Ok(Ok((
             -1,
             1920,
@@ -3977,12 +4012,13 @@ fn a_stream_that_ends_before_its_first_frame_is_a_failed_start() {
     rig.run(&["--json"], GAME_WINDOW_INDEX, |_, _| None);
     let (starts, commands) = (rig.hands.tape.borrow().starts.clone(), rig.commands());
     assert!(
-        commands.len() > 3
-            && commands[..3].iter().all(|c| c[1..] == WHOLE)
-            && commands[3][1..] != WHOLE
+        commands.len() > 4
+            && commands[..4].iter().all(|c| c[1..] == WHOLE)
+            && commands[4][1..] != WHOLE
             && !rig.looks.borrow().is_empty(),
         "3 failed starts, then the search by one-frame looks (the live fault of 8 Dec 2026: no \
-         wait for a game event) ({:?})",
+         wait for a game event); its look gives a frame of the window, so the window's own stream \
+         again, once a game start; it gives no frame either, so the search's stream ({:?})",
         &starts[..starts.len().min(6)]
     );
     let err = rig.err.text();
@@ -4010,13 +4046,15 @@ fn a_stream_of_layout_records_only_is_a_failed_start() {
     let gaps: Vec<f64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
     let looks = rig.looks.borrow().clone();
     assert!(
-        starts.len() > 3
+        starts.len() > 4
             && gaps[..2].iter().all(|g| (5.0..5.3).contains(g))
-            && commands[..3].iter().all(|c| c[1..] == WHOLE)
-            && commands[3][1..] != WHOLE
-            && looks.first().is_some_and(|&l| (15.0..16.0).contains(&l)),
+            && commands[..4].iter().all(|c| c[1..] == WHOLE)
+            && commands[4][1..] != WHOLE
+            && looks.first().is_some_and(|&l| (15.0..16.0).contains(&l))
+            && (15.0..16.0).contains(&starts[3]),
         "layout records only: no frame in 5 s, a failed start; after 3, the search by one-frame \
-         looks at once ({starts:?}, {looks:?})"
+         looks at once; its look gives a frame of the window, so the window's own stream again at \
+         once; it gives layout records only too, so the search's stream ({starts:?}, {looks:?})"
     );
 }
 
@@ -4180,7 +4218,8 @@ fn a_stream_with_no_first_frame_in_5_s_starts_again_at_once_three_times_then_fal
     );
     // the live fault of 8 Dec 2026 (reader 6c90d83): after 3 failed starts the reader waited for
     // a game event and stayed blind while the game ran. Now: the search by one-frame looks at
-    // once, for the rest of this game start; the next game start streams the window again.
+    // once (its look gives a frame of the window, so the window's own stream again); the next
+    // game start streams the window again.
     let commands = rig.commands();
     let looks = rig.looks.borrow().clone();
     assert!(
@@ -4408,11 +4447,26 @@ fn row_band_refusals_are_failed_starts_at_once_and_three_fall_back_to_the_search
     );
     let commands = rig.commands();
     assert!(
-        starts[3] < 1.0
-            && commands[3][1..] != WHOLE
+        starts.len() > 6
+            && starts[6] < 1.0
+            && commands[..6].iter().all(|c| c[1..] == WHOLE)
+            && commands[6][1..] != WHOLE
             && rig.looks.borrow().first().is_some_and(|&l| l < 1.0),
-        "after 3 refused starts in a row, the search by one-frame looks at once ({starts:?}, \
-         {commands:?})"
+        "after 3 refused starts in a row, the search by one-frame looks at once; its look gives a \
+         frame of the window, so the window's own stream again, once a game start; that stream's \
+         first frame ends the fall-back, so after 3 more refusals the search's stream \
+         ({starts:?}, {commands:?})"
+    );
+    let untils = rig.untils.borrow().clone();
+    assert_eq!(
+        untils[..2],
+        [LookUntil::WindowFrame, LookUntil::Row],
+        "the first fall-back's look ends at a frame of the window; the second's looks for the row"
+    );
+    let err = rig.err.text();
+    assert!(
+        notes(&err).starts_with(&[FALL_BACK_NOTE, REOPEN_NOTE, FALL_BACK_AGAIN_NOTE]),
+        "each fall-back, and the window's own stream again, said on stderr ({err})"
     );
     assert!(
         starts
@@ -4428,6 +4482,9 @@ fn three_interrupted_window_starts_fall_back_to_the_search_while_the_game_runs()
     // the MacBook Pro, 8 Dec 2026 at 18:14 (reader 6c90d83): the window's first 3 streams ended
     // within 1.3 s of its listing with macOS's error; the reader then waited for a game event
     // and missed the 18:18 slot. Now the search by one-frame looks goes on, and the row is live.
+    // The search's look gives a frame of the window, so the window's own stream is opened again
+    // once (#651, the mini's start of 8 Dec 2026); it fails before its first frame too, so the
+    // search goes on at once, and its stream carries the row (review of #661, P1 1).
     let rig = Rig::new();
     rig.find.set(true);
     rig.size.set((1280, 200));
@@ -4437,41 +4494,67 @@ fn three_interrupted_window_starts_fall_back_to_the_search_while_the_game_runs()
         if h.now() > 5.0 {
             return stop();
         }
-        if tool < 3 {
-            return Some(Err(Halt::Failed(
-                "the capture tool: Failed during stream due to application connection being \
-                 interrupted"
-                    .into(),
-            )));
+        if tool < 4 {
+            return interrupted();
         }
         seq.set(seq.get() + 1);
         Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
     });
     let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
     assert!(
-        commands.len() == 4
-            && commands[..3].iter().all(|c| c[1..] == WHOLE)
-            && !commands[3].contains(&"--shots".to_string())
-            && rig.looks.borrow().len() == 1
-            && starts[3] < 1.0,
-        "3 failed window starts, then at once the search and its stream ({starts:?}, \
-         {commands:?})"
+        commands.len() == 5
+            && commands[..4].iter().all(|c| c[1..] == WHOLE)
+            && !commands[4].contains(&"--shots".to_string())
+            && starts[4] < 1.0,
+        "3 failed window starts, the search's look, the window's own stream again, then at once \
+         the search and its stream ({starts:?}, {commands:?})"
+    );
+    assert_eq!(
+        *rig.untils.borrow(),
+        [LookUntil::WindowFrame, LookUntil::Row],
+        "the first look ends at a frame of the window; once the stream opened again failed, the \
+         looks are for the row"
     );
     assert!(
         first_state(&rig).is_some_and(|c| c < 1.0),
         "the row live on the search's stream, while the game runs"
     );
-    // the whole line: the retry note of the first failure names the search too (review of #659)
+    // the whole lines: the retry note of the first failure names the search too (review of #659)
     let err = rig.err.text();
-    assert!(
-        err.lines().any(|l| l == FALL_BACK_NOTE),
-        "the fall-back is said on stderr ({err})"
+    assert_eq!(
+        notes(&err),
+        [FALL_BACK_NOTE, REOPEN_NOTE, REOPEN_FAILED_NOTE],
+        "the fall-back, the window's own stream again and its failure are said on stderr ({err})"
     );
 }
 
-/// The note of the fall-back to the search after 3 failed window starts (#651).
+/// The note of the first fall-back of a game start to the search after 3 failed window starts
+/// (#651).
 const FALL_BACK_NOTE: &str = "the game's window gave no stream 3 times in a row: the search by \
-                              one-frame looks, until the game's next start";
+                              one-frame looks, until a frame of the window comes or the game's \
+                              next start";
+
+/// The note of a fall-back after the window's own stream was opened again and gave frames (#651).
+const FALL_BACK_AGAIN_NOTE: &str = "the game's window gave no stream 3 times in a row again: the \
+                                    search by one-frame looks, until the game's next start";
+
+/// The note when a frame of the window comes in the fall-back (#651).
+const REOPEN_NOTE: &str = "a frame of the game's window came: its own stream again";
+
+/// The note when the window's own stream, opened again, fails before its first frame (#651).
+const REOPEN_FAILED_NOTE: &str = "the game's window gave no frame on its own stream again: the \
+                                  search by one-frame looks, until the game's next start";
+
+/// The notes of the fall-back on stderr, in order.
+fn notes(err: &str) -> Vec<&str> {
+    let all = [
+        FALL_BACK_NOTE,
+        FALL_BACK_AGAIN_NOTE,
+        REOPEN_NOTE,
+        REOPEN_FAILED_NOTE,
+    ];
+    err.lines().filter(|l| all.contains(l)).collect()
+}
 
 /// The error of macOS in the live fault of 8 Dec 2026, as a failed stream.
 fn interrupted() -> Item {
@@ -4484,16 +4567,18 @@ fn interrupted() -> Item {
 #[test]
 fn a_failed_game_check_keeps_the_fall_back_and_a_restart_during_a_pause_ends_it() {
     // review of #659, P1 1: every stream fails at once. The 3 window starts fall back to the
-    // search, whose failures pause 2, 4 and 8 s. The game's process cannot be checked from 5.5 to
-    // 7 s (a check at 6 s); the game is a new process from 10 s, seen at the check after the
-    // pause, with no check between that saw it not running.
+    // search, whose looks find the row on a display (so no frame of the window comes, and the
+    // window's own stream is not opened again); each display stream fails and backs off (review
+    // of #661, P2). The game's process cannot be checked from 5.5 to 7 s (a check at 6 s); the
+    // game is a new process from 10 s, seen at the check after a pause, with no check between
+    // that saw it not running.
     let rig = Rig::new();
     rig.find.set(true);
     rig.size.set((1280, 200));
     rig.hands.unchecked.set((5.5, 7.0));
     rig.hands.restart.set(10.0);
     let h = rig.hands.clone();
-    rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, _| {
+    rig.run(&["--json"], 1, move |_, _| {
         h.advance(1.0 / 60.0);
         if h.now() > 20.0 {
             return stop();
@@ -4501,6 +4586,21 @@ fn a_failed_game_check_keeps_the_fall_back_and_a_restart_during_a_pause_ends_it(
         interrupted()
     });
     let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    let display: Vec<f64> = starts
+        .iter()
+        .zip(&commands)
+        .filter(|(_, c)| !c.contains(&"--shots".to_string()))
+        .map(|(&at, _)| at)
+        .collect();
+    assert!(
+        display.iter().filter(|&&at| at < 10.0).count() > 1,
+        "the search's display streams fail and back off before the restart ({display:?})"
+    );
+    let untils = rig.untils.borrow().clone();
+    assert!(
+        !untils.is_empty() && untils.iter().all(|&u| u == LookUntil::WindowFrame),
+        "a row on a display is no frame of the window: each look still ends at one ({untils:?})"
+    );
     let whole: Vec<f64> = starts
         .iter()
         .zip(&commands)
@@ -4675,6 +4775,228 @@ fn a_row_band_of_the_whole_window_gives_each_frame_one_strip_jsonl_line() {
         ],
         "one line for each selected frame, also when the row's band is the whole window"
     );
+}
+
+#[test]
+fn a_look_of_the_fall_back_that_gives_a_window_frame_opens_the_window_s_own_stream_again() {
+    // the mini, 8 Dec 2026 (reader f2b4cef): the window was listed at 32.8 s; its 3 streams failed
+    // from 35 to 57 s while the game loaded ("application connection being interrupted"); the
+    // fall-back's looks gave frames from 63.3 s, but the search's samples showed the strip only at
+    // 80.4 s. Now the first look that gives a frame of the window is the trigger: the window's own
+    // `--shots` stream at once, and the strip reaches strip.jsonl through it.
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    let (order, dir) = rig.order("651-reopen", "");
+    rig.hands.tape.borrow_mut().answer = true;
+    let (h, k) = (rig.hands.clone(), Rc::new(Cell::new(0u32)));
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| {
+            h.advance(1.0 / 60.0);
+            if tool < 3 {
+                return interrupted();
+            }
+            // the tool selects frames for the order only after the reader opened it (review of
+            // #661, P2): frames of no order and no row until then
+            let go = format!("shots go {order}");
+            if tool > 3 || n > 100 {
+                return stop();
+            }
+            if !h.lines(3).contains(&go) {
+                return cut_hlc2(n as u32 + 1, None, h.band(tool), 0, 0);
+            }
+            k.set(k.get() + 1);
+            // the strip at the window's bottom: the row's band is the whole window
+            match k.get() {
+                1 => cut_hlc2(4, None, h.band(tool), order, 1003),
+                2 | 3 => cut_hlc2(
+                    k.get() + 3,
+                    Some(190),
+                    h.band(tool),
+                    order,
+                    1002 + u64::from(k.get()),
+                ),
+                _ => stop(),
+            }
+        },
+    );
+    rig.hands.orders.stop();
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    assert!(
+        commands.len() == 4
+            && commands.iter().all(|c| c[1..] == WHOLE)
+            && rig.looks.borrow().len() == 1
+            && starts[3] < 1.0,
+        "3 failed window starts, one look that gives a frame of the window, then at once the \
+         window's own stream with --shots ({starts:?}, {commands:?})"
+    );
+    assert_eq!(
+        *rig.untils.borrow(),
+        [LookUntil::WindowFrame],
+        "the fall-back's look ends at the first frame of the window"
+    );
+    assert!(
+        rig.hands.lines(3).contains(&format!("shots go {order}")),
+        "the order opened on the window's own stream before its frames"
+    );
+    // each frame line, after any tool line: the writer may still be at work when the run ends
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let frames = loop {
+        let frames: Vec<(Value, Value)> = lines_of(&dir.join("strip.jsonl"), 0)
+            .iter()
+            .filter(|l| l.get("display_ns").is_some())
+            .map(|l| (l["display_ns"].clone(), l["seq"].clone()))
+            .collect();
+        if frames.len() >= 3 || std::time::Instant::now() >= end {
+            break frames;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        frames,
+        [
+            (json!(1003), Value::Null),
+            (json!(1004), json!(5)),
+            (json!(1005), json!(6))
+        ],
+        "the strip reaches strip.jsonl through the window's own stream"
+    );
+    assert!(
+        rig.err.text().lines().any(|l| l == REOPEN_NOTE),
+        "said on stderr ({})",
+        rig.err.text()
+    );
+}
+
+/// A run in which the first `fails` streams fail (the 3 window starts among them), each search
+/// answers `why` (none: the row in the window), the listings `unlisted` give no window, and the
+/// next streams give the row at line 0 until 5 s: the rig, the commands and their starts.
+fn fall_back_look(
+    why: Option<String>,
+    unlisted: Vec<usize>,
+    fails: usize,
+) -> (Rig, Vec<Vec<String>>, Vec<f64>) {
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    *rig.look_why.borrow_mut() = why;
+    *rig.unlisted_at.borrow_mut() = unlisted;
+    let (h, seq) = (rig.hands.clone(), Rc::new(Cell::new(0)));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        h.advance(1.0 / 60.0);
+        if h.now() > 5.0 {
+            return stop();
+        }
+        if tool < fails {
+            return interrupted();
+        }
+        seq.set(seq.get() + 1);
+        Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
+    });
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    (rig, commands, starts)
+}
+
+#[test]
+fn a_look_s_frame_of_the_window_with_no_row_opens_the_window_s_own_stream_again() {
+    // review of #661, P1 3: a look that gives a frame of the window with no row (or a thumbnail
+    // of it) is the trigger too, at once
+    let thumbnail = format!(
+        "{NO_ROW_IN_WINDOW}: the game's window is a thumbnail (201x161), as in Stage Manager's \
+         side strip or minimised; bring the game back on the screen"
+    );
+    for why in [
+        WINDOW_FRAME.to_string(),
+        NO_ROW_IN_WINDOW.to_string(),
+        thumbnail,
+    ] {
+        let (rig, commands, starts) = fall_back_look(Some(why.clone()), vec![], 3);
+        assert!(
+            commands.len() == 4 && commands.iter().all(|c| c[1..] == WHOLE) && starts[3] < 1.0,
+            "{why}: 3 failed window starts, one look, then at once the window's own stream \
+             ({starts:?}, {commands:?})"
+        );
+        assert_eq!(*rig.untils.borrow(), [LookUntil::WindowFrame], "{why}");
+        assert!(
+            first_state(&rig).is_some_and(|c| c < 1.0),
+            "{why}: the row live on the window's own stream"
+        );
+        let err = rig.err.text();
+        assert_eq!(notes(&err), [FALL_BACK_NOTE, REOPEN_NOTE], "{why} ({err})");
+    }
+}
+
+#[test]
+fn a_failed_listing_at_the_reopen_keeps_the_search_with_no_wait() {
+    // review of #661, P1 1: the 4th listing (the reopen's) gives no window. The search's own
+    // stream at once (no 60 s wait for the listing); it fails, the next look gives a frame of the
+    // window, and the window is listed and streamed whole
+    let (rig, commands, starts) = fall_back_look(None, vec![4], 4);
+    let whole = |i: usize| commands.get(i).is_some_and(|c| c[1..] == WHOLE);
+    assert!(
+        commands.len() == 5
+            && (0..3).all(whole)
+            && !whole(3)
+            && starts[3] < 1.0
+            && whole(4)
+            && (2.0..3.5).contains(&starts[4]),
+        "3 failed window starts; the search's stream at once; after its failure and pause, the \
+         window's own stream ({starts:?}, {commands:?})"
+    );
+    assert_eq!(
+        *rig.untils.borrow(),
+        [LookUntil::WindowFrame, LookUntil::WindowFrame],
+        "a failed listing leaves the trigger armed"
+    );
+    assert!(
+        first_state(&rig).is_some(),
+        "live on the window's own stream"
+    );
+    let err = rig.err.text();
+    assert_eq!(notes(&err), [FALL_BACK_NOTE, REOPEN_NOTE], "{err}");
+}
+
+#[test]
+fn a_window_frame_from_the_display_stream_s_look_opens_the_window_s_own_stream_again() {
+    // review of #661, P1 3: the fall-back's look finds the row on a display; that stream reads
+    // for 10 s, then looks at the window, which gives a frame with no row: the trigger
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    *rig.window_look_why.borrow_mut() = None;
+    let (h, seq) = (rig.hands.clone(), Rc::new(Cell::new(0)));
+    rig.run(&["--json"], 1, move |tool, _| {
+        h.advance(1.0 / 60.0);
+        if h.now() > 15.0 || tool > 4 {
+            return stop();
+        }
+        if tool < 3 {
+            return interrupted();
+        }
+        seq.set(seq.get() + 1);
+        Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
+    });
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    assert!(
+        commands.len() == 5
+            && commands[..3].iter().all(|c| c[1..] == WHOLE)
+            && commands[3][1..] != WHOLE
+            && commands[4][1..] == WHOLE
+            && (10.0..12.0).contains(&starts[4]),
+        "3 failed window starts, the display's stream, then the window's own stream at its \
+         look ({starts:?}, {commands:?})"
+    );
+    let looks = rig.window_looks.borrow().clone();
+    assert!(
+        looks.first().is_some_and(|l| l.1 == LookUntil::WindowFrame)
+            && rig.untils.borrow().first() == Some(&LookUntil::WindowFrame),
+        "both looks end at a frame of the window ({looks:?})"
+    );
+    let err = rig.err.text();
+    assert_eq!(notes(&err), [FALL_BACK_NOTE, REOPEN_NOTE], "{err}");
 }
 
 #[test]

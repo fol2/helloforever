@@ -870,6 +870,41 @@ fn a_thumbnail_that_gives_frames_with_no_row_is_named_and_still_counted() {
 }
 
 #[test]
+fn a_search_until_a_window_frame_ends_at_the_first_frame_of_the_window() {
+    // review of #661, P1 2: the reader's fall-back waits for a frame of the window, not for the
+    // row: the search ends at the first frame, with no second capture of the whole window (up to
+    // ONE_FRAME_WAIT) and no display; a thumbnail is still named
+    use hellolink::capture::{Colour, LookUntil, SearchFrom, WINDOW_FRAME, locate_until};
+    let dir = folder("window-frame-until");
+    let (tool, log) = window_tool(&dir, "blank");
+    let got = locate_until(
+        &tool,
+        Colour::Srgb,
+        SearchFrom::Window,
+        LookUntil::WindowFrame,
+        &mut || true,
+        &mut |_| {},
+    );
+    let why = match &got {
+        Ok(Err(why)) => why.clone(),
+        other => panic!("a frame of the window, no row: {other:?}"),
+    };
+    assert!(
+        why.starts_with(WINDOW_FRAME) && why.contains("thumbnail"),
+        "a frame of the window came, and the thumbnail is named: {why}"
+    );
+    let calls = fs::read_to_string(&log).unwrap();
+    let streams = calls
+        .lines()
+        .filter(|l| l.starts_with("--window Wow stream"))
+        .count();
+    assert!(
+        streams == 1 && !calls.lines().any(|l| l == "list"),
+        "one capture of the window, no display: {calls}"
+    );
+}
+
+#[test]
 fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
     // review of #396: one look at the game's window from a display (#395) listed the window and
     // then waited for two captures, each up to ONE_FRAME_WAIT: about 34 s in the display's gap when
