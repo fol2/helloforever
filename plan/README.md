@@ -43,15 +43,19 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       check gave the window at 17:59:56. The reader was installed at 17:59:58. The earlier reader is kept in
       `reader-previous-16`.
     - The MacBook Pro after the install: the app session reopened the app at 18:00:04. The reader waited, with
-      no game. The acceptance check gave green on all rows but K6 (the app's version, from another session's
+      no game (the app session's report of 18:00; no `/state` read of mine). The acceptance check gave green on all rows but K6 (the app's version, from another session's
       install). The `VERSION` read back 6c90d83 at 18:03.
     - The verbs gate on the MacBook Pro (`live-features.pl`, `STRICT=1`, the trading log of that Mac). Each
       run's exit status was not kept: the output went through `tail`.
-      - After the 07:23 probe, main 4242a1c, the old reader a70a913, the game open, 21 rows: GREEN 13, RED 0, NONE 8.
-      - About 07:52, main 6c90d83, the old reader, 13 rows: GREEN 9, NONE 3, RED 1. The RED row was
+      - After the 07:23 probe (its run time was not kept), main 4242a1c, the old reader a70a913, the game open.
+        21 rows: the T rows of the probe (mode, strip, ping, cancel, bags, keys, cached, ownkeys, owned, price,
+        search, tradestrip), S-fast, S-time, S-rate and the R rows state, events, clients, frames, scan and owned.
+        GREEN 13, RED 0, NONE 8.
+      - About 07:52, main 6c90d83, the old reader. 13 rows: the T rows of the first run, with post. GREEN 9, NONE 3, RED 1. The RED row was
         `T-tradestrip`: it reads `/state` now, and the game was closed (game check at 07:51:51).
-      - About 08:22, main 6c90d83, the old reader, 7 rows: GREEN 5, NONE 0, RED 2. The RED rows were
-        `T-tradestrip` and `R-state`, with the game closed, as above.
+      - About 08:22, main 6c90d83, the old reader. 7 rows: T-search, T-buy, T-mail, T-owned, T-mode,
+        T-tradestrip and R-state. GREEN 5, NONE 0, RED 2. The RED rows were `T-tradestrip` and `R-state`. The
+        game check in the same command, right after the gate, gave closed.
       - Proved by live use on 8 Dec: ping, cancel, bags, keys, cached, mode, owned, price, post, search, buy
         and mail. Not proved yet: ownkeys and strip.
     - Open: the new reader's `start:` notes at each game start over one day, on both Macs. #651's acceptance is
