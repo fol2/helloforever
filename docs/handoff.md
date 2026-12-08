@@ -48,11 +48,12 @@ The strip and reader API is owned jointly with the companion's app session, whic
 
 ## State now
 
-- **Reader f2b4cef on both Macs (8 Dec 2026)**: #660 makes the reader fall back to the old search after 3 failed window starts. The mini got it at 19:33:35 (`reader-previous-28` = 010000f). The MacBook Pro got it at 20:27:11, after the app closed at 20:24:22 and the script found the Mac free at 20:27:09 (`reader-previous-17` = a70a913). The timings of each first start: `plan/README.md`, Installed now.
+- **Reader f2b4cef on both Macs (8 Dec 2026)**: #660 makes the reader fall back to the old search after 3 failed window starts. The mini got it at 19:33:35 (`reader-previous-28` = 010000f). The app session reported the app closed on the MacBook Pro at 20:24:22. The script found the MacBook Pro free at 20:27:09. The MacBook Pro got the reader at 20:27:11 (`reader-previous-17` = a70a913). The timings after each install: `plan/README.md`, Installed now.
   - Before it, 6c90d83 (#651: #653 and #655, one window stream from the window's listing to live) ran on the mini from 07:33:46 and on the MacBook Pro from 17:59:58. Its fault: after 3 failed window starts, the wait never ended. The MacBook Pro missed the 18:18 slot. Rollbacks: the MacBook Pro to a70a913 at 18:27:44, the mini to 010000f at 18:29:16.
-  - On both Macs the window stream fails during the game's load, so f2b4cef starts by the old search. The real start latency is not measured: the old search samples at intervals.
-  - Next: install deb0bcb (#662, merged): the reader opens the window's own stream again at the first window frame. Then read the `start:` notes (below).
-  - Open follow-ups from #662's round 2 review: a pid change does not end a running display stream (main had this before, on the display path only). The first retry after a re-streamed display fails has no pause.
+  - On both Macs, f2b4cef first tried the window stream. The window stream failed during the game's load. Then the reader fell back to the old search.
+  - The real start latency is not measured. The old search samples at intervals.
+  - Next: install deb0bcb (#662, merged). With it, the reader opens the window's own stream again at the first window frame. Then read the `start:` notes (below).
+  - Open follow-ups from #662's round 2 review: a pid change does not end a running display stream. Main had this before, on the display path only. Also, the first retry after a re-streamed display fails has no pause.
   - Each reader writes one note at a game start that reaches a decided state: `start: the game's window listed at A s, the strip's first frame at B s (seq S), the first decided state at C s`.
   - Next: read those notes over one day on both Macs. C minus B must be under 1 s (the owner, 8 Dec 2026: "i need <1s for init"). Account for each game start of that day. A start with no note, or one whose measure cannot show the whole interval under 1 s, keeps #651 open (the note's limits: `plan/README.md`).
   - Main is deb0bcb. #656 put every ohmyrust lint at deny in both Rust workspaces, with a clippy gate in CI. The readers on the Macs have #656 since f2b4cef.

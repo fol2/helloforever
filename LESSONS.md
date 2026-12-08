@@ -19,7 +19,7 @@ Entry format (newest first):
 ## Entries
 
 ### Never end a retry path on an event that may not come while the target runs; give it a working fall-back
-- Cause: on 8 Dec 2026 reader 6c90d83 (#651) waited for a new event after 3 failed window starts. On both Macs the window stream failed during the game's load, and the event did not come while the game ran. The wait never ended, and the MacBook Pro missed the 18:18 slot. Both Macs were rolled back (18:27:44 and 18:29:16).
+- Cause: on 8 Dec 2026 reader 6c90d83 (#651) had 3 failed window starts. After them, the wait never ended, and the MacBook Pro missed the 18:18 slot. Both Macs were rolled back (18:27:44 and 18:29:16).
 - Fix: #660 (after 3 failed window starts, the reader falls back to the old search)
 - Done right: end every retry path in a path that still works (here the old search). Before a retry path waits for an event, ask whether the event can fail to come while the target runs; if it can, give the path a fall-back, and test that case.
 - Seen: 1× (2026-12-08)
