@@ -31,22 +31,34 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
   - **8 Dec 2026: reader 6c90d83 (#651: #653 and #655) on both Macs, by the handshake**.
-    - The mini: built there while it was idle (the game closed, no input), after the app session's "build go
-      (mini)". The build ended at 07:33:32. The app session closed the app at 07:33:40. The reader was installed
-      at 07:33:46; the earlier one is kept in `reader-previous-27`. The app reopened at 07:34:05, and its
-      acceptance check was green.
-    - The MacBook Pro: built there under the companion's `mbp-run.sh` after "build go (mbp)", which came after the
-      08:18 slot. The build ended at 08:39. The app session closed the app at 17:59:48. The free-window check
-      gave the window at 17:59:56. The reader was installed at 17:59:58; the earlier one is kept in
+    - The capture tool is built from the reader's own source. So the tool's `band` line came with each reader.
+    - The mini: the app session gave its build go. The mini was idle then: the game was closed, with no input.
+      The build ended at 07:33:32. The app session closed the app at 07:33:40. The reader was installed at
+      07:33:46. The earlier reader is kept in `reader-previous-27`.
+    - The mini after the install: the app session reopened the app at 07:34:05. The reader started at 07:34:06,
+      and its local API answered. The app session's acceptance check gave green on all its rows (K1 to K6).
+      The `VERSION` read back 6c90d83 at 18:03.
+    - The MacBook Pro: the app session gave its build go after the 08:18 slot. The build ran there under the
+      companion's `mbp-run.sh` and ended at 08:39. The app session closed the app at 17:59:48. The free-window
+      check gave the window at 17:59:56. The reader was installed at 17:59:58. The earlier reader is kept in
       `reader-previous-16`.
-    - The capture tool is built from the reader's own source, so the tool's `band` line came with each reader.
-    - The verbs gate on the MacBook Pro before this install (main 4242a1c and 6c90d83, `STRICT=1`): no RED from a
-      log row. Proved by live use on 8 Dec: ping, cancel, bags, keys, cached, mode, owned, price, post, search,
-      buy and mail. Not proved yet: ownkeys and strip. The rows that read `/state` now were GREEN with the game
-      open and RED with it closed, as they are made.
-    - Open: the `start:` note's times at each game start over one day, on both Macs (#651's acceptance: under
-      1 s from the strip's first frame to the first decided state); the reader's CPU while the whole window
-      streams at login and loading.
+    - The MacBook Pro after the install: the app session reopened the app at 18:00:04. The reader waited, with
+      no game. The acceptance check gave green on all rows but K6 (the app's version, from another session's
+      install). The `VERSION` read back 6c90d83 at 18:03.
+    - The verbs gate on the MacBook Pro (`live-features.pl`, `STRICT=1`, the trading log of that Mac). Each
+      run's exit status was not kept: the output went through `tail`.
+      - After the 07:23 probe, main 4242a1c, the old reader a70a913, the game open, 21 rows: GREEN 13, RED 0, NONE 8.
+      - About 07:52, main 6c90d83, the old reader, 13 rows: GREEN 9, NONE 3, RED 1. The RED row was
+        `T-tradestrip`: it reads `/state` now, and the game was closed (game check at 07:51:51).
+      - About 08:22, main 6c90d83, the old reader, 7 rows: GREEN 5, NONE 0, RED 2. The RED rows were
+        `T-tradestrip` and `R-state`, with the game closed, as above.
+      - Proved by live use on 8 Dec: ping, cancel, bags, keys, cached, mode, owned, price, post, search, buy
+        and mail. Not proved yet: ownkeys and strip.
+    - Open: the new reader's `start:` notes at each game start over one day, on both Macs. #651's acceptance is
+      under 1 s from the strip's first frame to the first decided state. The note has limits (#655): its clock
+      can leave out time in the capture queue; the fall-back note leaves out the first look; a start with no
+      decided state gives no note. So each game start of that day must be accounted for, with or without a
+      note. Also open: the reader's CPU while the whole window streams at login and loading.
   - **8 Dec 2026, 02:20 to 02:22: the MacBook Pro brought to main a70a913 (the trading role moved back there)**.
     - Before: the `.toc` versions were HelloForever 0.22.0, HelloLink 0.21.0.3 and HelloTrade 0.4.3, and the
       reader was cf65564. Some `.lua` files there were newer than their `.toc` (the earlier records).
