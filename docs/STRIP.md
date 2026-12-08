@@ -704,10 +704,15 @@ that brings the refusal: the next start lists the window again. A stream that en
 gives only layout records before its first frame with pixels (at most 5 s awaited, checked at each
 receive) is a failed start too, and the next one starts at once on the whole window. A still
 picture while the find runs (a login or loading screen: frames came, then no new sample) is no
-failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row. After
-3 failed starts in a row the reader waits for the game's next start or a change of the window's
-listing, and says `waiting` meanwhile; only the row's band in use ends a run of failed starts (a
-tool's first frame does not). At the first frame of a start with no row, the reader lists the
+failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row, so a
+still picture never counts as a failed start. After 3 failed starts in a row the reader goes at
+once to the search by one-frame looks below, with its pauses (`STREAM_PAUSES`), until the game's
+next start, which uses the window's own stream again; the note `the game's window gave no stream 3
+times in a row: the search by one-frame looks, until the game's next start` says so. There is
+never a wait with no tool while the game runs (the live fault of 8 Dec 2026: the MacBook Pro's
+window gave 3 interrupted streams within 1.3 s of its listing at 18:14, the reader of #655 then
+waited for a game event, and it read nothing until the game closed). Only the row's band in use
+ends a run of failed starts (a tool's first frame does not). At the first frame of a start with no row, the reader lists the
 window again: a window that grew after its listing gives the old size, which the tool takes and
 which then shows as the whole window; a new size is a failed start, and the next start streams
 the new size. A remembered place starts no stream and gives no band, and a find run does not write
