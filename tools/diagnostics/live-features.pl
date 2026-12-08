@@ -4,7 +4,8 @@
 #   RED     broken here now: the reader blind, a route that fails, a verb whose newest command got no answer
 #   NONE    no evidence here (never run, or not since SINCE): it needs a live run before it counts as proved
 #   MANUAL  a check by hand; the line says which
-# Exit 0 when no row is RED, 1 when one is, 2 when the check could not run.
+# Exit 0 when no row is RED, 1 when one is, 2 when the check could not run. With STRICT=1 (a gate before
+# orders): 3 when no row is RED but one is NONE, so a row with no proof here holds the orders too.
 # Usage: live-features.pl [ID-PREFIX...]   e.g. `live-features.pl T- S-`; no prefix: every row
 # Environment:
 #   HT_LOG  the trading log (the app's file, outside this repo), one JSON object a line, each with `t` (epoch
@@ -165,4 +166,4 @@ for my $r (@rows) {
     printf "%-6s %-16s %s\n", $s, $r->{id}, $why;
 }
 printf "\n%d rows: %s\n", scalar @rows, join(', ', map { "$_ " . ($n{$_} // 0) } qw(GREEN RED NONE MANUAL));
-exit($n{RED} ? 1 : 0);
+exit($n{RED} ? 1 : ($ENV{STRICT} // q()) eq q(1) && $n{NONE} ? 3 : 0);
