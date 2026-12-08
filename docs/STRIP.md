@@ -885,14 +885,18 @@ The reader notes each `/events` client on its stderr: a line when it joins, and 
 - `left`: a write to the client failed, and the write's error follows. The client closed, or it took
   nothing for 10 s. After a client closes, the next write can still succeed, so the line comes at the
   first write that fails: an event or a sign of life.
-- `dropped, N events behind,`: N is the count when the reader dropped it, 1000 or more. The line comes
-  when the client's write in progress ends: at once, or when the write fails (10 s at most).
+- `dropped, N events behind,`: N is counted just after the reader drops it: its 1000 queued events
+  and the one in its write, less any write that ended in that moment. The line comes when the
+  client's write in progress ends: at once, or when the write fails. Each part of a write may wait
+  10 s, so a large event can take longer; the line then waits for the notes' writer too.
 - `ended by the reader's close`. The close waits 1 s at most for these lines, and 1 s at most for
   them to be written; a client in a write then is noted only if its write ends in that time.
 
 The notes have a writer thread of their own: a note never holds a client or the capture. When 256
-notes wait for it (a stderr that nobody reads), a new note is lost; the next note written says how many
-were lost before it.
+notes wait for it (a stderr that nobody reads), a new note is lost. When the writer can write again, a
+line of its own says how many were lost, after the next note it writes:
+
+    the local API: 44 notes lost: the notes' queue was full
 
 A program whose events stopped can put its own times beside these lines, and ask `/clients` whether
 the reader still lists it and how far behind it is.

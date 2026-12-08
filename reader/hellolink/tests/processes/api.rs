@@ -1032,13 +1032,19 @@ fn each_events_client_is_listed_and_noted_from_its_join_to_its_end() {
 }
 
 /// A writer whose write never returns: a stderr that nobody reads.
-struct Stuck;
+/// A stderr that nobody reads until `go` is set: each write waits for it, then keeps the bytes.
+#[derive(Clone, Default)]
+struct Held {
+    go: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    notes: Notes,
+}
 
-impl Write for Stuck {
-    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-        loop {
-            thread::sleep(Duration::from_secs(60));
+impl Write for Held {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        while !self.go.load(std::sync::atomic::Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(10));
         }
+        self.notes.write(data)
     }
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
@@ -1047,7 +1053,8 @@ impl Write for Stuck {
 
 #[test]
 fn notes_nobody_writes_hold_no_client_and_no_close() {
-    let mut api = Api::start_noted(0, wait(), Some(Box::new(Stuck))).unwrap();
+    let held = Held::default();
+    let mut api = Api::start_noted(0, wait(), Some(Box::new(held.clone()))).unwrap();
     // more joins than the notes' queue holds: each client still gets its answer and its snapshot
     // (`listen` gives up after 5 s)
     let clients: Vec<_> = (0..300)
@@ -1066,4 +1073,17 @@ fn notes_nobody_writes_hold_no_client_and_no_close() {
         began.elapsed()
     );
     drop(clients);
+    // stderr read again: the notes that waited are written, then how many were lost, with no
+    // later note needed to carry the count
+    held.go.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(
+        held.notes.has("the local API: ")
+            && until(|| held
+                .notes
+                .lines()
+                .iter()
+                .any(|l| l.contains(" notes lost: the notes' queue was full"))),
+        "the lost notes are counted ({:?})",
+        held.notes.lines().last()
+    );
 }
