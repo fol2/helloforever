@@ -166,6 +166,20 @@ impl Bitmap {
         }
     }
 
+    /// Its top `lines` lines (all when it has fewer), with no header: the part of a frame that a
+    /// search reads first (#651).
+    pub fn top(&self, lines: usize) -> Bitmap {
+        let height = lines.min(self.height);
+        let n = self.width * height;
+        Bitmap {
+            width: self.width,
+            height,
+            rgb: self.rgb[..n].to_vec(),
+            digits: self.digits[..n].to_vec(),
+            head: None,
+        }
+    }
+
     /// The colour digits (4 red + 2 green + blue, each on above half) of a line.
     pub fn digits(&self, y: usize) -> &[u8] {
         &self.digits[y * self.width..(y + 1) * self.width]
