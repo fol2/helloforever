@@ -287,6 +287,130 @@ fn find_paces_the_frames_until_the_first_accepted_band() {
 }
 
 #[test]
+fn a_malformed_band_line_keeps_the_band_and_the_pace() {
+    // round 1 of #653: a word among the numbers is no band, as in the tool
+    let mut tool = Tool::start(
+        "band-malformed",
+        &frames(150, "0.02"),
+        &args(&["--shots", "--find"]),
+    );
+    let mut seen = vec![tool.record(5.0)];
+    tool.line("band 2 1 bad 40 2");
+    assert_eq!(
+        tool.answer(),
+        "control: not understood: band 2 1 bad 40 2",
+        "a band line with a word among its numbers is not understood"
+    );
+    tool.line("band 2 1 40 2 7");
+    assert_eq!(
+        tool.answer(),
+        "control: not understood: band 2 1 40 2 7",
+        "a band line with five numbers is not understood"
+    );
+    for _ in 0..4 {
+        seen.push(tool.record(3.0));
+    }
+    let gaps: Vec<u64> = seen
+        .windows(2)
+        .map(|p| p[1].display_ns - p[0].display_ns)
+        .collect();
+    assert!(
+        seen.iter().all(|r| (r.w, r.h) == (2560, 4)) && gaps.iter().all(|&g| g >= PACE_NS),
+        "a malformed band line keeps the band and the pace (gaps in ns: {gaps:?})"
+    );
+}
+
+/// The fake ends at its start with exit 1 and a stderr line that starts with `line`, as the
+/// tool does for that command (tools/strip_capture.swift, runTool).
+fn refused_at_start(name: &str, args: &[&str], line: &str) {
+    let mut tool = Tool::start(name, &frames(3, "0.05"), args);
+    let (code, errs) = tool.ended(5.0);
+    assert!(
+        code == Some(1) && errs.iter().any(|l| l.starts_with(line)),
+        "{args:?}: exit 1 with {line:?} ({code:?}, {errs:?})"
+    );
+}
+
+#[test]
+fn the_fake_refuses_the_commands_that_the_tool_refuses() {
+    // round 1 of #653: part 2's tests must catch a malformed command
+    let shots = "usage: --shots needs --window and the sRGB stream (docs/specs/409.md)";
+    let window = "usage: strip_capture --window <application> [--shots [--find]] list | stream 0";
+    let display = "usage: strip_capture [--colour srgb|display] list | stream <display>";
+    let cases: [(&str, &[&str], &str); 10] = [
+        (
+            "no-window",
+            &[
+                "--shots", "--find", "stream", "0", "0", "0", "2560", "4", "60",
+            ],
+            shots,
+        ),
+        (
+            "display-colour",
+            &[
+                "--colour", "display", "--window", "Wow", "--shots", "stream", "0", "0", "0",
+                "2560", "4", "60",
+            ],
+            shots,
+        ),
+        (
+            "bad-colour",
+            &[
+                "--colour", "grey", "stream", "0", "0", "0", "2560", "4", "60",
+            ],
+            "--colour: srgb or display, not grey",
+        ),
+        (
+            "window-display-colour",
+            &[
+                "--colour", "display", "--window", "Wow", "stream", "0", "0", "0", "2560", "4",
+                "60",
+            ],
+            "--window takes the sRGB stream only",
+        ),
+        (
+            "window-index",
+            &[
+                "--window", "Wow", "--shots", "stream", "1", "0", "0", "2560", "4", "60",
+            ],
+            window,
+        ),
+        (
+            "window-fps",
+            &["--window", "Wow", "stream", "0", "0", "0", "2560", "4", "0"],
+            window,
+        ),
+        (
+            "window-short",
+            &["--window", "Wow", "stream", "0", "0", "0", "2560", "4"],
+            window,
+        ),
+        (
+            "window-word",
+            &[
+                "--window", "Wow", "stream", "0", "0", "0", "2560", "4", "60", "x",
+            ],
+            window,
+        ),
+        (
+            "options-order",
+            &[
+                "--window", "Wow", "--colour", "srgb", "stream", "0", "0", "0", "2560", "4", "60",
+            ],
+            window,
+        ),
+        (
+            "display-width",
+            &["stream", "0", "0", "0", "0", "4", "60"],
+            display,
+        ),
+    ];
+    for (name, args, line) in cases {
+        refused_at_start(&format!("start-{name}"), args, line);
+    }
+}
+
+#[test]
 fn find_without_shots_and_a_band_outside_the_window_end_with_usage() {
     let mut find = Tool::start("find-no-shots", &frames(3, "0.05"), &args(&["--find"]));
     let (code, errs) = find.ended(5.0);
