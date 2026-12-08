@@ -133,6 +133,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         frames: Arc::new(Orders::default()),
         trade: Box::new(|_, _, _| {}),
         window_size: Box::new(|_| None),
+        find: false, // the search by `locate`, as these tests were written (#651)
     }
 }
 
@@ -1776,6 +1777,12 @@ struct Tape {
     exit: Option<i32>,
     /// Each tool's end, in order: `eof N` when its input was to end first, `close N` at its close.
     shut: Vec<String>,
+    /// Each tool's band (x, y, w, h): its command's, then each `band` line it took (#651).
+    bands: Vec<[i64; 4]>,
+    /// `band` lines that the tools refuse, each once (#651).
+    refuse_band: Vec<String>,
+    /// The clock at each tool's start (#651).
+    starts: Vec<f64>,
 }
 
 type Taped = Rc<RefCell<Tape>>;
@@ -1835,6 +1842,25 @@ impl Capture for Fake {
         let at = *self.clock.lock().unwrap();
         t.lines[self.tool].push(line.to_string());
         t.sent_at[self.tool].push(at);
+        // a `band` line (#651): answered as the tool answers it; the band is the next frame's
+        let tool = self.tool;
+        if let Some(rest) = line.strip_prefix("band ") {
+            let n: Vec<i64> = rest.split(' ').filter_map(|w| w.parse().ok()).collect();
+            if let [x, y, w, h] = n[..] {
+                let reply = match t.refuse_band.iter().position(|l| l == line) {
+                    Some(at) => {
+                        t.refuse_band.remove(at);
+                        format!("band: refused {x} {y} {w} {h} outside the window")
+                    }
+                    None => {
+                        t.bands[tool] = [x, y, w, h];
+                        format!("band: on {x} {y} {w} {h}")
+                    }
+                };
+                t.replies[tool].push(reply);
+            }
+            return true;
+        }
         if t.answer {
             let words: Vec<&str> = line.split(' ').collect();
             let reply = match words[..] {
@@ -1867,6 +1893,8 @@ struct Hands {
     game: Rc<Cell<bool>>,
     /// The game runs again from this time on the clock.
     back: Rc<Cell<f64>>,
+    /// The game does not run from this time on the clock until `back` (#651).
+    gone: Rc<Cell<f64>>,
 }
 
 impl Hands {
@@ -1886,6 +1914,10 @@ impl Hands {
     fn saving(&self) -> bool {
         self.orders.status()["saving"] == true
     }
+    /// Tool `tool`'s band now (x, y, w, h) (#651).
+    fn band(&self, tool: usize) -> [i64; 4] {
+        self.tape.borrow().bands[tool]
+    }
 }
 
 /// A run of `watch` with fake tools on a shared clock (#409).
@@ -1899,6 +1931,16 @@ struct Rig {
     lists: Rc<Cell<usize>>,
     out: Buf,
     err: Buf,
+    /// World::find: the reader finds the row with its stream (#651).
+    find: Cell<bool>,
+    /// The window is listed from this time on the clock only (#651).
+    listed_from: Cell<f64>,
+    /// The search (`locate`) finds no row (#651).
+    no_row: Cell<bool>,
+    /// The clock at each search (#651).
+    looks: Rc<RefCell<Vec<f64>>>,
+    /// Each event told, with the clock (#651).
+    told: Rc<RefCell<Vec<(f64, Value)>>>,
 }
 
 impl Rig {
@@ -1919,12 +1961,18 @@ impl Rig {
                 tape: Rc::default(),
                 game: Rc::new(Cell::new(true)),
                 back: Rc::new(Cell::new(f64::INFINITY)),
+                gone: Rc::new(Cell::new(f64::INFINITY)),
             },
             widths: Rc::new(RefCell::new(vec![1280])),
             size: Rc::new(Cell::new((1280, 800))),
             lists: Rc::default(),
             out: Buf::default(),
             err: Buf::default(),
+            find: Cell::new(false),
+            listed_from: Cell::new(0.0),
+            no_row: Cell::new(false),
+            looks: Rc::default(),
+            told: Rc::default(),
         }
     }
 
@@ -1957,20 +2005,40 @@ impl Rig {
             if *t > 600.0 { Err(Halt::Stop) } else { Ok(()) }
         });
         w.frames = Arc::clone(&self.hands.orders);
-        let (g, back) = (self.hands.game.clone(), self.hands.back.clone());
-        w.game = Box::new(move || Ok(g.get() || *c3.lock().unwrap() >= back.get()));
+        let (g, back, gone) = (
+            self.hands.game.clone(),
+            self.hands.back.clone(),
+            self.hands.gone.clone(),
+        );
+        w.game = Box::new(move || {
+            let now = *c3.lock().unwrap();
+            Ok((g.get() && now < gone.get()) || now >= back.get())
+        });
         let widths = self.widths.clone();
         let grid = read_row(&display_image(1), None).unwrap().grid.unwrap();
+        let (looks, no_row, c4) = (
+            self.looks.clone(),
+            self.no_row.get(),
+            Arc::clone(&self.hands.clock),
+        );
         w.locate = Box::new(move |_, _| {
+            looks.borrow_mut().push(*c4.lock().unwrap());
+            if no_row {
+                return Ok(Err("no row on any display".into()));
+            }
             let mut ws = widths.borrow_mut();
             let width = if ws.len() > 1 { ws.remove(0) } else { ws[0] };
             Ok(Ok((source, width, grid)))
         });
         let (size, lists) = (self.size.clone(), self.lists.clone());
+        let (from, c5) = (self.listed_from.get(), Arc::clone(&self.hands.clock));
         w.window_size = Box::new(move |_| {
             lists.set(lists.get() + 1);
-            Some(size.get())
+            (*c5.lock().unwrap() >= from).then(|| size.get())
         });
+        w.find = self.find.get();
+        let (told, c6) = (self.told.clone(), Arc::clone(&self.hands.clock));
+        w.tell = Box::new(move |e| told.borrow_mut().push((*c6.lock().unwrap(), e.clone())));
         let clock = Arc::clone(&self.hands.clock);
         let tape = self.hands.tape.clone();
         let boxed: Box<dyn FnMut(usize, usize) -> Item> = Box::new(step);
@@ -1982,6 +2050,11 @@ impl Rig {
                 t.lines.push(vec![]);
                 t.replies.push(vec![]);
                 t.sent_at.push(vec![]);
+                // the band of `... stream <index> <x> <y> <w> <h> <fps>`
+                let n = command.len();
+                let at = |i: usize| command[n - i].parse::<i64>().unwrap_or(0);
+                t.bands.push([at(5), at(4), at(3), at(2)]);
+                t.starts.push(*clock.lock().unwrap());
                 t.commands.len() - 1
             };
             Box::new(Fake {
@@ -3510,4 +3583,404 @@ fn a_crop_that_never_showed_the_row_is_not_kept_in_the_band() {
         r.streams
     );
     assert_eq!(kept_place(&place)["width"], 1920);
+}
+
+// --- #651: the reader is live within 1 s of the strip's first frame after a game start ---
+
+/// The game's window, 1280 x 200, cut to the band `[x, y, w, h]` from its top-left corner, as a
+/// stream of that band gives it (#651): the row of seq `seq` from x 0 at line `row` of the
+/// window, when it lies inside the band; else no row.
+fn window_cut(seq: u32, row: Option<i64>, [x, y, w, h]: [i64; 4]) -> Bitmap {
+    let cells: String = match row.filter(|&r| r >= y && r + 2 <= y + h) {
+        Some(r) => row_colours(4711, 4, LEVELS, &frame(seq))
+            .iter()
+            .enumerate()
+            .map(|(i, [cr, cg, cb])| {
+                format!(
+                    "{} {} 2 2 {cr:.6} {cg:.6} {cb:.6}\n",
+                    i as i64 * 2 - x,
+                    r - y
+                )
+            })
+            .collect(),
+        None => String::new(),
+    };
+    Bitmap::new(&render(&cells, 1.0, 0, 0, w as usize, h as usize).unwrap()).unwrap()
+}
+
+/// Whether the band `[x, y, w, h]` shows the row at line `row` of the window.
+fn shows(row: Option<i64>, [_, y, _, h]: [i64; 4]) -> bool {
+    row.is_some_and(|r| r >= y && r + 2 <= y + h)
+}
+
+/// `watch --json` with World::find on (#651), on the game's window of 1280 x 200: each tool gives
+/// a frame of its band each 1/60 s, the row at the window's line `row(t)` (None: no row), until
+/// `end` on the clock. `each(hands, tool, n)` runs before each frame. The clock and the seq of the
+/// first frame that showed the row.
+fn find_run(
+    rig: &Rig,
+    words: &[&str],
+    row: impl Fn(f64) -> Option<i64> + 'static,
+    end: f64,
+    mut each: impl FnMut(&Hands, usize, usize) + 'static,
+) -> Option<(f64, u32)> {
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    let h = rig.hands.clone();
+    let first = Rc::new(Cell::new(None));
+    let (f, seq) = (first.clone(), Rc::new(Cell::new(0u32)));
+    rig.run(words, GAME_WINDOW_INDEX, move |tool, n| {
+        each(&h, tool, n);
+        h.advance(1.0 / 60.0);
+        if h.now() > end {
+            return stop();
+        }
+        let (band, at) = (h.band(tool), row(h.now()));
+        seq.set(seq.get() + 1);
+        if shows(at, band) && f.get().is_none() {
+            f.set(Some((h.now(), seq.get())));
+        }
+        Some(Ok(Some(window_cut(seq.get(), at, band))))
+    });
+    first.get()
+}
+
+/// The `band` lines that tool `tool` was sent, with the clock when each was taken.
+fn band_lines(rig: &Rig, tool: usize) -> Vec<(f64, String)> {
+    let t = rig.hands.tape.borrow();
+    t.sent_at[tool]
+        .iter()
+        .zip(&t.lines[tool])
+        .filter(|(_, l)| l.starts_with("band "))
+        .map(|(at, l)| (*at, l.clone()))
+        .collect()
+}
+
+/// The clock at the first `state` event.
+fn first_state(rig: &Rig) -> Option<f64> {
+    rig.told
+        .borrow()
+        .iter()
+        .find(|(_, e)| e["kind"] == "state")
+        .map(|(at, _)| *at)
+}
+
+/// The command of a stream of the whole window, 1280 x 200, with --shots (#651).
+const WHOLE: [&str; 10] = [
+    "--window", "Wow", "--shots", "stream", "0", "0", "0", "1280", "200", "60",
+];
+
+#[test]
+fn a_game_start_finds_the_row_with_one_tool_and_is_live_at_the_strip_s_first_frame() {
+    // the rectangle that the search's stream of the same row has: the row's band must equal it
+    let old = Rig::new();
+    old.size.set((1280, 200));
+    old.run(&["--json"], GAME_WINDOW_INDEX, |_, _| stop());
+    let want = numbers(&old.commands()[0]);
+    let rig = Rig::new();
+    let first = find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 2.0).then_some(0),
+        4.0,
+        |_, _, _| {},
+    );
+    let commands = rig.commands();
+    assert_eq!(
+        commands.len(),
+        1,
+        "one tool start from the window's listing to live ({commands:?})"
+    );
+    assert_eq!(
+        commands[0][1..],
+        WHOLE,
+        "the stream starts on the whole window, with --shots"
+    );
+    let bands: Vec<String> = band_lines(&rig, 0).into_iter().map(|(_, l)| l).collect();
+    assert_eq!(
+        bands,
+        [
+            "band 0 0 1280 64".to_string(),
+            format!("band {} {} {} {}", want[1], want[2], want[3], want[4])
+        ],
+        "the whole window's frame shows no row: the find band (the top 64 lines); then the \
+         row's band, the rectangle of the search's stream"
+    );
+    let (b, _) = first.expect("the strip was shown");
+    let c = first_state(&rig);
+    assert!(
+        c.is_some_and(|c| c >= b && c - b < 1.0),
+        "the first state within 1 s of the strip's first frame (strip at {b}, state at {c:?})"
+    );
+}
+
+#[test]
+fn a_moved_strip_is_found_in_the_start_s_whole_window_frame() {
+    let rig = Rig::new();
+    find_run(&rig, &["--json"], |_| Some(100), 2.0, |_, _, _| {});
+    let bands = band_lines(&rig, 0);
+    let lines = bands
+        .first()
+        .and_then(|(_, l)| l.strip_prefix("band 0 0 1280 "))
+        .and_then(|n| n.parse::<i64>().ok());
+    assert!(
+        bands.len() == 1 && lines.is_some_and(|n| (104..=200).contains(&n)),
+        "a row at line 100 is read in the first frame, of the whole window: one band line, to the \
+         row's band ({bands:?})"
+    );
+    assert!(
+        rig.commands().len() == 1 && first_state(&rig).is_some(),
+        "one tool, and live ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn the_find_band_is_at_the_remembered_row_s_lines() {
+    let place = folder("651-remembered").join("place.json");
+    fs::write(
+        &place,
+        r#"{"display": -1, "left": 0, "top": 98, "width": 1280, "lines": 6}"#,
+    )
+    .unwrap();
+    let rig = Rig::new();
+    let words = ["--json", "--remember", place.to_str().unwrap()];
+    find_run(
+        &rig,
+        &words,
+        |t| (t >= 2.0).then_some(100),
+        4.0,
+        |_, _, _| {},
+    );
+    let bands: Vec<String> = band_lines(&rig, 0).into_iter().map(|(_, l)| l).collect();
+    assert!(
+        rig.commands().len() == 1 && rig.commands()[0][1..] == WHOLE,
+        "a remembered place starts no stream of its own: the whole window first ({:?})",
+        rig.commands()
+    );
+    assert!(
+        bands.len() == 2 && bands[0] == "band 0 98 1280 64",
+        "the find band: 64 lines from the remembered row's top ({bands:?})"
+    );
+    assert!(first_state(&rig).is_some(), "the row is found there: live");
+    let kept = kept_place(&place);
+    assert!(
+        kept["display"] == -1
+            && kept["top"]
+                .as_i64()
+                .is_some_and(|t| (96..=100).contains(&t)),
+        "the row's place is kept for the next start ({kept})"
+    );
+}
+
+#[test]
+fn a_refused_band_is_no_row_and_the_finding_goes_on() {
+    let rig = Rig::new();
+    rig.hands
+        .tape
+        .borrow_mut()
+        .refuse_band
+        .push("band 0 0 1280 22".into());
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 1.0).then_some(0),
+        3.0,
+        |_, _, _| {},
+    );
+    let bands = band_lines(&rig, 0);
+    let rows: Vec<&(f64, String)> = bands
+        .iter()
+        .filter(|(_, l)| l == "band 0 0 1280 22")
+        .collect();
+    assert!(
+        rows.len() == 2 && rig.commands().len() == 1,
+        "a refused band: the row's band again at a later frame, on the same tool ({bands:?})"
+    );
+    let c = first_state(&rig);
+    assert!(
+        c.is_some_and(|c| c > rows[1].0),
+        "no state from the refused band; the state after the accepted one ({c:?}, {bands:?})"
+    );
+}
+
+#[test]
+fn a_stream_with_no_first_frame_in_5_s_starts_again_at_once_three_times_then_waits_for_the_game() {
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    // the game ends at 20 s and starts again at 24 s
+    rig.hands.gone.set(20.0);
+    rig.hands.back.set(24.0);
+    let h = rig.hands.clone();
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, _| {
+        if h.now() > 40.0 {
+            return stop();
+        }
+        h.advance(0.5);
+        Some(Ok(None)) // no frame
+    });
+    let starts = rig.hands.tape.borrow().starts.clone();
+    let gaps: Vec<f64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(
+        starts.len() >= 4 && gaps[..2].iter().all(|g| (5.0..5.6).contains(g)),
+        "no first frame in 5 s: a new start at once, no pause ({starts:?})"
+    );
+    assert!(
+        (24.0..27.0).contains(&starts[3]),
+        "after 3 failures in a row no new start until the game's next start ({starts:?})"
+    );
+    assert!(
+        rig.commands().iter().all(|c| c[1..] == WHOLE),
+        "each start on the whole window ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_window_not_listed_yet_is_waited_for_and_then_streamed() {
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    rig.no_row.set(true);
+    rig.listed_from.set(10.0);
+    rig.run(&["--json"], GAME_WINDOW_INDEX, |_, _| stop());
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        starts.len() == 1 && (10.0..12.5).contains(&starts[0]) && rig.commands()[0][1..] == WHOLE,
+        "the window's stream starts once the window is listed ({starts:?}, {:?})",
+        rig.commands()
+    );
+    assert!(
+        rig.lists.get() >= 5,
+        "the window is listed again at each turn of the search ({} lists)",
+        rig.lists.get()
+    );
+    let looks = rig.looks.borrow().clone();
+    assert!(
+        looks.is_empty(),
+        "no display is read under 60 s with no listing ({looks:?})"
+    );
+}
+
+#[test]
+fn a_window_not_listed_for_60_s_leaves_the_row_to_the_displays() {
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    rig.no_row.set(true);
+    rig.listed_from.set(1.0e9);
+    rig.run(&["--json"], GAME_WINDOW_INDEX, |_, _| stop());
+    let looks = rig.looks.borrow().clone();
+    assert!(
+        !looks.is_empty() && (60.0..63.0).contains(&looks[0]),
+        "the displays are read after 60 s with no listing, not before ({looks:?})"
+    );
+    assert!(
+        rig.hands.tape.borrow().starts.is_empty(),
+        "no window is streamed while it is not listed"
+    );
+}
+
+#[test]
+fn the_capture_tool_s_other_stderr_lines_are_notes() {
+    let rig = Rig::new();
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 1.0).then_some(0),
+        2.0,
+        |h, tool, n| {
+            if (tool, n) == (0, 0) {
+                h.reply(0, "control: not understood: zap");
+            }
+        },
+    );
+    let err = rig.err.text();
+    assert!(
+        err.contains("the capture tool: control: not understood: zap\n"),
+        "a line of the tool's stderr is a note ({err})"
+    );
+    assert!(
+        first_state(&rig).is_some() && !err.contains("the capture tool: band:"),
+        "a `band:` answer is no note ({err})"
+    );
+}
+
+/// The start notes: the times of the window's listing, of the strip's first frame and its seq,
+/// and of the first state.
+fn start_notes(err: &str) -> Vec<(f64, f64, String, f64)> {
+    err.lines()
+        .filter_map(|l| l.strip_prefix("start: the game's window listed at "))
+        .map(|rest| {
+            let (a, rest) = rest.split_once(" s, the strip's first frame at ").unwrap();
+            let (b, rest) = rest.split_once(" s (seq ").unwrap();
+            let (s, rest) = rest.split_once("), the first decided state at ").unwrap();
+            let c = rest.strip_suffix(" s").unwrap();
+            (
+                a.parse().unwrap(),
+                b.parse().unwrap(),
+                s.to_string(),
+                c.parse().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn each_game_start_gives_one_start_note() {
+    let rig = Rig::new();
+    // the game ends at 20 s and starts again at 30 s
+    rig.hands.gone.set(20.0);
+    rig.hands.back.set(30.0);
+    let first = find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 2.0).then_some(0),
+        40.0,
+        |_, _, _| {},
+    );
+    let notes = start_notes(&rig.err.text());
+    let (b, seq) = first.expect("the strip was shown");
+    assert_eq!(notes.len(), 2, "one note at each game start ({notes:?})");
+    let (a0, b0, s0, c0) = notes[0].clone();
+    assert!(
+        a0 < 0.5 && (b0 - b).abs() < 0.02 && s0 == seq.to_string() && c0 >= b0 && c0 - b0 < 1.0,
+        "the first start: listed at once, the strip's first frame and its seq, live within 1 s \
+         ({:?}; strip at {b}, seq {seq})",
+        notes[0]
+    );
+    let (a1, b1, _, c1) = notes[1].clone();
+    assert!(
+        a1 >= 30.0 && b1 >= a1 && c1 >= b1 && c1 - b1 < 1.0,
+        "the second start: its own times ({:?})",
+        notes[1]
+    );
+}
+
+#[test]
+fn a_tool_that_refuses_shots_leaves_the_search_to_the_looks() {
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    rig.hands.tape.borrow_mut().exit = Some(1);
+    rig.run(&["--json"], GAME_WINDOW_INDEX, |tool, _| match tool {
+        0 => Some(Err(Halt::Failed(
+            "usage: strip_capture --window <application> list | stream 0 <x> <y> ...".into(),
+        ))),
+        _ => stop(),
+    });
+    let commands = rig.commands();
+    assert!(
+        commands.len() == 2
+            && commands[0][1..] == WHOLE
+            && !commands[1].contains(&"--shots".to_string())
+            && rig.looks.borrow().len() == 1,
+        "an old tool: the search by one-frame looks, and its band-only stream ({commands:?})"
+    );
+    assert!(
+        rig.err.text().contains("the capture tool refused --shots"),
+        "said on stderr ({})",
+        rig.err.text()
+    );
 }

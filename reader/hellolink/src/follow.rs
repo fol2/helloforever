@@ -352,6 +352,10 @@ pub struct World {
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
     /// asked before a stream of a remembered place in the window. None: not known.
     pub window_size: SizeFn,
+    /// The row is found in the game's window by the window's own stream (#651): it starts on the
+    /// whole window and narrows to the row's band in place. False: by `locate`'s one-frame looks,
+    /// as before #651 (a run whose tool refuses `--shots` turns it off).
+    pub find: bool,
 }
 
 impl World {
@@ -422,6 +426,7 @@ impl World {
                 let listed = capture::game_window(tool, capture::LOOK_AGAIN_WAIT).ok()?;
                 listed.first().map(|&(_, width, height)| (width, height))
             }),
+            find: window,
         }
     }
 }
