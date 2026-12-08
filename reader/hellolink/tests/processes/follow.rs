@@ -4377,10 +4377,12 @@ fn row_band_refusals_are_failed_starts_at_once_and_three_wait_for_the_game() {
 }
 
 /// The `strip.jsonl` lines of frames (`display_ns`, `seq`) of a find run with an order, whose
-/// tool 0 gives `frames(band, order, n)` and then ends the run (#651).
+/// tool 0 gives `frames(band, order, n)` and then ends the run (#651). It waits for `want` frame
+/// lines after the tool's line: the writer may still be at work when the run ends.
 fn find_strip(
     name: &str,
     refuse: &[&str],
+    want: usize,
     frames: impl Fn([i64; 4], u64, usize) -> Option<Item> + 'static,
 ) -> Vec<(Value, Value)> {
     let rig = Rig::new();
@@ -4407,7 +4409,7 @@ fn find_strip(
         },
     );
     rig.hands.orders.stop();
-    let strip = lines_of(&dir.join("strip.jsonl"), 3);
+    let strip = lines_of(&dir.join("strip.jsonl"), want + 1);
     fs::remove_dir_all(&dir).unwrap();
     strip
         .iter()
@@ -4419,7 +4421,7 @@ fn find_strip(
 #[test]
 fn a_row_band_of_the_whole_window_gives_each_frame_one_strip_jsonl_line() {
     // round 3 of #655, P1 4: the row near the window's bottom: its band is the whole window
-    let frames = find_strip("651-whole-strip", &[], |band, order, n| match n {
+    let frames = find_strip("651-whole-strip", &[], 3, |band, order, n| match n {
         3 => Some(cut_hlc2(4, None, band, order, 1003)),
         4 | 5 => Some(cut_hlc2(
             n as u32 + 1,
@@ -4448,6 +4450,7 @@ fn the_frame_that_comes_with_a_row_band_refusal_keeps_its_strip_jsonl_line() {
     let frames = find_strip(
         "651-refused-strip",
         &["band 0 0 1280 22"],
+        2,
         |band, order, n| match n {
             3 | 4 => Some(cut_hlc2(
                 n as u32 + 1,
