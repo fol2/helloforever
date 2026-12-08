@@ -1,7 +1,11 @@
 //! `hellolink health` (docs/specs/398.md): the strip's health over a span of a record, as the
 //! reader judged it. The frames come from the committed vectors (tests/vectors/strip1.json).
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
+)]
 
-use hellolink::health::{Health, frames, health, objects};
+use hellolink::health::{Clock, Health, frames, health, objects};
 use hellolink::replay::replay;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -34,7 +38,7 @@ fn run_of(at: Option<f64>) -> String {
 
 #[test]
 fn the_anchor_gives_unix_times_and_a_run_without_one_refuses_them() {
-    let with = health(&run_of(Some(2000.0)), 2000.05, 2000.35, false).unwrap();
+    let with = health(&run_of(Some(2000.0)), 2000.05, 2000.35, Clock::Unix).unwrap();
     assert_eq!(with["runs"][0]["at"], 2000.0, "the run's anchor");
     assert_eq!(
         with["frames"]["new"], 3,
@@ -45,14 +49,14 @@ fn the_anchor_gives_unix_times_and_a_run_without_one_refuses_them() {
         json!({}),
         "the miss at t 9 is outside the span"
     );
-    let all = health(&run_of(Some(2000.0)), 1990.0, 2010.0, false).unwrap();
+    let all = health(&run_of(Some(2000.0)), 1990.0, 2010.0, Clock::Unix).unwrap();
     assert_eq!(all["failed"], json!({"no row": 1}));
-    let without = health(&run_of(None), 2000.05, 2000.35, false).unwrap_err();
+    let without = health(&run_of(None), 2000.05, 2000.35, Clock::Unix).unwrap_err();
     assert!(
         without.contains("no anchor"),
         "Unix times are refused for a run with no `at`: {without}"
     );
-    let by_t = health(&run_of(None), 0.05, 0.35, true).unwrap();
+    let by_t = health(&run_of(None), 0.05, 0.35, Clock::T).unwrap();
     assert_eq!(
         by_t["frames"]["new"], 3,
         "with --t the run's own times are taken"
@@ -166,18 +170,18 @@ fn a_run_with_no_capture_does_not_refuse_unix_times_and_a_bad_span_is_refused() 
         "{{\"record\":1,\"started\":1990.0}}\n{}",
         run_of(Some(2000.0))
     );
-    let got = health(&record, 2000.05, 2000.35, false).unwrap();
+    let got = health(&record, 2000.05, 2000.35, Clock::Unix).unwrap();
     assert_eq!(got["frames"]["new"], 3, "the run with captures is read");
     assert!(
-        health(&run_of(Some(2000.0)), f64::NAN, 1.0, false).is_err(),
+        health(&run_of(Some(2000.0)), f64::NAN, 1.0, Clock::Unix).is_err(),
         "NaN is no span"
     );
     assert!(
-        health(&run_of(Some(2000.0)), 5.0, 1.0, false).is_err(),
+        health(&run_of(Some(2000.0)), 5.0, 1.0, Clock::Unix).is_err(),
         "nor a span backwards"
     );
     assert!(
-        health(&run_of(Some(2000.0)), 0.0, f64::INFINITY, false).is_err(),
+        health(&run_of(Some(2000.0)), 0.0, f64::INFINITY, Clock::Unix).is_err(),
         "nor an endless one"
     );
 }
@@ -209,7 +213,7 @@ fn run3(at: f64, frames: &[(f64, usize)], last: f64) -> String {
 fn a_frame_read_again_with_other_bytes_is_no_new_frame() {
     // seq 4660, seq 4661 with a chunk, then 4661 again with its chunk check wrong
     let record = run3(2000.0, &[(0.0, 0), (0.1, 1), (0.8, 2)], 5.0);
-    let got = health(&record, 1990.0, 2010.0, false).unwrap();
+    let got = health(&record, 1990.0, 2010.0, Clock::Unix).unwrap();
     assert_eq!(got["frames"]["new"], 2, "4660 and 4661, once each");
     assert_eq!(
         got["frames"]["gaps"], 0,
@@ -222,9 +226,9 @@ fn runs_whose_unix_times_overlap_are_judged_each_on_its_own() {
     // run 1 holds the secret object 26 from 2100.1 to its last capture at 2150; run 2's clock
     // was moved back: it runs from 2050 to 2125, over run 1's first 25 s
     let first = run3(2100.0, &[(0.0, 0), (0.1, 1)], 50.0);
-    let alone = health(&first, 2000.0, 2200.0, false).unwrap();
+    let alone = health(&first, 2000.0, 2200.0, Clock::Unix).unwrap();
     let both = format!("{first}{}", run3(2050.0, &[(0.0, 0)], 75.0));
-    let got = health(&both, 2000.0, 2200.0, false).unwrap();
+    let got = health(&both, 2000.0, 2200.0, Clock::Unix).unwrap();
     let longest = |v: &Value| v["objects"]["26"]["longest_stale"].as_f64();
     assert!(
         longest(&alone).is_some_and(|l| (l - 49.9).abs() < 1e-6),
@@ -240,7 +244,7 @@ fn runs_whose_unix_times_overlap_are_judged_each_on_its_own() {
 
 #[test]
 fn no_rate_is_said_for_a_span_no_capture_covers() {
-    let got = health(&run3(2000.0, &[(0.0, 0)], 0.0), 1990.0, 2010.0, false).unwrap();
+    let got = health(&run3(2000.0, &[(0.0, 0)], 0.0), 1990.0, 2010.0, Clock::Unix).unwrap();
     assert_eq!(got["frames"]["new"], 1);
     assert_eq!(
         got["frames"]["per_second"],

@@ -1,5 +1,10 @@
 //! The format-1 codec against the spec (docs/STRIP.md) and the committed vectors
 //! (tests/vectors/ at the repository's top), not against its own encoder alone.
+#![expect(
+    clippy::unwrap_used,
+    clippy::cast_lossless,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast widens a test value without loss"
+)]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::rows::fast_json;
@@ -146,18 +151,18 @@ fn a_frame_that_breaks_a_rule_is_refused() {
 fn objects() {
     let text = r#"{"free": 12, "items": [[2318, 14], [4234, 3]]}"#;
     assert_eq!(
-        unpack_object(&pack_object(Some(text), true)).unwrap(),
+        unpack_object(&pack_object(Some(text), Packing::Deflate)).unwrap(),
         (1, Some(text.into()))
     );
     assert_eq!(
-        unpack_object(&pack_object(Some("點解我呢區升得咁慢？"), false))
+        unpack_object(&pack_object(Some("點解我呢區升得咁慢？"), Packing::Plain))
             .unwrap()
             .1
             .unwrap(),
         "點解我呢區升得咁慢？"
     );
     assert_eq!(
-        unpack_object(&pack_object(None, true)).unwrap(),
+        unpack_object(&pack_object(None, Packing::Deflate)).unwrap(),
         (255, None)
     );
     // A Deflate stream with a zlib header is read too.
@@ -180,6 +185,10 @@ fn objects() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a test value: a small whole number"
+)]
 fn the_committed_vectors() {
     let v = vector();
     let raw = hex(&v["frame"]);
@@ -211,7 +220,10 @@ fn the_committed_vectors() {
         let (id, format, text) = joiner.feed(&f, 0.0).unwrap();
         assert_eq!((id as u64, format), (o["id"].as_u64().unwrap(), 0));
         assert_eq!(text.as_deref(), o["text"].as_str());
-        assert_eq!(pack_object(text.as_deref(), false), hex(&o["bytes"]));
+        assert_eq!(
+            pack_object(text.as_deref(), Packing::Plain),
+            hex(&o["bytes"])
+        );
     }
 }
 

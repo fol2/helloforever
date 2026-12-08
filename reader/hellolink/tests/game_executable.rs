@@ -10,6 +10,10 @@ use std::process::{Child, Command};
 struct Named(Child);
 
 impl Named {
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a helper of tests: a failed start is the test's failure"
+    )]
     fn start(arg0: &str) -> Named {
         let child = Command::new("/bin/sleep")
             .arg0(arg0)

@@ -139,6 +139,10 @@ fn whole(v: Option<&Value>) -> Option<i64> {
 }
 
 /// The local time of day, "HH:MM", of a Unix time.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a Unix time in whole seconds (floor): far inside i64"
+)]
 fn local_hm(t: f64) -> String {
     use chrono::TimeZone;
     match chrono::Local.timestamp_opt(t.floor() as i64, 0).earliest() {
@@ -149,7 +153,7 @@ fn local_hm(t: f64) -> String {
 
 /// A fight by its last revision: its key, died, the enemy and its baseline key (`<id>:<level>`),
 /// this time and the strip's usual one.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Fight {
     key: String,
     died: bool,
@@ -161,6 +165,7 @@ struct Fight {
 
 /// What the program knows and when it writes. `feed` takes the reader's events; `due` gives
 /// the set to write now (for slots::check_assist), or None.
+#[derive(Debug)]
 pub struct Assistant {
     pub live: bool,
     session: Option<i64>,
@@ -388,6 +393,10 @@ impl Assistant {
             t.deaths[usize::from(dead != 1)],
             &[("n", &dead.to_string())],
         );
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "experience an hour, rounded: a whole number far inside i64"
+        )]
         let xp = match self.start {
             Some(start) if now - start >= 60.0 => {
                 let per_hour = (self.xp_gained as f64 * 3600.0 / (now - start)).round_ties_even();
@@ -399,6 +408,10 @@ impl Assistant {
             Some((first, last)) => fill(t.money, &[("m", &money_text(last - first))]),
             None => String::new(),
         };
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "`at` is a Unix time in seconds, the fraction dropped: far inside i64"
+        )]
         let mut card = json!({
             "id": "session", "kind": "event", "prio": 3, "src": "companion",
             "at": now as i64, "ttl": CARD_TTL,
@@ -618,6 +631,7 @@ fn wall() -> f64 {
 
 /// The pace of `run`: the heartbeat, the pause between tries, a quiet stream's turn, and an
 /// end (for tests).
+#[derive(Debug)]
 pub struct Pace {
     pub heartbeat: f64,
     pub retry: f64,
@@ -665,7 +679,12 @@ pub fn run(
         slots::write(addons, None, None, Some(slots::check_assist(&set)?))?;
         if let Some(log) = log {
             let mut line = set.clone();
-            line["written"] = json!(now as i64);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a Unix time in seconds, the fraction dropped: far inside i64"
+            )]
+            let at = now as i64;
+            line["written"] = json!(at);
             let written = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)

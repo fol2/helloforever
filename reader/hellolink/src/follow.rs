@@ -6,7 +6,7 @@
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
     self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
-    Stream, Unrun, capture_tool, interrupted,
+    SearchFrom, Stream, Unrun, capture_tool, interrupted,
 };
 use crate::frames::{self, OLD_TOOL, Orders};
 use crate::plates::Plates;
@@ -242,6 +242,7 @@ pub type Closed = (Result<(), Halt>, Option<Reap>, Vec<String>);
 
 /// Frames that no process gives (a stream that could not start, a test's): closing them is
 /// nothing.
+#[derive(Debug)]
 pub struct NoProcess<I>(pub I);
 
 impl<I: Iterator<Item = Result<Option<Bitmap>, Halt>>> Iterator for NoProcess<I> {
@@ -361,10 +362,19 @@ pub struct World {
     pub find: bool,
 }
 
+/// `find` only: the rest are closures and writers.
+impl std::fmt::Debug for World {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("World")
+            .field("find", &self.find)
+            .finish_non_exhaustive()
+    }
+}
+
 impl World {
     /// The real one: the capture processes (in `colour`), the clock, stdout and stderr. `program`:
     /// the installed game's program, when known (`--addons`; capture::game_program).
-    pub fn real(colour: Colour, window: bool, program: Option<PathBuf>) -> World {
+    pub fn real(colour: Colour, window: SearchFrom, program: Option<PathBuf>) -> World {
         let start = Instant::now();
         let game_program = program.clone();
         let mut fallback = Screencapture::real();
@@ -387,7 +397,10 @@ impl World {
                 // searches in a row whose game window showed no row (capture::window_first)
                 let mut blank = 0;
                 Box::new(move |tool, note| {
-                    let first = capture::window_first(window, blank);
+                    let first = match capture::window_first(window, blank) {
+                        true => SearchFrom::Window,
+                        false => SearchFrom::Displays,
+                    };
                     let mut game = || capture::game_runs_for(program.as_deref()) == Ok(true);
                     let got = capture::locate_in(tool, colour, first, &mut game, note);
                     blank = capture::next_blank(blank, &got);
@@ -429,7 +442,7 @@ impl World {
                 let listed = capture::game_window(tool, capture::LOOK_AGAIN_WAIT).ok()?;
                 listed.first().map(|&(_, width, height)| (width, height))
             }),
-            find: window,
+            find: window == SearchFrom::Window,
         }
     }
 }
@@ -482,8 +495,33 @@ struct Asked {
     rect: [i64; 5],
     /// The tool said `band: on` for it.
     on: bool,
-    /// It is the row's band: its first frame ends the find.
-    row: bool,
+    /// Which band it is.
+    band: Band,
+}
+
+/// A band of the window's own stream (#651).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Band {
+    /// The row's band: its first frame ends the find.
+    Row,
+    /// A larger band, for the trade area.
+    Larger,
+}
+
+/// The stream that a capture tool's line came from (#651).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StreamOf {
+    /// The window's own stream.
+    WindowOwn,
+    /// A stream of a display or of a place.
+    Other,
+}
+
+/// What a stream shows: the game's window or a display.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shows {
+    Window,
+    Display,
 }
 
 /// The bands of the window's own stream (#651). The stream stays on the whole window until a
@@ -559,6 +597,10 @@ fn band_line([_, x, y, w, h]: [i64; 5]) -> String {
 /// The row's place in the source `display` of `width` from a found grid (its left, top and side):
 /// the rectangle that a stream of the row starts from (#651: one rule for the search's place and
 /// the find's).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "x0 and side are a found grid's pixel place and square size: small numbers; `as` drops the fraction"
+)]
 fn row_place(display: i64, width: i64, (x0, top, side): (f64, i64, f64)) -> [i64; 5] {
     let (left, upper) = ((x0 as i64 - 2).max(0), (top - 1).max(0));
     whole_points([
@@ -614,6 +656,10 @@ fn clamp([display, left, top, width, lines]: [i64; 5], size: Option<(i64, i64)>)
 /// itself when it holds the band already.
 pub fn trade_band(rect: [i64; 5], width: i64, top: i64, side: f64) -> [i64; 5] {
     let per = (width as f64 / side).floor().max(1.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the trade area's height in pixels: whole (ceil × a whole side), a few thousand at most"
+    )]
     let bottom = top + 8 + ((MAX_SQUARES as f64 / per).ceil() * side) as i64;
     union(rect, [rect[0], 0, 0, width, bottom])
 }
@@ -682,6 +728,7 @@ const OUTLET_LINES: usize = 256;
 /// fills the pipe, and the thread waits, not `watch`. A write waits for room in the queue a
 /// tenth of a second at a time, and gives up at Ctrl-C. When it is dropped, the thread gets
 /// STOP_WAIT to write what is queued; then it is left (it ends with the process).
+#[derive(Debug)]
 pub struct Outlet {
     tx: Option<mpsc::SyncSender<Vec<u8>>>,
     done: mpsc::Receiver<()>,
@@ -1015,7 +1062,8 @@ impl Reader<'_> {
                 && let Some(addons) = &self.args.addons
             {
                 let session = event["session"].as_i64().unwrap_or(0);
-                let bits = event["bits"].as_u64().map_or(3, |b| b as u8);
+                // the low byte, as the cast gave it
+                let bits = event["bits"].as_u64().map_or(3, |b| b.to_le_bytes()[0]);
                 // keeps the text and its seq
                 // Ctrl-C while the lock is waited for is the end, not a failure
                 slots::write(addons, None, Some((session, bits)), None).map_err(|e| {
@@ -1123,7 +1171,14 @@ impl Reader<'_> {
         let side = side.round(); // the area's squares are whole pixels; the row's are measured
         // x 0 of the window is the capture's -left; a refused frame is dropped whole
         if let Ok(Some(frame)) =
-            trade_area::read(bmp, -rect[1] as f64, (top + 8) as f64, side, width as usize)
+            // a width below 0 (never seen) reads as 0: no frame, as a huge width gave none
+            trade_area::read(
+                bmp,
+                -rect[1] as f64,
+                (top + 8) as f64,
+                side,
+                usize::try_from(width).unwrap_or(0),
+            )
         {
             let at = unix_now();
             self.trade.take(&frame, at);
@@ -1440,8 +1495,9 @@ impl Reader<'_> {
 
     /// The band `rect` in use from this frame on (#651); the row's band ends the find, and only it
     /// ends a run of failed starts (a tool's first frame does not).
-    fn show(&mut self, seek: &mut Seek, rect: [i64; 5], row: bool) {
+    fn show(&mut self, seek: &mut Seek, rect: [i64; 5], band: Band) {
         seek.shown = rect;
+        let row = band == Band::Row;
         seek.finding &= !row;
         if row {
             self.tries = 0;
@@ -1468,7 +1524,7 @@ impl Reader<'_> {
         let size = [bmp.width as i64, bmp.height as i64];
         if let Some(asked) = seek.asked.filter(|a| a.on && a.rect[3..] == size) {
             seek.asked = None;
-            self.show(seek, asked.rect, asked.row);
+            self.show(seek, asked.rect, asked.band);
         }
         if seek.shown[3..] != size {
             self.join(&bmp, None); // not read: a band not answered yet, or a window resized
@@ -1498,7 +1554,7 @@ impl Reader<'_> {
                 clamp(self.band.map_or(band, |b| union(band, b)), Some(seek.size))
             });
         if let Some(whole) = band.filter(|&b| b == seek.shown) {
-            self.show(seek, whole, true); // the whole window is the row's band: no switch
+            self.show(seek, whole, Band::Row); // the whole window is the row's band: no switch
             return Ok(Seen::Read(bmp)); // its line is written where it is fed
         }
         if let Some(record) = &mut self.record {
@@ -1511,7 +1567,7 @@ impl Reader<'_> {
             seek.asked = Some(Asked {
                 rect: band,
                 on: false,
-                row: true,
+                band: Band::Row,
             });
         }
         // the first frame with no row: the window listed again, as it may have grown since its
@@ -1561,7 +1617,7 @@ impl Reader<'_> {
             seek.asked = Some(Asked {
                 rect: band,
                 on: false,
-                row: false,
+                band: Band::Larger,
             });
         }
     }
@@ -1605,7 +1661,10 @@ impl Reader<'_> {
             };
             self.watcher.hint = None; // the place is given in the new rectangle's own pixels
             let [display, left, upper, width, lines] = rectangle;
-            let window = rectangle[0] == crate::capture::GAME_WINDOW_INDEX;
+            let shows = match display == crate::capture::GAME_WINDOW_INDEX {
+                true => Shows::Window,
+                false => Shows::Display,
+            };
             let numbers = [display, left, upper, width, lines, self.args.fps];
             let mut command = self.args.colour.stream(tool, &numbers);
             if shots && let Some(at) = command.iter().position(|w| w == "--window") {
@@ -1626,9 +1685,12 @@ impl Reader<'_> {
                 (self.world.trade)(self.trade.json(at), self.trade.scan(), self.trade.owned());
             }
             self.resize = None;
-            let read = self.read_stream(&mut stream, window);
+            let read = self.read_stream(&mut stream, shows);
             self.view = None;
-            let seeking = self.seek.take().is_some();
+            let seeking = match self.seek.take() {
+                Some(_) => StreamOf::WindowOwn,
+                None => StreamOf::Other,
+            };
             // the look at the window is said before the display's stream is closed (review of #396)
             if matches!(read, Ok(Left::Look)) {
                 let now = self.now();
@@ -1660,7 +1722,7 @@ impl Reader<'_> {
                     }
                 }
             }
-            self.world.frames.set_saving(0, false);
+            self.world.frames.saving_off();
             self.tool = Tool::default(); // the frames and stderr of a closed tool are not read
             // the stderr that a `--shots` tool left at its end: each other line a note (#651)
             if shots {
@@ -1721,9 +1783,10 @@ impl Reader<'_> {
 
     /// Follows one stream until it ends or asks for a new search (Left::Search, Left::Layout), or
     /// for one look at the game's window (Left::Look: a display read for WINDOW_AGAIN s while the
-    /// window comes first), or for a larger band (Left::Resize), or fails. `window`: it is the
-    /// game's window.
-    fn read_stream(&mut self, stream: &mut Frames, window: bool) -> Result<Left, Halt> {
+    /// window comes first), or for a larger band (Left::Resize), or fails. `shows`: the game's
+    /// window or a display.
+    fn read_stream(&mut self, stream: &mut Frames, shows: Shows) -> Result<Left, Halt> {
+        let window = shows == Shows::Window;
         let (began, mut answered) = (self.now(), false);
         let mut checked = began;
         // #409, section 3: the last strip frame's time, and whether layout records came since
@@ -1916,7 +1979,10 @@ impl Reader<'_> {
                 continue;
             }
             let Some(reply) = line.strip_prefix("shots: ") else {
-                let seeking = self.seek.is_some();
+                let seeking = match self.seek {
+                    Some(_) => StreamOf::WindowOwn,
+                    None => StreamOf::Other,
+                };
                 leave |= self.tool_line(&line, seeking)?;
                 continue;
             };
@@ -1947,7 +2013,7 @@ impl Reader<'_> {
                 }
                 ("on", Some(Step::Go), Some(order)) => {
                     self.tool.asked = Some((order, Step::On));
-                    orders.set_saving(order, true);
+                    orders.saving_on(order);
                     orders.strip(order, &json!({"tool": number(2), "on_ns": number(3)}));
                 }
                 ("off", _, Some(order)) if self.tool.closing == Some(order) => {
@@ -1957,7 +2023,7 @@ impl Reader<'_> {
                 // this tool
                 ("off", Some(_), Some(order)) => {
                     (self.tool.asked, self.tool.ended) = (None, Some(order));
-                    orders.set_saving(order, false);
+                    orders.saving_off();
                 }
                 ("busy" | "refused", Some(_), Some(order)) => {
                     self.tool.asked = None;
@@ -1981,7 +2047,7 @@ impl Reader<'_> {
             && current.as_ref().is_none_or(|g| g.id != asked)
         {
             self.tool.asked = None;
-            orders.set_saving(asked, false);
+            orders.saving_off();
             if !self.send_off(stream, asked) {
                 return Ok(leave);
             }
@@ -2001,11 +2067,12 @@ impl Reader<'_> {
     }
 
     /// A line of a `--shots` tool's stderr that is no `band:` or `shots:` answer: a note, so that
-    /// a silent stream says why (#651). On the window's own stream (`seeking`), `control: not
-    /// understood: band ...` is a tool before #651: the search by one-frame looks for the rest of
-    /// the run; true then.
-    fn tool_line(&mut self, line: &str, seeking: bool) -> Result<bool, Halt> {
-        let old = seeking && line.starts_with("control: not understood: band ");
+    /// a silent stream says why (#651). On the window's own stream (`StreamOf::WindowOwn`),
+    /// `control: not understood: band ...` is a tool before #651: the search by one-frame looks
+    /// for the rest of the run; true then.
+    fn tool_line(&mut self, line: &str, seeking: StreamOf) -> Result<bool, Halt> {
+        let old =
+            seeking == StreamOf::WindowOwn && line.starts_with("control: not understood: band ");
         if old {
             self.find = false;
         }
@@ -2048,8 +2115,8 @@ impl Reader<'_> {
     /// pending or confirmed (an unsent one first), then at most OFF_WAIT s for its `shots: off`.
     /// An `on` that comes meanwhile still gets its tool line. An off not confirmed stays in
     /// `closing`: the close then ends the tool's input first. Each other line of a batch, also one
-    /// after the `shots: off`, is a note (`tool_line`, #651); `seeking`: of the window's own stream.
-    fn shots_off(&mut self, stream: &mut Frames, seeking: bool) -> Result<(), Halt> {
+    /// after the `shots: off`, is a note (`tool_line`, #651); `seeking`: which stream it is.
+    fn shots_off(&mut self, stream: &mut Frames, seeking: StreamOf) -> Result<(), Halt> {
         let unsent = self.tool.pending_off.take();
         let asked = self.tool.asked.take().map(|(asked, _)| asked);
         for order in unsent.into_iter().chain(asked) {
@@ -2249,9 +2316,12 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         start: Start::default(),
     };
     // the capability is fixed for the run; a tool that refuses --shots turns it off (#409)
-    reader.world.frames.set_capability(args.frames);
+    reader.world.frames.set_capability(match args.frames {
+        true => frames::Capability::On,
+        false => frames::Capability::Off,
+    });
     let done = reader.run();
-    reader.world.frames.set_saving(0, false);
+    reader.world.frames.saving_off();
     // the pull open when the reader stops: its end was not seen
     if let Some(line) = reader.pulls.as_mut().and_then(Pulls::end) {
         reader.pull_done(&line);

@@ -4,6 +4,10 @@ use hellolink::pulls::{Pulls, append, file_for, from_replay};
 use serde_json::{Value, json};
 
 /// A `state` event: the in-combat bit as asked, a position, the target's threat and a cast.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "a helper of tests: the bool picks a test case"
+)]
 fn state(fighting: bool, x: i64) -> Value {
     json!({"kind": "state", "session": 1, "seq": x,
         "levels": {"health": 100, "power": 50, "targetHealth": 0, "petHealth": null},
@@ -364,6 +368,10 @@ fn a_half_line_left_by_a_failed_write_stays_alone() {
 }
 
 /// A replayed run: its header's `started`, then frames `(fighting, t, the Unix second drawn)`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of tests: a failed unwrap is the test's failure"
+)]
 fn replayed(started: f64, frames: &[(bool, f64, i64)]) -> Vec<Value> {
     let mut events = format!("{}\n", json!({"kind": "record", "started": started}));
     for (i, &(fighting, t, drawn)) in frames.iter().enumerate() {

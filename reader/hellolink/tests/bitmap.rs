@@ -1,6 +1,11 @@
 //! The checks of tests/hellolink_strip_test.py (deleted in #195 step 3c) that read no depth
 //! probe: the bitmap refuses what is not one, and the screenshot fall-back leaves nothing
 //! behind. The depth probe itself was the spike's measurement and was not ported (#195).
+#![expect(
+    clippy::unwrap_used,
+    clippy::cast_possible_truncation,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
+)]
 
 use hellolink::bitmap::{Bitmap, render};
 use hellolink::capture::Screencapture;
@@ -11,6 +16,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// A rendered image of some squares on the renderer's noisy background, 1400 x 300.
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn shot() -> Vec<u8> {
     let cells: String = (0..40)
         .map(|i| {
@@ -188,5 +197,22 @@ fn hlc2_decodes_as_hlc1_and_a_layout_record_is_its_own_item() {
     assert!(
         frames_from(&bad[..]).next().unwrap().is_err(),
         "a layout record with a size is refused: the pipe would lose its step"
+    );
+}
+
+/// Review of #656, round 2: a cell whose left edge saturates still keeps its right edge, as on
+/// main, so the clip paints column 0 of row 0.
+#[test]
+fn a_cell_whose_left_edge_saturates_keeps_its_right_edge() {
+    let bmp = Bitmap::new(&render("-1e20 0 1e20 1 1 0 0", 1.0, 1, 0, 800, 300).unwrap()).unwrap();
+    assert_eq!(
+        bmp.rgb(0.0, 0.0),
+        Some([255, 0, 0]),
+        "pixel (0,0) is red, as on main"
+    );
+    assert_ne!(
+        bmp.rgb(1.0, 0.0),
+        Some([255, 0, 0]),
+        "the right edge is 1: pixel (1,0) is not painted"
     );
 }

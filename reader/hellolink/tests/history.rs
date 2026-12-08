@@ -1,4 +1,8 @@
 //! The saved data reader and the history's usual time (docs/specs/331.md).
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
+)]
 
 use hellolink::history::{History, read_str};
 
@@ -20,6 +24,10 @@ fn expected() -> String {
     .to_string()
 }
 
+#[expect(
+    clippy::panic,
+    reason = "a helper of tests: its panic is the test's failure"
+)]
 fn err(text: &str) -> String {
     match read_str(text) {
         Ok(_) => panic!("read, but should fail:\n{text}"),

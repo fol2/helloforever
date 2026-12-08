@@ -34,6 +34,15 @@ pub struct Recorder {
     unix: Box<dyn Fn() -> f64>,
 }
 
+/// `lanes` only: the rest are the file, the clock and what was last written.
+impl std::fmt::Debug for Recorder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Recorder")
+            .field("lanes", &self.lanes)
+            .finish_non_exhaustive()
+    }
+}
+
 fn unix_now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

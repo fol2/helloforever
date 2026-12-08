@@ -264,10 +264,19 @@ fn limited(name: &str, command: &[String], end: Instant) -> Result<(i32, String)
 /// does). Five searches: about 15 s when each look answers at once, longer when a capture waits.
 pub const WINDOW_TRIES: u32 = 5;
 
-/// Whether this search looks at the game's window first: `window` (sRGB, no `--display`), and
-/// fewer than WINDOW_TRIES searches in a row (`blank`) found the window without a row.
-pub fn window_first(window: bool, blank: u32) -> bool {
-    window && blank < WINDOW_TRIES
+/// Where a search for the row looks first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchFrom {
+    /// The game's window, then the displays (sRGB, no `--display`).
+    Window,
+    /// The displays only.
+    Displays,
+}
+
+/// Whether this search looks at the game's window first: `SearchFrom::Window`, and fewer than
+/// WINDOW_TRIES searches in a row (`blank`) found the window without a row.
+pub fn window_first(from: SearchFrom, blank: u32) -> bool {
+    from == SearchFrom::Window && blank < WINDOW_TRIES
 }
 
 /// `blank` after a search: one more when its game window showed no row, else 0.
@@ -290,15 +299,22 @@ fn code_of(status: ExitStatus) -> i32 {
         .unwrap_or_else(|| -status.signal().unwrap_or(0))
 }
 
-/// Waits up to `seconds` for a process; None when it is still there. With `interruptible`,
+/// Whether Ctrl-C ends a wait (`wait_for`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CtrlC {
+    Ends,
+    Waits,
+}
+
+/// Waits up to `seconds` for a process; None when it is still there. With `CtrlC::Ends`,
 /// Ctrl-C ends the wait too.
-fn wait_for(child: &mut Child, seconds: f64, interruptible: bool) -> Option<ExitStatus> {
+fn wait_for(child: &mut Child, seconds: f64, ctrl_c: CtrlC) -> Option<ExitStatus> {
     let end = Instant::now() + Duration::from_secs_f64(seconds);
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             return Some(status);
         }
-        if Instant::now() >= end || (interruptible && interrupted()) {
+        if Instant::now() >= end || (ctrl_c == CtrlC::Ends && interrupted()) {
             return None;
         }
         thread::sleep(Duration::from_millis(5));
@@ -315,10 +331,10 @@ fn signal(name: &str, target: &str) {
         .stderr(Stdio::null())
         .spawn();
     if let Ok(mut kill) = sent
-        && wait_for(&mut kill, STOP_WAIT, false).is_none()
+        && wait_for(&mut kill, STOP_WAIT, CtrlC::Waits).is_none()
     {
         let _ = kill.kill();
-        let _ = wait_for(&mut kill, STOP_WAIT, false);
+        let _ = wait_for(&mut kill, STOP_WAIT, CtrlC::Waits);
     }
 }
 
@@ -439,9 +455,35 @@ pub struct Ended {
     pub reaped: bool,
 }
 
+/// Where a started command's stdout goes (`Proc::start`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StdoutTo {
+    /// Given to the caller (a stream).
+    Caller,
+    /// Read here, whole (a command run to its end).
+    Here,
+}
+
+/// Who stops a capture process whose output is over (`Proc::ended`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StoppedBy {
+    /// The caller (it left early, or gave up).
+    Caller,
+    /// The process, by itself.
+    Itself,
+}
+
+/// Whether a process stayed after its output ended (`Proc::halt`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterOutput {
+    Stayed,
+    Left,
+}
+
 impl Proc {
-    /// Starts a command; its stdout is given to the caller, or with `whole` read here.
-    fn start(command: &[String], whole: bool) -> Result<(Proc, Option<ChildStdout>), String> {
+    /// Starts a command; its stdout is given to the caller, or with `StdoutTo::Here` read here.
+    fn start(command: &[String], to: StdoutTo) -> Result<(Proc, Option<ChildStdout>), String> {
+        let whole = to == StdoutTo::Here;
         let (program, args) = command.split_first().ok_or("no command")?;
         // 60 s: it only has to be there when the capture joins its group; then, a zombie the
         // reader does not reap still holds the id. A reader killed outright leaves it 60 s.
@@ -466,7 +508,7 @@ impl Proc {
             Ok(child) => child,
             Err(e) => {
                 let _ = keeper.kill();
-                let _ = wait_for(&mut keeper, STOP_WAIT, false);
+                let _ = wait_for(&mut keeper, STOP_WAIT, CtrlC::Waits);
                 return Err(format!("{program} could not be started: {e}"));
             }
         };
@@ -498,7 +540,7 @@ impl Proc {
         if let Ok(None) = self.child.try_wait() {
             signal("TERM", &self.child.id().to_string());
         }
-        if wait_for(&mut self.child, STOP_WAIT, false).is_none() {
+        if wait_for(&mut self.child, STOP_WAIT, CtrlC::Waits).is_none() {
             self.group("KILL");
             let _ = self.child.kill();
         }
@@ -537,7 +579,7 @@ impl Proc {
         if !quiet {
             self.group("KILL");
         }
-        let status = wait_for(&mut self.child, STOP_WAIT, false);
+        let status = wait_for(&mut self.child, STOP_WAIT, CtrlC::Waits);
         if !quiet {
             quiet = self.settle(STOP_WAIT);
         }
@@ -552,36 +594,42 @@ impl Proc {
         if let Ok(None) = self.keeper.try_wait() {
             let _ = self.keeper.kill();
         }
-        let _ = wait_for(&mut self.keeper, STOP_WAIT, false);
+        let _ = wait_for(&mut self.keeper, STOP_WAIT, CtrlC::Waits);
     }
 
-    /// Waits for a capture process whose output is over. `told`: the caller is the one who
-    /// stops it (it left early, or gave up), so an end by SIGTERM or SIGKILL is no failure and
-    /// comes back as 0. A process that ended its output by itself gets STOP_WAIT to leave by
-    /// itself, so its own exit code stands; one that then stays is stopped, and that is a
-    /// failure.
-    fn ended(&mut self, told: bool) -> Ended {
-        let stuck = self.halt(told);
-        self.outcome(told, stuck)
+    /// Waits for a capture process whose output is over. `StoppedBy::Caller`: the caller is the
+    /// one who stops it (it left early, or gave up), so an end by SIGTERM or SIGKILL is no
+    /// failure and comes back as 0. A process that ended its output by itself gets STOP_WAIT to
+    /// leave by itself, so its own exit code stands; one that then stays is stopped, and that is
+    /// a failure.
+    fn ended(&mut self, by: StoppedBy) -> Ended {
+        let after = self.halt(by);
+        self.outcome(by, after)
     }
 
-    /// The first half of `ended`: waits for the process, or stops it. True when it stayed
-    /// after its output ended (`stuck`).
-    fn halt(&mut self, told: bool) -> bool {
-        let stuck = !told && wait_for(&mut self.child, STOP_WAIT, false).is_none();
+    /// The first half of `ended`: waits for the process, or stops it. `Stayed` when it stayed
+    /// after its output ended (it was stuck).
+    fn halt(&mut self, by: StoppedBy) -> AfterOutput {
+        let told = by == StoppedBy::Caller;
+        let stuck = !told && wait_for(&mut self.child, STOP_WAIT, CtrlC::Waits).is_none();
         if told || stuck {
             self.stop();
         }
-        stuck
+        if stuck {
+            AfterOutput::Stayed
+        } else {
+            AfterOutput::Left
+        }
     }
 
     /// The second half of `ended`, once the process was stopped or left.
-    fn outcome(&mut self, told: bool, stuck: bool) -> Ended {
+    fn outcome(&mut self, by: StoppedBy, after: AfterOutput) -> Ended {
+        let told = by == StoppedBy::Caller;
         let (status, threads_ended) = self.finish();
         let mut error = self.err.text().trim().to_string();
         // not reaped even after SIGKILL: taken as killed
         let mut code = status.map_or(-9, code_of);
-        if stuck {
+        if after == AfterOutput::Stayed {
             if error.is_empty() {
                 error = "it did not leave after its output ended".into();
             }
@@ -612,7 +660,7 @@ impl Drop for Proc {
     fn drop(&mut self) {
         if let Ok(None) = self.child.try_wait() {
             let _ = self.child.kill();
-            let _ = wait_for(&mut self.child, STOP_WAIT, false);
+            let _ = wait_for(&mut self.child, STOP_WAIT, CtrlC::Waits);
         }
         self.release_keeper();
     }
@@ -634,8 +682,8 @@ pub enum Unrun {
 /// Runs a command to its end, with a limit: (exit code, stdout, stderr). A command still
 /// there at the limit, or at Ctrl-C, is killed with its process group.
 pub fn run_limited(command: &[String], seconds: f64) -> Result<(i32, String, String), Unrun> {
-    let (mut proc, _) = Proc::start(command, true).map_err(Unrun::Start)?;
-    let Some(status) = wait_for(&mut proc.child, seconds, true) else {
+    let (mut proc, _) = Proc::start(command, StdoutTo::Here).map_err(Unrun::Start)?;
+    let Some(status) = wait_for(&mut proc.child, seconds, CtrlC::Ends) else {
         proc.group("KILL");
         let _ = proc.child.kill();
         let (_, quiet) = proc.finish();
@@ -742,7 +790,7 @@ pub fn build_capture(folder: &Path, source: &Path, compiler: &str) -> Result<Pat
 /// the capture service is not answering, and the caller tries the stream again later. Ctrl-C
 /// ends the wait: the process is stopped, and Err is "interrupted".
 pub fn one_frame(command: &[String], wait: f64) -> Result<Option<Bitmap>, String> {
-    let (mut shot, stdout) = Proc::start(command, false)?;
+    let (mut shot, stdout) = Proc::start(command, StdoutTo::Caller)?;
     let (tx, rx) = mpsc::channel();
     let (done, reader) = mpsc::channel::<()>();
     shot.readers.push(reader);
@@ -768,12 +816,17 @@ pub fn one_frame(command: &[String], wait: f64) -> Result<Option<Bitmap>, String
         _ => (None, None),
     };
     let took = frame.is_some();
+    let by = if took || failed.is_some() || late {
+        StoppedBy::Caller
+    } else {
+        StoppedBy::Itself
+    };
     let Ended {
         error,
         code,
         threads_ended,
         ..
-    } = shot.ended(took || failed.is_some() || late);
+    } = shot.ended(by);
     drop(kept);
     if !threads_ended {
         let first = failed.or(late.then(|| format!("no frame in {} s", g(wait))));
@@ -915,22 +968,27 @@ pub fn locate(
     colour: Colour,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Result<Found, String>, String> {
-    locate_in(tool, colour, colour == Colour::Srgb, &mut || true, note)
+    let from = match colour {
+        Colour::Srgb => SearchFrom::Window,
+        Colour::Display => SearchFrom::Displays,
+    };
+    locate_in(tool, colour, from, &mut || true, note)
 }
 
-/// `locate`, with the game's window first only when `window` (`watch --display`: false). `game` is asked
-/// again before the displays are read (#348): the game may have ended since the reader asked, and its
-/// window with it (a game that quits closes its window seconds before its process ends).
+/// `locate`, with the game's window first only with `SearchFrom::Window` (`watch --display`:
+/// `Displays`). `game` is asked again before the displays are read (#348): the game may have
+/// ended since the reader asked, and its window with it (a game that quits closes its window
+/// seconds before its process ends).
 pub fn locate_in(
     tool: &Path,
     colour: Colour,
-    window: bool,
+    from: SearchFrom,
     game: &mut dyn FnMut() -> bool,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Result<Found, String>, String> {
     // the game's window first: a window over the game does not hide the row there
     let mut thumbnail = None;
-    if window
+    if from == SearchFrom::Window
         && colour == Colour::Srgb
         && let Ok(window) = game_window(tool, ONE_FRAME_WAIT)
     {
@@ -1067,6 +1125,13 @@ pub struct Stream {
     eof_wait: bool,
 }
 
+/// Its name only: its parts are a process, channels and threads.
+impl std::fmt::Debug for Stream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stream").finish_non_exhaustive()
+    }
+}
+
 impl Stream {
     pub fn start(command: &[String], idle: f64) -> Result<Stream, String> {
         Stream::start_kept(command, idle, Want::default())
@@ -1074,7 +1139,7 @@ impl Stream {
 
     /// As `start`, its frames with their raw bytes while `want` is on (GET /band, #409).
     pub fn start_kept(command: &[String], idle: f64, want: Want) -> Result<Stream, String> {
-        let (mut proc, stdout) = Proc::start(command, false)?;
+        let (mut proc, stdout) = Proc::start(command, StdoutTo::Caller)?;
         proc.err.live = Some(Vec::new());
         let control = proc.child.stdin.take().map(writer);
         let (tx, frames) = mpsc::sync_channel(8);
@@ -1157,19 +1222,19 @@ impl Stream {
         }
     }
 
-    /// Stops the process (`clean`: its output ended by itself) and its reader thread.
-    fn finish(&mut self, clean: bool) -> Ended {
+    /// Stops the process (`StoppedBy::Itself`: its output ended by itself) and its reader thread.
+    fn finish(&mut self, by: StoppedBy) -> Ended {
         self.over = true;
         // its input ends first (the writer thread closes the stdin); with `eof_wait`, it gets
         // EOF_WAIT s to end by itself
-        if self.control.take().is_some() && self.eof_wait && !clean {
-            let _ = wait_for(&mut self.proc.child, EOF_WAIT, false);
+        if self.control.take().is_some() && self.eof_wait && by == StoppedBy::Caller {
+            let _ = wait_for(&mut self.proc.child, EOF_WAIT, CtrlC::Waits);
         }
         // The process is stopped while the pipe is still read: a capture whose pipe closed
         // first could fail by itself on a write (a broken pipe), and that is not its failure.
-        let stuck = self.proc.halt(!clean);
+        let after = self.proc.halt(by);
         self.frames = None; // a reader thread waiting to hand a frame on gives up
-        self.proc.outcome(!clean, stuck)
+        self.proc.outcome(by, after)
     }
 
     /// Leaves the stream: how its process ended, told to stop (SIGTERM or SIGKILL are code
@@ -1189,7 +1254,7 @@ impl Stream {
         if self.over {
             return (None, self.reaped);
         }
-        let ended = self.finish(false);
+        let ended = self.finish(StoppedBy::Caller);
         let reaped = ended.reaped;
         (Some(ended), reaped)
     }
@@ -1215,7 +1280,7 @@ impl Iterator for Stream {
         match item {
             Item::Frame(frame) => Some(Ok(Some(frame))),
             Item::Bad(e) => {
-                let ended = self.finish(false);
+                let ended = self.finish(StoppedBy::Caller);
                 self.reaped = ended.reaped;
                 Some(Err(match ended.threads_ended {
                     true => format!("bad output: {e}"),
@@ -1228,7 +1293,7 @@ impl Iterator for Stream {
                     code,
                     reaped,
                     ..
-                } = self.finish(true);
+                } = self.finish(StoppedBy::Itself);
                 (self.code, self.reaped) = (Some(code), reaped);
                 match (code, error.is_empty()) {
                     (0, _) => None,
@@ -1243,7 +1308,7 @@ impl Iterator for Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         if !self.over {
-            self.finish(false);
+            self.finish(StoppedBy::Caller);
         }
     }
 }
@@ -1279,6 +1344,15 @@ pub struct Screencapture {
 
 /// Runs a `screencapture` command.
 pub type Shoot = Box<dyn FnMut(&[String]) -> Result<(), Unrun>>;
+
+/// The display only: `shoot` is a closure.
+impl std::fmt::Debug for Screencapture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Screencapture")
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
 
 impl Screencapture {
     pub fn new(shoot: Shoot) -> Screencapture {

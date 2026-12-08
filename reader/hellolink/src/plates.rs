@@ -14,10 +14,11 @@ const DEAD: i64 = 1;
 const HOSTILE: i64 = 4;
 /// How long a frame's observation is kept to find a build's frame by: an object 24 version is
 /// never older than 30 minutes (docs/specs/401.md, section 3), and a little more.
-const KEEP: f64 = 1900.0;
+const KEEP_S: u32 = 1900;
+const KEEP: f64 = KEEP_S as f64;
 
 /// Follows the events and gives a line when the hostile nameplates change.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Plates {
     /// Object 10's `guid` in this session; `null` until object 10 came.
     character: Value,
@@ -75,7 +76,7 @@ impl Plates {
                 if let (Some(seq), Some(clock)) =
                     (event["seq"].as_u64(), fast["clock"]["clock"].as_u64())
                 {
-                    if self.observed.len() > 4 * KEEP as usize * 10 {
+                    if self.observed.len() > 4 * KEEP_S as usize * 10 {
                         // ponytail: a sweep when the map grows past 4 × 30 minutes at 10 a second
                         self.observed.retain(|_, t| at - *t <= KEEP);
                     }

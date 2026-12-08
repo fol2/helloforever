@@ -2,6 +2,10 @@
 //! and limits, the folder and its two manifests, the reader's `strip.jsonl` writer. No process and
 //! no stream here: `follow`'s part is in tests/processes/follow.rs, the routes in
 //! tests/processes/api.rs.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
+)]
 
 use hellolink::capture::NO_GAME;
 use hellolink::frames::{
@@ -41,7 +45,7 @@ fn lines_of(path: &Path, want: usize) -> Vec<String> {
 fn on(clock: &Arc<Mutex<f64>>) -> Orders {
     let c = Arc::clone(clock);
     let orders = Orders::default().clock(Box::new(move || *c.lock().unwrap()));
-    orders.set_capability(true);
+    orders.set_capability(hellolink::frames::Capability::On);
     orders.set_game(Box::new(|| true)); // the game runs
     orders
 }
@@ -498,6 +502,10 @@ impl Lines for Torn {
             }
         }
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a test file's length: a few bytes"
+    )]
     fn cut(&mut self, len: u64) -> io::Result<()> {
         self.held.lock().unwrap().truncate(len as usize);
         Ok(())

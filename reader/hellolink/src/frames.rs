@@ -10,7 +10,7 @@ use crate::rows::dumps;
 use crate::strip1::Frame;
 use rustix::fs::{AtFlags, Mode, OFlags};
 use serde_json::{Value, json};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -168,6 +168,11 @@ impl Given {
         if left.is_nan() || left <= 0.0 {
             return None;
         }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "left is whole (ceil) and above 0, checked above; an order lasts at most 1,800 s"
+        )]
         let left = left as u64;
         Some(format!(
             "shots {} {} {left} {} {} {} {} {}",
@@ -262,7 +267,7 @@ pub fn real_path(folder: &File) -> io::Result<PathBuf> {
     #[cfg(not(target_os = "macos"))]
     {
         use std::os::fd::AsRawFd;
-        fs::read_link(format!("/proc/self/fd/{}", folder.as_raw_fd()))
+        std::fs::read_link(format!("/proc/self/fd/{}", folder.as_raw_fd()))
     }
 }
 
@@ -307,6 +312,13 @@ struct Live {
     _folder: File,
 }
 
+/// The frames capability of a run (#409): on with `--frames`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capability {
+    On,
+    Off,
+}
+
 struct Now {
     capability: bool,
     order: Option<Live>,
@@ -331,6 +343,13 @@ pub struct Orders {
     /// The last strip frame as received (GET /band), swapped whole: a GET copies it outside
     /// the lock.
     band: Mutex<Option<Arc<Vec<u8>>>>,
+}
+
+/// Its name only: its parts are locks and closures.
+impl std::fmt::Debug for Orders {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Orders").finish_non_exhaustive()
+    }
 }
 
 impl Default for Orders {
@@ -358,7 +377,8 @@ impl Default for Orders {
 fn unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        // u64 milliseconds last 584 million years: the fall-back is never taken
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// Removes the manifests `names` of a refused start from its folder.
@@ -409,8 +429,8 @@ impl Orders {
         now
     }
 
-    pub fn set_capability(&self, on: bool) {
-        self.lock().capability = on;
+    pub fn set_capability(&self, capability: Capability) {
+        self.lock().capability = capability == Capability::On;
     }
 
     pub fn capability(&self) -> bool {
@@ -460,7 +480,10 @@ impl Orders {
                 }
             }
         }
-        let strip = made.pop().expect("two manifests");
+        // the loop above made both manifests or returned: never None
+        let Some(strip) = made.pop() else {
+            return Err((500, "no manifest made".into()));
+        };
         let writer = strip_writer((self.sink)(strip));
         let at = unix_ms();
         let (clock, mut now) = (self.now(), self.lock());
@@ -539,10 +562,15 @@ impl Orders {
         }
     }
 
-    /// `saving` true at a tool's `shots: on` for the order in force; false at any end.
-    pub fn set_saving(&self, id: u64, on: bool) {
+    /// `saving` false at any end.
+    pub fn saving_off(&self) {
+        self.lock().saving = false;
+    }
+
+    /// `saving` true at a tool's `shots: on` for `id` when it is the order in force.
+    pub fn saving_on(&self, id: u64) {
         let mut now = self.lock();
-        now.saving = on && now.order.as_ref().is_some_and(|o| o.given.id == id);
+        now.saving = now.order.as_ref().is_some_and(|o| o.given.id == id);
     }
 
     /// A line of `strip.jsonl` for order `id`: written only while that order is in force. It

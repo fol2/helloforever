@@ -330,6 +330,15 @@ pub struct Api {
     pub port: u16,
 }
 
+/// The port only: the rest are shared state behind locks.
+impl std::fmt::Debug for Api {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Api")
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}
+
 fn lock(present: &Mutex<Present>) -> MutexGuard<'_, Present> {
     present.lock().unwrap_or_else(|e| e.into_inner())
 }

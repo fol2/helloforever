@@ -2,6 +2,11 @@
 //! the hand-written rows of tests/vectors/lanes3.json, as captured colours with the game before,
 //! after and under them, read by the reader; a layout over 3 refused; the lanes in the rows line
 //! and the record.
+#![expect(
+    clippy::unwrap_used,
+    clippy::cast_possible_truncation,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
+)]
 
 use hellolink::bitmap::Bitmap;
 use hellolink::capture::Colour;

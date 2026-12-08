@@ -491,7 +491,7 @@ fn frames_refusals_start_stop_and_status() {
         (409, OFF),
         "an order to a reader with the capability off is refused, with its reason"
     );
-    api.orders.set_capability(true);
+    api.orders.set_capability(hellolink::frames::Capability::On);
     api.orders.set_game(Box::new(|| false));
     let (code, body) = ask(port, "POST", &format!("/frames/start?dir={d}"), &[]);
     assert_eq!(
@@ -727,6 +727,10 @@ fn the_trade_block_and_the_scan() {
 // --- the owned lists (docs/specs/414-strip.md, section 8, "The owned list") ---
 
 #[test]
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn the_owned_lists_newest_and_by_seq() {
     use hellolink::trade_state::OwnedList;
     use hellolink_format::trade::{Auction, OwnedHead};

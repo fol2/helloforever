@@ -42,9 +42,12 @@ pub fn py_float(v: f64) -> String {
     if (-4..16).contains(&exp) {
         let point = exp + 1; // digits before the point
         if point <= 0 {
-            return format!("{sign}0.{}{digits}", "0".repeat(-point as usize));
+            return format!(
+                "{sign}0.{}{digits}",
+                "0".repeat(point.unsigned_abs() as usize)
+            );
         }
-        let point = point as usize;
+        let point = point.unsigned_abs() as usize; // above 0 here
         if digits.len() <= point {
             return format!("{sign}{digits}{}.0", "0".repeat(point - digits.len()));
         }

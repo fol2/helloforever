@@ -29,11 +29,12 @@ if [ "$n" = 1 ]; then
     [ "$(cut -d' ' -f1 "$T/1.done" 2>/dev/null)" = 0 ] || { cat "$T/1.log"; echo "run_all: the Rust reader did not build" >&2; exit 1; }
 fi
 # The lint (in a target folder of its own, so that it does not wait for the tests' build) runs
-# while the tests run. 32 test threads: most of the processes program's tests wait on real
-# limits and use little processor, so one thread a core made it the sum of their waits divided
-# by four on CI; with 32 it is its slowest test (about 12 s).
+# while the tests run: the reader's workspace, then tools/diagnostics/record-tools (its own
+# workspace, in the same target folder). 32 test threads: most of the processes program's tests
+# wait on real limits and use little processor, so one thread a core made it the sum of their
+# waits divided by four on CI; with 32 it is its slowest test (about 12 s).
 step rust "The Rust reader: format, lint, tests (group addon builds the release)" \
-    "cd reader && cargo fmt --check && { CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets -q -- -D warnings & lint=\$!; RUST_TEST_THREADS=32 cargo test --locked -q --no-fail-fast; tests=\$?; wait \$lint && [ \$tests = 0 ]; }"
+    "cd reader && cargo fmt --check && { ( export CARGO_TARGET_DIR=\$PWD/target/clippy; cargo clippy --workspace --all-targets --locked -q -- -D warnings && cd ../tools/diagnostics/record-tools && cargo clippy --all-targets --locked -q -- -D warnings ) & lint=\$!; RUST_TEST_THREADS=32 cargo test --locked -q --no-fail-fast; tests=\$?; wait \$lint && [ \$tests = 0 ]; }"
 step harness "Unit tests (fight ids, envelope, freshness, quest states)" "lua5.1 tests/id_freshness.lua"
 step harness "The auction-house depth (#368)" "lua5.1 tests/auction_test.lua"
 step harness "The realm's calendar (#466)" "lua5.1 tests/calendar_test.lua"

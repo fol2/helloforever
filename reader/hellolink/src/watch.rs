@@ -20,7 +20,7 @@ pub fn failed(row: &Row) -> bool {
 }
 
 /// Section 3, "Falling back": when a reader asks the addon for fewer bits a square.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Quality {
     /// The last 200 frames above 3 bits: true for one that passed, false for one that did not.
     recent: Vec<bool>,
@@ -95,6 +95,7 @@ fn levels_json(levels: &[Option<i64>; 4]) -> Value {
 ///              `relocate`: a row that moved away leaves a capture that never changes.
 ///   `stale-object`  an object was not seen whole for three rounds of the largest size: id
 ///   `fresh-object`  an object called stale was seen whole again in the same version: id
+#[derive(Debug)]
 pub struct Watcher {
     pub joiner: Assembler,
     /// Format 2 (docs/specs/213.md): the kept keyframe, and objects joined from chunks that
@@ -188,7 +189,8 @@ impl Watcher {
             self.hint = None;
             events.push(json!({"kind": "relocate", "why": "nothing new for 3 s"}));
         }
-        let limit = (3 * OBJECT_IDS * MAX_CHUNKS as u32 * self.dwell as u32) as f64 / 100.0;
+        let limit =
+            f64::from(3 * OBJECT_IDS * u32::from(MAX_CHUNKS) * u32::from(self.dwell)) / 100.0;
         // format 3: an object not seen whole for 10 minutes is old, whatever the directory says
         // (docs/specs/232.md, section 4 A)
         let limit = if self.format == 3 {

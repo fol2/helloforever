@@ -1,4 +1,9 @@
 //! `--plates` (docs/PLATES.md, #378): a line when the hostile nameplates change.
+#![expect(
+    clippy::unwrap_used,
+    clippy::cast_possible_truncation,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
+)]
 
 mod common;
 
@@ -251,13 +256,13 @@ fn a_replay_gives_the_lines_of_a_live_run() {
 /// object 24 with a hostile creature, built from the strip's packers, writes the line to DIR.
 #[test]
 fn the_replay_command_writes_the_plates_line() {
-    use hellolink::strip1::{Chunk, chunks_of, pack_fast, pack_frame, pack_object};
+    use hellolink::strip1::{Chunk, Packing, chunks_of, pack_fast, pack_frame, pack_object};
     let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let (path, dir) = (tmp.join("plates-record.jsonl"), tmp.join("plates-out"));
     let _ = std::fs::remove_dir_all(&dir);
     let started = 1795189523.0;
     let text = r#"{"nameplates":[["C:740:10475",35,"MAGE","normal",4,null,0,null,null]]}"#;
-    let parts = chunks_of(&pack_object(Some(text), false), 20);
+    let parts = chunks_of(&pack_object(Some(text), Packing::Plain), 20);
     let mut lines = format!("{}\n", json!({"record": 1, "started": started}));
     for (i, data) in parts.iter().enumerate() {
         let t = i as f64 / 10.0; // a frame each 0.1 s: the chunks join
@@ -521,6 +526,11 @@ fn an_expired_observation_gives_way_to_a_new_one_of_the_same_pair() {
 /// from `started`, whose chunks carry object 24 of `units` in shape revision `rev`, as object
 /// format `format` (deflated when it is odd). Frame `i` has seq `i + 1` and the clock of its
 /// second. Gives the lines and the time from the first frame to the last.
+#[expect(
+    clippy::cast_sign_loss,
+    clippy::expect_used,
+    reason = "a helper of tests: a failed expect is the test's failure, and the cast makes a test value that is never below 0"
+)]
 fn replay_plates(
     name: &str,
     units: &Value,

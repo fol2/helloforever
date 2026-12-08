@@ -96,11 +96,12 @@ pub fn learn(a: Shape, v: &Value) -> Shape {
 }
 
 fn leb(out: &mut Vec<u8>, mut n: u64) {
+    // the low byte of `n` (to_le_bytes()[0]), its top bit set while more groups follow
     while n >= 0x80 {
-        out.push(n as u8 | 0x80);
+        out.push(n.to_le_bytes()[0] | 0x80);
         n >>= 7;
     }
-    out.push(n as u8);
+    out.push(n.to_le_bytes()[0]);
 }
 
 /// The FNV-1a hash of a text, 32 bits: a `TextRef`.
@@ -123,12 +124,16 @@ pub fn encode(s: &Shape, v: &Value, out: &mut Vec<u8>) -> Result<(), String> {
             out.push(1);
             encode(inner, v, out)?;
         }
-        (Shape::Bool, Value::Bool(b)) => out.push(*b as u8),
+        (Shape::Bool, Value::Bool(b)) => out.push(u8::from(*b)),
         (Shape::Int, Value::Number(n)) if n.is_i64() => {
             let i = n.as_i64().unwrap_or_default();
-            leb(out, ((i << 1) ^ (i >> 63)) as u64);
+            leb(out, ((i << 1) ^ (i >> 63)).cast_unsigned());
         }
         (Shape::Float, Value::Number(n)) => {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the shape is an f32 on the wire: the nearest f32 is the value sent, and one out of its range is refused below"
+            )]
             let f = n.as_f64().unwrap_or_default() as f32;
             if !f.is_finite() {
                 return Err(format!("{n} does not fit an f32"));
@@ -175,8 +180,12 @@ pub fn encode(s: &Shape, v: &Value, out: &mut Vec<u8>) -> Result<(), String> {
             if !(-9.0e15..=9.0e15).contains(&t) {
                 return Err(format!("{n} does not fit tenths"));
             }
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "t is whole (rounded) and within 9e15, checked above: i64 holds it exactly"
+            )]
             let i = t as i64;
-            leb(out, ((i << 1) ^ (i >> 63)) as u64);
+            leb(out, ((i << 1) ^ (i >> 63)).cast_unsigned());
         }
         (Shape::Tuple(places), Value::Array(items)) if places.len() == items.len() => {
             for (p, item) in places.iter().zip(items) {
@@ -219,7 +228,7 @@ pub fn encode(s: &Shape, v: &Value, out: &mut Vec<u8>) -> Result<(), String> {
                 out.push(
                     byte.iter()
                         .enumerate()
-                        .fold(0, |b, (i, &x)| b | (x as u8) << i),
+                        .fold(0, |b, (i, &x)| b | u8::from(x) << i),
                 );
             }
             out.extend(rest);
@@ -504,6 +513,10 @@ pub fn same(s: &Shape, back: &Value, v: &Value) -> bool {
             a.len() == b.len() && a.iter().zip(b).all(|(y, x)| same(inner, y, x))
         }
         (Shape::Opt(inner), back, v) if !v.is_null() => same(inner, back, v),
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a float shape is an f32 on the wire: both sides compare as the f32 sent"
+        )]
         (Shape::Float, Value::Number(a), Value::Number(b)) => {
             a.as_f64().map(|f| f as f32) == b.as_f64().map(|f| f as f32)
         }

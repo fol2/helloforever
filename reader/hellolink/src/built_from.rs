@@ -19,7 +19,7 @@ pub fn is_input(path: &str) -> bool {
 /// FNV-1a, 64 bits, carried on from `hash` (start with FNV_START).
 pub fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
     for &b in bytes {
-        hash ^= b as u64;
+        hash ^= u64::from(b);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     hash

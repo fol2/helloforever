@@ -20,6 +20,12 @@ use std::path::{Path, PathBuf};
 /// Python writes it 1794516378.0039062; Rust's shortest text is 1794516378.0039063 (#197).
 const STARTED: f64 = 1794516378.0 + 1.0 / 256.0;
 
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    reason = "a helper of tests: a failed unwrap or a panic is the test's failure, and the cast makes a small test value"
+)]
 fn image(step: &Value, fixtures: &Path) -> Bitmap {
     if step.get("blank").is_some() {
         return blank();

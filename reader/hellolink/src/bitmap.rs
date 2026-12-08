@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-const MAX_SIDE: i64 = 16384; // pixels; larger than any display
+const MAX_SIDE: u16 = 16384; // pixels; larger than any display
 
 /// How long a GET /band keeps the raw bytes of the frames that follow it (#409, section 11).
 pub const BAND_WANT_MS: u64 = 5000;
@@ -15,13 +15,16 @@ pub const BAND_WANT_MS: u64 = 5000;
 /// When GET /band last asked for the last strip frame as received (#409, review of #618,
 /// round 2): within BAND_WANT_MS of it, a capture stream keeps each frame's raw bytes; else
 /// none is kept. Shared between the API and the stream's reader thread, read with an atomic.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Want(Arc<AtomicU64>);
 
 /// Milliseconds on a monotonic clock of the process, from 1 (0 is "never asked").
 fn ms_now() -> u64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
-    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+    // u64 milliseconds last 584 million years: the fall-back is never taken
+    u64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_millis())
+        .unwrap_or(u64::MAX)
+        .saturating_add(1)
 }
 
 impl Want {
@@ -57,7 +60,7 @@ pub const LAYOUT: u32 = 1;
 /// What a capture stream sent with a frame (#409): which header, the `HLC2` header's fields, and,
 /// while GET /band asks (`frames_kept`), every byte as received (the header, then the pixels,
 /// alpha kept); else none.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Head {
     pub hlc2: bool,
     pub flags: u32,
@@ -67,11 +70,15 @@ pub struct Head {
 }
 
 fn u16_at(data: &[u8], at: usize) -> u32 {
-    u16::from_le_bytes([data[at], data[at + 1]]) as u32
+    u32::from(u16::from_le_bytes([data[at], data[at + 1]]))
 }
 
 fn u32_at(data: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+fn u64_at(data: &[u8], at: usize) -> u64 {
+    u64::from(u32_at(data, at)) | u64::from(u32_at(data, at + 4)) << 32
 }
 
 /// Its size only: the pixels are too many to print.
@@ -87,15 +94,16 @@ impl Bitmap {
             return Err("not a BMP file".into());
         }
         let offset = u32_at(data, 10) as usize;
-        let width = u32_at(data, 18) as i32 as i64;
-        let height = u32_at(data, 22) as i32 as i64;
+        let width = i64::from(u32_at(data, 18).cast_signed());
+        let height = i64::from(u32_at(data, 22).cast_signed());
         let (bpp, compression) = (u16_at(data, 28), u32_at(data, 30));
         if !matches!(bpp, 24 | 32) || !matches!(compression, 0 | 3) {
             return Err(format!(
                 "unsupported BMP: {bpp} bits, compression {compression}"
             ));
         }
-        if !(0 < width && width <= MAX_SIDE && 0 < height.abs() && height.abs() <= MAX_SIDE) {
+        let max = i64::from(MAX_SIDE);
+        if !(0 < width && width <= max && 0 < height.abs() && height.abs() <= max) {
             return Err(format!("unsupported BMP size: {width} x {height}"));
         }
         let mut masks = [0xFF0000, 0x00FF00, 0x0000FF];
@@ -113,7 +121,11 @@ impl Bitmap {
         }
         // The byte of red, green and blue in a pixel.
         let at = masks.map(|m| (m.trailing_zeros() / 8) as usize);
-        let (width, height) = (width as usize, height.unsigned_abs() as usize);
+        // both are in 1..=MAX_SIDE (checked above): the conversions never fail
+        let (Ok(width), Ok(height)) = (usize::try_from(width), usize::try_from(height.abs()))
+        else {
+            return Err(format!("unsupported BMP size: {width} x {height}"));
+        };
         let step = bpp as usize / 8;
         let stride = (width * step + 3) & !3;
         let top_down = (u32_at(data, 22) as i32) < 0;
@@ -138,7 +150,7 @@ impl Bitmap {
 
     /// A bitmap from raw pixels: blue green red alpha, rows from the top (a capture frame).
     pub fn from_bgra(width: usize, height: usize, data: &[u8]) -> Result<Bitmap, String> {
-        let side = 1..=MAX_SIDE as usize;
+        let side = 1..=usize::from(MAX_SIDE);
         if !side.contains(&width) || !side.contains(&height) || data.len() < width * height * 4 {
             return Err(format!(
                 "bad frame: {width} x {height} with {} bytes",
@@ -155,7 +167,7 @@ impl Bitmap {
     fn of(width: usize, height: usize, rgb: Vec<[u8; 3]>) -> Bitmap {
         let digits = rgb
             .iter()
-            .map(|c| 4 * (c[0] > 127) as u8 + 2 * (c[1] > 127) as u8 + (c[2] > 127) as u8)
+            .map(|c| 4 * u8::from(c[0] > 127) + 2 * u8::from(c[1] > 127) + u8::from(c[2] > 127))
             .collect();
         Bitmap {
             width,
@@ -187,9 +199,15 @@ impl Bitmap {
 
     /// The pixel index for a point, as Python's int(): towards zero; None outside the image.
     fn index(&self, x: f64, y: f64) -> Option<usize> {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Python's int(): `as` drops the fraction; a point beyond i64 saturates and is outside the image"
+        )]
         let (xi, yi) = (x as i64, y as i64);
-        (0 <= xi && (xi as usize) < self.width && 0 <= yi && (yi as usize) < self.height)
-            .then(|| yi as usize * self.width + xi as usize)
+        match (usize::try_from(xi), usize::try_from(yi)) {
+            (Ok(x), Ok(y)) if x < self.width && y < self.height => Some(y * self.width + x),
+            _ => None,
+        }
     }
 
     /// The pixel's (red, green, blue), or None outside the image.
@@ -230,10 +248,17 @@ fn read_onto(pipe: &mut impl Read, data: &mut Vec<u8>, n: usize) -> Result<(), S
         .map_err(|e| e.to_string())
 }
 
+/// Whether a frame keeps its bytes as received (`Head::received`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RawBytes {
+    Keep,
+    Drop,
+}
+
 /// One record of a capture pipe (docs/specs/409.md, section 5): `HLC1` (12 bytes of header) or
 /// `HLC2` (32 bytes: flags, display_ns and order too), then the pixels. A layout record (flag
 /// LAYOUT) has width and height 0 and no pixels: it is an item of its own, a bitmap of 0 x 0.
-fn next_frame(pipe: &mut impl Read, keep: bool) -> Result<Option<Bitmap>, String> {
+fn next_frame(pipe: &mut impl Read, raw: RawBytes) -> Result<Option<Bitmap>, String> {
     let mut data = Vec::new();
     read_onto(pipe, &mut data, 12)?;
     if data.len() < 12 {
@@ -254,8 +279,8 @@ fn next_frame(pipe: &mut impl Read, keep: bool) -> Result<Option<Bitmap>, String
         if data.len() < 32 {
             return Ok(None);
         }
-        let u64_at = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
-        (head.flags, head.display_ns, head.order) = (u32_at(&data, 12), u64_at(16), u64_at(24));
+        (head.flags, head.display_ns, head.order) =
+            (u32_at(&data, 12), u64_at(&data, 16), u64_at(&data, 24));
     }
     if head.flags & LAYOUT != 0 {
         // read before the size check: a layout record has no size; one with a size is refused,
@@ -267,7 +292,7 @@ fn next_frame(pipe: &mut impl Read, keep: bool) -> Result<Option<Bitmap>, String
         layout.head = Some(head);
         return Ok(Some(layout));
     }
-    let side = 1..=MAX_SIDE as usize;
+    let side = 1..=usize::from(MAX_SIDE);
     if !side.contains(&width) || !side.contains(&height) {
         return Err(format!("bad frame size {width} x {height}"));
     }
@@ -277,7 +302,7 @@ fn next_frame(pipe: &mut impl Read, keep: bool) -> Result<Option<Bitmap>, String
         return Ok(None);
     }
     let mut bitmap = Bitmap::from_bgra(width, height, &data[at..])?;
-    if keep {
+    if raw == RawBytes::Keep {
         head.received = data; // GET /band asked lately: no raw bytes kept otherwise (#409)
     }
     bitmap.head = Some(head);
@@ -302,7 +327,12 @@ pub fn frames_kept(
         if done {
             return None;
         }
-        let next = next_frame(&mut pipe, want.on()).transpose();
+        let raw = if want.on() {
+            RawBytes::Keep
+        } else {
+            RawBytes::Drop
+        };
+        let next = next_frame(&mut pipe, raw).transpose();
         done = !matches!(next, Some(Ok(_)));
         next
     })
@@ -314,7 +344,8 @@ fn noise(width: usize, height: usize) -> Vec<u8> {
     let mut px = Vec::with_capacity(width * height * 4);
     for _ in 0..width * height {
         state = (state * 1103515245 + 12345) & 0x7FFFFFFF;
-        let v = (60 + (state >> 16) % 120) as u8;
+        // below 180: the fall-back is never taken
+        let v = u8::try_from(60 + (state >> 16) % 120).unwrap_or(u8::MAX);
         px.extend([v, v, v, 255]);
     }
     px
@@ -331,23 +362,49 @@ pub fn render(
     width: usize,
     height: usize,
 ) -> Result<Vec<u8>, String> {
+    // The header screencapture writes: 14 + 124 bytes, then 4 bytes a pixel. Each side must be
+    // above 0 and fit the header's signed fields, and the whole file's size its unsigned one:
+    // checked before the pixels are made.
+    const HEAD: u32 = 14 + 124;
+    let too_large = || format!("an image of {width} x {height} does not fit a BMP");
+    let side = |s: usize| i32::try_from(s).ok().filter(|&s| s > 0);
+    let (Some(bmp_width), Some(bmp_height)) = (side(width), side(height)) else {
+        return Err(too_large());
+    };
+    let size = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| n.checked_add(HEAD).is_some())
+        .ok_or_else(too_large)?;
+    let (w, h) = (i64::from(bmp_width), i64::from(bmp_height));
     let mut px = noise(width, height);
-    let mut rect = |x: i64, y: i64, w: i64, h: i64, rgb: [u8; 3]| {
-        let (left, right) = (x.max(0), (width as i64).min(x + w));
-        for yy in y.max(0)..(height as i64).min(y + h) {
+    // A rectangle by its edges, each clamped to the image before use: no subtraction, so no
+    // overflow, and the result of main's `x + (right - x)`, which gave the right edge back.
+    let mut rect = |left: i64, top: i64, right: i64, bottom: i64, rgb: [u8; 3]| {
+        let (left, right) = (left.clamp(0, w), right.clamp(0, w));
+        for yy in top.clamp(0, h)..bottom.clamp(0, h) {
             for xx in left..right {
-                let at = (yy as usize * width + xx as usize) * 4;
+                // both are at least 0 (clamped): the conversions never fail
+                let (Ok(yy), Ok(xx)) = (usize::try_from(yy), usize::try_from(xx)) else {
+                    continue;
+                };
+                let at = (yy * width + xx) * 4;
                 px[at..at + 4].copy_from_slice(&[rgb[2], rgb[1], rgb[0], 255]);
             }
         }
     };
-    let (w, h) = (width as i64, height as i64);
-    rect(w - 90, h - 40, 80, 30, [255, 0, 0]);
+    rect(w - 90, h - 40, w - 10, h - 10, [255, 0, 0]);
     for (i, d) in FINDER[..5].iter().enumerate() {
         let on = |bit: u8| 255 * (d >> bit & 1);
-        rect(w - 200 + i as i64 * 9, h - 80, 9, 9, [on(2), on(1), on(0)]);
+        let x = w - 200 + i as i64 * 9;
+        rect(x, h - 80, x + 9, h - 71, [on(2), on(1), on(0)]);
     }
     // Python's round(): halves to the even number.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the cast is kept as it was: `as` saturates a float outside i64 to i64's limit and gives 0 for NaN; a colour out of 0 to 255 is refused, and each edge of a rectangle is clamped to the image"
+    )]
     let round = |v: f64| v.round_ties_even() as i64;
     for line in cells.lines() {
         let v: Vec<f64> = line
@@ -369,37 +426,28 @@ pub fn render(
         rect(
             left,
             top,
-            round(dx as f64 + (x + cw) * scale) - left,
-            round(dy as f64 + (y + ch) * scale) - top,
+            round(dx as f64 + (x + cw) * scale),
+            round(dy as f64 + (y + ch) * scale),
             colour,
         );
     }
-    // The header screencapture writes: 124 bytes, 32 bits, bit fields, rows from the top.
+    // The header: 124 bytes, 32 bits, bit fields, rows from the top.
     let mut header = Vec::with_capacity(124);
-    for v in [124u32, width as u32, (-(height as i32)) as u32] {
+    for v in [124, bmp_width, -bmp_height].map(i32::cast_unsigned) {
         header.extend(v.to_le_bytes());
     }
     header.extend(1u16.to_le_bytes());
     header.extend(32u16.to_le_bytes());
     for v in [
-        3u32,
-        px.len() as u32,
-        2835,
-        2835,
-        0,
-        0,
-        0x00FF0000,
-        0x0000FF00,
-        0x000000FF,
-        0xFF000000,
+        3u32, size, 2835, 2835, 0, 0, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000,
     ] {
         header.extend(v.to_le_bytes());
     }
     header.resize(124, 0);
     let mut out = b"BM".to_vec();
-    out.extend((14 + 124 + px.len() as u32).to_le_bytes());
+    out.extend((HEAD + size).to_le_bytes()); // checked above: it fits
     out.extend([0; 4]);
-    out.extend((14u32 + 124).to_le_bytes());
+    out.extend(HEAD.to_le_bytes());
     out.extend(header);
     out.extend(px);
     Ok(out)

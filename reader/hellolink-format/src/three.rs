@@ -54,10 +54,14 @@ impl<'a> Frame<'a> {
 }
 
 /// docs/STRIP.md, section 3: two sums modulo 255, written s1 then s2.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "each sum is taken modulo 255, so it is below 255 and fits a u8"
+)]
 pub fn check(data: &[u8]) -> [u8; 2] {
     let (mut s1, mut s2) = (0u32, 0u32);
     for &b in data {
-        s1 = (s1 + b as u32) % 255;
+        s1 = (s1 + u32::from(b)) % 255;
         s2 = (s2 + s1) % 255;
     }
     [s1 as u8, s2 as u8]

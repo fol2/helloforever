@@ -176,10 +176,17 @@ pub fn frames(events: &[(f64, Value)], from: f64, to: f64) -> Value {
     json!({"new": new, "missed": missed, "gaps": gaps, "largest_gap": largest})
 }
 
-/// The health of a record over `from` to `to`: Unix seconds (each run's `at + t`), or with `by_t`
-/// the one run's own `t`. Each run is judged alone, then placed on the span's clock and cut to the
-/// span, so runs whose Unix times overlap (a clock moved back) never meet.
-pub fn health(record: &str, from: f64, to: f64, by_t: bool) -> Result<Value, String> {
+/// The clock of a span (`--clock`): Unix seconds, or the one run's own `t`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    Unix,
+    T,
+}
+
+/// The health of a record over `from` to `to`: Unix seconds (each run's `at + t`), or with
+/// `Clock::T` the one run's own `t`. Each run is judged alone, then placed on the span's clock and
+/// cut to the span, so runs whose Unix times overlap (a clock moved back) never meet.
+pub fn health(record: &str, from: f64, to: f64, clock: Clock) -> Result<Value, String> {
     if !from.is_finite() || !to.is_finite() || from > to {
         return Err(format!("not a span: {from} to {to}"));
     }
@@ -187,7 +194,7 @@ pub fn health(record: &str, from: f64, to: f64, by_t: bool) -> Result<Value, Str
     let captured: Vec<usize> = (0..runs.len())
         .filter(|&r| !runs[r].first.is_nan())
         .collect();
-    if by_t && captured.len() != 1 {
+    if clock == Clock::T && captured.len() != 1 {
         return Err(format!(
             "--clock t takes a record of one run with captures; this one has {}",
             captured.len()
@@ -196,10 +203,10 @@ pub fn health(record: &str, from: f64, to: f64, by_t: bool) -> Result<Value, Str
     // each run's offset from `t` to the span's clock; a run with no capture is skipped
     let mut offset = vec![None; runs.len()];
     for &r in &captured {
-        offset[r] = Some(match (by_t, runs[r].at) {
-            (true, _) => 0.0,
-            (false, Some(at)) => at - runs[r].first,
-            (false, None) => {
+        offset[r] = Some(match (clock, runs[r].at) {
+            (Clock::T, _) => 0.0,
+            (Clock::Unix, Some(at)) => at - runs[r].first,
+            (Clock::Unix, None) => {
                 return Err(format!(
                     "run {} has no anchor (`at`: a record of an older reader): its Unix times \
                      are not known; take --clock t",

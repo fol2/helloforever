@@ -30,6 +30,10 @@ const FIGHTING: i64 = 2;
 const HOSTILE: i64 = 4;
 
 /// Tenths of a second from `t0`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "tenths of a second within one pull, rounded: whole and far inside i64"
+)]
 fn tenths(t0: f64, at: f64) -> i64 {
     ((at - t0) * 10.0).round() as i64
 }
@@ -62,6 +66,7 @@ fn change(list: &mut Vec<Value>, dt: i64, v: Value) {
     }
 }
 
+#[derive(Debug)]
 struct Unit {
     key: String,
     id: Value,
@@ -76,6 +81,7 @@ struct Unit {
     target: Vec<Value>,
 }
 
+#[derive(Debug)]
 struct Pull {
     t0: f64,
     samples: Vec<Value>,
@@ -98,6 +104,7 @@ fn of_ring(event: &Value) -> bool {
 }
 
 /// Follows the events and gives a line when a pull ends.
+#[derive(Debug)]
 pub struct Pulls {
     reader: String,
     open: Option<Pull>,
@@ -206,7 +213,7 @@ impl Pulls {
                         };
                         for (t, e) in self.before.drain(..) {
                             if at - t <= BEFORE {
-                                pull.ring(&e, t, true);
+                                pull.ring(&e, t, Came::Before);
                             }
                         }
                         self.open = Some(pull);
@@ -245,7 +252,7 @@ impl Pulls {
             }
             Some("levels") => self.levels = event["levels"].clone(),
             Some("ring" | "ring-lost") if of_ring(event) => match &mut self.open {
-                Some(pull) => pull.ring(event, at, false),
+                Some(pull) => pull.ring(event, at, Came::During),
                 None => {
                     self.before.retain(|(t, _)| at - t <= BEFORE);
                     self.before.push((at, event.clone()));
@@ -296,16 +303,22 @@ impl Pulls {
     }
 }
 
+/// When a ring event came: kept from before the pull's first frame, or during the pull.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Came {
+    Before,
+    During,
+}
+
 impl Pull {
     /// An action, a UI error or a `ring-lost` event at `at` (docs/PULLS.md: `acts`, `errs`,
     /// `lost`); `dt` is when the reader saw it.
-    fn ring(&mut self, event: &Value, at: f64, before: bool) {
+    fn ring(&mut self, event: &Value, at: f64, came: Came) {
         // an event kept from before the pull's first frame stays before it: at most -1, also
         // when the rounding or a frame of the same time would make it 0
-        let dt = if before {
-            tenths(self.t0, at).min(-1)
-        } else {
-            tenths(self.t0, at)
+        let dt = match came {
+            Came::Before => tenths(self.t0, at).min(-1),
+            Came::During => tenths(self.t0, at),
         };
         match (event["kind"].as_str(), event["what"].as_str()) {
             (Some("ring"), Some("action")) => {
@@ -412,6 +425,10 @@ impl Pull {
 /// The file of a pull that began at Unix time `t0`: `<dir>/<local date>.jsonl`.
 pub fn file_for(dir: &Path, t0: f64) -> PathBuf {
     use chrono::TimeZone;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a Unix time in whole seconds (floor): far inside i64"
+    )]
     let day = chrono::Local
         .timestamp_opt(t0.floor() as i64, 0)
         .single()

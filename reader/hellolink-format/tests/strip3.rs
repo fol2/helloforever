@@ -1,6 +1,11 @@
 //! Format 3's frame (docs/specs/232.md, section 6) against the hand-written vectors
 //! (tests/vectors/strip3.json): each frame unpacks to the fields written by hand, and packs back
 //! to the same bytes.
+#![expect(
+    clippy::unwrap_used,
+    clippy::cast_possible_truncation,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only), and each cast makes a small test value"
+)]
 
 use hellolink_format::three::{self, Chunk, DIRECTORY, FAST};
 use serde_json::Value;
@@ -17,6 +22,10 @@ fn directory(bytes: &[u8]) -> Result<Vec<(u8, u16)>, String> {
 }
 
 #[test]
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn the_hand_written_frames() {
     let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let v: Value = serde_json::from_str(

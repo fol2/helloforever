@@ -1,6 +1,10 @@
 //! `hellolink replay`: a record of `watch --record` (docs/STRIP.md, section 10) back into the
 //! events `watch --json` said, each with its time `t` (#213, step 5). The frames come from the
 //! committed vectors (tests/vectors/strip1.json), not from this crate's encoder.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
+)]
 
 use hellolink::replay::replay;
 use serde_json::{Value, json};
@@ -173,6 +177,10 @@ fn the_command_reads_a_record_file() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_lossless,
+    reason = "a test value: the cast widens without loss"
+)]
 fn a_capture_with_no_row_is_no_failed_frame() {
     // live, a capture with no row never counts against depth 4 (Quality.note sees no row), so
     // 200 of them ask for no fall-back
@@ -192,6 +200,10 @@ fn a_capture_with_no_row_is_no_failed_frame() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a test value: a small whole number"
+)]
 fn a_palette_with_two_colours_too_close_asks_for_depth_2() {
     // the palette's colours i as the spec draws them (section 2), then colour 1 as colour 0
     let level = |k: u32| (k * 255 / 3) as u8;

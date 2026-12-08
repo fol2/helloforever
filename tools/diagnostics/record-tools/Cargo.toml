@@ -3,11 +3,42 @@ name = "record-tools"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "record-chunks: each frame of a `watch --record` file, decoded (tools/diagnostics/README.md); not shipped, not built by CI"
+description = "record-chunks: each frame of a `watch --record` file, decoded (tools/diagnostics/README.md); not shipped; CI lints it (tests/run_all.sh, group rust)"
 
 [dependencies]
 hellolink = { path = "../../../reader/hellolink" }
 hellolink-format = { path = "../../../reader/hellolink-format" }
 
+[lints]
+workspace = true
+
 # its own workspace: not a member of the reader's
 [workspace]
+
+# The ohmyrust lint set, every lint at deny: the same set as reader/Cargo.toml (owner, 8 Dec 2026:
+# docs/owner-decisions.md). clippy.toml is at the repository's root.
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "deny"
+
+[workspace.lints.clippy]
+# Safety and explicitness
+undocumented_unsafe_blocks = "deny"
+allow_attributes_without_reason = "deny"
+
+# No panics in production paths (tests exempted via clippy.toml)
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# No silent lossy casts
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_lossless = "deny"
+
+# Readability, async safety and hygiene
+await_holding_lock = "deny"
+large_futures = "deny"
+fn_params_excessive_bools = "deny"
+dbg_macro = "deny"
+todo = "deny"
