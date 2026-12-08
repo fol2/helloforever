@@ -879,6 +879,7 @@ impl Reader<'_> {
             listed: Some(a),
             strip: Some((b, seq)),
             said: false,
+            ..
         } = self.start
         else {
             return Ok(());
