@@ -374,3 +374,44 @@ fn a_shots_band_outside_the_window_ends_with_exit_1() {
         "a --shots band outside the window: exit 1 ({code:?}, {errs:?})"
     );
 }
+
+#[test]
+fn a_count_ends_the_stream_and_layout_records_do_not_count() {
+    // round 2 of #653: the tool ends with exit 0 after `count` strip frames; a layout record
+    // is not one (tools/strip_capture.swift, `send`)
+    let mut all = args(&["--shots"]);
+    all.push("2");
+    let mut tool = Tool::start("count", "stream tiny 1 tiny 1 1 hold\n", &all);
+    let flags: Vec<u32> = (0..4).map(|_| tool.record(5.0).flags).collect();
+    assert_eq!(
+        flags,
+        [1, 0, 1, 0],
+        "a layout record, a frame, a layout record, a frame"
+    );
+    let (code, _) = tool.ended(3.0);
+    let more = tool.records.try_iter().count();
+    assert!(
+        code == Some(0) && more == 0,
+        "after 2 strip frames the stream ends with exit 0 and no more records (exit {code:?}, {more} more)"
+    );
+}
+
+#[test]
+fn a_control_line_is_split_as_the_tool_splits_it() {
+    // round 2 of #653: the tool splits a line on each single space and keeps empty words
+    // (tools/strip_capture.swift, `parseControl`); a line it does not know is answered
+    let mut tool = Tool::start("split", &frames(150, "0.02"), &args(&["--shots"]));
+    tool.record(5.0);
+    for (line, answer) in [
+        (" band 2 1 40 2", "control: not understood:  band 2 1 40 2"),
+        ("band  2 1 40 2", "control: not understood: band  2 1 40 2"),
+        ("band 2 1 40 2 ", "control: not understood: band 2 1 40 2 "),
+        ("", "control: not understood: "),
+        ("hello", "control: not understood: hello"),
+        ("frames", "control: frames is gone (#409)"),
+        ("band 2 1 40 2", "band: on 2 1 40 2"),
+    ] {
+        tool.line(line);
+        assert_eq!(tool.answer(), answer, "the answer to {line:?}");
+    }
+}
