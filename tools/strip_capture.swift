@@ -44,7 +44,7 @@
 // `band` (pixels from the window's top-left corner) is checked against the window and applies
 // from the next sample. The HLC2 header gives the band's width and height only: a band of
 // another size shows there from its first frame, but a move of the same size gives the same
-// header. Its answer is `band: on <x> <y> <width> <height>`, or
+// width and height in the HLC2 header. Its answer is `band: on <x> <y> <width> <height>`, or
 // `band: refused <x> <y> <width> <height> <why>` (`outside the window`, or
 // `not started with --shots`). A `band` line without four whole numbers is answered
 // `control: not understood: <line>`.
