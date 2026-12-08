@@ -30,7 +30,29 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **8 Dec 2026: reader 6c90d83 (#651: #653 and #655) on both Macs, by the handshake**.
+  - **8 Dec 2026: reader f2b4cef (#660) on both Macs, after a rollback of 6c90d83**. All times are London.
+    - The fault in 6c90d83: after 3 failed window starts, the reader waited for an event that did not come. The
+      wait never ended. The MacBook Pro missed the 18:18 slot.
+    - The rollbacks: the MacBook Pro to a70a913 at 18:27:44, the mini to 010000f at 18:29:16.
+    - #660 (f2b4cef): after 3 failed window starts, the reader falls back to the old search.
+    - The mini: f2b4cef installed at 19:33:35. The earlier reader (010000f) is kept in `reader-previous-28`.
+      Seconds from the launch: the window listed at 32.82; the window stream failed from 35 to 57; the
+      fall-back at 57.16; the looks worked at 63.29. The `start:` note gave B 80.36 (seq 124) and C 81.23.
+    - The MacBook Pro: the app session reported "app closed (mbp)" at 20:24:22. The install script waited on a
+      slot-busy from 20:24:29 and found the Mac free at 20:27:09. f2b4cef installed at 20:27:11. The earlier
+      reader (a70a913) is kept in `reader-previous-17`.
+    - The MacBook Pro, a real game start at 20:27. Seconds from the launch: not listed at 8.42; listed at
+      19.32; the window stream "interrupted" at 20.66, 21.36 and 21.95; the fall-back at 21.95; no row in the
+      window at 22.80; a row from display 0 at 44.93; the strip's first frame at 45.28 (seq 21); the `start:`
+      note at 45.30.
+    - On both Macs the window stream failed during the game's load. The real start latency is not measured: the
+      old search samples at intervals, so the note's B and C can come late.
+    - The next fix is deb0bcb (#662: the reader opens the window's own stream again at the first window frame).
+      It is merged and not installed yet.
+    - Open from #662's round 2 review: a pid change does not end a running display stream (main had this
+      before, on the display path only). The first retry after a re-streamed display fails has no pause.
+  - **8 Dec 2026: reader 6c90d83 (#651: #653 and #655) on both Macs, by the handshake** (history: rolled back on
+    both Macs at 18:27:44 and 18:29:16, then f2b4cef, the entry above).
     - The capture tool is built from the reader's own source. So the tool's `band` line came with each reader.
     - The mini: the app session gave its build go. The mini was idle then: the game was closed, with no input.
       The build ended at 07:33:32. The app session closed the app at 07:33:40. The reader was installed at

@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Never end a retry path on an event that may not come while the target runs; give it a working fall-back
+- Cause: on 8 Dec 2026 reader 6c90d83 (#651) waited for a new event after 3 failed window starts. On both Macs the window stream failed during the game's load, and the event did not come while the game ran. The wait never ended, and the MacBook Pro missed the 18:18 slot. Both Macs were rolled back (18:27:44 and 18:29:16).
+- Fix: #660 (after 3 failed window starts, the reader falls back to the old search)
+- Done right: end every retry path in a path that still works (here the old search). Before a retry path waits for an event, ask whether the event can fail to come while the target runs; if it can, give the path a fall-back, and test that case.
+- Seen: 1× (2026-12-08)
+
 ### Before a machine takes a new role, compare each installed addon's version with main
 - Cause: on 6 Dec 2026 the trading account moved from the MacBook Pro to the mini when the owner paused the MacBook Pro. From 3 Dec the HelloTrade and HelloForever installs went to the MacBook Pro only, so the mini still had HelloTrade 0.3.2 (installed 3 Dec) and HelloForever 0.23.1 (installed 3 Dec, behind main since 0.23.2 on 5 Dec). The trading session's 17:48 and 18:18 slots on the mini gave no `trade.complete` (cause not proven), and its batch used 0.4.x verbs. This lane first named a missing setting from the account's saves before it read the installed `.toc`; the trading session found the version. Seen before on 11 Nov 2026 (`docs/solutions/check-the-loaded-version.md`): the plan assumed 0.6.0 could be checked in the client, but the game loaded 0.5.0 through a symbolic link, with the game running.
 - Fix: #6 (2026-11-11); the mini's addons brought to main 4fbee23 at 18:43 to 18:44 with the game closed (#624, `plan/README.md`, Installed now); a check for each slot, `tools/diagnostics/installed-vs-main.sh` (7 Dec 2026)
@@ -103,9 +109,3 @@ Entry format (newest first):
 - Fix: #419 (the claim now cites the companion's report; the game's start time taken from the right process)
 - Done right: run the game check exactly as `docs/STRIP.md` gives it ("No picture while the game is not running"), every step of it. Never `pgrep Wow` or `pgrep -x`.
 - Seen: 2× (2026-11-23, 2026-12-01)
-
-### Run another machine's build or install by its written procedure, not from memory
-- Cause: on 30 Nov 2026 this lane built reader 8b69962 on the MacBook Pro while its reader ran (to save time in a short install window), and with that machine's default Rust. `docs/code-standards.md` forbids this lane a build there while the reader runs. The procedure it names (`tools/diagnostics/README.md`) sets `RUSTUP_TOOLCHAIN=1.98.1`. The first build failed on Rust 1.88. The companion's session had agreed to the early build and set its times, but the rule was not read first; the review of #413 found it.
-- Fix: #413 (the install record states the departure and the failed build)
-- Done right: before any build, install or suite on another machine, read its section in `docs/code-standards.md` and run the procedure it names step by step. On the MacBook Pro a reader install is the written procedure of `docs/handoff.md` (`build-reader-mbp.sh`, then `install-reader.sh mbp --prebuilt`), never the diagnostics install build. When a window is short, wait for the next one (on the MacBook Pro the scripts wait by themselves: `docs/handoff.md`, Game or AddOns changes), never a build while the reader runs, and record any agreed departure in the install record.
-- Seen: 1× (2026-11-30)
