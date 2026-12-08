@@ -345,11 +345,13 @@ fn a_tool_s_error_is_no_frame_of_the_window() {
     let tool = dir.join("tool");
     executable(
         &tool,
-        &format!("#!/bin/sh\necho '{NO_ROW_IN_WINDOW}: from the tool' >&2\nexit 3\n"),
+        // double quotes: the text has an apostrophe
+        &format!("#!/bin/sh\necho \"{NO_ROW_IN_WINDOW}: from the tool\" >&2\nexit 3\n"),
     );
     let got = look_at_window_until(&tool, Colour::Srgb, LookUntil::WindowFrame, &mut |_| {});
     assert!(
-        matches!(&got, Ok(Err(why)) if !why.starts_with(NO_ROW_IN_WINDOW)),
+        matches!(&got, Ok(Err(why))
+            if why.contains("from the tool") && !why.starts_with(NO_ROW_IN_WINDOW)),
         "the tool's error is no frame of the window ({got:?})"
     );
 }
