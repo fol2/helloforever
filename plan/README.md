@@ -30,7 +30,39 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **8 Dec 2026: reader 6c90d83 (#651: #653 and #655) on both Macs, by the handshake**.
+  - **8 Dec 2026: reader f2b4cef (#660) on both Macs, after a rollback of 6c90d83**. All times are London.
+    - The fault in 6c90d83: after 3 failed window starts, the wait never ended. The MacBook Pro missed the 18:18
+      slot.
+    - The rollbacks: the MacBook Pro went back to a70a913 at 18:27:44. The mini went back to 010000f at 18:29:16.
+    - #660 (f2b4cef): after 3 failed window starts, the reader falls back to the old search.
+    - The mini: f2b4cef was installed at 19:33:35. The earlier reader (010000f) is kept in `reader-previous-28`.
+    - The mini, after the install. All times are seconds from the launch.
+      - The window was listed at 32.82 s.
+      - The window stream failed from 35 s to 57 s.
+      - The reader fell back to the old search at 57.16 s.
+      - The looks worked from 63.29 s.
+      - The `start:` note gave B 80.36 s (seq 124) and C 81.23 s.
+    - The MacBook Pro: the app session reported the app closed on the MacBook Pro at 20:24:22. The install script
+      waited on a slot-busy from 20:24:29. It found the Mac free at 20:27:09. f2b4cef was installed at 20:27:11.
+      The earlier reader (a70a913) is kept in `reader-previous-17`.
+    - The MacBook Pro, a real game start at 20:27. All times are seconds from the launch.
+      - The window was not listed at 8.42 s.
+      - The window was listed at 19.32 s.
+      - The window stream gave "interrupted" at 20.66 s, 21.36 s and 21.95 s.
+      - The reader fell back to the old search at 21.95 s.
+      - The window gave no row at 22.80 s.
+      - Display 0 gave a row at 44.93 s.
+      - The strip's first frame came at 45.28 s (seq 21).
+      - The `start:` note came at 45.30 s.
+    - On both Macs the window stream failed during the game's load. Then the reader used the old search.
+    - The real start latency is not measured. The old search samples at intervals.
+    - The next fix is deb0bcb (#662). With it, the reader opens the window's own stream again at the first window
+      frame. It is merged. It is not installed yet.
+    - Open from #662's round 2 review: a pid change does not end a running display stream. Main had this before,
+      on the display path only.
+    - Also open from that review: the first retry after a re-streamed display fails has no pause.
+  - **8 Dec 2026: reader 6c90d83 (#651: #653 and #655) on both Macs, by the handshake** (history: rolled back on
+    both Macs at 18:27:44 and 18:29:16, then f2b4cef, the entry above).
     - The capture tool is built from the reader's own source. So the tool's `band` line came with each reader.
     - The mini: the app session gave its build go. The mini was idle then: the game was closed, with no input.
       The build ended at 07:33:32. The app session closed the app at 07:33:40. The reader was installed at
