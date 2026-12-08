@@ -31,15 +31,21 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
   - **8 Dec 2026, 02:20 to 02:22: the MacBook Pro brought to main a70a913 (the trading role moved back there)**.
-    Before: HelloForever 0.22.0, HelloLink 0.21.0.3, HelloTrade 0.4.3, reader cf65564. Reader a70a913 (#650:
-    `GET /clients` and a note at each `/events` client's join and end) built there under the companion's
-    `mbp-run.sh` (paused 02:14:10 to 02:19:12 for a slot, built 02:20:03); after "app closed (MacBook Pro)"
-    (02:20:29) installed at 02:20:50, `VERSION` read back equal. The three add-ons from `git archive a70a913`,
-    each as a whole folder with the game closed (02:21:35, 02:21:37, 02:21:40), the free-window check before
-    each; HelloForever's saved variables copied to the backups first. HelloForever got `HISTORY.md` too (the
-    package leaves it out); it was moved out at 02:22:03. `tools/diagnostics/installed-vs-main.sh` there at 02:22
-    (main f7fbebe): GREEN for the three add-ons and the reader, exit 0. Every capability is unproved there until
-    the trading session's read-only probe batch and `live-features.pl` with `STRICT=1` (`SINCE` 1796696500).
+    - Before: the `.toc` versions were HelloForever 0.22.0, HelloLink 0.21.0.3 and HelloTrade 0.4.3, and the
+      reader was cf65564. Some `.lua` files there were newer than their `.toc` (the earlier records).
+    - The reader a70a913 (#650) was built there under the companion's `mbp-run.sh`. The build paused from
+      02:14:10 to 02:19:12 for a slot and ended at 02:20:03.
+    - The companion's app session closed the app at 02:20:29. The reader was installed at 02:20:50. Its
+      `VERSION` read back equal.
+    - The three add-ons came from `git archive a70a913`. Each went in as a whole folder with the game closed, at
+      02:21:35, 02:21:37 and 02:21:40. The free-window check ran before each. HelloForever's saved variables
+      were copied to the backups first.
+    - HelloForever also got `HISTORY.md`, which the package leaves out. It was moved out at 02:22:03.
+    - `tools/diagnostics/installed-vs-main.sh` ran there at 02:22 (main f7fbebe): GREEN for the three add-ons
+      and the reader, exit 0.
+    - Open: every capability is unproved there until the trading session's read-only probe batch and
+      `live-features.pl` with `STRICT=1` (`SINCE` 1796696500). That check can exit 0 with MANUAL rows, so each
+      MANUAL row stays open until it is checked by hand.
   - **7 Dec 2026, 22:24: reader 010000f on the mini again (a rollback)**. The 22:18 slot was the first on da9d25e.
     The app's worker stopped it with `banker.noReader` at 22:20:09. Before a key, the worker's last state from
     `/events` stayed older than its limit for the whole 3 s wait. `/state` was fresh then. Source: the app session's
