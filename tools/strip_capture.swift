@@ -4,7 +4,7 @@
 // standard output. It knows nothing of the strip's format: the reader reads the frames and does
 // the rest. Without `--shots` it keeps nothing: no file is written.
 //
-//   strip_capture [--colour srgb|display] [--window <application name>] [--shots] list | stream ...
+//   strip_capture [--colour srgb|display] [--window <application name>] [--shots [--find]] list | stream ...
 //       `--window`: the largest window of that application (the game: "Wow") at the normal window
 //       level (layer 0), not a display: a menu window of the game can be larger and is off the screen
 //       (4 Dec 2026, a layer-101 window of 2333 x 3057 points gave no frame). It
@@ -16,6 +16,10 @@
 //       another colour space.
 //       `--shots` (with `--window` only; docs/specs/409.md): the stream takes the whole window,
 //       cuts the rectangle (the band) from each sample, and can save JPEGs of the window (below).
+//       A `band` line (below) moves the band while the stream runs.
+//       `--find` (with `--shots` only; #651): until the tool accepts the first `band` line, it
+//       sends at most one frame each 100 ms (a held-back sample is dropped). After that, it sends
+//       each changed sample. The reader finds the row on such a stream, then narrows it in place.
 //   strip_capture list
 //       one line a display: index, width and height in pixels (no line when the displays
 //       are asleep)
@@ -34,7 +38,12 @@
 //   shots <every> <scale> <ms_left> <cap> <order> <dev> <ino> <dir>
 //   shots go <order>
 //   shots off <order>
+//   band <x> <y> <width> <height>
 // The answers on the standard error: `shots: ready|on|off|refused|busy|write <order> ...`.
+// `band` (pixels from the window's top-left corner) is checked against the window and applies
+// from the next sample; the HLC2 header's width and height then show it. Its answer is
+// `band: on <x> <y> <width> <height>`, or `band: refused <x> <y> <width> <height> <why>`
+// (`outside the window`, or `not started with --shots`).
 // A `frames` line (#377, gone) is answered `control: frames is gone (#409)`.
 //
 // macOS shows other programs' windows only to a program with Screen Recording consent.
@@ -180,10 +189,19 @@ struct ShotsLine: Equatable {
     let dir: String
 }
 
+/// A band: pixels from the window's top-left corner.
+struct BandRect: Equatable {
+    let x: Int
+    let y: Int
+    let w: Int
+    let h: Int
+}
+
 enum Control: Equatable {
     case shots(ShotsLine)
     case go(UInt64)
     case off(UInt64)
+    case band(BandRect)
     case frames
     case unknown
 }
@@ -192,6 +210,11 @@ enum Control: Equatable {
 func parseControl(_ line: String) -> Control {
     let words = line.split(separator: " ", maxSplits: 8, omittingEmptySubsequences: false).map(String.init)
     if words.first == "frames" { return .frames }
+    if words.first == "band" {
+        let numbers = words.dropFirst().compactMap { Int($0) }
+        guard words.count == 5, numbers.count == 4 else { return .unknown }
+        return .band(BandRect(x: numbers[0], y: numbers[1], w: numbers[2], h: numbers[3]))
+    }
     guard words.first == "shots", words.count >= 3 else { return .unknown }
     if words.count == 3, words[1] == "go" || words[1] == "off" {
         guard let order = UInt64(words[2]), order > 0 else { return .unknown }
@@ -205,6 +228,56 @@ func parseControl(_ line: String) -> Control {
           let dev = UInt64(words[6]), let ino = UInt64(words[7]), words[8].hasPrefix("/") else { return .unknown }
     return .shots(ShotsLine(every: every, scale: scale, msLeft: msLeft, cap: cap, order: order,
                             dev: dev, ino: ino, dir: words[8]))
+}
+
+/// The band that the capture handler cuts from each whole-window sample (`--shots`), and the
+/// pace of `--find` (docs/specs/409.md, section 4). The control thread changes the band; the
+/// capture handler reads it at each sample. Both go through `m`.
+final class BandControl: @unchecked Sendable { // its state is guarded by `m`
+    /// `--find`: until the first accepted `band` line, at most one frame each 100 ms.
+    static let findPaceNs: UInt64 = 100_000_000
+
+    let width: Int
+    let height: Int
+    private let m = Monitor()
+    private var band: BandRect
+    private var finding: Bool
+    private var lastSentNs: UInt64?
+
+    /// `band`: the stream's band, already checked against the window (`width` by `height` pixels).
+    init(band: BandRect, width: Int, height: Int, find: Bool) {
+        self.band = band
+        self.width = width
+        self.height = height
+        finding = find
+    }
+
+    /// A `band` line: the band from the next sample on, when it lies inside the window. The
+    /// answer for the standard error.
+    func set(_ asked: BandRect) -> String {
+        let text = "\(asked.x) \(asked.y) \(asked.w) \(asked.h)"
+        guard bandInside(x: asked.x, y: asked.y, w: asked.w, h: asked.h, width: width, height: height) else {
+            return "band: refused \(text) outside the window"
+        }
+        m.with {
+            band = asked
+            finding = false
+        }
+        return "band: on \(text)"
+    }
+
+    /// The band to cut from a sample at `nowNs`, or nil when `--find` holds the sample back.
+    /// A held-back sample is dropped, not kept for later: the game draws all the time.
+    func next(nowNs: UInt64) -> BandRect? {
+        let chosen: BandRect? = m.with {
+            if finding {
+                if let last = lastSentNs, nowNs < last + Self.findPaceNs { return nil }
+                lastSentNs = nowNs
+            }
+            return band
+        }
+        return chosen
+    }
 }
 
 /// A JPEG and its size in pixels.
@@ -319,6 +392,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     let cut: (Int32, Int64) -> Int32
     let hook: (SaverStep) -> Void
     let schedule: (UInt64, @escaping @Sendable () -> Void) -> Void
+    /// The band of a `--shots` tool, which a `band` line changes; nil without `--shots`.
+    let band: BandControl?
 
     // all below are guarded by `m`
     let m = Monitor()
@@ -344,7 +419,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
     init(shotsMode: Bool, pid: Int32, now: @escaping () -> UInt64, say: @escaping (String) -> Void,
          append: @escaping (Int32, [UInt8]) -> Int, hook: @escaping (SaverStep) -> Void,
          schedule: @escaping (UInt64, @escaping @Sendable () -> Void) -> Void,
-         cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) }) {
+         cut: @escaping (Int32, Int64) -> Int32 = { ftruncate($0, off_t($1)) }, band: BandControl? = nil) {
+        self.band = band
         self.shotsMode = shotsMode
         self.pid = pid
         self.now = now
@@ -365,6 +441,8 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
         case .go(let order): go(order)
         case .off(let order): stop(order, end: "off")
         case .shots(let line): start(line)
+        case .band(let asked):
+            say(band?.set(asked) ?? "band: refused \(asked.x) \(asked.y) \(asked.w) \(asked.h) not started with --shots")
         }
     }
 
@@ -866,10 +944,10 @@ func finish(_ code: Int32) {
     DispatchQueue.global().asyncAfter(deadline: .now() + 4) { exit(code) }
 }
 
-/// With `--shots`: the window at the start and the band in its pixels.
+/// With `--shots`: the window at the start, and the band that is cut from it.
 struct ShotsLayout {
     let window: WindowGeometry
-    let x: Int, y: Int, w: Int, h: Int
+    let band: BandControl
 }
 
 var timebase = mach_timebase_info_data_t()
@@ -981,15 +1059,17 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
                        window: layout.window) else {
             return send(Data(hlc2Header(width: 0, height: 0, flags: 1, displayNs: displayNs, order: 0)), counts: false)
         }
+        // the band as it is now (a `band` line applies from the next sample); nil: `--find` holds it back
+        guard let band = layout.band.next(nowNs: uptimeNs()) else { return }
         let order = control?.offer(displayNs: displayNs, callbackNs: uptimeNs()) { copyForJPEG(buffer) } ?? 0
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
         let stride = CVPixelBufferGetBytesPerRow(buffer)
-        var data = Data(capacity: 32 + layout.w * layout.h * 4)
-        data.append(contentsOf: hlc2Header(width: layout.w, height: layout.h, flags: 0, displayNs: displayNs, order: order))
-        for y in layout.y..<(layout.y + layout.h) {
-            data.append(Data(bytes: base + y * stride + layout.x * 4, count: layout.w * 4))
+        var data = Data(capacity: 32 + band.w * band.h * 4)
+        data.append(contentsOf: hlc2Header(width: band.w, height: band.h, flags: 0, displayNs: displayNs, order: order))
+        for y in band.y..<(band.y + band.h) {
+            data.append(Data(bytes: base + y * stride + band.x * 4, count: band.w * 4))
         }
         send(data)
     }
@@ -1024,6 +1104,7 @@ func readControl(_ control: ShotsControl) {
 
 var arguments = CommandLine.arguments
 var withShots = false
+var withFind = false
 var inDisplaySpace = false
 var windowOf: String?
 var keep: [Any] = [] // the stream and its output must outlive the task that made them
@@ -1075,10 +1156,12 @@ func runTool() {
         source.resume()
         stops.append(source)
     }
-    // `--shots` may come before or after the other options, never after the verb
+    // `--shots` and `--find` may come before or after the other options, never after the verb
     let verb = arguments.firstIndex { $0 == "list" || $0 == "stream" } ?? arguments.count
     withShots = arguments[..<verb].contains("--shots")
-    arguments = arguments[..<verb].filter { $0 != "--shots" } + arguments[verb...]
+    withFind = arguments[..<verb].contains("--find")
+    arguments = arguments[..<verb].filter { $0 != "--shots" && $0 != "--find" } + arguments[verb...]
+    if withFind, !withShots { fail("usage: --find needs --shots (docs/specs/409.md)") }
     if arguments.count >= 3, arguments[1] == "--colour" {
         guard ["srgb", "display"].contains(arguments[2]) else { fail("--colour: srgb or display, not \(arguments[2])") }
         inDisplaySpace = arguments[2] == "display"
@@ -1114,22 +1197,24 @@ func runTool() {
                 let numbers = arguments.dropFirst(2).compactMap { Int($0) }
                 guard arguments.count >= 8, arguments[1] == "stream", numbers.count >= 6, numbers.count == arguments.count - 2,
                       numbers[0] == 0, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
-                    fail("usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
+                    fail("usage: strip_capture --window <application> [--shots [--find]] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
                 }
                 var layout: ShotsLayout?
                 if withShots {
                     guard bandInside(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4], width: width, height: height) else {
                         fail("shots: band outside window", 1)
                     }
+                    let band = BandControl(band: BandRect(x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4]),
+                                           width: width, height: height, find: withFind)
                     layout = ShotsLayout(window: WindowGeometry(pointsW: Double(window.frame.width), pointsH: Double(window.frame.height),
                                                                 scale: Double(scale), pixelsW: width, pixelsH: height),
-                                         x: numbers[1], y: numbers[2], w: numbers[3], h: numbers[4])
+                                         band: band)
                 }
                 let control = ShotsControl(
                     shotsMode: withShots, pid: getpid(), now: uptimeNs, say: say, append: posixAppend, hook: { _ in },
                     schedule: { ms, run in
                         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(ms))) { controlQueue.async(execute: run) }
-                    })
+                    }, band: layout?.band)
                 publish(control)
                 try await start(filter: filter, scale: scale, numbers: numbers, space: nil, layout: layout, control: control)
                 Thread.detachNewThread { readControl(control) } // the reader's control lines (#409)
