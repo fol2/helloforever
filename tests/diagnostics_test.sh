@@ -83,6 +83,11 @@ check "bags: an ok before SINCE is no proof" 0 "^NONE +T-bags +last proof .*befo
 check "keys: an outcome after an old proof is no proof" 0 "^NONE +T-keys +seq 8: failed" live T-keys
 check "send: a defined noanswer after an old proof is not RED" 0 "^NONE +T-send +seq 10: noanswer .*a defined outcome" live T-send
 check "no reader: a /state row is RED" 1 "^RED +T-hover +the reader gives no /state" live T-hover
+# STRICT=1, for a gate before orders: a row with no proof here holds them as well as a RED one
+strict() { env STRICT=1 HT_LOG="$T/ht.jsonl" SINCE="$since" READER=http://127.0.0.1:9 /usr/bin/perl "$lf" "$@"; }
+check "STRICT: a NONE row exits 3" 3 "^NONE +T-bags " strict T-bags
+check "STRICT: GREEN rows only exit 0" 0 "^GREEN +T-cancel " strict T-cancel
+check "STRICT: a RED row still exits 1" 1 "^RED +T-ping " strict T-ping T-bags
 
 # a reader on a loopback port that answers /state only: the strip seen, the trade group with a hover
 /usr/bin/perl -MIO::Socket::INET -e '
