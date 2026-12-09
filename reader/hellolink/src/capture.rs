@@ -908,10 +908,13 @@ pub fn game_window(tool: &Path, wait: f64) -> Result<Vec<(i64, i64, i64)>, Strin
         .collect())
 }
 
+/// What a listing gives: (index, width, height) for each display, or the game's window.
+pub type Listed = Vec<(i64, i64, i64)>;
+
 /// The game's window as `game_window` lists it; None when it is not listed. Err at Ctrl-C, and
 /// when the listing left a pipe's reader thread: as at a capture, that ends the watch (review of
 /// #665 and #666).
-pub fn window_listed(tool: &Path, wait: f64) -> Result<Option<Vec<(i64, i64, i64)>>, String> {
+pub fn window_listed(tool: &Path, wait: f64) -> Result<Option<Listed>, String> {
     match game_window(tool, wait) {
         Ok(window) => Ok(Some(window)),
         Err(_) if interrupted() => Err("interrupted".into()),
