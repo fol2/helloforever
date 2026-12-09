@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Change Rust files only with Edit or Write, never perl or sed
+- Cause: in #662 and #666 a mechanical rename or signature change was made with perl or sed on a `.rs` test file (in #666: the World's `window_size` value and a test helper's rename, in `tests/processes/follow.rs`). The lane's rule allows perl on markdown only; the rule was broken twice, and each time it was reported to the lead after the fact.
+- Fix: #662 and #666 (both reported to the lead); this entry (#667)
+- Done right: for a rename in a `.rs` file, use Edit with `replace_all`; for a signature change, use Edit at each call site. Apply rustfmt's diffs with Edit too.
+- Seen: 2× (2026-12-08, 2026-12-09)
+
 ### Never end a retry path on an event that may not come while the target runs; give it a working fall-back
 - Cause: on 8 Dec 2026 reader 6c90d83 (#651) had 3 failed window starts. After them, the wait never ended, and the MacBook Pro missed the 18:18 slot. Both Macs were rolled back (18:27:44 and 18:29:16).
 - Fix: #660 (after 3 failed window starts, the reader falls back to the old search)
@@ -94,18 +100,13 @@ Entry format (newest first):
 
 ### Check the game again after any wait that comes between the game check and a capture
 - Cause: in #438 (round 2 of its review) a new call that lists the game's window, which may wait up to 3 s, was put between the loop's game check and the start of a window stream. A game that ended during the list would still have got a stream: the gate of #348 went stale, as in the search of #349.
-- Fix: #438 (the game checked again after the list; a test with a game that ends during it, red first)
-- Done right: when a change adds any call that can wait (a process, a list, a lock) before a capture, put a game check right after it, as the search does, and test a game that ends during that call.
-- Seen: 1× (2026-12-01)
+- Again on 9 Dec 2026: the review of #666 (round 2) found the `--remember` write after the last game check before a stream of the search, and a look whose time left was taken before its game check.
+- Fix: #438 (the game checked again after the list; a test with a game that ends during it, red first); #667 (a game check after the write; the look's time taken after its check)
+- Done right: when a change adds any call that can wait (a process, a list, a lock, a file write) before a capture, put a game check right after it, as the search does, and test a game that ends during that call.
+- Seen: 2× (2026-12-01, 2026-12-09)
 
 ### Never wait with `gh pr checks --watch` when a check stays pending by a lead decision
 - Cause: on 1 Dec 2026 two background waits (#426, #427) ran `gh pr checks <n> --watch` and then the merge gate. After a lead decision at round 2, `ai-sdlc/review-on-head` stays pending by design, so `--watch` never ended and the merges waited until the lead stopped the waits by hand. A second wait polled the other checks but read them twice, and a check that went back to pending between the two reads made the gate fail once.
 - Fix: #426 and #427 merged by hand behind the lead-decision gate
 - Done right: when a check stays pending by decision, poll the other checks in one read (`gh pr checks <n> --json name,bucket`, leaving that check out) until none is pending, then run the gate of the merge lesson below on a fresh read, and merge.
 - Seen: 2× (2026-12-01)
-
-### Check whether the game runs only with the executable's path; never `pgrep Wow`
-- Cause: on 1 Dec 2026 at 02:19 the new account's first session checked the mini's game with `pgrep -l Wow`, which never matches (the process name is "World of Warcraft", cut to 16 characters), and wrote "no game process" into #419. The game was in fact closed then (the companion's report), so the claim held by luck; the same check was used on 23 Nov 2026 before an install. The local memory had the rule; the check was typed from habit.
-- Fix: #419 (the claim now cites the companion's report; the game's start time taken from the right process)
-- Done right: run the game check exactly as `docs/STRIP.md` gives it ("No picture while the game is not running"), every step of it. Never `pgrep Wow` or `pgrep -x`.
-- Seen: 2× (2026-11-23, 2026-12-01)

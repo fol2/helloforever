@@ -577,8 +577,11 @@ fn window_tool(dir: &Path, window: &str) -> (PathBuf, PathBuf) {
     data.extend(vec![0u8; 2560 * 4 * 4]);
     fs::write(&blank, data).unwrap();
     let blank_stream = format!("[ \"$1\" = stream ] && exec cat '{}'", blank.display());
+    // "escape": the window's listing leaves a child that keeps its output open (review of #666)
+    let escape = format!("exec '{FAKE}' escape 30");
     let (refuse, fails) = match window {
         "none" => ("exit 3", String::new()),
+        "escape" => (escape.as_str(), String::new()),
         "fails" => ("", "[ \"$1\" = stream ] && exit 2".to_string()),
         "blank" => ("", blank_stream),
         _ => ("", String::new()),
@@ -1003,6 +1006,64 @@ fn the_search_asks_for_the_game_before_each_capture_of_the_window() {
         calls.lines().any(|l| l == "--window Wow list")
             && !calls.lines().any(|l| l.contains("stream")),
         "the window listed, and nothing captured: {calls}"
+    );
+}
+
+#[test]
+fn a_window_listing_that_left_a_reader_thread_ends_the_search_and_the_look() {
+    // review of #666, P1 4: a listing of the game's window whose pipe's reader thread was left
+    // ends the search (no listing of the displays) and the look from a display (#395), as a
+    // capture's failure does (capture::reader_left): the watch ends.
+    let dir = folder("window-list-escape");
+    let (tool, log) = window_tool(&dir, "escape");
+    let got = hellolink::capture::locate_in(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        hellolink::capture::SearchFrom::Window,
+        &mut || true,
+        &mut |_| {},
+    );
+    let calls = fs::read_to_string(&log).unwrap();
+    assert!(
+        matches!(&got, Err(e) if e.contains("kept its output open"))
+            && !calls.lines().any(|l| l == "list"),
+        "the search ends at the window's listing, with no listing of the displays ({got:?}: \
+         {calls})"
+    );
+    let got = hellolink::capture::look_at_window(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        None,
+        &mut || true,
+        &mut |_| {},
+    );
+    assert!(
+        matches!(&got, Err(e) if e.contains("kept its output open")),
+        "the look from a display ends at its listing too ({got:?})"
+    );
+}
+
+#[test]
+fn a_game_check_that_takes_the_look_s_time_starts_no_capture() {
+    // review of #666, P2 5: the time left of a look is taken after its game check. A check that
+    // takes the rest of LOOK_AGAIN_WAIT starts no capture.
+    use hellolink::capture::{LOOK_AGAIN_WAIT, look_at_window};
+    let dir = folder("look-check-takes-the-time");
+    let (tool, log) = window_tool(&dir, "blank");
+    let got = look_at_window(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        None,
+        &mut || {
+            thread::sleep(Duration::from_secs_f64(LOOK_AGAIN_WAIT + 0.2));
+            true
+        },
+        &mut |_| {},
+    );
+    let calls = fs::read_to_string(&log).unwrap();
+    assert!(
+        matches!(got, Ok(None)) && !calls.lines().any(|l| l.starts_with("--window Wow stream")),
+        "no capture after the look's time is over ({got:?}: {calls})"
     );
 }
 

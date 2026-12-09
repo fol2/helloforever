@@ -496,6 +496,11 @@ enum AfterOutput {
 impl Proc {
     /// Starts a command; its stdout is given to the caller, or with `StdoutTo::Here` read here.
     fn start(command: &[String], to: StdoutTo) -> Result<(Proc, Option<ChildStdout>), String> {
+        // no capture, listing or check starts after Ctrl-C: a Ctrl-C that comes while a check
+        // ends, after its own wait, is seen here, where every process starts (review of #666)
+        if interrupted() {
+            return Err("interrupted".into());
+        }
         let whole = to == StdoutTo::Here;
         let (program, args) = command.split_first().ok_or("no command")?;
         // 60 s: it only has to be there when the capture joins its group; then, a zombie the
@@ -695,7 +700,10 @@ pub enum Unrun {
 /// Runs a command to its end, with a limit: (exit code, stdout, stderr). A command still
 /// there at the limit, or at Ctrl-C, is killed with its process group.
 pub fn run_limited(command: &[String], seconds: f64) -> Result<(i32, String, String), Unrun> {
-    let (mut proc, _) = Proc::start(command, StdoutTo::Here).map_err(Unrun::Start)?;
+    let (mut proc, _) = Proc::start(command, StdoutTo::Here).map_err(|e| match interrupted() {
+        true => Unrun::Interrupted,
+        false => Unrun::Start(e),
+    })?;
     let Some(status) = wait_for(&mut proc.child, seconds, CtrlC::Ends) else {
         proc.group("KILL");
         let _ = proc.child.kill();
@@ -900,6 +908,21 @@ pub fn game_window(tool: &Path, wait: f64) -> Result<Vec<(i64, i64, i64)>, Strin
         .collect())
 }
 
+/// What a listing gives: (index, width, height) for each display, or the game's window.
+pub type Listed = Vec<(i64, i64, i64)>;
+
+/// The game's window as `game_window` lists it; None when it is not listed. Err at Ctrl-C, and
+/// when the listing left a pipe's reader thread: as at a capture, that ends the watch (review of
+/// #665 and #666).
+pub fn window_listed(tool: &Path, wait: f64) -> Result<Option<Listed>, String> {
+    match game_window(tool, wait) {
+        Ok(window) => Ok(Some(window)),
+        Err(_) if interrupted() => Err("interrupted".into()),
+        Err(e) if reader_left() => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
 fn listed(tool: &Path, before: &[&str], wait: f64) -> Result<Vec<(i64, i64, i64)>, String> {
     let command: Vec<String> = std::iter::once(tool.to_string_lossy().into_owned())
         .chain(before.iter().map(|s| s.to_string()))
@@ -1001,10 +1024,12 @@ pub fn locate_in(
 ) -> Result<Result<Found, String>, String> {
     // the game's window first: a window over the game does not hide the row there
     let mut thumbnail = None;
-    if from == SearchFrom::Window
-        && colour == Colour::Srgb
-        && let Ok(window) = game_window(tool, ONE_FRAME_WAIT)
-    {
+    // a listing ended by Ctrl-C, or one that left a reader thread, ends the search (review of #666)
+    let window = match from == SearchFrom::Window && colour == Colour::Srgb {
+        true => window_listed(tool, ONE_FRAME_WAIT)?,
+        false => None,
+    };
+    if let Some(window) = window {
         thumbnail = window
             .first()
             .filter(|&&(_, w, h)| w < THUMBNAIL.0 || h < THUMBNAIL.1)
@@ -1078,17 +1103,23 @@ pub fn look_at_window(
     let left = move || end.saturating_duration_since(Instant::now()).as_secs_f64();
     let window = match listed {
         Some((width, height)) => vec![(GAME_WINDOW_INDEX, width, height)],
-        None => match game_window(tool, LOOK_AGAIN_WAIT) {
-            Ok(window) => window,
-            Err(_) => return Ok(None),
+        // a listing ended by Ctrl-C, or one that left a reader thread, ends the look (review of
+        // #666)
+        None => match window_listed(tool, LOOK_AGAIN_WAIT)? {
+            Some(window) => window,
+            None => return Ok(None),
         },
     };
-    // each capture gets what is left of the look's wait; none is started after it, nor with no
-    // game. The first capture after the caller's own listing and check asks for no game again.
+    // each capture gets what is left of the look's wait after its game check, which may take
+    // seconds (review of #666); none is started after it, nor with no game. The first capture
+    // after the caller's own listing and check asks for no game again.
     let mut checked = listed.is_some();
-    let one = &mut |command: &[String]| match left() {
-        wait if wait > 0.05 && (std::mem::take(&mut checked) || game()) => one_frame(command, wait),
-        _ => Ok(None),
+    let one = &mut |command: &[String]| {
+        let runs = left() > 0.05 && (std::mem::take(&mut checked) || game());
+        match left() {
+            wait if runs && wait > 0.05 => one_frame(command, wait),
+            _ => Ok(None),
+        }
     };
     match look(tool, colour, &window, one, note) {
         Ok(Ok(found)) => Ok(Some(found)),
