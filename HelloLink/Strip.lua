@@ -1481,9 +1481,13 @@ do
             if timer[1] == "BREATH" then
                 local ok, left = read("GetMirrorTimerProgress", "BREATH")
                 local full, scale, paused = timer[3], num(timer[4]), timer[5]
-                if not (ok and finite(left) and finite(full) and scale) then return nil end
+                -- paused as the client gives it, a number or a boolean; anything else: not known, never "running"
+                local ptype = type(paused)
+                if not (ok and finite(left) and finite(full) and scale and (ptype == "number" or ptype == "boolean")) then
+                    return nil
+                end
                 breath.left, breath.max = ceil(left / 100), ceil(full / 100)
-                breath.flags = (scale < 0 and 1 or 0) + ((paused == true or (num(paused) or 0) ~= 0) and 2 or 0)
+                breath.flags = (scale < 0 and 1 or 0) + ((paused == true or (ptype == "number" and paused ~= 0)) and 2 or 0)
                 return breath
             end
         end

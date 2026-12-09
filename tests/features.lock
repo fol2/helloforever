@@ -33,6 +33,9 @@ S-gains
 S-rate
 S-soft
 S-softname
+S-speed
+S-pitch
+S-breath
 R-state
 R-events
 R-clients

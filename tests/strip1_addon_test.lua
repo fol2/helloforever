@@ -2759,8 +2759,11 @@ do
   -- rate and time sections
   local withMotion = { speed = 875, pitch = 62928, breath = { left = 543, max = 600, flags = 1 } }
   for k, v in pairs(key) do withMotion[k] = v end
+  -- the vector by its sections, not by its place: `hexes` holds the objects' hex too (review of #684)
+  local motionHex
+  for _, h in ipairs(hexes) do if h:find("0a02036b0b02f5d00c05021f025801", 1, true) then motionHex = h end end
   check("format 3: the vector with the speed, pitch and breath sections, byte for byte",
-    frameHex(0x1234, withMotion, objs) == hexes[6], frameHex(0x1234, withMotion, objs))
+    motionHex ~= nil and frameHex(0x1234, withMotion, objs) == motionHex, frameHex(0x1234, withMotion, objs))
   withMotion.soft, withMotion.rate = { kind = 1, entry = 32349 }, 58
   local motionAt = "0a02036b0b02f5d00c05021f025801"
   local full = frameHex(0x1234, withMotion, objs, nil, nil, nil, 54919)
@@ -5204,11 +5207,24 @@ do
   sp, pi = groups()
   check("motion: standing still is 0; 0.5 radians up is 5215", sp == '{"ydx100": 0}' and pi == '{"angle": 5215}', pi)
   -- each one not known alone: the others stay
-  GetUnitSpeed = function() return SECRET end   -- secret in combat (plan/05, the probe)
+  -- secret in combat (plan/05, the probe): a number the client marks secret, so only the guard can leave it out
+  local realSecret, asked = issecretvalue, false
+  issecretvalue = function(v) if v == 8.75 then asked = true return true end return realSecret(v) end
+  speed = 8.75
   GetUnitPitch = nil
   sp, pi, br, s = groups()
+  issecretvalue = realSecret
   check("motion: a secret speed and no GetUnitPitch: no speed or pitch group, breath kept",
-    sp == nil and pi == nil and br ~= nil and has(s, '"time": {"ms"'), s:sub(1, 300))
+    asked and sp == nil and pi == nil and br ~= nil and has(s, '"time": {"ms"'), s:sub(1, 300))
+  -- a BREATH timer without its paused value: no breath group, never a timer said to run (review of #684)
+  local timerInfo = GetMirrorTimerInfo
+  GetMirrorTimerInfo = function(i)
+    if i == 2 then return "BREATH", 60000, 60000, -1 end
+    return "UNKNOWN", 0, 0, 0, 0, "", 0
+  end
+  sp, pi, br, s = groups()
+  check("motion: a BREATH timer with no paused value: no breath group", br == nil and has(s, '"time": {"ms"'), br)
+  GetMirrorTimerInfo = timerInfo
   GetMirrorTimerProgress = function() error("no") end
   sp, pi, br, s = groups()
   check("motion: a failing GetMirrorTimerProgress under water: no breath group", br == nil and has(s, '"time": {"ms"'))

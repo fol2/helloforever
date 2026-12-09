@@ -365,7 +365,7 @@ must end facing an object (a mailbox) and interact with it. 4 bytes: the kind (1
 16777215); 5 a player and 255 another kind (entry 0). When the call is missing, fails or is secret, or a GUID of kind
 1 to 4 has no entry, the frame has no soft section: not known, never kind 0. It comes after the focus and gains
 sections and before the rate and time sections. A frame too long for its row leaves the rate section out first, then
-the soft section, then the focus section. The reference reader refuses a soft section not of 4 bytes, and gives it as
+the speed, pitch and breath sections (0.23.1.9), then the soft section, then the focus section. The reference reader refuses a soft section not of 4 bytes, and gives it as
 a group of the state's `fast`: `"soft": {"entry": 32349, "kind": 1}`. A frame without it (an addon before 0.23.1.6, or
 not known) has no `soft` group. A reader that does not know id 8 skips it. **Limit**: a client without the
 `softinteract` unit token would answer nil, which reads as kind 0. This client has soft-target interact (the probe's
