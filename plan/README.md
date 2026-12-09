@@ -34,7 +34,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     C - B was 0.10 s and 0.12 s at the mini's two game starts with 3d80749 (`docs/plans/651.md`, Outcome). The
     one-day reading of #651's acceptance is still to do, with the MacBook Pro after it gets 3d80749. All
     times are London. The times of a start are seconds from the reader's launch: A the window listed, B the strip's
-    first frame (with the window listed: the end of the first look that saw the row), C the first decided state,
+    first frame (from 7933174 on, with the window listed: the end of the first look that saw the row; with 8173df7,
+    the strip frame's own display time), C the first decided state,
     D the stream's first frame fed (`docs/STRIP.md`).
     - The MacBook Pro: 8173df7 was installed at 00:21:18. The earlier reader (f2b4cef) is kept in
       `reader-previous-18`. Its game start: the window was listed at 17.59 s. macOS declined the capture (TCC)
