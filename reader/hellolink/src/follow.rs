@@ -310,6 +310,8 @@ pub fn live_stream(want: Want) -> StreamFn {
     Box::new(
         move |command, idle| match Stream::start_kept(command, idle, want.clone()) {
             Ok(stream) => Box::new(Live(stream)),
+            // no stream starts after Ctrl-C (capture: Proc::start): a stop, not a failure
+            Err(_) if interrupted() => Box::new(NoProcess(std::iter::once(Err(Halt::Stop)))),
             Err(e) => Box::new(NoProcess(std::iter::once(Err(Halt::Failed(e))))),
         },
     )
@@ -457,11 +459,13 @@ impl World {
                 if interrupted() {
                     return Err(Halt::Stop);
                 }
-                match capture::game_window(tool, capture::LOOK_AGAIN_WAIT) {
-                    Ok(listed) => Ok(listed.first().map(|&(_, width, height)| (width, height))),
+                match capture::window_listed(tool, capture::LOOK_AGAIN_WAIT) {
+                    Ok(listed) => {
+                        Ok(listed
+                            .and_then(|l| l.first().map(|&(_, width, height)| (width, height))))
+                    }
                     Err(_) if interrupted() => Err(Halt::Stop),
-                    Err(e) if capture::reader_left() => Err(Halt::Failed(e)),
-                    Err(_) => Ok(None),
+                    Err(e) => Err(Halt::Failed(e)),
                 }
             }),
             find: window == SearchFrom::Window,
@@ -910,6 +914,9 @@ struct Reader<'a> {
 struct Tool {
     /// It was started with `--shots`.
     shots: bool,
+    /// The game's process that its stream was started for: a check that sees another one leaves
+    /// the stream (review of #666).
+    game: Option<u32>,
     /// It sent an `HLC2` frame: it takes `shots` now.
     hlc2: bool,
     /// The order it was given, and the last step of its start.
@@ -980,6 +987,12 @@ impl Reader<'_> {
             self.world.frames.end_now(why);
         }
         why
+    }
+
+    /// Whether the stream now running is to be left: no game (`no_game`), or a process other
+    /// than the one the stream was started for (review of #666).
+    fn game_left(&mut self) -> bool {
+        self.no_game().is_some() || self.game != self.tool.game
     }
 
     /// A check that could see the game: a process id other than the last one seen is a game end
@@ -1340,13 +1353,14 @@ impl Reader<'_> {
 
     /// The rectangle of the next stream, its window's width (None for a display) and whether its
     /// tool gets `--shots` (#409): a remembered place, else a search. None when there is no
-    /// stream now (no row found, or the game ended meanwhile): the loop starts again.
+    /// stream now (no row found, or the game ended or is another process meanwhile: review of
+    /// #666): the loop starts again.
     fn place_of_stream(
         &mut self,
         tool: &Path,
         place: &mut Option<[i64; 5]>,
         recalled: &mut bool,
-        seen_window: &mut Option<Found>,
+        seen_window: &mut Option<(Found, Option<u32>)>,
     ) -> Result<Option<NextStream>, Halt> {
         // the window's width as a search gave it (none for a remembered place)
         let mut searched = None;
@@ -1362,9 +1376,14 @@ impl Reader<'_> {
             }
             None => {
                 *recalled = false;
-                let found = match seen_window.take() {
-                    Some(found) => Ok(found),
-                    None => self.noting(|world, note| (world.locate)(tool, note))??,
+                // with the game's process that the place is of: a look's from a display, or this
+                // search's (review of #666)
+                let (found, of) = match seen_window.take() {
+                    Some((found, of)) => (Ok(found), of),
+                    None => {
+                        let of = self.game;
+                        (self.noting(|world, note| (world.locate)(tool, note))??, of)
+                    }
                 };
                 let (display, width, (x0, top, side)) = match found {
                     Ok(found) => found,
@@ -1378,6 +1397,11 @@ impl Reader<'_> {
                 };
                 // the game may have ended during the search: no stream then (review of #349)
                 if self.waited_for_game()? {
+                    return Ok(None);
+                }
+                // a place of another game process starts no stream: the new process's window
+                // is listed and looked at first (#651, review of #666)
+                if self.game != of {
                     return Ok(None);
                 }
                 self.waiting.0 = None;
@@ -1401,8 +1425,9 @@ impl Reader<'_> {
                 // a window's place is kept below, with the band of the run
                 if searched.is_none()
                     && let Some(path) = &self.args.remember
+                    && !self.kept_for_game(path, rectangle)?
                 {
-                    self.keep(path, rectangle)?;
+                    return Ok(None);
                 }
                 rectangle
             }
@@ -1413,10 +1438,15 @@ impl Reader<'_> {
         let shots = window && self.world.frames.capability();
         let size = match shots {
             true => {
+                let game = self.game;
                 let size = (self.world.window_size)(tool)?;
-                // the list may take seconds: no stream for a game that ended meanwhile (#348)
+                // the list may take seconds: no stream for a game that ended meanwhile (#348),
+                // and none of this place for a new process (review of #666)
                 if self.no_game().is_some() {
                     *place = Some(rectangle);
+                    return Ok(None);
+                }
+                if self.game != game {
                     return Ok(None);
                 }
                 if size.is_some() && size != self.started_size {
@@ -1438,8 +1468,9 @@ impl Reader<'_> {
         if window
             && searched.is_some()
             && let Some(path) = &self.args.remember
+            && !self.kept_for_game(path, rectangle)?
         {
-            self.keep(path, rectangle)?;
+            return Ok(None);
         }
         self.watcher.hint = None; // the place is given in the new rectangle's own pixels
         let [_, left, _, width, _] = rectangle;
@@ -1451,11 +1482,16 @@ impl Reader<'_> {
                 let listed = match shots {
                     true => size, // listed above
                     false => {
+                        let game = self.game;
                         let listed = (self.world.window_size)(tool)?;
                         // the list may take seconds: no stream for a game that ended
-                        // meanwhile (#348)
+                        // meanwhile (#348), and none of this place for a new process (review
+                        // of #666)
                         if self.no_game().is_some() {
                             *place = Some(rectangle);
+                            return Ok(None);
+                        }
+                        if self.game != game {
                             return Ok(None);
                         }
                         listed
@@ -1496,7 +1532,7 @@ impl Reader<'_> {
         tool: &Path,
         place: &mut Option<[i64; 5]>,
         recalled: &mut bool,
-        seen_window: &mut Option<Found>,
+        seen_window: &mut Option<(Found, Option<u32>)>,
     ) -> Result<Option<NextStream>, Halt> {
         let (width, height) = loop {
             let game = self.game;
@@ -1759,7 +1795,8 @@ impl Reader<'_> {
         place: &mut Option<[i64; 5]>,
         recalled: &mut bool,
     ) -> Result<Infallible, Halt> {
-        // the game's window, seen with the row by a look again from a display (#395)
+        // the game's window, seen with the row by a look again from a display (#395), with the
+        // game's process of that look (review of #666)
         let mut seen_window = None;
         // the band-only tool after a refused --shots: the rectangle and the source that the
         // refused tool had, as they were (#409, section 2; review of #618, round 2), with the
@@ -1800,6 +1837,9 @@ impl Reader<'_> {
                     found
                 }
             };
+            // the game's process of the look, search or listing that gave this stream, checked
+            // just before (review of #666)
+            let game = self.game;
             self.watcher.hint = None; // the place is given in the new rectangle's own pixels
             let [display, left, upper, width, lines] = rectangle;
             let shows = match display == crate::capture::GAME_WINDOW_INDEX {
@@ -1814,6 +1854,7 @@ impl Reader<'_> {
             let mut stream = (self.world.stream)(&command, 0.5);
             self.tool = Tool {
                 shots,
+                game,
                 ..Tool::default()
             };
             self.view = source.map(|w| (rectangle, w));
@@ -1885,8 +1926,9 @@ impl Reader<'_> {
                 // the tool refused --shots: band-only on the same source and rectangle first, as
                 // they are (no new list, no new rounding); a failure of that stream searches, as
                 // before (#409, section 2)
+                // (review of #666: tagged with the process the refused stream was started for)
                 (Ok(Left::BandOnly), Ok(())) => {
-                    band_only = Some((rectangle, source, self.game));
+                    band_only = Some((rectangle, source, game));
                     continue;
                 }
                 // 3 s of layout records only: a new search, with the band reset (#409, section 3)
@@ -1912,7 +1954,8 @@ impl Reader<'_> {
                     // fails waits longer too (review of #477)
                     self.window_fails = self.window_fails.saturating_add(1);
                     match self.noting(|world, note| (world.window_look)(tool, None, note))?? {
-                        Some(found) => seen_window = Some(found),
+                        // the process checked just before the look (review of #666)
+                        Some(found) => seen_window = Some((found, self.game)),
                         None => *place = Some(rectangle),
                     }
                     continue;
@@ -1989,10 +2032,11 @@ impl Reader<'_> {
                     return Err(Halt::Failed(format!("no frame in {wait} s")));
                 }
             }
-            // the game's process every GAME_PAUSE s: the stream is left when the game has ended (#348)
+            // the game's process every GAME_PAUSE s: the stream is left when the game has ended
+            // (#348), or is another process (review of #666)
             if now - checked >= GAME_PAUSE {
                 checked = now;
-                if self.no_game().is_some() {
+                if self.game_left() {
                     self.unread(frame.as_ref());
                     return Ok(Left::Search); // the search that follows waits for the game
                 }
@@ -2141,8 +2185,9 @@ impl Reader<'_> {
             match (words[0], step, order) {
                 ("ready", Some(Step::Sent), Some(order)) => {
                     // a fresh game check; a failed one ends the order (no_game) and the stream,
-                    // after the rest of this batch (#651: no line of it is lost)
-                    if self.no_game().is_some() {
+                    // after the rest of this batch (#651: no line of it is lost), and so does a
+                    // new process (review of #666)
+                    if self.game_left() {
                         self.tool.asked = None;
                         self.send_off(stream, order);
                         leave = true;
@@ -2288,6 +2333,14 @@ impl Reader<'_> {
             }
             (self.world.sleep)(0.05)?;
         }
+    }
+
+    /// `keep`, then a game check: a write may wait (a folder made, a slow disk). False when the
+    /// game ended or is another process meanwhile: no stream of this place then (review of #666).
+    fn kept_for_game(&mut self, path: &Path, place: [i64; 5]) -> Result<bool, Halt> {
+        let game = self.game;
+        self.keep(path, place)?;
+        Ok(self.no_game().is_none() && self.game == game)
     }
 
     fn keep(&mut self, path: &Path, place: [i64; 5]) -> Result<(), Halt> {
