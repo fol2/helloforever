@@ -5,8 +5,8 @@
 
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
-    self, Colour, Found, GAME_WINDOW_INDEX, LookUntil, NO_GAME, NO_ROW_IN_WINDOW, ONE_FRAME_WAIT,
-    STREAM_PAUSES, Screencapture, SearchFrom, Stream, Unrun, capture_tool, interrupted,
+    self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
+    SearchFrom, Stream, Unrun, capture_tool, interrupted,
 };
 use crate::frames::{self, OLD_TOOL, Orders};
 use crate::plates::Plates;
@@ -316,13 +316,14 @@ pub fn live_stream(want: Want) -> StreamFn {
 }
 
 pub type ToolFn = Box<dyn FnMut(Option<&str>) -> Result<PathBuf, String>>;
-pub type LocateFn = Box<dyn FnMut(&Path, LookUntil, Note) -> Result<Result<Found, String>, Halt>>;
+pub type LocateFn = Box<dyn FnMut(&Path, Note) -> Result<Result<Found, String>, Halt>>;
 pub type StreamFn = Box<dyn FnMut(&[String], f64) -> Frames>;
 pub type TurnFn = Box<dyn FnMut(Note) -> Result<Option<Bitmap>, Halt>>;
 pub type WindowLookFn =
-    Box<dyn FnMut(&Path, LookUntil, Note) -> Result<Result<Found, String>, Halt>>;
-/// The game window's width now, from the capture tool (None: not known).
-pub type SizeFn = Box<dyn FnMut(&Path) -> Option<(i64, i64)>>;
+    Box<dyn FnMut(&Path, Option<(i64, i64)>, Note) -> Result<Option<Found>, Halt>>;
+/// The game window's width now, from the capture tool (None: not known). Err: Ctrl-C, or a
+/// listing that left a pipe's reader thread (review of #665).
+pub type SizeFn = Box<dyn FnMut(&Path) -> Result<Option<(i64, i64)>, Halt>>;
 /// Gets the trade block, the last complete scan and the complete owned lists (newest first).
 pub type TradeFn = Box<dyn FnMut(Value, Option<Arc<Scan>>, Vec<Arc<OwnedList>>)>;
 
@@ -332,10 +333,11 @@ pub struct World {
     pub now: Box<dyn FnMut() -> f64>,
     pub sleep: Box<dyn FnMut(f64) -> Result<(), Halt>>,
     pub capture_tool: ToolFn,
-    /// Looks at every display: Ok(Err(why)) when none shows the row. The look at the game's
-    /// window ends as `LookUntil` says (#651).
+    /// Looks at every display: Ok(Err(why)) when none shows the row.
     pub locate: LocateFn,
-    /// One look at the game's window only (#395): the place when it shows the row, else why.
+    /// One look at the game's window only (#395): the place when it shows the row. With the
+    /// window's size from the reader's listing just before (a game start, #651), it lists the
+    /// window no more; with None, it lists it first.
     pub window_look: WindowLookFn,
     /// A stream of the command's frames, with an idle turn every so many seconds.
     pub stream: StreamFn,
@@ -380,6 +382,7 @@ impl World {
     pub fn real(colour: Colour, window: SearchFrom, program: Option<PathBuf>) -> World {
         let start = Instant::now();
         let game_program = program.clone();
+        let look_program = program.clone();
         let mut fallback = Screencapture::real();
         World {
             now: Box::new(move || start.elapsed().as_secs_f64()),
@@ -399,13 +402,13 @@ impl World {
             locate: {
                 // searches in a row whose game window showed no row (capture::window_first)
                 let mut blank = 0;
-                Box::new(move |tool, until, note| {
+                Box::new(move |tool, note| {
                     let first = match capture::window_first(window, blank) {
                         true => SearchFrom::Window,
                         false => SearchFrom::Displays,
                     };
                     let mut game = || capture::game_runs_for(program.as_deref()) == Ok(true);
-                    let got = capture::locate_until(tool, colour, first, until, &mut game, note);
+                    let got = capture::locate_in(tool, colour, first, &mut game, note);
                     blank = capture::next_blank(blank, &got);
                     got.map_err(|e| match interrupted() {
                         true => Halt::Stop,
@@ -413,8 +416,12 @@ impl World {
                     })
                 })
             },
-            window_look: Box::new(move |tool, until, note| {
-                capture::look_at_window_until(tool, colour, until, note).map_err(|e| {
+            window_look: Box::new(move |tool, listed, note| {
+                if interrupted() {
+                    return Err(Halt::Stop); // no look is started after Ctrl-C (review of #665)
+                }
+                let mut game = || capture::game_runs_for(look_program.as_deref()) == Ok(true);
+                capture::look_at_window(tool, colour, listed, &mut game, note).map_err(|e| {
                     match interrupted() {
                         true => Halt::Stop,
                         false => Halt::Failed(e),
@@ -443,9 +450,19 @@ impl World {
             game: Box::new(move || capture::game_process_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
             trade: Box::new(|_, _, _| {}),
+            // no listing is started after Ctrl-C, and a listing that left a pipe's reader thread
+            // ends the watch, as a capture does; any other failure is a window not listed
+            // (review of #665)
             window_size: Box::new(|tool| {
-                let listed = capture::game_window(tool, capture::LOOK_AGAIN_WAIT).ok()?;
-                listed.first().map(|&(_, width, height)| (width, height))
+                if interrupted() {
+                    return Err(Halt::Stop);
+                }
+                match capture::game_window(tool, capture::LOOK_AGAIN_WAIT) {
+                    Ok(listed) => Ok(listed.first().map(|&(_, width, height)| (width, height))),
+                    Err(_) if interrupted() => Err(Halt::Stop),
+                    Err(e) if capture::reader_left() => Err(Halt::Failed(e)),
+                    Err(_) => Ok(None),
+                }
             }),
             find: window == SearchFrom::Window,
         }
@@ -477,23 +494,12 @@ pub const TRADE_ON_DISPLAY: &str =
 const LOOKING_AGAIN: &str = "looking at the game's window again";
 
 /// Seconds the window's own stream gets for its first frame (#651): a bound on an awaited frame.
-/// It is then started again at once.
+/// It is then a failed start, and the looks at the window come again at once (`find_place`).
 const FIRST_FRAME_WAIT: f64 = 5.0;
 
-/// Starts of the window's own stream that fail in a row in a find run (#651). Then the search by
-/// one-frame looks, with its STREAM_PAUSES: the live fault of 8 Dec 2026 (reader 6c90d83 waited
-/// for a game event after 3 interrupted starts and stayed blind while the game ran). The first
-/// frame of the game's window that a look gives opens the window's own stream again, once a game
-/// start (`reopen`); else the search lasts until the game's next start. A game start is a new
-/// process id of the game (review of #659).
-const FIND_TRIES: usize = 3;
-
-/// The note when a look of the fall-back gives a frame of the game's window (#651).
-const REOPEN: &str = "a frame of the game's window came: its own stream again";
-
-/// The note when the window's own stream, opened again, fails before its first frame (#651).
-const REOPEN_FAILED: &str = "the game's window gave no frame on its own stream again: the search \
-                             by one-frame looks, until the game's next start";
+/// The `waiting` reason while the looks at the listed game's window see no row (#651): the game
+/// may still load.
+const NO_ROW_YET: &str = "no row in the game's window yet";
 
 /// Seconds of a game start with no listing of its window before the displays are read (#651): a
 /// minimised or hidden window. Until then the listing is asked at each game check.
@@ -604,6 +610,22 @@ struct Start {
     /// clock. The least offset is the frame with the least queue delay, so a frame's time is never
     /// after its own read (the mini, 8 Dec 2026 at 23:37: B after C, from the first frame's delay).
     anchor: Option<f64>,
+    /// The looks at the game's window of this start (#651): said with the start note, for the
+    /// live check of their CPU cost.
+    looks: usize,
+    /// Those of `looks` that gave no frame (review of #665).
+    failed: usize,
+}
+
+/// What a look at the game's window gave (#651, review of #665).
+#[derive(Clone, Copy, PartialEq)]
+enum Looked {
+    /// A frame that showed the row.
+    Row,
+    /// A frame with no row: a miss, paced by its frame.
+    NoRow,
+    /// No frame: a failure, followed by a fixed pause.
+    NoFrame,
 }
 
 impl Start {
@@ -613,18 +635,6 @@ impl Start {
         let least = self.anchor.map_or(offset, |a| a.min(offset));
         self.anchor = Some(least);
         least
-    }
-}
-
-/// Whether a look's answer came from a frame of the game's window: the row found there, or a
-/// frame with no row (NO_ROW_IN_WINDOW, `capture::WINDOW_FRAME` among them, a thumbnail too). A
-/// row on a display, or no frame of the window, is not. The World gives a reason as text; capture
-/// writes these reasons only from a capture that gave pixels (its `Looked`), and a failed listing
-/// or capture never reads as one (review of #662).
-fn window_framed(found: &Result<Found, String>) -> bool {
-    match found {
-        Ok((display, ..)) => *display == GAME_WINDOW_INDEX,
-        Err(why) => why.starts_with(NO_ROW_IN_WINDOW),
     }
 }
 
@@ -880,25 +890,12 @@ struct Reader<'a> {
     /// tool's; None for a band-only tool.
     clamp: Option<(i64, i64)>,
     /// The run finds the row with the window's own stream (#651): World::find with the window
-    /// first; off for the rest of the run when the tool refuses `--shots` or the `band` line, and
-    /// off after FIND_TRIES failed starts (`fell_back`).
+    /// first; off for the rest of the run when the tool refuses `--shots` or the `band` line.
     find: bool,
     /// The bands of the window's own stream while it runs (#651).
     seek: Option<Seek>,
-    /// After FIND_TRIES failed starts in a row, the find is off: the search by one-frame looks
-    /// meanwhile (#651, the live fault of 8 Dec 2026). It ends at the first frame of the window's
-    /// own stream opened again (`reopen`), or at the game's next start.
-    fell_back: bool,
-    /// The window's own stream was opened again in this game start's fall-back (#651): once only,
-    /// so failed starts and looks make no loop.
-    reopened: bool,
-    /// The display's rectangle whose look at the window opened the window's own stream again
-    /// (#651, review of #662): streamed again when that stream fails before its first frame.
-    resume: Option<[i64; 5]>,
-    /// Failed starts of the window's own stream in a row (#651): FIND_TRIES of them fall back to
-    /// the search. A failed stream of the search or of a display is not counted (review of #659).
-    find_tries: usize,
-    /// The window's own stream failed: set where a stream ends, taken where its failure is counted.
+    /// The window's own stream failed: set where a stream ends, taken in `streaming`, where its
+    /// failure goes back to the looks at once, with no pause (#651).
     own_failed: bool,
     /// The game's process id at the last check that could see it (None: not running, or not
     /// checked yet): a change is a game end or start (review of #659).
@@ -977,44 +974,44 @@ impl Reader<'_> {
             // no game end: the same game may run (review of #659)
             Err(e) => Some(format!("{NO_GAME} (its process could not be checked: {e})")),
         };
+        // the start is cleared by a game end or start only (`game_seen`): a failed check keeps its
+        // looks and its note (review of #665)
         if let Some(why) = &why {
             self.world.frames.end_now(why);
-            // the next game start has its own start note (#651)
-            self.start = Start::default();
         }
         why
     }
 
     /// A check that could see the game: a process id other than the last one seen is a game end
-    /// or start. The window's own stream comes again, with no failed start counted, after a
-    /// fall-back too (#651; review of #659: never at a failed check). The reopen of the last game
-    /// and its start times are cleared: a restart seen only as a new process id has its own start
-    /// (review of #662; a stream prepared for the last game is dropped in `streams`).
+    /// or start (review of #659: never at a failed check). Its start times and its looks are
+    /// cleared: a restart seen only as a new process id has its own start, from the looks at the
+    /// window (#651, review of #662).
     fn game_seen(&mut self, game: Option<u32>) {
         if game == self.game {
             return;
         }
         self.game = game;
-        (self.find_tries, self.reopened, self.resume) = (0, false, None);
         self.start = Start::default();
-        if self.fell_back {
-            (self.fell_back, self.find, self.tries) = (false, true, 0);
-        }
     }
 
     /// The start note at the first state of a game start, with the game's window first (#651):
-    /// the time from the strip's first frame to this state is the start's own measure. The strip's
-    /// first frame is its sample's display time (`frame_time`); the state's time is the reader's
-    /// clock when the state was given to the callers (`handle` tells it first), so the decode, the
-    /// hand-over and the queue delay above the least one seen (`frame_time`) are in the measure.
-    /// With no listing of the window (the search, the
-    /// displays), the note has the times it has: the first frame of a stream that showed the row
-    /// (the search's look before it is not counted) and the state.
+    /// the time from the strip's first frame to this state is the start's own measure. With the
+    /// window listed, the strip's first frame is the frame of the look that saw the row, at the
+    /// reader's clock when that look ended (`find_place`); the state's time is the reader's clock
+    /// when the state was given to the callers (`handle` tells it first), so the stream's start,
+    /// its first frame, the decode and the hand-over are in the measure. With no listing of the
+    /// window (the search, the displays), the note has the times it has: the first frame of a
+    /// stream that showed the row, at its sample's display time (`frame_time`; the search's look
+    /// before it is not counted), and the state. A second line gives the looks at the window of
+    /// this start, those with a frame and the failed ones apart: the counts for the live check of
+    /// their CPU cost.
     fn started_state(&mut self) -> Result<(), Halt> {
         let Start {
             listed,
             strip: Some((b, seq)),
             said: false,
+            looks,
+            failed,
             ..
         } = self.start
         else {
@@ -1037,7 +1034,12 @@ impl Reader<'_> {
                  {c:.2} s"
             ),
         };
-        self.note(&text)
+        self.note(&text)?;
+        let framed = looks - failed;
+        self.note(&format!(
+            "looks: {looks} ({framed} with a frame, {failed} failed) at the game's window before \
+             the first decided state"
+        ))
     }
 
     /// A frame's time in seconds since the reader's start (#651): its sample's display time
@@ -1362,14 +1364,8 @@ impl Reader<'_> {
                 *recalled = false;
                 let found = match seen_window.take() {
                     Some(found) => Ok(found),
-                    None => {
-                        let until = self.look_until();
-                        self.noting(|world, note| (world.locate)(tool, until, note))??
-                    }
+                    None => self.noting(|world, note| (world.locate)(tool, note))??,
                 };
-                if let Some(next) = self.reopen(tool, &found)? {
-                    return Ok(Some(next));
-                }
                 let (display, width, (x0, top, side)) = match found {
                     Ok(found) => found,
                     Err(why) => {
@@ -1417,7 +1413,7 @@ impl Reader<'_> {
         let shots = window && self.world.frames.capability();
         let size = match shots {
             true => {
-                let size = (self.world.window_size)(tool);
+                let size = (self.world.window_size)(tool)?;
                 // the list may take seconds: no stream for a game that ended meanwhile (#348)
                 if self.no_game().is_some() {
                     *place = Some(rectangle);
@@ -1455,7 +1451,7 @@ impl Reader<'_> {
                 let listed = match shots {
                     true => size, // listed above
                     false => {
-                        let listed = (self.world.window_size)(tool);
+                        let listed = (self.world.window_size)(tool)?;
                         // the list may take seconds: no stream for a game that ended
                         // meanwhile (#348)
                         if self.no_game().is_some() {
@@ -1479,12 +1475,22 @@ impl Reader<'_> {
         Ok(Some((rectangle, source, shots)))
     }
 
-    /// The next stream of a find run (#651): the game's window when it is listed, whole, with
-    /// `--shots` (its frames find the row, and a `band` line narrows it in place); else, after
-    /// UNLISTED_WAIT with no listing, the search (`place_of_stream`), the displays too. None when
-    /// there is no stream now: a window not listed yet, the listing asked again at the next game
-    /// check (a pause of GAME_PAUSE, as the game check's). After FIND_TRIES failed starts in a row
-    /// the find is off (`fell_back`), so this is not asked: `reopen` lists the window then.
+    /// The next stream of a find run (#651): the game's window, whole, with `--shots` (its frames
+    /// find the row, and a `band` line narrows it in place), once a look at the listed window sees
+    /// the row. A stream started while the game loads ends with macOS's error (both Macs, 8 to 9
+    /// Dec 2026), and the addon draws its row only once the game's UI is up: the row is the only
+    /// sign of the load's end. So the looks come back to back while they see no row, each after a
+    /// listing and a game check: a look that gave a frame with no row (a miss) is paced by its
+    /// frame, and the next look starts at once. A look that gave no frame (a failure: a capture
+    /// error, Ctrl-C, no frame in its wait) is followed by a pause of STREAM_PAUSES[0], kept
+    /// fixed: a capture that fails at once would loop the looks as fast as processes start (the
+    /// lead, review of #665). HYPOTHESIS, not proved: a stream started after the row is seen is
+    /// not interrupted (the live check: docs/plans/651.md). A listing or a look of another game
+    /// process than the one before it starts nothing: the new process's window is listed
+    /// (review of #665). With no listing, after UNLISTED_WAIT, the search (`place_of_stream`),
+    /// the displays too. None when there is no stream now: a window not listed yet (the listing
+    /// asked again at the next game check, after a pause of GAME_PAUSE, as the game check's), or
+    /// no game.
     fn find_place(
         &mut self,
         tool: &Path,
@@ -1492,31 +1498,51 @@ impl Reader<'_> {
         recalled: &mut bool,
         seen_window: &mut Option<Found>,
     ) -> Result<Option<NextStream>, Halt> {
-        let listed = (self.world.window_size)(tool);
-        // the list may take seconds: no stream for a game that ended meanwhile (#348)
-        if self.no_game().is_some() {
-            return Ok(None);
-        }
-        let now = self.now();
-        let Some((width, height)) = listed else {
-            let since = *self.start.unlisted.get_or_insert(now);
-            if now - since < UNLISTED_WAIT {
-                let events = self.idle_only(now);
-                self.no_row("the game's window is not listed yet", events, now)?;
-                (self.world.sleep)(GAME_PAUSE)?;
+        let (width, height) = loop {
+            let game = self.game;
+            let listed = (self.world.window_size)(tool)?;
+            // the list may take seconds: no look and no stream for a game that ended meanwhile
+            // (#348), and a new process's window is listed again
+            if self.no_game().is_some() {
                 return Ok(None);
             }
-            return self.place_of_stream(tool, place, recalled, seen_window);
+            if self.game != game {
+                continue;
+            }
+            let now = self.now();
+            let Some(size) = listed else {
+                let since = *self.start.unlisted.get_or_insert(now);
+                if now - since < UNLISTED_WAIT {
+                    let events = self.idle_only(now);
+                    self.no_row("the game's window is not listed yet", events, now)?;
+                    (self.world.sleep)(GAME_PAUSE)?;
+                    return Ok(None);
+                }
+                return self.place_of_stream(tool, place, recalled, seen_window);
+            };
+            self.start.unlisted = None;
+            if self.start.listed.is_none() {
+                self.start.listed = Some(now - self.started);
+            }
+            let looked = self.look_for_row(tool, size)?;
+            // the look may take seconds: no stream for a game that ended meanwhile (#348), and
+            // none from a look of the last game process (review of #665)
+            if self.no_game().is_some() {
+                return Ok(None);
+            }
+            if self.game != game {
+                continue;
+            }
+            if looked == Looked::Row {
+                break size;
+            }
+            let now = self.now();
+            let events = self.idle_only(now);
+            self.no_row(NO_ROW_YET, events, now)?;
+            if looked == Looked::NoFrame {
+                (self.world.sleep)(STREAM_PAUSES[0] as f64)?;
+            }
         };
-        Ok(Some(self.whole_window(tool, (width, height), now)))
-    }
-
-    /// The window's own stream, whole, with `--shots`, for the window listed at `size` (#651).
-    fn whole_window(&mut self, tool: &Path, (width, height): (i64, i64), now: f64) -> NextStream {
-        self.start.unlisted = None;
-        if self.start.listed.is_none() {
-            self.start.listed = Some(now - self.started);
-        }
         let listed = Some((width, height));
         if listed != self.started_size {
             self.band = None; // a window of another size: the band found in it
@@ -1532,44 +1558,38 @@ impl Reader<'_> {
             refused: None,
             relist: Some(tool.to_path_buf()),
         });
-        (whole, Some(width), true)
+        Ok(Some((whole, Some(width), true)))
     }
 
-    /// What a look waits for (#651, review of #661): in the fall-back, before the window's own
-    /// stream was opened again, the first frame of the game's window; else the row.
-    fn look_until(&self) -> LookUntil {
-        match self.fell_back && !self.reopened {
-            true => LookUntil::WindowFrame,
-            false => LookUntil::Row,
+    /// One look at the game's window, listed at `size` just before (#651): what it gave. The look
+    /// is counted for the start's looks note, a failed one apart. The look that sees the row
+    /// gives the start note's strip time and seq: the reader's clock when the look ends, and the
+    /// seq of its frame (the first of this start, unless a stream showed the strip before).
+    fn look_for_row(&mut self, tool: &Path, size: (i64, i64)) -> Result<Looked, Halt> {
+        self.start.looks += 1;
+        let (mut seq, mut framed) = (None, false);
+        let found = self.noting(|world, note| {
+            (world.window_look)(tool, Some(size), &mut |row: Option<&Row>| {
+                framed = true; // `note` gets each frame of the look
+                if let Some(row) = row.filter(|r| r.grid.is_some()) {
+                    seq = Some(row.frame.as_ref().map(|f| f.seq));
+                }
+                note(row);
+            })
+        })??;
+        match (found, framed) {
+            (Some(_), _) => {}
+            (None, true) => return Ok(Looked::NoRow),
+            (None, false) => {
+                self.start.failed += 1;
+                return Ok(Looked::NoFrame);
+            }
         }
-    }
-
-    /// The window's own stream again, at the first frame of the game's window that a look of the
-    /// fall-back gives (`found`, `window_framed`), once a game start (#651, the mini's start of
-    /// 8 Dec 2026). The fall-back lasts until that stream's first frame (`read_stream`). None:
-    /// no stream opened again (not in the fall-back, no frame of the window, the window not
-    /// listed, or no game): the search goes on as before, with no wait for a listing.
-    fn reopen(
-        &mut self,
-        tool: &Path,
-        found: &Result<Found, String>,
-    ) -> Result<Option<NextStream>, Halt> {
-        if self.look_until() != LookUntil::WindowFrame || !window_framed(found) {
-            return Ok(None);
+        if !self.start.said && self.start.strip.is_none() {
+            let at = self.now() - self.started;
+            self.start.strip = Some((at, seq.flatten()));
         }
-        let listed = (self.world.window_size)(tool);
-        // the list may take seconds: no stream for a game that ended meanwhile (#348); a new
-        // game start ends the fall-back by itself
-        if self.no_game().is_some() || !self.fell_back {
-            return Ok(None);
-        }
-        let Some(size) = listed else {
-            return Ok(None);
-        };
-        self.reopened = true;
-        self.note(REOPEN)?;
-        let now = self.now();
-        Ok(Some(self.whole_window(tool, size, now)))
+        Ok(Looked::Row)
     }
 
     /// A tool's `band: on|refused <x> <y> <w> <h> ...` for the band asked (#651); another band's
@@ -1610,7 +1630,7 @@ impl Reader<'_> {
         let row = band == Band::Row;
         seek.finding &= !row;
         if row {
-            (self.tries, self.find_tries) = (0, 0);
+            self.tries = 0;
         }
         self.watcher.hint = None; // the place is given in the band's own pixels
         if !seek.finding {
@@ -1685,7 +1705,7 @@ impl Reader<'_> {
         if grid.is_none()
             && let Some(tool) = seek.relist.take()
             && let Some((w, h)) =
-                (self.world.window_size)(tool.as_path()).filter(|&l| l != seek.size)
+                (self.world.window_size)(tool.as_path())?.filter(|&l| l != seek.size)
         {
             let (lw, lh) = seek.size;
             return Err(Halt::Failed(format!(
@@ -1741,11 +1761,10 @@ impl Reader<'_> {
     ) -> Result<Infallible, Halt> {
         // the game's window, seen with the row by a look again from a display (#395)
         let mut seen_window = None;
-        // the next stream when it is known already: the band-only tool after a refused --shots,
-        // with the rectangle and the source that the refused tool had, as they were (#409,
-        // section 2; review of #618, round 2), or the window's own stream again (`reopen`, #651);
-        // with the game's process it was prepared for
-        let mut preset: Option<(NextStream, Option<u32>)> = None;
+        // the band-only tool after a refused --shots: the rectangle and the source that the
+        // refused tool had, as they were (#409, section 2; review of #618, round 2), with the
+        // game's process it was prepared for
+        let mut band_only: Option<([i64; 5], Option<i64>, Option<u32>)> = None;
         loop {
             // no picture with no game: a remembered place waits too (#348); in a find run, each
             // game start lists the window first, so a display's place of the last game is
@@ -1756,10 +1775,10 @@ impl Reader<'_> {
                 }
                 continue;
             }
-            // a stream prepared for another game is dropped, with its bands: a game start lists
-            // the window again (#651, review of #662)
-            let prepared = match preset.take() {
-                Some((next, game)) if game == self.game => Some(next),
+            // a band-only tool prepared for another game process is dropped, with its bands: the
+            // new process's stream comes after its own look or search (review of #662 and #665)
+            let prepared = match band_only.take() {
+                Some((rectangle, source, game)) if game == self.game => Some((rectangle, source)),
                 Some(_) => {
                     self.seek = None;
                     None
@@ -1767,7 +1786,7 @@ impl Reader<'_> {
                 None => None,
             };
             let (rectangle, source, shots) = match prepared {
-                Some(next) => next,
+                Some((rectangle, source)) => (rectangle, source, false),
                 None => {
                     // a find run: the window's own stream, unless a display is streamed again
                     // or a look found the row in the window (#651)
@@ -1853,8 +1872,8 @@ impl Reader<'_> {
                     self.tool_line(line, seeking)?;
                 }
             }
-            // only a failed start of the window's own stream counts toward FIND_TRIES (review of
-            // #659: a window not listed for 60 s must not turn the find off by display failures)
+            // only a failed start of the window's own stream goes back to the looks with no pause
+            // (#651); a stream of the search or of a display pauses (review of #659)
             self.own_failed = seeking == StreamOf::WindowOwn
                 && (matches!(read, Err(Halt::Failed(_))) || matches!(closed, Err(Halt::Failed(_))));
             match (read, closed) {
@@ -1867,7 +1886,7 @@ impl Reader<'_> {
                 // they are (no new list, no new rounding); a failure of that stream searches, as
                 // before (#409, section 2)
                 (Ok(Left::BandOnly), Ok(())) => {
-                    preset = Some(((rectangle, source, false), self.game));
+                    band_only = Some((rectangle, source, self.game));
                     continue;
                 }
                 // 3 s of layout records only: a new search, with the band reset (#409, section 3)
@@ -1892,26 +1911,15 @@ impl Reader<'_> {
                     // counted until the window gives a frame: a window found whose stream then
                     // fails waits longer too (review of #477)
                     self.window_fails = self.window_fails.saturating_add(1);
-                    let until = self.look_until();
-                    let got =
-                        self.noting(|world, note| (world.window_look)(tool, until, note))??;
-                    // in the fall-back, a frame of the window is the trigger (#651); this display
-                    // is kept for the reopen's failure, and the reopen is no recalled place
-                    // (review of #662)
-                    if let Some(next) = self.reopen(tool, &got)? {
-                        preset = Some((next, self.game));
-                        (self.resume, *recalled) = (Some(rectangle), false);
-                        continue;
-                    }
-                    match got {
-                        Ok(found) => seen_window = Some(found),
-                        Err(_) => *place = Some(rectangle),
+                    match self.noting(|world, note| (world.window_look)(tool, None, note))?? {
+                        Some(found) => seen_window = Some(found),
+                        None => *place = Some(rectangle),
                     }
                     continue;
                 }
             }
-            // a row that is gone is not searched for in a tight loop; a find run starts again at
-            // the stream's end at once (#651: a stream that gave no frame is a failure, counted)
+            // a row that is gone is not searched for in a tight loop; a find run goes back to the
+            // looks at the window at once (#651): each look's captures bound that loop
             if !self.find {
                 (self.world.sleep)(0.2)?;
             }
@@ -1951,9 +1959,8 @@ impl Reader<'_> {
                     self.world.frames.off(&why);
                     if self.seek.is_some() {
                         // the window's own stream needs --shots: the search by one-frame looks,
-                        // for the rest of the run (#651), also when it was opened again in the
-                        // fall-back: no game start turns it on again
-                        (self.find, self.fell_back) = (false, false);
+                        // for the rest of the run (#651)
+                        self.find = false;
                         self.note(&format!(
                             "the capture tool refused --shots: the row is searched by one-frame \
                              looks and frames are off for this run ({why})"
@@ -2028,11 +2035,6 @@ impl Reader<'_> {
             }
             // the window's own stream: a frame of the find is read for the row only (#651)
             let came = frame.is_some();
-            // the first frame of the window's own stream opened again: the fall-back ends (#651,
-            // review of #661); its failed starts count from 0 since the fall-back's start
-            if came && self.fell_back && self.seek.is_some() {
-                (self.fell_back, self.find, self.resume) = (false, true, None);
-            }
             if self.seek.is_some()
                 && let Some(bmp) = frame.take()
             {
@@ -2216,7 +2218,7 @@ impl Reader<'_> {
         let old =
             seeking == StreamOf::WindowOwn && line.starts_with("control: not understood: band ");
         if old {
-            (self.find, self.fell_back) = (false, false);
+            self.find = false;
         }
         self.note(&format!("the capture tool: {line}"))?;
         Ok(old)
@@ -2361,10 +2363,9 @@ impl Reader<'_> {
             if self.said.as_deref() != Some(&why) {
                 let again = match own {
                     // #651: the owner, 8 Dec 2026: no timed retries
-                    true => format!(
-                        "started again at once, {FIND_TRIES} times in a row at most; then the \
-                         search by one-frame looks"
-                    ),
+                    true => "started again at once, once a look at the game's window sees the \
+                             row"
+                    .to_string(),
                     false => {
                         format!("tried again, after {pause} s at first, then at most each 30 s")
                     }
@@ -2382,47 +2383,11 @@ impl Reader<'_> {
                      is not known.",
                 )?;
             }
-            // the window's own stream failed FIND_TRIES times in a row: the search by one-frame
-            // looks at once, with its own pauses from the start (the live fault of 8 Dec 2026),
-            // until a frame of the window comes (`reopen`, once a game start) or the game's next
-            // start; the search's and the displays' failures are not counted. The count is cleared
-            // when the fall-back starts. The stream opened again that fails before its first
-            // frame leaves the search as it was (review of #661): a display whose look opened it
-            // is streamed again at once, with no new search (review of #662)
-            match (own, self.fell_back) {
-                (true, true) => {
-                    self.note(REOPEN_FAILED)?;
-                    if let Some(display) = self.resume.take() {
-                        place = Some(display);
-                    }
-                }
-                (true, false) => {
-                    self.find_tries += 1;
-                    if self.find_tries >= FIND_TRIES {
-                        (self.find, self.fell_back, self.tries, self.find_tries) =
-                            (false, true, 0, 0);
-                        let text = match self.reopened {
-                            false => format!(
-                                "the game's window gave no stream {FIND_TRIES} times in a row: \
-                                 the search by one-frame looks, until a frame of the window \
-                                 comes or the game's next start"
-                            ),
-                            true => format!(
-                                "the game's window gave no stream {FIND_TRIES} times in a row \
-                                 again: the search by one-frame looks, until the game's next \
-                                 start"
-                            ),
-                        };
-                        self.note(&text)?;
-                    }
-                }
-                (false, _) => {}
-            }
             let now = self.now();
             let events = self.watcher.idle(now);
             self.no_row(&why, events, now)?;
-            // the window's own stream starts again at once, as the search does after a fall-back;
-            // any other stream after its pause
+            // the window's own stream: the looks at the window again at once, with no count and
+            // no pause (#651, `find_place`); any other stream after its pause
             if !own {
                 (self.world.sleep)(pause as f64)?;
             }
@@ -2489,10 +2454,6 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         clamp: None,
         find,
         seek: None,
-        fell_back: false,
-        reopened: false,
-        resume: None,
-        find_tries: 0,
         own_failed: false,
         game: None,
         started: 0.0,
