@@ -283,6 +283,10 @@ local function mailTaken(c)
             post({ kind = "mail taken", seq = c.seq, sender = c.sender, item = id, count = more, money = 0 })
             local w = c.wait   -- 0.4.37: the last take moved an item of its own, within its deadline
             if w and w.ids[id] and GetTime() - w.at < MAIL_SETTLE then w.seen = true end
+            if w and w.ids[id] then   -- 0.4.39: the units of the last take still to show
+                local want = w.ids[id] - more
+                w.ids[id] = want > 0 and want or 0
+            end
             local left = (c.expect[id] or 0) - more
             c.expect[id] = left > 0 and left or nil
         end
@@ -1017,6 +1021,19 @@ local function mailTick()
         if now - w.at < MAIL_SETTLE then return end
         return noEffect(c, now)
     end
+    -- 0.4.39: and once the bags show all of its units, within the same bounds: a rise names no mail, and each row
+    -- carries the sender kind of the last take (live, 9 Dec 2026: a purchase's 117 showed as 40, then 77 after the
+    -- next take, with that take's kind). A partial show is an effect: at the bound the next take goes on.
+    if w then
+        local missing = {}
+        for id, n in pairs(w.ids) do if n > 0 then missing[#missing + 1] = ("item %d x%d"):format(id, n) end end
+        if #missing > 0 then
+            if now - w.at < MAIL_SETTLE and now - w.take < MAIL_TAKE_MAX then return end
+            table.sort(missing)
+            log("mail %d: mail %d's take is incomplete: %s not seen in the bags (%.1f s after it): the next take goes on",
+                c.seq, w.i, table.concat(missing, ", "), now - w.take)
+        end
+    end
     c.wait = nil
     if c.first and c.taken >= c.first then return mailDone(c, now) end
     c.i = math.min(c.i, (GetInboxNumItems()))
@@ -1061,10 +1078,12 @@ local function mailTick()
             return finish("ok", { stop = "full" })
         end
         local invoice = not canReply and invoiceOf(c, c.i, link, items)
-        local ids = {}   -- 0.4.37: this take's own items, one of which must show before the next take
+        -- 0.4.37: this take's own items, one of which must show (an effect); 0.4.39: their units still to show, all of
+        -- which the next take waits for
+        local ids = {}
         for a = 1, (items or 0) > 0 and ATTACHMENTS or 0 do   -- 0.4.22: what the bags must show before `done`
             local id, _, n, currency = attachment(c.i, a)
-            if id and (n or 0) > 0 and not currency then c.expect[id], ids[id] = (c.expect[id] or 0) + n, true end
+            if id and (n or 0) > 0 and not currency then c.expect[id], ids[id] = (c.expect[id] or 0) + n, (ids[id] or 0) + n end
         end
         c.wait = (next(ids) or money > 0) and { i = c.i, ids = ids, at = now, take = now } or nil
         c.last = now

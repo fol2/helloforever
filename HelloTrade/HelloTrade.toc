@@ -2,7 +2,7 @@
 ## Title: HelloTrade
 ## Notes: Runs a trading app's commands (/ht <seq> <verb> <args>): commodity buy, cancel, take all mail, sell to a vendor, post a commodity, list and cancel own auctions; draws the trade strip for the app to read. Decides nothing itself; off until /ht <seq> mode on.
 ## Author: James To
-## Version: 0.4.38
+## Version: 0.4.39
 ## OptionalDeps: HelloForever, HelloLink
 ## SavedVariables: HelloTradeDB
 
