@@ -18,10 +18,10 @@ Entry format (newest first):
 
 ## Entries
 
-### Tell the trading session before an add-on PR merges; merge and install on the trading Mac in one free window
-- Cause: on 9 Dec 2026 #672 (HelloTrade 0.4.39) merged at 07:37:32 and went to the mini at 07:37:48. The MacBook Pro, the trading machine, kept 0.4.38 under the once-a-day rule. The trading session's slot check compares each installed add-on with main, so at 07:42:02 it read "installed 0.4.38, main 0.4.39" and refused the 07:48 slot. The install on the MacBook Pro at 07:56:54 came before the 08:18 slot.
-- Fix: #672's install on the MacBook Pro (07:56:54, every file equal to 3b7864d's); this entry
-- Done right: a merge on main changes the trading Mac's slot check, even when nothing is installed there. Either order (merge first or install first) fails that check if it runs between the two steps. So tell the trading session before the merge. Then merge and install on the trading Mac in one free window: after a slot's "trade done", before the next slot check. Read `installed-vs-main.sh` GREEN before that check.
+### Merge an add-on first, install it on the trading Mac after; never put unmerged code under live trades
+- Cause: on 9 Dec 2026 #672 (HelloTrade 0.4.39) merged at 07:37:32 and went to the mini at 07:37:48. The MacBook Pro, the trading machine, kept 0.4.38 under the once-a-day rule. The trading session's slot check then compared each installed add-on with main's head, so at 07:42:02 it read "installed 0.4.38, main 0.4.39" and refused the 07:48 slot. The install on the MacBook Pro at 07:56:54 came before the 08:18 slot. The trading session named the cause as its check's reference (main's head), not the merge. Its fix makes the check trust the install that its features gate proved, by a fingerprint of the installed files, so that a main ahead of the MacBook Pro is only a notice.
+- Fix: #672's install on the MacBook Pro (07:56:54, every file equal to 3b7864d's); the trading session's slot check change; this entry (#673, corrected in this PR)
+- Done right: merge first. Install on the trading Mac after, in the once-a-day swap (or at once for a live-fault fix the trading session asks for). Never install an unmerged add-on on the trading Mac to keep its check green: that puts unreviewed code under live trades. Tell the trading session at the merge, so that it knows main is ahead.
 - Seen: 1× (2026-12-09)
 
 ### Change Rust files only with Edit or Write, never perl or sed
