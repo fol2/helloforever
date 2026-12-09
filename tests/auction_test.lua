@@ -459,5 +459,117 @@ C_AuctionHouse.ReplicateItems = replicate18
 fire("AUCTION_HOUSE_CLOSED")
 ns.settings.scanFast = nil
 
+-- 19. 0.23.6: the list's count at the save (`nSave`) and at the close (`nEnd`), for every visit. Live on 9 Dec 2026 the
+-- server's commodity search for item 279938 showed a 2-unit lot that the saved scan did not have; a count that grows
+-- after the read says the list was not whole at its first event.
+advance(1000)
+listings = { { 2589, 1, 100 }, { 2589, 2, 300 }, { 4306, 1, 99 } }
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local v19 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("a read visit: the count at the save", v19.saved and v19.n == 3 and v19.nSave == 3)
+listings[4] = { 4306, 1, 99 }
+fire("AUCTION_HOUSE_CLOSED")
+check("... the count at the close, also for a visit that was read", v19.nEnd == 4 and v19.closed)
+check("... no probe item set: no probe pass", v19.probe == nil and v19.probeEnd == nil)
+fire("AUCTION_HOUSE_SHOW")
+advance(3)
+fire("AUCTION_HOUSE_CLOSED")
+local g19 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("a visit with no request (the gate): the count at the close", g19.skip == "gate" and g19.nEnd == 4)
+
+-- 20. 0.23.6: `/hello scan probe ITEM` names one item. After the save and at the close, one pass over the whole list
+-- keeps that item's rows. The test double adds the item's 2-unit lot after the read: the saved scan does not have it,
+-- the pass at the close does.
+local print20 = print
+print = function() end
+SlashCmdList.HELLOFOREVER("scan probe 279938")
+local set20 = ns.settings.scanProbe
+SlashCmdList.HELLOFOREVER("scan probe nothing")
+print = print20
+check("`/hello scan probe 279938` sets the probe item", set20 == 279938)
+check("... a word that is not an item id changes nothing", ns.settings.scanProbe == 279938)
+local get20 = C_AuctionHouse.GetReplicateItemInfo
+C_AuctionHouse.GetReplicateItemInfo = function(i)
+  local l = listings[i + 1]
+  return "name", 1, l[2], 1, true, 1, 0, 0, 0, l[3], 0, false, nil, l.owner or "o", l.owner or "o", 0, l[1],
+    l.all ~= false
+end
+C_AuctionHouse.GetReplicateItemTimeLeft = function(i) return listings[i + 1].left or 4 end
+advance(1000)
+listings = {}
+for i = 1, 3000 do listings[i] = { 2589, 1, 100 } end
+listings[3001] = { 279938, 17, 850, owner = "SellerA", left = 3 }
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local v20 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+local p20 = v20.probe
+check("the pass after the save: done, the item, the count, one row", p20 and p20.done and p20.item == 279938
+  and p20.n == 3001 and p20.found == 1 and #p20.rows == 1)
+local r20 = p20 and p20.rows[1] or {}
+check("... the row: count, buyout, owner, time left, all info", r20.count == 17 and r20.buyout == 850
+  and r20.owner == "SellerA" and r20.timeLeft == 3 and r20.hasAllInfo == true)
+listings[3002] = { 279938, 2, 200, owner = "SellerB", left = 2, all = false }   -- the 2-unit lot, after the read
+fire("REPLICATE_ITEM_LIST_UPDATE")
+fire("AUCTION_HOUSE_CLOSED")
+advance(1)
+local e20 = v20.probeEnd
+check("the pass at the close: done, the grown count, both rows", e20 and e20.done and e20.n == 3002
+  and e20.found == 2 and #e20.rows == 2 and v20.nSave == 3001 and v20.nEnd == 3002)
+local s20 = e20 and e20.rows[2] or {}
+check("... the 2-unit lot kept: count, buyout, owner, time left, all info", s20.count == 2 and s20.buyout == 200
+  and s20.owner == "SellerB" and s20.timeLeft == 2 and s20.hasAllInfo == false)
+local a20 = HelloForeverDB.auction
+check("the saved scan has no lot that came after the read", a20.items[279938] == "17,50,17"
+  and a20.items[2589] == "3000,100,3000" and a20.listings == 3001 and a20.skipped == 0 and a20.bidOnly == 0)
+local keys20 = { v = 1, at = 1, asked = 1, npc = 1, faction = 1, realm = 1, listings = 1, skipped = 1, bidOnly = 1,
+  done = 1, items = 1 }
+local extra20
+for k in pairs(a20) do if not keys20[k] then extra20 = k end end
+local ids20 = 0
+for _ in pairs(a20.items) do ids20 = ids20 + 1 end
+check("... and no other key or item in it", extra20 == nil and ids20 == 2)
+
+-- 21. At most 20 rows are kept; `found` counts them all. A list that changes its count during the pass ends it with
+-- `cut` (the listing it reached) and no `done`.
+advance(1000)
+listings = {}
+for i = 1, 25 do listings[i] = { 279938, 1, 50 } end
+for i = 26, 5000 do listings[i] = { 2589, 1, 100 } end
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local v21 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("25 rows of the item: 20 kept, 25 found", v21.probe and v21.probe.done and v21.probe.found == 25
+  and #v21.probe.rows == 20)
+fire("AUCTION_HOUSE_CLOSED")
+check("the pass at the close reads its first frame at once", v21.probeEnd and v21.probeEnd.done == nil
+  and v21.probeEnd.cut == nil)
+listings = { { 2589, 1, 100 } }
+advance(1)
+local e21 = v21.probeEnd or {}
+check("... the list's count changes in the pass: `cut`, no `done`", e21.cut == 2000 and e21.done == nil
+  and e21.found == 25)
+
+-- 22. `/hello scan probe off` clears it: no pass.
+print = function() end
+SlashCmdList.HELLOFOREVER("scan probe off")
+print = print20
+check("`/hello scan probe off` clears the probe item", ns.settings.scanProbe == nil)
+advance(1000)
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+fire("AUCTION_HOUSE_CLOSED")
+local v22 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("... no pass after the save or at the close", v22.saved and v22.probe == nil and v22.probeEnd == nil)
+C_AuctionHouse.GetReplicateItemInfo, C_AuctionHouse.GetReplicateItemTimeLeft = get20, nil
+
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
