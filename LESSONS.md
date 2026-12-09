@@ -21,7 +21,7 @@ Entry format (newest first):
 ### Tell the trading session before an add-on PR merges; merge and install on the trading Mac in one free window
 - Cause: on 9 Dec 2026 #672 (HelloTrade 0.4.39) merged at 07:37:32 and went to the mini at 07:37:48. The MacBook Pro, the trading machine, kept 0.4.38 under the once-a-day rule. The trading session's slot check compares each installed add-on with main, so at 07:42:02 it read "installed 0.4.38, main 0.4.39" and refused the 07:48 slot. The install on the MacBook Pro at 07:56:54 came before the 08:18 slot.
 - Fix: #672's install on the MacBook Pro (07:56:54, every file equal to 3b7864d's); this entry
-- Done right: a merge on main changes the trading Mac's slot check, even when nothing is installed there, and either order (merge first or install first) fails that check if it runs between the two steps. So tell the trading session before the merge. Then merge and install on the trading Mac in the same free window (after a slot's "trade done", before the next slot check), and read `installed-vs-main.sh` GREEN before that check.
+- Done right: a merge on main changes the trading Mac's slot check, even when nothing is installed there. Either order (merge first or install first) fails that check if it runs between the two steps. So tell the trading session before the merge. Then merge and install on the trading Mac in one free window: after a slot's "trade done", before the next slot check. Read `installed-vs-main.sh` GREEN before that check.
 - Seen: 1× (2026-12-09)
 
 ### Change Rust files only with Edit or Write, never perl or sed
