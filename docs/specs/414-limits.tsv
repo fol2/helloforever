@@ -5,8 +5,8 @@ TAIL	HelloTrade/HelloTrade.lua	2	s	The header tail after the last result with mo
 MAIL_TICK	HelloTrade/HelloTrade.lua	0.4	s	The mail ticker's period: one take at most each tick	6
 MAIL_PENDING	HelloTrade/HelloTrade.lua	10	s	The wait on C_Mail.IsCommandPending(), then noanswer	6
 MAIL_MONEY	HelloTrade/HelloTrade.lua	60	s	The wait on an Accept dialog, then failed	6
-MAIL_SETTLE	HelloTrade/HelloTrade.lua	5	s	A take's money settle; a take's effect, then why 39 and noanswer; the item deadline before ok; the inbox-update fall-back start	6; 15.17; 15.18
-MAIL_TAKE_MAX	HelloTrade/HelloTrade.lua	75	s	A take's effect at the latest, from the take, however busy the client was; then why 39 and noanswer	15.18
+MAIL_SETTLE	HelloTrade/HelloTrade.lua	5	s	A take's money settle; a take's effect, then why 39 and noanswer; all of a take's units before the next take, then it goes on; the item deadline before ok; the inbox-update fall-back start	6; 15.17; 15.18
+MAIL_TAKE_MAX	HelloTrade/HelloTrade.lua	75	s	A take's effect at the latest, from the take, however busy the client was; then why 39 and noanswer; also the wait for all of a take's units, then the next take	15.18
 MAIL_KEPT	HelloTrade/HelloTrade.lua	600	s	How long an unsettled mail's key counts against a money message	6
 MAIL_INBOX_WAIT	HelloTrade/HelloTrade.lua	15	s	No inbox update and an empty inbox, then why 35 and noanswer	15.18
 SELL_TICK	HelloTrade/HelloTrade.lua	0.2	s	The sell ticker's period: one sale at most each tick	6

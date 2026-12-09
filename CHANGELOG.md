@@ -2,6 +2,21 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.39 — 2026-12-09 (`mail` takes the next mail only once the bags show all of the last take's units)
+
+**Fixed** (414 section 15.18). A live trading slot on 9 Dec 2026 took one purchase of 117 units of one item, and it
+came as two `mail taken` rows: 40 with sender kind 1 and 77 with sender kind 3. The 77 were not a return. The bags
+showed the 40 first, which was an effect, so the next take (an expired auction's mail) started at once; the 77 showed
+after it and got its kind. A bag rise names no mail, so no guess is made. Now the next take waits until the bags show
+all of the last take's units, within the effect's bounds (`MAIL_SETTLE` after the client was last busy,
+`MAIL_TAKE_MAX` in all). A partial show is still an effect (no why 39). At the bound the command logs "mail SEQ: mail
+I's take is incomplete: ..." and goes on. A row still carries the kind of the last take before the bag read: units
+that show after the bound, or after a rise of the same id from another source filled the count, carry the next
+take's kind. 414 section 15.18 states this case.
+
+**Tests.** `tests/hellotrade_mailsplit_test.lua`: one take's units in two counts, then a returned-auction mail; the
+bound when the rest never show. The test double's `rest` field. Live check `plan/06` L49.
+
 ## HelloTrade 0.4.38 — 2026-12-07 (`mail` asks the client to check the inbox until it may; the Accept hook's inputs logged)
 
 **Changed** (414 section 15.18). The trading session's 04:18 slot: the first `mail` (seq 3177) read

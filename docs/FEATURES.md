@@ -39,7 +39,7 @@ the tests a row names prove that the capability works.
 | T-bag | HelloTrade | `bag ITEM SLOT`: put a bag in a slot | tests/hellotrade_040_test.lua tests/hellotrade_swap_test.lua | ht:bag |
 | T-destroy | HelloTrade | `destroy ITEM LEVEL SUFFIX COUNT`: destroy one stack with no vendor value | tests/hellotrade_destroy_test.lua | ht:destroy |
 | T-empty | HelloTrade | `empty SLOT`: empty a bag slot | tests/hellotrade_swap_test.lua | ht:empty |
-| T-mail | HelloTrade | `mail`: take the inbox, invoices, stop rules | tests/hellotrade_mail_test.lua tests/hellotrade_mail4_test.lua tests/hellotrade_inbox_test.lua tests/hellotrade_checkinbox_test.lua tests/hellotrade_mailstop_test.lua tests/hellotrade_invoice_test.lua tests/hellotrade_mailitem_test.lua | ht:mail |
+| T-mail | HelloTrade | `mail`: take the inbox, invoices, stop rules | tests/hellotrade_mail_test.lua tests/hellotrade_mail4_test.lua tests/hellotrade_inbox_test.lua tests/hellotrade_checkinbox_test.lua tests/hellotrade_mailstop_test.lua tests/hellotrade_invoice_test.lua tests/hellotrade_mailitem_test.lua tests/hellotrade_mailsplit_test.lua | ht:mail |
 | T-sell | HelloTrade | `sell`: sell to a merchant by item key | tests/hellotrade_send_test.lua tests/hellotrade_test.lua | ht:sell |
 | T-send | HelloTrade | `send TO COPPER [ITEM LEVEL SUFFIX]...`: mail money and items | tests/hellotrade_send_test.lua | ht:send |
 | T-vendor | HelloTrade | `vendor`: open the merchant from its gossip | tests/hellotrade_send_test.lua | ht:vendor |

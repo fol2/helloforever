@@ -332,6 +332,8 @@ end)
 -- after the take (live, 3 Dec 2026); keeps: the client takes the items but leaves the money in the mail. full: the
 -- client refuses the take with its inventory-full error (0.4.15); fullLate: the same, the error 0.1 s after the call.
 -- otherFull: the take succeeds, and the client's inventory-full error (a person's take) comes 0.1 s after the call.
+-- rest = { count, after }: the bags show its units in two counts: rest.count of them rest.after s after the call, the
+-- others as before; with no rest.after, the rest never show (live, 9 Dec 2026: one purchase of 117 came as 40 and 77).
 local prompted   -- the player's mail whose gold waits for the Accept dialog: the last one a take left so
 AutoLootMailItem = checked("AutoLootMailItem", function(i)
   rec("loot " .. i)
@@ -345,7 +347,12 @@ AutoLootMailItem = checked("AutoLootMailItem", function(i)
   if m.otherFull then timers[#timers + 1] = { at = now + 0.1, fn = function() fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL) end } end
   if m.id then   -- its item lands in bag 4 (bagLate: that many s after the call)
     local id, n = m.id, m.count
-    local function land() bags[4] = bags[4] or {}; bags[4][#bags[4] + 1] = item(id, n) end
+    local function lands(k) return function() bags[4] = bags[4] or {}; bags[4][#bags[4] + 1] = item(id, k) end end
+    if m.rest then
+      n = n - m.rest.count
+      if m.rest.after then timers[#timers + 1] = { at = now + m.rest.after, fn = lands(m.rest.count) } end
+    end
+    local land = lands(n)
     if m.bagLate then timers[#timers + 1] = { at = now + m.bagLate, fn = land } else land() end
     m.id, m.items = nil, 0
   end
