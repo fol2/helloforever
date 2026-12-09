@@ -2040,6 +2040,8 @@ local function saveDepth(visit, acc, n)
         items[id] = concat(parts, ";")
     end
     visit.log.saved = serverNow()
+    local now = call(_G.C_AuctionHouse.GetNumReplicateItems)   -- 0.23.6: the list's count at the save
+    visit.log.nSave = type(now) == "number" and now or nil
     visit.log.frames = acc.frames   -- 0.23.4: the read's frames and CPU time (ms; none without the client's clock)
     if acc.ms then visit.log.ms = floor(acc.ms + 0.5) end
     _G.HelloForeverDB.auction = {
@@ -2077,14 +2079,86 @@ local function readSome(get, i, stop, acc, budget, clock)
     return i
 end
 
-local function readDepth(visit, i, n, acc)
-    if ah ~= visit then return end  -- the house closed: keep the previous complete scan
+-- One frame's end for a read of the list from i: the stop, the CPU budget (ms, or nil) and the clock (0.23.4).
+local function frameStop(i, n)
     local fast = scanFast()
     local clock = _G.debugprofilestop   -- ms, read each frame; nil: no time budget and no `ms`
     local timed = fast and clock ~= nil
-    local stop = timed and n or min(n, i + (fast and AH_FAST or AH_BATCH))
+    return timed and n or min(n, i + (fast and AH_FAST or AH_BATCH)), timed and AH_FAST_MS or nil, clock
+end
+
+-- 0.23.6, the probe (`/hello scan probe ITEM`, settings.scanProbe): live on 9 Dec 2026 the server's commodity search
+-- for item 279938 showed a 2-unit lot that the saved scan, read at the list's first event, did not have. One pass over
+-- the whole list after the save (`probe`) and one at the close (`probeEnd`) keep that item's rows, so the visit says
+-- whether the lot came into the list later. Read only: no request, and the saved scan does not change.
+local AH_PROBE_ROWS = 20   -- rows kept a pass; `found` counts them all
+local probing              -- the pass under way: one at a time, a newer pass ends the older one (`cut`)
+local plainValue = ns.Plain
+
+local function probeSome(api, st, stop, p, budget, clock)
+    local get, left, item = api.GetReplicateItemInfo, api.GetReplicateItemTimeLeft, p.item
+    local start = budget and clock()
+    local i = st.i
+    while i < stop do
+        st.i = i
+        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, ownerFull, _, id, all = get(i)
+        if not isSecret(id) and id == item then
+            p.found = p.found + 1
+            if #p.rows < AH_PROBE_ROWS then
+                p.rows[#p.rows + 1] = { count = plainValue(count), buyout = plainValue(buyout),
+                    owner = plainValue(ownerFull) or plainValue(owner), hasAllInfo = plainValue(all),
+                    timeLeft = type(left) == "function" and call(left, i) or nil }
+            end
+        end
+        i = i + 1
+        if budget and i % AH_LOOK == 0 and clock() - start >= budget then break end
+    end
+    return i
+end
+
+-- A frame of the pass. It ends, keeping what it read, when a newer pass or visit started, the client's auction API is
+-- gone or the list's count changed (`cut`: the listing it reached), so the pass never waits on a list that went away.
+-- A list event in the pass does not end it (live, a visit sees thousands); the pass counts them (`lists`).
+local function probeFrame(p, i)
+    local api = _G.C_AuctionHouse
+    if probing ~= p or type(api) ~= "table" or call(api.GetNumReplicateItems) ~= p.n then
+        p.cut = i
+        if probing == p then probing = nil end
+        return
+    end
+    local stop, budget, clock = frameStop(i, p.n)
+    local st = { i = i }
+    local ok, j = pcall(probeSome, api, st, stop, p, budget, clock)
+    if not ok then   -- that listing raised: passed over, counted
+        p.raised = (p.raised or 0) + 1
+        j = st.i + 1
+    end
+    if j < p.n then
+        ns.After(0, function() probeFrame(p, j) end)
+    else
+        p.done = serverNow()
+        probing = nil
+    end
+end
+
+-- The pass's record is made now; its first frame runs now, or the next frame with `later` (the save's pass: not in the
+-- save's frame). A close before that frame starts the close's pass, and the save's pass then ends with `cut` 0.
+local function startProbe(visit, key, later)
+    local item = ns.settings and ns.settings.scanProbe
+    if type(item) ~= "number" then return end
+    local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
+    if type(n) ~= "number" then return end
+    local p = { item = item, n = n, at = serverNow(), found = 0, rows = {} }
+    visit.log[key] = p
+    probing = p
+    if later then ns.After(0, function() probeFrame(p, 0) end) else probeFrame(p, 0) end
+end
+
+local function readDepth(visit, i, n, acc)
+    if ah ~= visit then return end  -- the house closed: keep the previous complete scan
+    local stop, budget, clock = frameStop(i, n)
     local t0 = clock and clock()
-    local ok, j = pcall(readSome, _G.C_AuctionHouse.GetReplicateItemInfo, i, stop, acc, timed and AH_FAST_MS or nil, clock)
+    local ok, j = pcall(readSome, _G.C_AuctionHouse.GetReplicateItemInfo, i, stop, acc, budget, clock)
     if not ok then   -- that listing raised: skipped, as before; the next frame goes on after it
         acc.skipped = acc.skipped + 1
         j = acc.at + 1
@@ -2096,6 +2170,7 @@ local function readDepth(visit, i, n, acc)
         ns.After(0, function() readDepth(visit, i, n, acc) end)
     else
         saveDepth(visit, acc, n)
+        startProbe(visit, "probe", true)
     end
 end
 
@@ -2141,6 +2216,7 @@ local function askDepth(visit)
 end
 
 ns.On("AUCTION_HOUSE_SHOW", function()
+    probing = nil   -- a pass of the last visit ends at its next frame (`cut`)
     local api = _G.C_AuctionHouse
     if type(api) ~= "table" or type(api.ReplicateItems) ~= "function"
         or type(_G.HelloForeverDB) ~= "table" then return end
@@ -2165,14 +2241,15 @@ ns.On("AUCTION_HOUSE_SHOW", function()
     local visit = ah
     ns.After(2, function() askDepth(visit) end)
 end)
--- A visit ends at the close, or at a reload or logout with the house open (`ended`). A request that was never read
--- keeps the list's count then (`nEnd`), so a slot with no scan says whether a list had come without its event (#424).
+-- A visit ends at the close, or at a reload or logout with the house open (`ended`). Each visit keeps the list's count
+-- then (`nEnd`; 0.21.2 kept it only for a request that was never read), so a slot with no scan says whether a list had
+-- come without its event (#424), and a read visit says whether the list grew after its save (0.23.6). At the close of
+-- a visit with a request, the probe's pass starts (`probeEnd`); its first frame runs now.
 local function endVisit(how)
     if not ah then return end
-    if ah.asked and not ah.reading then
-        local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
-        ah.log.nEnd = type(n) == "number" and n or nil
-    end
+    local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
+    ah.log.nEnd = type(n) == "number" and n or nil
+    if how == "closed" and ah.asked then startProbe(ah, "probeEnd") end
     ah.log[how] = serverNow()
     ah = nil
 end
@@ -2204,6 +2281,7 @@ local function browsed() if ah then ah.lastBrowse = GetTime() end end
 ns.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", browsed)
 ns.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", browsed)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
+    if probing then probing.lists = (probing.lists or 0) + 1 end   -- the list may change under the pass
     if not ah then return end
     ah.log.lists = (ah.log.lists or 0) + 1
     if not ah.asked then return end

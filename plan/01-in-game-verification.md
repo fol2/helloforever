@@ -405,3 +405,24 @@ With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
   What the check measures, the `null` against the flag-off, holds for this loss whatever cleared the target: the same
   frame. The check is done on that measure. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
   came on, and object 2 came at 04:49:24.870.
+
+## 24. The replicate list's count and one item's rows (HelloForever 0.23.6, `/hello scan probe`)
+
+With 0.23.6's `.lua` loaded on the trading machine and `/hello scan probe 279938` set (a person or the trading
+session types it once; the setting is saved). One slot with a scan, the trading session's batch as usual. Read
+`HelloForeverDB.auctionVisits` after the slot's `/reload`. The mock client checked the logic; only the game shows what
+the client's list holds.
+
+- [ ] The visit with a scan: `n`, `nSave` and `nEnd`. A count that grows from `n` to `nEnd` shows only that the list
+      had more listings later, not which ones.
+- [ ] `probe`: `done` or `cut`, `n`, `lists`, `found`, `raised` and its rows. Then the same for `probeEnd`. A `cut` of
+      the close's pass with a changed count suggests that the client empties or changes the list at the close;
+      `probe` is then the record.
+- [ ] Evidence for "the list lacks the lot" needs a pass with `done`, no `lists`, no `raised` and `found` under 21,
+      with the lot in none of its rows. Anything less (`lists`, `raised`, a `cut`, more than 20 found) leaves the
+      question open. The lot in a pass's rows but not in the saved scan, with the same lot in the server's search,
+      supports "the list was not whole at its first event"; a `bidOnly` listing is not in the saved scan either.
+- [ ] Against the trading session's `price 279938` in the same slot (its time, and the 2-unit lot it shows): the lot
+      in `probeEnd`'s or `probe`'s rows, or in neither while the counts hold.
+- [ ] The game's frame time during the passes: not measured by these steps (the reader's captures are not it).
+- [ ] Then `/hello scan probe off`.

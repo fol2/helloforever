@@ -97,6 +97,7 @@ local HELP = {
     "/hello announce on|off     one chat line per captured fight",
     "/hello baseline on|off|reset  after a fight: how it went against the usual fight",
     "/hello scan fast on|off   the auction scan: ask at the open, read 10,000 a frame (a trading machine)",
+    "/hello scan probe <id>|off  keep one item's rows from the whole auction list after the scan and at the close",
     "/hello assist [on|off|list|test|lang <code>|mute <key>|unmute <key>|outside on|off]  the assistant (/hello assist opens its window)",
     "/hello ask <topic>         ask the companion (the topic: session)",
     "/hello export              fight-log size, budget and trim status",
@@ -297,7 +298,26 @@ commands.announce = function(rest)
     say("fight announcements " .. (v and "on" or "off") .. ".")
 end
 
+-- 0.23.6: `/hello scan probe ITEM|off`: one item's rows from the whole replicate list after the save and at the close
+-- of each visit with a request (Snapshot.lua, auctionVisits `probe` and `probeEnd`).
+local function scanProbe(arg)
+    if arg == "off" then
+        ns.settings.scanProbe = nil
+        say("auction probe off.")
+        return
+    end
+    local id = arg:match("^%d+$") and tonumber(arg)
+    if not id or id < 1 then
+        say("scan probe = " .. tostring(ns.settings.scanProbe or "off") .. " (use /hello scan probe <item id>|off)")
+        return
+    end
+    ns.settings.scanProbe = id
+    say(("auction probe on: item %d's rows after each scan's save and at the close."):format(id))
+end
+
 commands.scan = function(rest)   -- 0.23.2: the auction depth scan (Snapshot.lua)
+    local probe = rest == "probe" and "" or rest:match("^probe%s+(.+)$")
+    if probe then return scanProbe(probe) end
     local v = rest == "fast" and "" or rest:match("^fast%s+(.+)$")   -- "fast" a word of its own
     v = v and onOff(v, ns.ScanFast())   -- a toggle turns the value in effect
     if v == nil then

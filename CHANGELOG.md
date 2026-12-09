@@ -2,6 +2,27 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.6 — 2026-12-09 (the replicate list's count at the save and the close; `/hello scan probe`)
+
+**Added** (`docs/SCHEMA.md`, "Each visit's steps"). Live on 9 Dec 2026, the server's commodity search for item 279938
+(HelloTrade's `price`) showed a 2-unit lot that the saved replicate scan did not have. HelloForever reads the list at
+its first event after the request, and no code of ours drops a row there (`skipped` was 0). Two causes are possible:
+the list is not whole at that first event, or the replicate list does not have that lot. This release adds a read-only
+probe to tell them apart:
+
+- Each visit records the list's count at the save (`nSave`) and at the close (`nEnd`). Before, `nEnd` was kept only
+  for a request that was never read.
+- `/hello scan probe ITEM|off` (`settings.scanProbe`) names one item. With it set, a pass over the whole list after
+  the save (`probe`) and one at the close (`probeEnd`) keep that item's rows: count, buyout, owner, time left and
+  `hasAllInfo`, at most 20 a pass. A pass reads as many listings a frame as the scan's read. It ends with `cut` when
+  the list's count changes, a newer pass or visit starts, or the client's auction API is gone. It counts the list
+  events during it (`lists`): a lot missing from such a pass is not proof that the list lacks it (`plan/01` section 24
+  says what each record supports).
+
+No new request to the server. The saved scan, the strip and every trade behaviour do not change.
+
+**Install.** `Snapshot.lua`, `Commands.lua`, `Core.lua` (the version constants) and the `.toc`'s version line change.
+
 ## HelloTrade 0.4.39 — 2026-12-09 (`mail` takes the next mail only once the bags show all of the last take's units)
 
 **Fixed** (414 section 15.18). A live trading slot on 9 Dec 2026 took one purchase of 117 units of one item, and it

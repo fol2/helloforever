@@ -829,7 +829,20 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.23.5 — the auction request sent once more when no list came (current)
+## v0.23.6 — the replicate list's count at the save and the close; one item's rows (current)
+
+- `Snapshot.lua`, `Commands.lua`: each visit in `auctionVisits` records `GetNumReplicateItems()` at the save
+  (`nSave`) and at the close or the end (`nEnd`, now for every visit). The setting `/hello scan probe ITEM|off`
+  (`HelloForeverDB.settings.scanProbe`, not set by default) names one item. With it set, one pass over the whole
+  replicate list after the save (`probe`) and one at the close of a visit with a request (`probeEnd`) keep that
+  item's rows (at most 20 a pass), with the frame budget of the scan's read. A pass ends with `cut` when the list's
+  count changes, a newer pass or visit starts, or the client's auction API is gone; it counts the list events during
+  it (`lists`). Read only: no request, and the saved scan does not change. Why: on 9 Dec 2026
+  the server's commodity search for item 279938 showed a 2-unit lot that the saved scan, read at the list's first
+  event, did not have. Not known: whether the list is not whole at that event, or the replicate list does not have
+  the lot. Not known either: whether the client keeps the list after the close; `probe` covers that case.
+
+## v0.23.5 — the auction request sent once more when no list came
 
 - `Snapshot.lua`: when no list event has come 30 s after the request and the house is still open, HelloForever calls
   `C_AuctionHouse.ReplicateItems()` once more, once a visit, and records its time (`retried` in `auctionVisits`). The
