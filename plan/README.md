@@ -30,9 +30,22 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **9 Dec 2026: reader 3d80749 (#670) on the mini; the MacBook Pro runs 8173df7 (#664)**. #651's goal is met, by the lead's decision:
+  - **9 Dec 2026: HelloTrade 0.4.39 (#672) on both Macs; reader 3d80749 on the MacBook Pro too**. 0.4.39 makes the
+    next `mail` take wait until all of the last take's units show in the bags. When some never show, it logs the
+    take as incomplete with the missing units and goes on at the wait's limit (414 section 15.18).
+    - The mini: 07:37:48, with the game closed. `HelloTrade.lua` went in by `install-hf-lua.sh` (backup
+      `before-HelloTrade-0.4.39-lua-20261209T073748`), then the `.toc` was written beside its copy and renamed.
+      `installed-vs-main.sh` gave HelloTrade 0.4.39 GREEN.
+    - The MacBook Pro: 07:56:54, by `install-hellotrade-mbp.sh` (the game closed since 07:51:30, the machine free);
+      every file equal to 3b7864d's. This was a live-fault exception to the once-a-day rule, which the trading
+      session asked for. The 07:48 slot was refused at 07:42:02 because main had 0.4.39 and the MacBook Pro 0.4.38
+      (LESSONS, 9 Dec 2026).
+    - Reader 3d80749 on the MacBook Pro: 04:21:26, by the handshake (the app closed at 04:21:19, after the 04:18
+      batch; 8173df7 kept in `reader-previous-19`). The app session's check after it: C − B 0.05 s, seq 3,
+      D − C 0.35 s, 25 looks all with a frame, no capture decline, no interrupted stream.
+  - **9 Dec 2026: reader 3d80749 (#670) on the mini** (history: the MacBook Pro got 3d80749 at 04:21:26, above). #651's goal is met, by the lead's decision:
     C - B was 0.10 s and 0.12 s at the mini's two game starts with 3d80749 (`docs/plans/651.md`, Outcome). The
-    one-day reading of #651's acceptance is still to do, with the MacBook Pro after it gets 3d80749. All
+    one-day reading of #651's acceptance, on both Macs, is still to do. All
     times are London. The times of a start are seconds from the reader's launch: A the window listed, B the strip's
     first frame (from 7933174 on, with the window listed: the end of the first look that saw the row; with 8173df7,
     the strip frame's own display time), C the first decided state,
@@ -41,8 +54,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       `reader-previous-18`. Its game start: the window was listed at 17.59 s. macOS declined the capture (TCC)
       at 17.65 s and 17.95 s: the binary was new. Three window starts failed, and the reader fell back to the old
       search. A frame of the window came at 60.86 s. B was 61.16 s (seq 6), C 61.29 s.
-    - The MacBook Pro still runs 8173df7. It gets 3d80749 in the day's one swap: from 9 Dec 2026 the MacBook
-      Pro's reader and add-on changes land together once a day, after a :18 batch.
+    - History: the MacBook Pro kept 8173df7 until 04:21:26, when it got 3d80749 in the day's one swap (above).
     - The mini, 8173df7: installed at 00:29:44 (`reader-previous-30` = 47b9c74). Its game start: the window was
       listed at 15.59 s. The window's stream was opened again at 35.30 s. It was interrupted at 38.75 s, 42.18 s
       and 46.05 s. macOS declined the capture (TCC) at 54.20 s. B and C were both 62.08 s (seq 152).
