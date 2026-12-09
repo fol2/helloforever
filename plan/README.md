@@ -30,6 +30,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **9 Dec 2026: HelloForever 0.23.6, then 0.23.7, on the mini** (#676, #677; `plan/01` section 24). Each went in
+    by `install-hf-lua.sh mini`, which copied the changed `.lua` files: 0.23.6 (70f2df5) at 14:00:02 (backup
+    `before-HelloForever-0.23.6-lua-20261209T140002`), 0.23.7 (0d2bc78) at 14:08:41 (backup
+    `before-HelloForever-0.23.7-lua-20261209T140841`). The `.toc`'s version line was written after. At 15:2x, after
+    the account switch, `installed-vs-main.sh` (main f88a493) gave HelloForever 0.23.7, HelloLink 0.23.1.8,
+    HelloTrade 0.4.39 and reader 3d80749 GREEN. The MacBook Pro keeps 0.23.5 until its next daily swap.
   - **9 Dec 2026: HelloTrade 0.4.39 (#672) on both Macs; reader 3d80749 on the MacBook Pro too**. 0.4.39 makes the
     next `mail` take wait until all of the last take's units show in the bags. When some never show, it logs the
     take as incomplete with the missing units and goes on at the wait's limit (414 section 15.18).
