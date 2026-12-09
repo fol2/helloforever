@@ -870,41 +870,6 @@ fn a_thumbnail_that_gives_frames_with_no_row_is_named_and_still_counted() {
 }
 
 #[test]
-fn a_search_until_a_window_frame_ends_at_the_first_frame_of_the_window() {
-    // review of #661, P1 2: the reader's fall-back waits for a frame of the window, not for the
-    // row: the search ends at the first frame, with no second capture of the whole window (up to
-    // ONE_FRAME_WAIT) and no display; a thumbnail is still named
-    use hellolink::capture::{Colour, LookUntil, SearchFrom, WINDOW_FRAME, locate_until};
-    let dir = folder("window-frame-until");
-    let (tool, log) = window_tool(&dir, "blank");
-    let got = locate_until(
-        &tool,
-        Colour::Srgb,
-        SearchFrom::Window,
-        LookUntil::WindowFrame,
-        &mut || true,
-        &mut |_| {},
-    );
-    let why = match &got {
-        Ok(Err(why)) => why.clone(),
-        other => panic!("a frame of the window, no row: {other:?}"),
-    };
-    assert!(
-        why.starts_with(WINDOW_FRAME) && why.contains("thumbnail"),
-        "a frame of the window came, and the thumbnail is named: {why}"
-    );
-    let calls = fs::read_to_string(&log).unwrap();
-    let streams = calls
-        .lines()
-        .filter(|l| l.starts_with("--window Wow stream"))
-        .count();
-    assert!(
-        streams == 1 && !calls.lines().any(|l| l == "list"),
-        "one capture of the window, no display: {calls}"
-    );
-}
-
-#[test]
 fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
     // review of #396: one look at the game's window from a display (#395) listed the window and
     // then waited for two captures, each up to ONE_FRAME_WAIT: about 34 s in the display's gap when
@@ -917,7 +882,7 @@ fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
         "#!/bin/sh\nif [ \"$1\" = --window ]; then\n  case \"$3\" in list) printf '0 4112 2658\\n'; exit 0 ;; *) exec sleep 60 ;; esac\nfi\nexit 1\n",
     );
     let began = Instant::now();
-    let got = look_at_window(&tool, hellolink::capture::Colour::Srgb, &mut |_| {});
+    let got = look_at_window(&tool, hellolink::capture::Colour::Srgb, None, &mut |_| {});
     let took = began.elapsed().as_secs_f64();
     // the budget is the look's wait and STOP_WAIT before the kill; 1 s for the signal and the reaping
     let bound = LOOK_AGAIN_WAIT + STOP_WAIT + 1.0;
@@ -925,6 +890,37 @@ fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
         matches!(got, Ok(None)) && took < bound,
         "a window with no frame gives no place within {bound} s (took {took:.1} s: {got:?})"
     );
+}
+
+#[test]
+fn a_look_at_a_window_listed_before_lists_it_no_more_and_ends_within_its_wait() {
+    // #651, the redesign: the looks of a game start come back to back, each after the reader's own
+    // listing of the window; the look takes that size and starts no second listing (CPU)
+    use hellolink::capture::{LOOK_AGAIN_WAIT, STOP_WAIT, look_at_window};
+    let dir = folder("look-listed-no-frame");
+    let tool = dir.join("tool");
+    let listed = dir.join("listed");
+    executable(
+        &tool,
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = --window ]; then\n  case \"$3\" in list) touch '{}'; printf '0 4112 2658\\n'; exit 0 ;; *) exec sleep 60 ;; esac\nfi\nexit 1\n",
+            listed.display()
+        ),
+    );
+    let began = Instant::now();
+    let got = look_at_window(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        Some((4112, 2658)),
+        &mut |_| {},
+    );
+    let took = began.elapsed().as_secs_f64();
+    let bound = LOOK_AGAIN_WAIT + STOP_WAIT + 1.0;
+    assert!(
+        matches!(got, Ok(None)) && took < bound,
+        "a window with no frame gives no place within {bound} s (took {took:.1} s: {got:?})"
+    );
+    assert!(!listed.exists(), "the look did not list the window again");
 }
 
 // --- #409: the tool's replies on stderr, while it runs, and its exit code ---

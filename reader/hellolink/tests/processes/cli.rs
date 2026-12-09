@@ -148,8 +148,9 @@ impl Drop for Watch {
 
 #[test]
 fn ctrl_c_stops_the_capture_and_ends_cleanly() {
-    // the window's listing, then its own stream: it finds the row and is read (#651)
-    let mut w = Watch::start("ctrl-c", "list 0 2560 4\nstream 1 2 hold\n");
+    // the window's listing, a look that sees the row, then its own stream: it finds the row and
+    // is read (#651, the row first)
+    let mut w = Watch::start("ctrl-c", "list 0 2560 4\nstream 1\nstream 1 2 hold\n");
     w.until("\"seq\": 2", 30.0).unwrap();
     let capture = *w.captures().last().unwrap();
     Command::new("kill")
@@ -182,13 +183,14 @@ fn a_capture_that_failed_while_the_stream_was_left_is_a_failure() {
     // It is a race: under load (CI, 20 Nov 2026) the reader left the stream before the capture
     // ended, and stopping it is no failure. So the case runs up to three times, and one run that
     // ends as meant passes; a reader that never reports the failure still fails. The window's
-    // own stream (#651) takes `blank` frames as no row (a `tiny` is a layout record there); the
-    // run ends when the reader waits for a listing of the window, past the script's end.
+    // own stream (#651) takes `blank` frames as no row (a `tiny` is a layout record there); it
+    // starts after a look that sees the row (#651, the row first); the run ends when the reader
+    // waits for a listing of the window, past the script's end.
     let mut runs = Vec::new();
     for n in 0..3 {
         let mut w = Watch::start(
             &format!("left-failed-{n}"),
-            "list 0 2560 4\nstream 1 2 blank blank err=gone exit=7\n",
+            "list 0 2560 4\nstream 1\nstream 1 2 blank blank err=gone exit=7\n",
         );
         let seen = w
             .until("the game's window is not listed yet", 30.0)
@@ -248,10 +250,11 @@ fn watch_help() {
 #[test]
 fn a_child_of_the_stream_outside_its_group_is_reported() {
     // two frames with no row ask for a new search; the capture left a child, in a process
-    // group of its own, that keeps its output open (the window's own stream, #651)
+    // group of its own, that keeps its output open (the window's own stream, after a look that
+    // sees the row, #651)
     let mut w = Watch::start(
         "escape",
-        "list 0 2560 4\nstream 1 2 escape=30 blank blank hold\n",
+        "list 0 2560 4\nstream 1\nstream 1 2 escape=30 blank blank hold\n",
     );
     let end = Instant::now() + Duration::from_secs(40);
     let status = loop {
@@ -271,12 +274,15 @@ fn a_child_of_the_stream_outside_its_group_is_reported() {
 #[test]
 fn ctrl_c_while_stdout_is_full() {
     let frames: Vec<String> = (1..=400).map(|n| n.to_string()).collect();
-    let script = format!("list 0 2560 4\nstream {} hold\n", frames.join(" "));
+    let script = format!(
+        "list 0 2560 4\nstream 1\nstream {} hold\n",
+        frames.join(" ")
+    );
     let mut w = Watch::with("full", &script, &["--capture", FAKE], &[], false);
-    // the stream has started (the listing, then the window's own stream, #651), and its states
-    // have filled the pipe that nobody reads
+    // the stream has started (the listing, a look that sees the row, then the window's own
+    // stream, #651), and its states have filled the pipe that nobody reads
     let end = Instant::now() + Duration::from_secs(30);
-    while w.captures().len() < 2 && Instant::now() < end {
+    while w.captures().len() < 3 && Instant::now() < end {
         thread::sleep(Duration::from_millis(50));
     }
     thread::sleep(Duration::from_secs(4));
@@ -339,7 +345,11 @@ fn watch_serves_the_api_and_asks_through_the_slots() {
         .unwrap()
         .port();
     let crushed: Vec<String> = (2..=40).map(|n| format!("{n}:crush")).collect();
-    let script = format!("list 0 2560 4\nstream 1 {} hold\n", crushed.join(" "));
+    // a look that sees the row comes before the window's own stream (#651, the row first)
+    let script = format!(
+        "list 0 2560 4\nstream 1\nstream 1 {} hold\n",
+        crushed.join(" ")
+    );
     let (port_s, dir) = (port.to_string(), addons.to_string_lossy().into_owned());
     let mut w = Watch::with(
         "serve",
@@ -417,7 +427,11 @@ fn ctrl_c_while_the_slots_are_locked() {
     let held = fs::File::create(slot.join(".lock")).unwrap();
     held.lock().unwrap(); // another writer holds the slots
     let crushed: Vec<String> = (2..=40).map(|n| format!("{n}:crush")).collect();
-    let script = format!("list 0 2560 4\nstream 1 {} hold\n", crushed.join(" "));
+    // a look that sees the row comes before the window's own stream (#651, the row first)
+    let script = format!(
+        "list 0 2560 4\nstream 1\nstream 1 {} hold\n",
+        crushed.join(" ")
+    );
     let dir = addons.to_string_lossy().into_owned();
     let mut w = Watch::with(
         "locked",
