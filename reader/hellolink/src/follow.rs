@@ -904,6 +904,10 @@ struct Reader<'a> {
     /// The game's process id at the last check that could see it (None: not running, or not
     /// checked yet): a change is a game end or start (review of #659).
     game: Option<u32>,
+    /// The game's process that the place in hand was given back for: a display's after its look
+    /// at the window, a band's, a relist's. None: a place of no process (`--remember`). A check
+    /// that sees another process drops that place (review of #667).
+    place_of: Option<u32>,
     /// The clock at the reader's start, and the times of this game start (#651).
     started: f64,
     start: Start,
@@ -950,6 +954,10 @@ const OFF_WAIT: f64 = 1.2;
 /// The stderr of a `--shots` tool whose band is outside the window (#409, section 2).
 const BAND_OUTSIDE: &str = "shots: band outside window";
 
+/// Why an order ends when the game is a new process at `shots: ready` (#409, section 4, step 3;
+/// review of #667).
+const NEW_PROCESS: &str = "the game is a new process";
+
 impl Reader<'_> {
     fn now(&mut self) -> f64 {
         (self.world.now)()
@@ -987,6 +995,21 @@ impl Reader<'_> {
             self.world.frames.end_now(why);
         }
         why
+    }
+
+    /// A place given back after a listing that saw no game, for the game's process `game` that
+    /// the listing was for: a remembered place keeps its own tag (review of #667).
+    fn give_back(
+        &mut self,
+        place: &mut Option<[i64; 5]>,
+        rectangle: [i64; 5],
+        game: Option<u32>,
+        recalled: bool,
+    ) {
+        *place = Some(rectangle);
+        if !recalled {
+            self.place_of = game;
+        }
     }
 
     /// Whether the stream now running is to be left: no game (`no_game`), or a process other
@@ -1443,7 +1466,7 @@ impl Reader<'_> {
                 // the list may take seconds: no stream for a game that ended meanwhile (#348),
                 // and none of this place for a new process (review of #666)
                 if self.no_game().is_some() {
-                    *place = Some(rectangle);
+                    self.give_back(place, rectangle, game, *recalled);
                     return Ok(None);
                 }
                 if self.game != game {
@@ -1488,7 +1511,7 @@ impl Reader<'_> {
                         // meanwhile (#348), and none of this place for a new process (review
                         // of #666)
                         if self.no_game().is_some() {
-                            *place = Some(rectangle);
+                            self.give_back(place, rectangle, game, *recalled);
                             return Ok(None);
                         }
                         if self.game != game {
@@ -1812,6 +1835,12 @@ impl Reader<'_> {
                 }
                 continue;
             }
+            // a place that the last game process left (a display's after its look, a band, a
+            // relist's) starts no stream of a new one: its own listing or search comes first
+            // (review of #667)
+            if self.place_of.is_some_and(|of| Some(of) != self.game) {
+                (*place, self.place_of) = (None, None);
+            }
             // a band-only tool prepared for another game process is dropped, with its bands: the
             // new process's stream comes after its own look or search (review of #662 and #665)
             let prepared = match band_only.take() {
@@ -1939,7 +1968,7 @@ impl Reader<'_> {
                     if let Some(path) = &self.args.remember {
                         self.keep(path, band)?;
                     }
-                    *place = Some(band);
+                    (*place, self.place_of) = (Some(band), game);
                     continue;
                 }
                 // a display read while the window comes first, for WINDOW_AGAIN s: one look at the
@@ -1947,7 +1976,7 @@ impl Reader<'_> {
                 (Ok(Left::Look), Ok(())) => {
                     // no picture with no game (#348): the loop's start waits for it, on this display
                     if self.no_game().is_some() {
-                        *place = Some(rectangle);
+                        (*place, self.place_of) = (Some(rectangle), game);
                         continue;
                     }
                     // counted until the window gives a frame: a window found whose stream then
@@ -1956,7 +1985,7 @@ impl Reader<'_> {
                     match self.noting(|world, note| (world.window_look)(tool, None, note))?? {
                         // the process checked just before the look (review of #666)
                         Some(found) => seen_window = Some((found, self.game)),
-                        None => *place = Some(rectangle),
+                        None => (*place, self.place_of) = (Some(rectangle), game),
                     }
                     continue;
                 }
@@ -2186,10 +2215,12 @@ impl Reader<'_> {
                 ("ready", Some(Step::Sent), Some(order)) => {
                     // a fresh game check; a failed one ends the order (no_game) and the stream,
                     // after the rest of this batch (#651: no line of it is lost), and so does a
-                    // new process (review of #666)
+                    // new process (review of #666), which ends the order too (#409, section 4,
+                    // step 3; review of #667)
                     if self.game_left() {
                         self.tool.asked = None;
                         self.send_off(stream, order);
+                        orders.end(order, NEW_PROCESS);
                         leave = true;
                         continue;
                     }
@@ -2242,8 +2273,10 @@ impl Reader<'_> {
             }
         }
         // an order in force that the tool was not given, nor ended by itself: `shots`, after its
-        // first strip frame; none at or past the order's end
-        if self.tool.asked.is_none()
+        // first strip frame; none at or past the order's end, and none to a tool that is left
+        // (review of #667)
+        if !leave
+            && self.tool.asked.is_none()
             && self.tool.hlc2
             && let Some(given) = current
             && self.tool.ended != Some(given.id)
@@ -2509,6 +2542,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         seek: None,
         own_failed: false,
         game: None,
+        place_of: None,
         started: 0.0,
         start: Start::default(),
     };
