@@ -430,3 +430,29 @@ the client's list holds.
       after the slot's `/reload` (the default is not written).
 - [ ] To end it: a build without the default (or, on a machine where a person may type, `/hello scan probe off`, which
       then reads `false` in the settings after a `/reload`, and the next visit has no pass).
+
+Results. The first slot: 15:48 on 9 Dec 2026, on the MacBook Pro (0.23.7 since 15:29:07). The trading session read
+the saved file of 15:52 and sent the figures. This lane read them by the boxes above. The boxes stay open until the
+question is settled.
+
+- The visit: `nSave` 341,164 and `nEnd` 0. The save pass's `n` was 341,164. The close's pass read `n` 0, `found` 0
+  and no rows. An observation only: at the close event the client's count was 0. When and why it fell is not
+  known, and the close's pass gave no `done` or `cut` in the report. So the save pass is the only pass that
+  returned rows.
+- Not reported, so not checked: the visit's first `n`, each pass's `item`, and the close pass's `lists` and
+  `raised`.
+- `probe`: `done` 2 s after the save, `lists` 11,706, `found` 4, no `raised` key (no read raised). Its rows (count
+  and buyout): 17 at 141,491; 15 at 124,845; 3 at 24,966 (the trading account's own lot); 1 at 8,322. None has
+  `hasAllInfo`. The 2-unit lot at 1,590 a unit is in none of them.
+- Not evidence for "the list lacks the lot": `lists` was 11,706, not 0.
+- The stopping rule: the probe runs for the visits of 9 and 10 Dec 2026. At the end, apply the evidence box above
+  to both passes of each visit (`probe` and `probeEnd`); a pass with no `lists` key had no list events, as one with
+  `lists` 0. If no pass meets that box in a slot with a `price 279938` reply, the trial ends inconclusive, and a
+  build without the default ends the probe in a later daily swap.
+- No `price 279938` came in the same slot. The trading session's batch has no read-only price row. Its gate's price
+  takes the first owned item, and a 279938 quote comes only with an order row of the analysis lane for that item. So
+  this slot does not show whether the lot was still in the house.
+- `settings.scanProbe` was absent in the 15:52 save, after the slot's `/reload`: the default is not written. This
+  is one part of the default's box; each pass's `item` is not checked.
+- The cause stays open. The trading session reads the next visits with a probe and says when a `price 279938` reply
+  falls in the same slot.
