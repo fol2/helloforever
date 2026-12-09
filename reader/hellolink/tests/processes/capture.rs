@@ -408,6 +408,30 @@ fn a_list_of_the_displays_after_3_s_is_still_taken() {
     );
 }
 
+#[test]
+fn a_listing_of_the_game_s_window_says_why_it_failed() {
+    // #651, step 2: the reader's waiting text gives a failed listing's reason, which names the
+    // window, not the displays; the tool's own reason is kept as it said it
+    let dir = folder("window-list-why");
+    let (late, gone) = (dir.join("late"), dir.join("gone"));
+    executable(&late, "#!/bin/sh\nexec sleep 60\n");
+    executable(
+        &gone,
+        "#!/bin/sh\necho 'no window of Wow to capture' >&2\nexit 3\n",
+    );
+    let (got, seconds) = took(|| hellolink::capture::game_window(&late, THREE));
+    assert!(
+        (THREE..THREE + 2.0).contains(&seconds)
+            && matches!(&got, Err(e) if e == "no list of the game's window in 3 s"),
+        "a listing of the window that does not come names the window ({got:?}, {seconds} s)"
+    );
+    let got = hellolink::capture::game_window(&gone, THREE);
+    assert!(
+        matches!(&got, Err(e) if e == "no window of Wow to capture"),
+        "the tool's reason, as it said it ({got:?})"
+    );
+}
+
 // --- review round 1: a child of the capture that keeps a pipe open (#198) ---
 
 /// `f` in a thread of its own: its result and seconds, or None when it took more than
