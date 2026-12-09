@@ -2027,6 +2027,14 @@ struct Rig {
     /// The game does not run once this file is there (review of #666: the game ends during the
     /// write of `--remember`).
     gone_with: RefCell<Option<PathBuf>>,
+    /// Seconds a listing of the window takes on the clock (#651: the looks note's times).
+    list_takes: Cell<f64>,
+    /// A listing before `listed_from` fails with this reason (World::window_size), instead of
+    /// giving no window (#651: the waiting text says why).
+    unlisted_why: RefCell<Option<String>>,
+    /// A look that sees the row gives a row whose frame does not decode (#651: no state from
+    /// it; the stream gives the first state).
+    look_undecoded: Cell<bool>,
 }
 
 /// What a look at the game's window gave (#651).
@@ -2099,6 +2107,9 @@ impl Rig {
             search_takes: Cell::new(0.0),
             restart_in_display_look: Cell::new(false),
             gone_with: RefCell::new(None),
+            list_takes: Cell::new(0.0),
+            unlisted_why: RefCell::new(None),
+            look_undecoded: Cell::new(false),
         }
     }
 
@@ -2167,9 +2178,16 @@ impl Rig {
         });
         let (size, lists) = (self.size.clone(), self.lists.clone());
         let (from, c5) = (self.listed_from.get(), Arc::clone(&self.hands.clock));
+        let (takes, why) = (self.list_takes.get(), self.unlisted_why.borrow().clone());
         w.window_size = Box::new(move |_| {
             lists.set(lists.get() + 1);
-            Ok((*c5.lock().unwrap() >= from).then(|| size.get()))
+            let mut clock = c5.lock().unwrap();
+            *clock += takes;
+            match (*clock >= from, &why) {
+                (true, _) => Ok(Some(size.get())),
+                (false, Some(why)) => Err(Halt::Failed(why.clone())),
+                (false, None) => Ok(None),
+            }
         });
         // a look at the game's window: with a listed size (a game start, #651), it sees the row
         // as `window_row` says, or gives no frame at once as `look_fails` says; with none (a look
@@ -2179,7 +2197,10 @@ impl Rig {
             self.window_row.borrow().clone(),
             self.look_fails.borrow().clone(),
         );
-        let seen = read_row(&display_image(LOOK_SEQ), None).unwrap();
+        let mut seen = read_row(&display_image(LOOK_SEQ), None).unwrap();
+        if self.look_undecoded.get() {
+            seen.frame = None;
+        }
         let hands = self.hands.clone();
         let (size, from) = (self.size.clone(), self.listed_from.get());
         let restart_in_display_look = self.restart_in_display_look.get();
@@ -3906,8 +3927,9 @@ fn a_game_start_finds_the_row_with_one_tool_and_is_live_at_the_strip_s_first_fra
     let (b, _) = first.expect("the strip was shown");
     let c = first_state(&rig);
     assert!(
-        c.is_some_and(|c| c >= b && c - b < 1.0),
-        "the first state within 1 s of the strip's first frame (strip at {b}, state at {c:?})"
+        c.is_some_and(|c| c <= b && b - c < 1.0),
+        "the first state is the look's that saw the row: before the stream's first strip frame, \
+         within 1 s (strip at {b}, state at {c:?})"
     );
 }
 
@@ -4044,8 +4066,9 @@ fn a_strip_that_comes_later_and_lower_than_the_top_64_lines_is_found() {
     let (b, _) = first.expect("the strip was shown");
     let c = first_state(&rig);
     assert!(
-        rig.commands().len() == 1 && c.is_some_and(|c| c >= b && c - b < 1.0),
-        "one tool, live within 1 s of the strip's first frame (strip at {b}, state at {c:?})"
+        rig.commands().len() == 1 && c.is_some_and(|c| c <= b && b - c < 1.0),
+        "one tool, live from the look that saw the row, within 1 s before the stream's first \
+         strip frame (strip at {b}, state at {c:?})"
     );
 }
 
@@ -4054,25 +4077,42 @@ fn a_late_band_answer_holds_the_switch() {
     // round 2 of #655, P2: the frames of the row's band come 2 frames before its `band: on`
     let rig = Rig::new();
     rig.hands.tape.borrow_mut().ack_after = 3;
+    // the seq and the time of each frame of the band, not of the whole window (one tool: its
+    // frame n has seq n + 1)
+    let banded = Rc::new(RefCell::new(Vec::<(u64, f64)>::new()));
+    let b = banded.clone();
     find_run(
         &rig,
         &["--json"],
         |t| (t >= 1.0).then_some(0),
         3.0,
-        |_, _, _| {},
+        move |h, tool, n| {
+            if h.band(tool)[3] != 200 {
+                b.borrow_mut().push((n as u64 + 1, h.now() + 1.0 / 60.0));
+            }
+        },
     );
     let acked = rig.hands.tape.borrow().acked_at.clone();
-    let states: Vec<f64> = rig
+    let early: Vec<u64> = banded
+        .borrow()
+        .iter()
+        .filter(|&&(_, at)| acked.first().is_some_and(|&a| at < a))
+        .map(|&(seq, _)| seq)
+        .collect();
+    let states: Vec<(f64, u64)> = rig
         .told
         .borrow()
         .iter()
         .filter(|(_, e)| e["kind"] == "state")
-        .map(|(at, _)| *at)
+        .map(|(at, e)| (*at, e["seq"].as_u64().unwrap()))
         .collect();
     assert!(
-        acked.len() == 1 && !states.is_empty() && states.iter().all(|&s| s >= acked[0]),
-        "no frame is the row's band before its `band: on` (said at {acked:?}; states at \
-         {states:?})"
+        acked.len() == 1
+            && !early.is_empty()
+            && states.iter().any(|&(at, _)| at > acked[0])
+            && states.iter().all(|(_, seq)| !early.contains(seq)),
+        "no frame of the row's band is read before its `band: on` (said at {acked:?}; the band's \
+         frames before it {early:?}; states {states:?})"
     );
     assert_eq!(rig.commands().len(), 1, "one tool");
 }
@@ -4367,10 +4407,18 @@ fn a_refused_row_band_is_a_failed_start_and_the_window_is_listed_again() {
         "a refused band: one ask on each tool, the second tool on the window again \
          ({refused:?}, {asked:?}, {commands:?})"
     );
-    let c = first_state(&rig);
+    let states: Vec<(f64, Value)> = rig
+        .told
+        .borrow()
+        .iter()
+        .filter(|(_, e)| e["kind"] == "state")
+        .cloned()
+        .collect();
     assert!(
-        c.is_some_and(|c| c > asked[0].0),
-        "no state from the refused band; the state after the accepted one ({c:?}, {asked:?})"
+        states.first().is_some_and(|(_, e)| e["seq"] == LOOK_SEQ)
+            && states.iter().any(|(at, _)| *at > asked[0].0),
+        "the first state is the look's that saw the row; the states go on after the accepted \
+         band ({states:?}, {asked:?})"
     );
 }
 
@@ -4498,7 +4546,7 @@ fn start_notes(err: &str) -> Vec<(f64, f64, String, f64)> {
             let (a, rest) = rest.split_once(" s, the strip's first frame at ").unwrap();
             let (b, rest) = rest.split_once(" s (seq ").unwrap();
             let (s, rest) = rest.split_once("), the first decided state at ").unwrap();
-            let c = rest.strip_suffix(" s").unwrap();
+            let c = rest.split(' ').next().unwrap();
             (
                 a.parse().unwrap(),
                 b.parse().unwrap(),
@@ -4560,8 +4608,8 @@ fn looks_notes(err: &str) -> Vec<(usize, usize, usize)> {
     err.lines()
         .filter_map(|l| l.strip_prefix("looks: "))
         .map(|rest| {
-            let counts = rest
-                .strip_suffix(" failed) at the game's window before the first decided state")
+            let (counts, _) = rest
+                .split_once(" failed) at the game's window before the first decided state")
                 .unwrap();
             let (looks, counts) = counts.split_once(" (").unwrap();
             let (framed, failed) = counts.split_once(" with a frame, ").unwrap();
@@ -4572,6 +4620,130 @@ fn looks_notes(err: &str) -> Vec<(usize, usize, usize)> {
             )
         })
         .collect()
+}
+
+/// The time of the stream's first frame fed to the watcher (D) of each start note, in either
+/// form; None when the note has none.
+fn fed_at(err: &str) -> Vec<Option<f64>> {
+    err.lines()
+        .filter(|l| l.starts_with("start: "))
+        .map(|l| {
+            l.split_once("the stream's first frame fed at ")
+                .and_then(|(_, rest)| rest.split(' ').next())
+                .and_then(|d| d.parse().ok())
+        })
+        .collect()
+}
+
+#[test]
+fn the_look_that_sees_the_row_gives_the_first_state_at_once() {
+    // the mini at 02:51 on 9 Dec 2026 (7933174): C - B was 4.08 s. The look that saw the row
+    // had decoded its frame, but the first state waited for the window's own stream: its start,
+    // its first frame and the row's band. Now the look's row is the first state (C is B), and
+    // the start note gives D, the stream's first frame fed, so the stream's start is measured.
+    let rig = Rig::new();
+    let first = find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 2.0).then_some(0),
+        4.0,
+        |_, _, _| {},
+    );
+    let (b, _) = first.expect("the stream showed the strip");
+    let told = rig.told.borrow().clone();
+    let state = told.iter().find(|(_, e)| e["kind"] == "state").cloned();
+    let err = rig.err.text();
+    let notes = start_notes(&err);
+    assert!(
+        state
+            .as_ref()
+            .is_some_and(|(at, e)| e["seq"] == LOOK_SEQ && *at < b)
+            && notes.len() == 1
+            && (notes[0].3 - notes[0].1).abs() < 0.01,
+        "the first state is the look's row, before the stream's first frame; C is B ({state:?}; \
+         the stream showed the strip at {b}; {notes:?})"
+    );
+    assert!(
+        told.iter().all(|(_, e)| e["kind"] != "stale"),
+        "the state stays fresh while the stream starts and its band switches ({told:?})"
+    );
+    let d = fed_at(&err);
+    assert!(
+        d.len() == 1 && d[0].is_some_and(|d| (d - b).abs() < 0.01),
+        "D is the stream's first frame fed: its whole window's frame with the row, at {b} ({d:?}; \
+         {err})"
+    );
+}
+
+#[test]
+fn a_look_whose_frame_did_not_decode_leaves_the_first_state_to_the_stream() {
+    // the look sees the row (its squares), but its frame does not decode: no state from it. The
+    // stream's first frame of the whole window with the row gives the first state, before the
+    // row's band is on (its `band: on` comes 3 frames late here).
+    let rig = Rig::new();
+    rig.look_undecoded.set(true);
+    rig.hands.tape.borrow_mut().ack_after = 3;
+    let first = find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 2.0).then_some(0),
+        4.0,
+        |_, _, _| {},
+    );
+    let (b, _) = first.expect("the stream showed the strip");
+    let c = first_state(&rig);
+    let acked = rig.hands.tape.borrow().acked_at.clone();
+    assert!(
+        c.is_some_and(|c| c >= b && c - b < 0.01 && acked.len() == 1 && c < acked[0]),
+        "the first state is the stream's first frame of the whole window, before the band is on \
+         (state at {c:?}, strip at {b}, band on at {acked:?})"
+    );
+}
+
+#[test]
+fn the_waiting_text_says_why_the_window_is_not_listed() {
+    // the mini at 02:51 on 9 Dec 2026: "not listed" came back after the window was listed, and
+    // the notes could not tell a listing that took too long from a window that was gone. The
+    // listing's reason is now in the waiting text.
+    let rig = Rig::new();
+    rig.listed_from.set(3.0);
+    *rig.unlisted_why.borrow_mut() = Some("no list in 3 s".into());
+    find_run(&rig, &["--json"], |_| Some(0), 6.0, |_, _, _| {});
+    let why = whys(&rig.out.events());
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        why.contains(&"the game's window is not listed yet (no list in 3 s)".to_string())
+            && starts.len() == 1
+            && starts[0] >= 3.0,
+        "the waiting text gives the listing's reason; the window is streamed once listed \
+         ({why:?}; starts {starts:?})"
+    );
+}
+
+#[test]
+fn the_looks_note_gives_the_times_of_the_listings_and_the_looks() {
+    // each listing takes 0.25 s and each look 0.5 s (0.1 s for the one that sees the row): the
+    // looks at 0.25, 1.0 and 1.75 s miss, the one at 2.5 s sees the row
+    let rig = Rig::new();
+    rig.list_takes.set(0.25);
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 2.0).then_some(0),
+        4.0,
+        |_, _, _| {},
+    );
+    let err = rig.err.text();
+    let note: Vec<&str> = err.lines().filter(|l| l.starts_with("looks: ")).collect();
+    assert_eq!(
+        note,
+        [
+            "looks: 4 (4 with a frame, 0 failed) at the game's window before the first decided \
+          state, 1.60 s in all, the longest 0.50 s; listings: 4 (0 not listed), 1.00 s in all, \
+          the longest 0.25 s"
+        ],
+        "the count, the total and the longest of the looks and of the listings ({err})"
+    );
 }
 
 /// The strip's first frame (B) and the first decided state (C) of each start note, in either
@@ -4684,8 +4856,11 @@ fn a_still_picture_while_the_find_runs_keeps_the_stream() {
         "a still picture is no failure: one tool start ({commands:?})"
     );
     assert!(
-        first_state(&rig).is_some_and(|c| c >= 5.0),
-        "live once the strip shows, on the same tool"
+        rig.told
+            .borrow()
+            .iter()
+            .any(|(at, e)| e["kind"] == "state" && *at >= 5.0),
+        "live from the stream once the strip shows, on the same tool"
     );
 }
 
