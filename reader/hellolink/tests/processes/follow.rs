@@ -2018,6 +2018,15 @@ struct Rig {
     /// A look at the game's window at this time on the clock gives no frame, at once (#651,
     /// review of #665: a capture that fails at once).
     look_fails: RefCell<Rc<dyn Fn(f64) -> bool>>,
+    /// Seconds a search (`locate`) takes on the clock (review of #666: the game may restart
+    /// during it).
+    search_takes: Cell<f64>,
+    /// The game is a new process from the middle of the first look from a display that sees
+    /// the row (review of #666).
+    restart_in_display_look: Cell<bool>,
+    /// The game does not run once this file is there (review of #666: the game ends during the
+    /// write of `--remember`).
+    gone_with: RefCell<Option<PathBuf>>,
 }
 
 /// What a look at the game's window gave (#651).
@@ -2087,6 +2096,9 @@ impl Rig {
             window_looks: Rc::default(),
             window_row: RefCell::new(Rc::new(|_: f64| Some(0))),
             look_fails: RefCell::new(Rc::new(|_: f64| false)),
+            search_takes: Cell::new(0.0),
+            restart_in_display_look: Cell::new(false),
+            gone_with: RefCell::new(None),
         }
     }
 
@@ -2121,25 +2133,31 @@ impl Rig {
             if *t > 600.0 { Err(Halt::Stop) } else { Ok(()) }
         });
         w.frames = Arc::clone(&self.hands.orders);
-        // the game's process id: a new one after `back` and after `restart` (Hands::pid)
-        let hands = self.hands.clone();
+        // the game's process id: a new one after `back` and after `restart` (Hands::pid); none
+        // once the file `gone_with` is there
+        let (hands, gone_with) = (self.hands.clone(), self.gone_with.borrow().clone());
         w.game = Box::new(move || {
             let now = *c3.lock().unwrap();
             let (from, until) = hands.unchecked.get();
             if (from..until).contains(&now) {
                 return Err("the check took more than 2 s (pgrep)".into());
             }
+            if gone_with.as_ref().is_some_and(|file| file.exists()) {
+                return Ok(None);
+            }
             Ok(hands.pid(now))
         });
         let widths = self.widths.clone();
         let grid = read_row(&display_image(1), None).unwrap().grid.unwrap();
-        let (looks, no_row, c4) = (
+        let (looks, no_row, c4, takes) = (
             self.looks.clone(),
             self.no_row.get(),
             Arc::clone(&self.hands.clock),
+            self.search_takes.get(),
         );
         w.locate = Box::new(move |_, _| {
             looks.borrow_mut().push(*c4.lock().unwrap());
+            *c4.lock().unwrap() += takes;
             if no_row {
                 return Ok(Err("no row on any display".into()));
             }
@@ -2155,7 +2173,7 @@ impl Rig {
         });
         // a look at the game's window: with a listed size (a game start, #651), it sees the row
         // as `window_row` says, or gives no frame at once as `look_fails` says; with none (a look
-        // from a display, #395), no frame
+        // from a display, #395), it lists the window itself: no frame while it is not listed
         let (window_looks, c7) = (self.window_looks.clone(), Arc::clone(&self.hands.clock));
         let (window_row, look_fails) = (
             self.window_row.borrow().clone(),
@@ -2163,19 +2181,30 @@ impl Rig {
         );
         let seen = read_row(&display_image(LOOK_SEQ), None).unwrap();
         let hands = self.hands.clone();
+        let (size, from) = (self.size.clone(), self.listed_from.get());
+        let restart_in_display_look = self.restart_in_display_look.get();
         w.window_look = Box::new(move |_, listed, note| {
             let now = *c7.lock().unwrap();
             if now > 600.0 || window_looks.borrow().len() >= MOST_LOOKS {
                 return Err(Halt::Stop);
             }
             let pid = hands.pid(now);
-            let Some((width, _)) = listed.filter(|_| !look_fails(now)) else {
+            let lists = listed.or_else(|| (now >= from).then(|| size.get()));
+            let Some((width, _)) = lists.filter(|_| !look_fails(now)) else {
                 window_looks
                     .borrow_mut()
                     .push((now, listed, pid, Gave::NoFrame));
                 return Ok(None);
             };
             let row = window_row(now);
+            // a new game process from the middle of a look from a display that sees the row
+            if listed.is_none()
+                && row.is_some()
+                && restart_in_display_look
+                && hands.restart.get().is_infinite()
+            {
+                hands.restart.set(now + SEEN_TAKES / 2.0);
+            }
             let gave = match row {
                 Some(_) => Gave::Row,
                 None => Gave::NoRow,
@@ -4839,41 +4868,190 @@ fn a_look_of_the_last_game_process_starts_no_stream_of_the_new_one() {
 
 #[test]
 fn a_refused_shots_of_the_last_game_process_starts_no_band_only_stream_of_the_new_one() {
-    // review of #665, P1 1: the tool refuses --shots, and the game is a new process at once. The
-    // band-only stream prepared for process 1 is dropped: the new process's stream comes after
-    // a look or a search of its own (review of #662).
+    // review of #665, P1 1, and of #666, P2 6: a stream of the search (as `--frames` with an order
+    // gives it) whose tool refuses --shots goes on band-only (a refused window's own stream
+    // searches instead). The game is a new process at that refusal: the band-only stream prepared
+    // for process 1 is dropped, and the new process's stream comes after a search of its own
+    // (review of #662). With the band-only stream kept, no search comes after the restart.
     let rig = Rig::new();
-    rig.find.set(true);
-    rig.size.set((1280, 200));
+    let (_, dir) = rig.order("refused-new-process", "");
     rig.hands.tape.borrow_mut().exit = Some(1);
+    let h = rig.hands.clone();
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| match (tool, n) {
+            (0, _) => {
+                h.advance(1.0);
+                h.restart.set(h.now());
+                Some(Err(Halt::Failed(
+                    "usage: strip_capture --window <application> list | stream 0 <x> <y> ..."
+                        .into(),
+                )))
+            }
+            (_, 0) => hlc1(1),
+            _ => stop(),
+        },
+    );
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    let restart = rig.hands.restart.get();
+    let searches = rig.looks.borrow().clone();
+    assert!(
+        commands.len() == 2 && commands[0].contains(&"--shots".to_string()),
+        "a --shots tool of the search, then one more tool ({commands:?})"
+    );
+    assert!(
+        searches.iter().any(|&l| l >= restart && l <= starts[1]),
+        "a search of the new process before its first stream ({starts:?}, restart at {restart}, \
+         searches {searches:?})"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_search_of_the_last_game_process_starts_no_stream_of_the_new_one() {
+    // review of #666, P1 1: the search takes 1 s, and the game is a new process in its middle.
+    // Its place is the last process's: no stream of it. The new process's stream comes after a
+    // search of its own.
+    let rig = Rig::new();
+    rig.size.set((1280, 200));
+    rig.search_takes.set(1.0);
+    rig.hands.restart.set(0.5);
     let (h, seq) = (rig.hands.clone(), Rc::new(Cell::new(0)));
     rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
-        if tool == 0 {
-            h.restart.set(h.now());
-            return Some(Err(Halt::Failed(
-                "usage: strip_capture --window <application> list | stream 0 <x> <y> ...".into(),
-            )));
-        }
         h.advance(1.0 / 60.0);
-        if h.now() > 3.0 {
+        if h.now() > 5.0 {
             return stop();
         }
         seq.set(seq.get() + 1);
         Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
     });
     let starts = rig.hands.tape.borrow().starts.clone();
-    let restart = rig.hands.restart.get();
-    let window_looks: Vec<f64> = rig.window_looks.borrow().iter().map(|l| l.0).collect();
     let searches = rig.looks.borrow().clone();
     assert!(
-        starts.len() >= 2
-            && window_looks
-                .iter()
-                .chain(&searches)
-                .any(|&l| l >= restart && l <= starts[1]),
-        "a look or a search of the new process before its first stream ({starts:?}, restart at \
-         {restart}, looks {window_looks:?}, searches {searches:?})"
+        !starts.is_empty()
+            && searches.first() == Some(&0.0)
+            && searches.iter().any(|&l| l >= 0.5 && l < starts[0]),
+        "the first stream after a search that began after the restart ({starts:?}, searches \
+         {searches:?})"
     );
+}
+
+#[test]
+fn a_stream_that_sees_a_new_game_process_is_left_for_the_looks() {
+    // review of #666, P1 1: the window's own stream runs, and the game is a new process at 3 s.
+    // The stream's next game check leaves it (each GAME_PAUSE s); the new process's stream comes
+    // after a look of its own that saw the row.
+    let rig = Rig::new();
+    rig.hands.restart.set(3.0);
+    find_run(&rig, &["--json"], |_| Some(0), 8.0, |_, _, _| {});
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        starts.len() == 2
+            && (3.0..5.5).contains(&starts[1])
+            && a_seeing_look_before_each_window_start(&rig),
+        "the stream of process 1 is left at its next game check, and process 2's starts after a \
+         look of its own ({starts:?}, looks {:?})",
+        rig.window_looks.borrow()
+    );
+}
+
+/// A find run whose window is not listed for 65 s (#651): after 60 s the search finds the row on
+/// display 1, whose stream works (each frame the search's image). Its first look at the window
+/// comes 10 s into it (#395, #475). Each tool gives a frame each 1/60 s until 90 s on the clock;
+/// a stream of the window, a frame of its band with the row.
+fn display_then_window(rig: &Rig) {
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    rig.listed_from.set(65.0);
+    let (h, seq) = (rig.hands.clone(), Rc::new(Cell::new(0)));
+    rig.run(&["--json"], 1, move |tool, _| {
+        h.advance(1.0 / 60.0);
+        if h.now() > 90.0 {
+            return stop();
+        }
+        seq.set(seq.get() + 1);
+        if !h.window(tool) {
+            return hlc1(seq.get());
+        }
+        Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
+    });
+}
+
+#[test]
+fn a_working_display_stream_hands_over_to_the_window_after_a_look_that_sees_the_row() {
+    // review of #666, P2 6: the display's stream works. Its first look at the window (#395), at
+    // about 70 s, comes after the window is listed (65 s) and sees the row: the window's stream
+    // starts just after it, with no search.
+    let rig = Rig::new();
+    display_then_window(&rig);
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    let looks = rig.window_looks.borrow().clone();
+    let window = starts
+        .iter()
+        .zip(&commands)
+        .find(|(_, c)| c.contains(&"--window".to_string()))
+        .map(|(&at, _)| at);
+    let before = window.and_then(|at| looks.iter().rfind(|l| l.0 <= at).copied());
+    assert!(
+        window.is_some_and(|at| (70.0..90.0).contains(&at))
+            && before.is_some_and(|(_, listed, pid, gave)| {
+                listed.is_none() && gave == Gave::Row && pid == rig.hands.pid(window.unwrap())
+            })
+            && rig.looks.borrow().len() == 1,
+        "the window's stream after the display's look that saw the row, with one search only \
+         ({starts:?}, {commands:?}, looks {looks:?})"
+    );
+}
+
+#[test]
+fn a_look_from_a_display_of_the_last_game_process_starts_no_stream_of_the_new_one() {
+    // review of #666, P1 1: the window is not listed for 65 s, so the search reads a display
+    // after 60 s. Its look at the window from the display (#395) sees the row at about 70 s,
+    // and the game is a new process in the middle of that look. The look is the last process's: no
+    // stream of its place. The new process's window is listed and looked at first (#651).
+    let rig = Rig::new();
+    rig.restart_in_display_look.set(true);
+    display_then_window(&rig);
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    let restart = rig.hands.restart.get();
+    let after: Vec<&Vec<String>> = starts
+        .iter()
+        .zip(&commands)
+        .filter(|&(&at, c)| at >= restart && c.contains(&"--window".to_string()))
+        .map(|(_, c)| c)
+        .collect();
+    assert!(
+        restart.is_finite()
+            && after.first().is_some_and(|c| c[1..] == WHOLE)
+            && a_seeing_look_before_each_window_start(&rig),
+        "after the restart, the window's own stream first, after a look of the new process that \
+         saw the row (restart at {restart}, {starts:?}, {commands:?}, looks {:?})",
+        rig.window_looks.borrow()
+    );
+}
+
+#[test]
+fn a_game_that_ends_while_the_place_is_kept_gets_no_stream() {
+    // review of #666, P1 3: `--remember` writes the search's place (a folder made, a disk that
+    // waits), and the game ends during the write. No stream starts after it.
+    let dir = fresh("remember-game-ends");
+    let place = dir.join("kept").join("place.json");
+    let rig = Rig::new();
+    rig.size.set((1280, 200));
+    *rig.gone_with.borrow_mut() = Some(place.clone());
+    let path = place.to_string_lossy().into_owned();
+    rig.run(
+        &["--json", "--remember", &path],
+        GAME_WINDOW_INDEX,
+        |_, _| stop(),
+    );
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        place.exists() && starts.is_empty(),
+        "the place kept, and no stream after the game ended ({starts:?})"
+    );
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
