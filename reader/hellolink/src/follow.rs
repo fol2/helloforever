@@ -878,7 +878,8 @@ struct Reader<'a> {
     /// display's stream, where no trade area is read; docs/plans/414-T2.md, step 1).
     view: Option<([i64; 5], i64)>,
     /// The largest rectangle of the game's window streamed in this run: the trade area's band never
-    /// shrinks while the reader runs, a new search included (docs/plans/414-T2.md, step 4).
+    /// shrinks while one game process runs, a new search included (docs/plans/414-T2.md, step 4);
+    /// a new process starts with none (`game_seen`, review of #667).
     band: Option<[i64; 5]>,
     /// The band the trade area needs, larger than the stream's: the stream is left for it.
     resize: Option<[i64; 5]>,
@@ -954,8 +955,8 @@ const OFF_WAIT: f64 = 1.2;
 /// The stderr of a `--shots` tool whose band is outside the window (#409, section 2).
 const BAND_OUTSIDE: &str = "shots: band outside window";
 
-/// Why an order ends when the game is a new process at `shots: ready` (#409, section 4, step 3;
-/// review of #667).
+/// Why an order ends when the game is a new process at `shots: ready`, or while that reply may
+/// still be queued (#409, section 4, step 3; review of #667).
 const NEW_PROCESS: &str = "the game is a new process";
 
 impl Reader<'_> {
@@ -1006,13 +1007,15 @@ impl Reader<'_> {
     /// A check that could see the game: a process id other than the last one seen is a game end
     /// or start (review of #659: never at a failed check). Its start times and its looks are
     /// cleared: a restart seen only as a new process id has its own start, from the looks at the
-    /// window (#651, review of #662).
+    /// window (#651, review of #662). The run's band is cleared too: a new process's band grows
+    /// from its own rows only; a retry in the same process keeps it (review of #667).
     fn game_seen(&mut self, game: Option<u32>) {
         if game == self.game {
             return;
         }
         self.game = game;
         self.start = Start::default();
+        self.band = None;
     }
 
     /// The start note at the first state of a game start, with the game's window first (#651):
@@ -1471,7 +1474,7 @@ impl Reader<'_> {
             false => None,
         };
         self.clamp = size;
-        // the band of this run never shrinks, a new search included (step 4): the largest
+        // the band of this game process never shrinks, a new search included (step 4): the largest
         // window rectangle that showed the row decoded (a crop that never did is not kept)
         let rectangle = match (window, self.band) {
             (true, Some(band)) => union(rectangle, band),
@@ -2060,6 +2063,12 @@ impl Reader<'_> {
             if now - checked >= GAME_PAUSE {
                 checked = now;
                 if self.game_left() {
+                    // an order whose `shots: ready` is not read yet (it may be queued) ends as
+                    // at that reply: the next tool gets no `shots` for it (#409, section 4, step
+                    // 3; review of #667). A game end ended it already (`no_game`).
+                    if let Some((order, Step::Sent)) = self.tool.asked {
+                        self.world.frames.end(order, NEW_PROCESS);
+                    }
                     self.unread(frame.as_ref());
                     return Ok(Left::Search); // the search that follows waits for the game
                 }
