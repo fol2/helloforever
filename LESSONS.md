@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Before an add-on PR merges, put its install on the trading Mac first, or tell the trading session
+- Cause: on 9 Dec 2026 #672 (HelloTrade 0.4.39) merged at 07:37:32 and went to the mini at 07:37:48. The MacBook Pro, the trading machine, kept 0.4.38 under the once-a-day rule. The trading session's slot check compares each installed add-on with main, so at 07:42:02 it read "installed 0.4.38, main 0.4.39" and refused the 07:48 slot. The install on the MacBook Pro at 07:56:54 came before the 08:18 slot.
+- Fix: #672's install on the MacBook Pro (07:56:54, every file equal to 3b7864d's); this entry
+- Done right: an add-on change that the trading Mac must run merges only after the trading session has a time for its install there, or right before that install. Tell the trading session before the merge. A merge on main is a change to the trading Mac's slot check, even when nothing is installed there.
+- Seen: 1× (2026-12-09)
+
 ### Change Rust files only with Edit or Write, never perl or sed
 - Cause: in #662 and #666 a mechanical rename or signature change was made with perl or sed on a `.rs` test file (in #666: the World's `window_size` value and a test helper's rename, in `tests/processes/follow.rs`). The lane's rule allows perl on markdown only; the rule was broken twice, and each time it was reported to the lead after the fact.
 - Fix: #662 and #666 (both reported to the lead); this entry (#667)
@@ -104,9 +110,3 @@ Entry format (newest first):
 - Fix: #438 (the game checked again after the list; a test with a game that ends during it, red first); #667 (a game check after the write; the look's time taken after its check)
 - Done right: when a change adds any call that can wait (a process, a list, a lock, a file write) before a capture, put a game check right after it, as the search does, and test a game that ends during that call.
 - Seen: 2× (2026-12-01, 2026-12-09)
-
-### Never wait with `gh pr checks --watch` when a check stays pending by a lead decision
-- Cause: on 1 Dec 2026 two background waits (#426, #427) ran `gh pr checks <n> --watch` and then the merge gate. After a lead decision at round 2, `ai-sdlc/review-on-head` stays pending by design, so `--watch` never ended and the merges waited until the lead stopped the waits by hand. A second wait polled the other checks but read them twice, and a check that went back to pending between the two reads made the gate fail once.
-- Fix: #426 and #427 merged by hand behind the lead-decision gate
-- Done right: when a check stays pending by decision, poll the other checks in one read (`gh pr checks <n> --json name,bucket`, leaving that check out) until none is pending, then run the gate of the merge lesson below on a fresh read, and merge.
-- Seen: 2× (2026-12-01)
