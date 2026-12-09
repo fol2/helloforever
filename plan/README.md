@@ -31,7 +31,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
   - **9 Dec 2026: HelloTrade 0.4.39 (#672) on both Macs; reader 3d80749 on the MacBook Pro too**. 0.4.39 makes the
-    next `mail` take wait until all of the last take's units show in the bags (414 section 15.18).
+    next `mail` take wait until all of the last take's units show in the bags. When some never show, it logs the
+    take as incomplete with the missing units and goes on at the wait's limit (414 section 15.18).
     - The mini: 07:37:48, with the game closed. `HelloTrade.lua` went in by `install-hf-lua.sh` (backup
       `before-HelloTrade-0.4.39-lua-20261209T073748`), then the `.toc` was written beside its copy and renamed.
       `installed-vs-main.sh` gave HelloTrade 0.4.39 GREEN.
@@ -42,7 +43,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     - Reader 3d80749 on the MacBook Pro: 04:21:26, by the handshake (the app closed at 04:21:19, after the 04:18
       batch; 8173df7 kept in `reader-previous-19`). The app session's check after it: C − B 0.05 s, seq 3,
       D − C 0.35 s, 25 looks all with a frame, no capture decline, no interrupted stream.
-  - **9 Dec 2026: reader 3d80749 (#670) on the mini; the MacBook Pro runs 8173df7 (#664)**. #651's goal is met, by the lead's decision:
+  - **9 Dec 2026: reader 3d80749 (#670) on the mini** (history: the MacBook Pro got 3d80749 at 04:21:26, above). #651's goal is met, by the lead's decision:
     C - B was 0.10 s and 0.12 s at the mini's two game starts with 3d80749 (`docs/plans/651.md`, Outcome). The
     one-day reading of #651's acceptance is still to do, with the MacBook Pro after it gets 3d80749. All
     times are London. The times of a start are seconds from the reader's launch: A the window listed, B the strip's
