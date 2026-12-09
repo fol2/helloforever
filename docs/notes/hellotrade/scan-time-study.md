@@ -7,8 +7,10 @@ at :18 and :48 on the MacBook Pro. The trading session reports that a scan takes
 
 ## Summary
 
-- The scan is HelloForever's replicate scan (`HelloForever/Snapshot.lua`, section 7). It is one
-  `C_AuctionHouse.ReplicateItems()` request, then the whole list. HelloTrade cuts it into chunks for the trade strip
+- The scan is HelloForever's replicate scan (`HelloForever/Snapshot.lua`, section 7). A visit makes one
+  `C_AuctionHouse.ReplicateItems()` request when 900 s have passed since the last recorded call. If no list event
+  comes in 30 s, it makes one retry, which skips that check. At the first list event, it reads the list that is
+  visible then. Whether that list is whole is not measured. HelloTrade cuts the scan into chunks for the trade strip
   (`HelloTrade/Strip.lua`). So it is already a getAll-style scan. It has no pages.
 - The trading session's `scan_s` runs from its interact key to its "scan complete". Over 85 slots (6 to 9 Dec), its
   median was 35.6 s. Its range was 25 to 168 s. From 18:00 to 23:59 the median was 103 s.
@@ -173,11 +175,17 @@ Earlier and failed slots:
   (section 1.3).
 - **The retry.** On the mini on 7 Dec, no list came within 30 s of any of the 5 requests. So each visit asked again.
   The list came 23 to 94 s after the retry. Which request the list answers is not known.
-- Waits over 100 s came without the retry (6 Dec 15:18 and 15:48, before 0.23.5 was on the MacBook Pro). They came
-  with it too (8 Dec). So the records do not show that the retry lengthens the wait. They do not show the opposite
-  either.
+- Group the slots by the loaded version. HelloForever 0.23.5 (the retry) reached the MacBook Pro's `.lua` at
+  09:30:17 on 6 Dec and loads at the trading session's next UI reload (`plan/README.md`). So the 6 Dec 15:18 and
+  15:48 slots most likely ran with the retry. Their `retried` records are overwritten, so this is not proven.
+  - With no retry code (5 Dec 20:48 to 23:48, scan fast off): request to save took 44 to 103 s, at 387,000 to
+    410,000 listings.
+  - With the retry code (8 Dec 18:48 to 22:18): request to save took 67 to 156 s, at 367,000 to 410,000 listings.
+  - These groups differ in the day and in scan fast too. So the records do not show whether the retry lengthens
+    the wait.
 - **The read.** From the first list to the save took 1 to 2 s, in whole seconds. That is 4 to 8 frames and 801 to
-  1,590 ms of the client's CPU clock, for 206,000 to 420,000 listings (`frames`, `ms`).
+  1,590 ms of the client's CPU clock, for 206,000 to 420,000 listings (`frames`, `ms`). The CPU clock counts only the
+  read frames. The final build and save of the scan (`saveDepth`) are outside it.
 - **Throttled traffic at the open.** HelloTrade's house-open log writes the channel's events only for 30 s after
   each open (`docs/specs/414.md`, "The house-open log"). It writes no request id, and no `_SYSTEM_READY` outside a
   probe window. In 5 slot visits whose window is whole, it shows 35 to 40 sends. Their mean gap was 0.74 s at 10:18
@@ -196,8 +204,9 @@ Earlier and failed slots:
   `COMMODITY_SEARCH_RESULTS_UPDATED` 0.17 and 0.23 s after the send (2 samples, 9 Dec 09:21). A gear search from
   addon code was sent only after a client browse of the same item (`plan/06` L1). The replicate list holds both kinds
   in one list.
-- **Errors.** In 3 slots on 5 and 6 Dec, `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError`) came at the request, and no
-  list came (HelloForever 0.23.5's history). One request that is never answered wedges the channel until a logout
+- **Errors.** In 3 slots on 5 and 6 Dec, `AUCTION_HOUSE_SHOW_ERROR` 10 (`DatabaseError`) came near the request
+  (HelloForever 0.23.5's history). The history confirms no list event for 2 of them (5 Dec 23:18 and 6 Dec 08:48).
+  For the third (6 Dec 06:18), it does not say. One request that is never answered wedges the channel until a logout
   (414 P7).
 
 ### 2.2 What the client code and its documentation say
@@ -207,7 +216,8 @@ These are only what the client does, from the client source and our code:
 - `ReplicateItems()` takes no argument. The list is read with `GetNumReplicateItems()` and `GetReplicateItemInfo(i)`.
   `Snapshot.lua` uses the count, the buyout and the item id. This client API has no partial or filtered replicate
   request.
-- `SendSearchQuery` is limited to 100 calls a minute (414 D1, the API documentation). Its results come in
+- The client API documentation lists a limit of 100 `SendSearchQuery` calls a minute (414 D1). The real limit on
+  this client and server is not measured. Its results come in
   `COMMODITY_SEARCH_RESULTS_UPDATED` or `ITEM_SEARCH_RESULTS_UPDATED` (414 D2).
 - The browse API (`SendBrowseQuery`, `GetBrowseResults`) gives one row for each item key. A row has the item key, a
   total quantity and a minimum price. It has no price levels. (The client's generated API documentation, `forever`
@@ -216,12 +226,21 @@ These are only what the client does, from the client source and our code:
 
 ### 2.3 The 15-minute gate
 
-- HelloForever's own gate counts from the last recorded call, retries included. `asked` sets
-  `HelloForeverDB.auctionAsked`, and so does `retried` (`Snapshot.lua`, `askDepth` and `retryDepth`). A visit asks
-  only when 900 s have passed since that time.
-- `Snapshot.lua` (`AH_GATE`) says that the server's own gate is 15 min. HelloForever always holds its calls 15 min
-  apart, so no live result shows the server's gate. Its length is not measured. Whether it counts by account or by
-  character is not known. Whether a retry inside 15 min is served or refused is not known either (0.23.5).
+As the code has it (`Snapshot.lua`, `askDepth` and `retryDepth`):
+
+- A visit's first call is gated. It goes only when 900 s have passed since `HelloForeverDB.auctionAsked`, the last
+  recorded call.
+- The retry, 30 s after the first call, does not check the gate. It goes when no list event has come and the house
+  is still open, once a visit.
+- Both calls set `auctionAsked`. So the next visit's gate counts from the retry when there was one.
+
+The server's side:
+
+- `Snapshot.lua` (`AH_GATE`) says that the server's own gate is 15 min. HelloForever's first calls are always at
+  least 900 s after the last recorded call. Its retries are 30 s after a first call. No live result shows a refusal
+  that names the server's gate.
+- So the server's gate is not measured: not its length, not whether it counts by account or by character, and not
+  whether a retry 30 s after a call is served or refused (0.23.5).
 
 ### 2.4 Not measured live
 
@@ -235,22 +254,25 @@ These are only what the client does, from the client source and our code:
 Today, `scan_s` = about 2 s to the request + request to save (13 to 156 s) + about 6 s to send + about 5 s to
 settle. Each option below is set against that.
 
-To compare B and E with today, all three start at the request. The open is about 2 s before it. Each ends when the
-result is in the client:
+To compare B and E with today, all three start at the house open. (A probe with no replicate request has no request
+time, so the open is the common start.) Each ends when the result is in the client:
 
-- today: the save (request + 13 to 156 s);
+- today: the save. The request is 1 to 2 s after the open, so the open to the save is request to save plus about
+  2 s: 15 to 158 s in the 85 slots, 15 to 29 s from 06:00 to 11:59, and 42 to 158 s (median 91 s) from 18:00 to
+  23:59;
 - B: the last search result;
-- E: the end of the browse.
+- E: the end of one whole browse.
 
 Each of them must then reach the reader. Today that send takes about 6 s. For B and E the send is not measured.
 
 ### A. A full getAll-style scan once a window
 
-- This is today's design: one `ReplicateItems` call a slot, inside the 15-minute gate (#368; scan fast since
-  0.23.2). On 4 and 5 Dec, before scan fast, the request waited a median of 54 s after the interact.
+- This is today's design (#368; scan fast since 0.23.2). A slot's first call is gated at 900 s after the last
+  recorded call. When no list event comes in 30 s, one retry follows. The retry does not check the gate, and it sets
+  the time that the next visit's gate uses (section 2.3). On 4 and 5 Dec, before scan fast, the request waited a
+  median of 54 s after the interact.
 - Gain: 0 s against today.
-- An extra call between slots can block the next slot's request. The gate counts from the last recorded call,
-  retries included (section 2.3). An example:
+- An extra call between slots can block the next slot's request. An example:
   1. The slot's request goes at :18:04. No list comes in 30 s, so the retry goes at :18:34.
   2. The gate now counts from :18:34. An extra call can go at :33:34 at the soonest.
   3. If it goes at :33:34, the next slot's request at :48:04 comes 14 min 30 s after it. The gate skips it, and the
@@ -268,20 +290,22 @@ Each of them must then reach the reader. Today that send takes about 6 s. For B 
   - N, the items the analysis wants in a slot: not measured.
   - c, the time that one commodity search holds the channel: about 0.6 to 0.75 s. This is from 2 search samples and
     6 ready gaps in one probe window. It is not a measured limit.
-  - D, the time that the browse traffic at the open holds the channel: not measured. The house-open log shows sends
-    up to the end of its 30 s window, so D is at least about 28 s after the request.
-- Time to the last result, from the request: about c × N, plus up to D if the searches wait behind the browse.
-- For N = 20, c × N is 12 to 15 s.
-  - In the morning (request to save 13 to 27 s), the gain is from −(2 + D) to +15 s.
-  - In the evening (request to save 40 to 156 s), the gain is from (25 − D) to +144 s. With D of 28 s or more, the
-    low end is a loss of 3 s or more.
+  - D, how long the searches must wait behind other traffic at the open: not measured. The house-open log shows
+    traffic for its whole 30 s window. It does not show that this traffic is the browse, that it holds the channel,
+    or how long a search would wait. As an assumption only, D could be near 30 s.
+- Time to the last result, from the open: about c × N, plus D.
+- Gain in the client = (the open to the save) − (c × N + D). For N = 20, c × N is 12 to 15 s.
+  - In the morning (the open to the save 15 to 29 s): from 15 − 15 − D to 29 − 12 − D, so from −D to (17 − D) s.
+  - In the evening (42 to 158 s): from (27 − D) to (146 − D) s.
+  - If D is near 30 s, the morning gives a loss, and the evening gives from a small loss to about 116 s.
   - These figures leave out the send to the reader, which is not measured for B.
 - Risk: high.
   - The market store and the trade analysis lose the whole house (about 7,200 items a scan). The analysis searches
     it for new trades.
   - Gear cannot be searched reliably (L1).
   - More requests mean more exposure to the wedge (P7).
-  - The 100-calls-a-minute limit caps N near 100 a minute.
+  - The client API documentation lists 100 search calls a minute. If that limit holds here, it caps N near 100 a
+    minute. The real limit here is not measured.
 - Measurement:
   - N per slot, from the analysis's orders. This needs no live step.
   - c and D, from timed searches. These are active requests. Run them only in a session that cannot affect a trading
@@ -292,8 +316,10 @@ Each of them must then reach the reader. Today that send takes about 6 s. For B 
 
 - The server's part: this client has no partial replicate request, and the list is read at its first event. Gain:
   0 s.
-- The read takes 1 to 2 s now, at 200 ms of CPU a frame. A larger budget a frame might save up to about 1 s. This is
-  an estimate, not a measurement. It costs the game's frame time.
+- The read takes 1 to 2 s now, from the first list to the save. With scan fast, each frame reads listings until it
+  has used 200 ms of the client's CPU clock. It checks that clock every 500 listings, so a frame can run a little
+  over. The final build and save of the scan (`saveDepth`) are outside that budget. A larger budget a frame might
+  save up to about 1 s. This is an estimate, not a measurement. It costs the game's frame time.
 - The send: a delta from the last scan.
   - Measured: between scans 30 min apart, 76 to 86 % of the items changed. That was 5,492 of 7,217 at 9 Dec 10:18,
     5,572 of 7,211 at 09:48, and 6,368 of 7,376 at 8 Dec 22:18 (strip copies, compared item by item).
@@ -311,11 +337,22 @@ Each of them must then reach the reader. Today that send takes about 6 s. For B 
 - If the assumption holds, the scan is ready X s earlier. The scan is X s older when the orders go (about :20 now).
 - The largest `scan_s` observed was 168 s. That bounds the wait that a shift would have to hide. It does not measure
   any shift.
-- The gate: if every slot moves by the same X, the calls stay 30 min apart. During the first moved slot, the call
-  before it was not moved. A retry adds 30 s. For example, with X = 170 s and a retry at :18:34 in the slot before,
-  the next call is at :45:14. That is 26 min 40 s later, well over the gate's 15 min. Any X up to 14 min 30 s keeps
-  every call at least 15 min after the one before, retries included. The orders' visit at about :20 makes no call:
-  the gate skips it.
+- The gate, from slot to slot: if every slot moves by the same X, the slots' calls stay 30 min apart. During the
+  first moved slot, the call before it was not moved. A retry adds 30 s. For example, with X = 170 s and a retry at
+  :18:34 in the slot before, the next call is at :45:14. That is 26 min 40 s later, well over 900 s. From slot to
+  slot alone, any X up to 14 min 30 s keeps each first call 900 s after the last recorded call.
+- The gate and the orders' visit: the orders' visit is not part of the shift. It comes when the trade analysis
+  sends its orders. Its first call is gated too, 2 s after its open.
+  - In the 7 orders' visits kept in `auctionVisits`, the open came 119 to 236 s after the slot's request.
+  - Today the gate skips that call, because it comes less than 900 s after the slot's request.
+  - After a shift of X, the slot's request is X s earlier. With no retry in the slot, the orders' visit's call is
+    skipped only while X + (its open after the slot's request) + 2 s stays under 900 s.
+  - If that call goes, it becomes the last recorded call, and it is less than 900 s before the next slot's request.
+    So the next slot loses its scan.
+  - With the latest open seen (236 s), X must stay under about 662 s (11 min 2 s). A later orders' visit lowers that
+    bound. The orders' visit has no fixed time, so the safe shift is only as safe as its latest open.
+  - A retry in the slot moves the last recorded call 30 s later, which loosens the bound by 30 s. The case with no
+    retry is the binding one.
 - A small part with no slot change: send the request at the open, not 2 s after it (`ns.After(2, ...)` in
   `Snapshot.lua`; `414-contract.md` lists it as a bare number). Estimate: up to 2 s.
 - Risk: the slot times are the owner's one allowed clock, so a change needs his word.
@@ -328,14 +365,19 @@ Each of them must then reach the reader. Today that send takes about 6 s. For B 
   minimum price and a total quantity. They do not give the price levels or the units at the lowest price, which the
   scan carries. No code here reads them today.
 - Inputs, and whether each is measured:
-  - B_end, the end of the browse from the request: not measured. The house-open log only shows that sends go on to
-    its 30 s window's end, so B_end is at least about 28 s. HelloForever's counts show that sends go on after that.
-  - The coverage of the browse (the share of the scan's items it returns): not measured.
+  - T, the time from the open to the end of one whole browse: not measured. The house-open log shows traffic for
+    its whole 30 s window, and HelloForever's counts show traffic after it. Neither shows when a browse ends, or
+    that the traffic is a browse.
+  - The coverage of one whole browse (the share of the scan's item ids that it returns): not measured.
   - The send of a browse result to the reader: not measured.
-- Gain, for the lowest prices only, from the request to the result in the client: request to save less B_end.
-  - In the morning (13 to 27 s): at most −1 s, so a loss.
-  - In the evening (40 to 156 s): at most 156 − B_end, so at most 128 s. It is a loss if B_end is more than 40 s.
-  - The depth (levels, units at the lowest) still waits for the list.
+- Gain, for the lowest prices only, in the client: (the open to the save) − T.
+  - In the morning (15 to 29 s): a gain only if T is under 29 s. Whether a whole browse can end that soon is not
+    known.
+  - In the evening (42 to 158 s, median 91 s): a gain in every evening slot seen if T is under 42 s. A gain in the
+    median slot if T is under 91 s. For example, T = 60 s is about 31 s faster than the median slot, and slower than
+    the 3 fastest of the 9.
+  - The depth (levels, units at the lowest) still waits for the list. The send to the reader is not in these
+    figures.
 - Risk:
   - It rests on another add-on's behaviour. `plan/06` task 7 would retire Auctionator's autoscan.
   - A browse of our own would take the channel for each page.
@@ -369,38 +411,63 @@ traffic that the visit already has.
 
 1. Read Auctionator's source for `TimeOfLastBrowseScan`: is it set at the start or at the end of a browse scan? Its
    save holds that time (for example 22:18:15 on 7 Dec, 1 s after the request at 22:18:14).
-2. If it is set at the end, compare it with the request time of the same slot. The MacBook Pro's market store keeps
-   401 copies of the trading account's Auctionator save (29 Nov to 9 Dec). HelloForever's depth copies give the
-   request times. That gives B_end for many slots.
-3. Read Auctionator's price database in the same saves. Map each item key to its item id (the scan keys by item id
-   only; gear of one id shares one entry, 414 H1). Count the share of each day's scan items that appear there.
-   Auctionator keeps prices by day, not by scan. So treat any price agreement as exploratory only.
-4. Stop here if B_end is more than about 40 s from the request in the evening slots, or if the coverage is under
-   95 %. Option E then gains nothing.
+2. If it is set at the end, compare it with the open of the same slot. The MacBook Pro's market store keeps 401
+   copies of the trading account's Auctionator save (29 Nov to 9 Dec). The open is `opened` where `auctionVisits`
+   still holds the visit. Else take the request in the depth copy less 2 s (scan fast). That gives T for many slots,
+   from the open, as in section 3.
+3. Auctionator's price database cannot give the coverage of one browse. It adds up prices through the day, so it can
+   hold items that other visits saw. Coverage needs one whole browse's own result (step 2).
+4. Use T to decide whether step 2 is worth it:
+   - The 40 s mark is a screen. A whole browse under 40 s from the open would be faster in the client than every
+     evening slot seen (the open to the save, 42 to 158 s).
+   - A browse under about 91 s would still be faster than the median evening slot. For example, at 60 s it is about
+     31 s faster than the median slot.
+   - So stop only if T is over about 91 s in the evening slots. Between 40 and 91 s, E gains in some evening slots
+     and loses in others.
+   - The send to the reader stays unknown in every case.
 
-**Step 2: a live probe, only if step 1 leaves E open.**
+**Step 2: a live probe, only if step 1 leaves E open, and only if every gate below is confirmed.**
 
-- Where: an account and a client that the trading slots never use (for example the mini, with a character of
-  another account, at an auctioneer of the same house). Not the trading account and not the trading client.
-  - A visit in the trading client can start Auctionator's autoscan, which can block the next scan (`plan/06`).
-  - HelloForever's gate covers only its own request. It counts from the last recorded call, retries included.
-- On the probe character, turn HelloForever off for that session, with the game closed. Then the probe session makes
-  no replicate request. Whether the server's gate is wider than one account is not measured, and with no request
-  this does not matter. The browse traffic is ordinary player traffic.
-- What the probe records, and it sends nothing itself:
-  - for each `AUCTION_HOUSE_BROWSE_RESULTS_ADDED` and `_UPDATED`: its time, the result count and
-    `HasFullBrowseResults()`;
-  - for each browse row: its item key (item id, item level, suffix, pet species) and its minimum price and total
-    quantity;
-  - the throttled sends and responses, with their times.
-- If no browse runs in that visit, record that and stop: the probe cannot show option E there.
-- Read it against the trading slot's scan nearest in time (its strip copy):
-  1. Group the browse rows by item id. Take the group's lowest minimum price and the sum of its quantities.
-  2. Count the share of the scan's item ids that have a group.
-  3. Compare each group's lowest price with the scan's `lowest`. This is exploratory only: prices change between
-     the slot and the probe.
-- Option E is worth a design only if the browse is full within about 40 s of the request in an evening gap, and it
-  covers at least 95 % of the scan's items. If not, no option is left, and request to save stays as it is.
+Gates. Confirm each one before the probe. If any one cannot be confirmed, do not run step 2: stop at step 1's
+records.
+
+1. The account is not the trading account. The client is not the trading client. No trading slot, and no other job,
+   uses that client during the probe.
+2. The test account's Auctionator settings are read from its own save: its autoscan is on (else no browse runs), and
+   its replicate scan (`replicate_scan_3`) is off.
+3. No add-on that can call `ReplicateItems` is on for the probe character, except Auctionator with its replicate scan
+   off. On the mini's install three add-ons hold that call: HelloForever (`Snapshot.lua`), Auctionator (its full-scan
+   path) and RXPGuides (`ItemUpgrades.lua`). Turn HelloForever and RXPGuides off for that character, with the game
+   closed. Then search the add-ons that stay on again for that call.
+4. The traffic is the expected browse traffic only. Before the probe, search the add-ons that stay on for other
+   auction calls (`SendSearchQuery`, `QueryOwnedAuctions`, `PlaceBid` and the like). After the probe, the probe's
+   log must show no `REPLICATE_ITEM_LIST_UPDATE` and no request other than browse pages. If it shows any, the run
+   does not count.
+
+What the probe records. It sends nothing itself.
+
+- The house open's time. All times are from it.
+- For each `AUCTION_HOUSE_BROWSE_RESULTS_ADDED` and `_UPDATED`: its time, the result count and
+  `HasFullBrowseResults()`.
+- For each browse row: its item key (item id, item level, suffix, pet species), its minimum price and its total
+  quantity.
+- The throttled sends and responses, with their times.
+
+If no whole browse runs in that visit (`HasFullBrowseResults()` never true), record that and stop. The probe cannot
+show option E there.
+
+How to read it:
+
+1. T is the time from the open to the first event with `HasFullBrowseResults()` true. Set it against the open to the
+   save of the trading slots at the same hour (section 3), not against the request.
+2. Group the browse rows by item id. The scan keys by item id only, and gear of one id shares one entry (414 H1).
+   Take the group's lowest minimum price and the sum of its quantities.
+3. Coverage: the share of the item ids in the nearest trading scan (its strip copy) that have a group in this one
+   whole browse.
+4. Compare each group's lowest price with the scan's `lowest`. This is exploratory only: prices change between the
+   slot and the probe.
+5. Option E is worth a design if the coverage is at least 95 % and T is under about 91 s in an evening gap. Under
+   40 s, it beats every evening slot seen. If not, no option is left, and request to save stays as it is.
 
 ## Not measured
 
@@ -418,7 +485,12 @@ traffic that the visit already has.
 - The original visit's completion in the 6 Dec 14:48 slot, and why it did not come.
 - The mini's 22:18 slot on 7 Dec: its interact time and `scan_s` (no `scan_end` line).
 - The exact offset between the server's clock and the Mac's (about 1 s, from one pair of times).
-- For option B: N per slot, the channel time of one search, and the wait behind the browse.
-- For option E: the browse's end, its coverage and the send of its result.
+- For option B: N per slot, the channel time of one search, the wait behind other traffic at the open, and the real
+  search limit here (the client API documentation lists 100 calls a minute).
+- For option E: the time from the open to the end of one whole browse, its coverage and the send of its result.
+- Whether the retry in the 6 Dec 15:18 and 15:48 slots ran (their `retried` records are overwritten).
+- Whether the scan's list is whole when it is read (the read takes the list that is visible at the first list
+  event).
+- Whether RXPGuides calls `ReplicateItems` at a house open (only the call's presence in its code was checked).
 - For option D: whether request to save stays the same at an earlier start.
 - The sender of the throttled messages at each open (most likely Auctionator's autoscan).
