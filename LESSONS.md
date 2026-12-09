@@ -25,10 +25,13 @@ Entry format (newest first):
 - Seen: 1× (2026-12-09)
 
 ### Change code files (Rust and Lua) only with Edit or Write, never perl or sed
-- Cause: in #662 and #666 a mechanical rename or signature change was made with perl or sed on a `.rs` test file (in #666: the World's `window_size` value and a test helper's rename, in `tests/processes/follow.rs`). The lane's rule allows perl on markdown only; the rule was broken twice, and each time it was reported to the lead after the fact. In #676 a subagent changed a `.lua` file's version string with sed, and added text to a document with a heredoc; the lead reported it after the merge. The content was right each time.
+- Cause: three times a file was changed with a shell tool, against the lane's rule (perl on markdown only). The content was right each time, and each time the lead reported it after the fact.
+  - #662 (8 Dec 2026): a mechanical change to a `.rs` test file was made with perl or sed.
+  - #666 (9 Dec 2026): the World's `window_size` value and a test helper's rename, in `tests/processes/follow.rs`, were made with perl or sed.
+  - #676 (9 Dec 2026): a subagent changed a `.lua` file's version string with sed. It also added text to a document with a heredoc.
 - Fix: #662, #666 and #676 (each reported to the lead); this entry (#667, widened to Lua in the PR that records the MacBook Pro's 0.23.7)
 - Done right: for a rename in a `.rs` or `.lua` file, use Edit with `replace_all`; for a signature or version change, use Edit at each place. Apply rustfmt's diffs with Edit too. Put this rule in every subagent's brief.
-- Seen: 3× (2026-12-08, 2026-12-09)
+- Seen: 2× (2026-12-08, 2026-12-09)
 
 ### Never end a retry path on an event that may not come while the target runs; give it a working fall-back
 - Cause: on 8 Dec 2026 reader 6c90d83 (#651) had 3 failed window starts. After them, the wait never ended, and the MacBook Pro missed the 18:18 slot. Both Macs were rolled back (18:27:44 and 18:29:16).

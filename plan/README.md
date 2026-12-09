@@ -30,15 +30,24 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **9 Dec 2026, 15:29: HelloForever 0.23.7 (0d2bc78, #677) on the MacBook Pro**, the day's one swap, after the
-    15:18 batch ended at 15:26:04, on the app session's "addon go (mbp)". The game was closed (checked at 15:28:50
-    and again before the `.toc` write). The trading account's saved file (written 15:25) held no `scanProbe`, so the
-    probe runs on 279938 by the build's default. `install-hf-lua.sh mbp 0d2bc78`: free at 15:29:00, copied
-    `Commands.lua`, `Core.lua` and `Snapshot.lua` at 15:29:02, each hash equal to the commit's (backup
-    `before-HelloForever-0.23.7-lua-20261209T152902`). The release's `.toc` was written beside the old file and
-    renamed at 15:29:07, the game still closed. `installed-vs-main.sh` on the MacBook Pro (main 6c817ac): HelloForever
-    0.23.7, HelloLink 0.23.1.8, HelloTrade 0.4.39 and reader 3d80749 GREEN, exit 0. The game loads 0.23.7 at its
-    next start, for the 15:48 slot.
+  - **9 Dec 2026, 15:29: HelloForever 0.23.7 (0d2bc78, #677) on the MacBook Pro**, after the 15:18 batch ended at
+    15:26:04, on the app session's "addon go (mbp)".
+    - The window: the day's once-a-day swap was the reader's, at 04:21:26 (below); HelloTrade 0.4.39 at 07:56:54
+      was a live-fault exception. This was a second planned swap that day. The app session, which coordinates the
+      MacBook Pro's swaps, sent the go after the analysis lane's freeze of six slots ended.
+    - The checks: the game was closed at 15:28:50 (`pgrep -x`). The trading account's saved file (written 15:25)
+      held no `scanProbe`, so the probe runs on 279938 by the build's default.
+    - The copy: `install-hf-lua.sh mbp 0d2bc78` ran `mbp-free.sh 2`, which found the machine free at 15:29:00. It
+      copied `Commands.lua`, `Core.lua` and `Snapshot.lua` at 15:29:02, each hash equal to the commit's (backup of
+      the old `.lua` files: `before-HelloForever-0.23.7-lua-20261209T152902`).
+    - The `.toc`: written beside the old file and renamed at 15:29:07. A game check (`pgrep -x`) ran right before
+      it. No `mbp-free.sh` ran again before it (a departure from the handoff's Game or AddOns changes); it came 7 s
+      after the script's check, inside that check's 2 minutes.
+    - Not done (a departure from the handoff's addons rule): no copy of the SavedVariables in `dist/` before the
+      install. The `.lua` copy and the `.toc` write do not touch the saved files; the game writes them.
+    - The result: `installed-vs-main.sh` on the MacBook Pro (main 6c817ac) gave HelloForever 0.23.7, HelloLink
+      0.23.1.8, HelloTrade 0.4.39 and reader 3d80749 GREEN, exit 0. The game loads 0.23.7 at its next start, for
+      the 15:48 slot.
   - **9 Dec 2026: HelloForever 0.23.6, then 0.23.7, on the mini** (#676, #677; `plan/01` section 24). Each went in
     by `install-hf-lua.sh mini`, which copied the changed `.lua` files: 0.23.6 (70f2df5) at 14:00:02 (backup
     `before-HelloForever-0.23.6-lua-20261209T140002`), 0.23.7 (0d2bc78) at 14:08:41 (backup
@@ -46,7 +55,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     install: the lane checked it before the script ran and again after it. Then, with the game still closed, it
     wrote the release's `.toc` beside the old file and renamed it. Between 15:20 and 15:29, after the account
     switch, `installed-vs-main.sh` (main f88a493) gave HelloForever 0.23.7, HelloLink 0.23.1.8, HelloTrade 0.4.39
-    and reader 3d80749 GREEN. The MacBook Pro keeps 0.23.5 until its next daily swap.
+    and reader 3d80749 GREEN. The MacBook Pro kept 0.23.5 until 15:29:07 (the entry above).
   - **9 Dec 2026: HelloTrade 0.4.39 (#672) on both Macs; reader 3d80749 on the MacBook Pro too**. 0.4.39 makes the
     next `mail` take wait until all of the last take's units show in the bags. When some never show, it logs the
     take as incomplete with the missing units and goes on at the wait's limit (414 section 15.18).
