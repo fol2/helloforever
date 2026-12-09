@@ -829,7 +829,15 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.23.6 — the replicate list's count at the save and the close; one item's rows (current)
+## v0.23.7 — the probe's default item, with no typed line (current)
+
+- `Snapshot.lua`, `Commands.lua`: with `settings.scanProbe` not set (nil), the probe runs on the build's default item
+  `ns.PROBE_DEFAULT` (279938). The default is never written into the settings, so a later build without it ends the
+  probe. `/hello scan probe off` stores `false`, and the default does not apply over it. Why: the trading character
+  takes no typed command; its keys go only through the trading session's tools (9 Dec 2026), as for scan fast in
+  0.23.3. So an install alone starts the probe.
+
+## v0.23.6 — the replicate list's count at the save and the close; one item's rows
 
 - `Snapshot.lua`, `Commands.lua`: each visit in `auctionVisits` records `GetNumReplicateItems()` at the save
   (`nSave`) and at the close or the end (`nEnd`, now for every visit). The setting `/hello scan probe ITEM|off`

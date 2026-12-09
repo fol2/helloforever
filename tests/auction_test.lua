@@ -71,6 +71,8 @@ HelloForeverDB = nil
 local ns = {}
 assert(loadfile("./HelloForever/Core.lua"))("HelloForever", ns)
 ns.InitDB()
+local probe0 = ns.settings.scanProbe   -- 0.23.7: InitDB writes no probe item (section 25)
+ns.settings.scanProbe = false          -- sections 1 to 19 run with the probe off
 assert(loadfile("./HelloForever/Snapshot.lua"))("HelloForever", ns)
 local function fire(event, ...) ns.eventFrame.scripts.OnEvent(ns.eventFrame, event, ...) end
 
@@ -560,7 +562,7 @@ check("... the list's count changes in the pass: `cut`, no `done`", e21.cut == 2
 print = function() end
 SlashCmdList.HELLOFOREVER("scan probe off")
 print = print20
-check("`/hello scan probe off` clears the probe item", ns.settings.scanProbe == nil)
+check("`/hello scan probe off` stores off", ns.settings.scanProbe == false)
 advance(1000)
 fire("AUCTION_HOUSE_SHOW")
 advance(21)
@@ -629,6 +631,40 @@ print = function() end
 SlashCmdList.HELLOFOREVER("scan probe off")
 print = print20
 C_AuctionHouse.GetReplicateItemInfo, C_AuctionHouse.GetReplicateItemTimeLeft = get20, nil
+
+-- 25. 0.23.7: with no choice stored, the probe runs on the build's default item (279938), so an install alone starts
+-- it and no key is typed on the character. The default is never written into the settings, so a later build without
+-- it ends the probe. `/hello scan probe off` stores off, and the default does not come back over it.
+check("InitDB writes no probe item into the settings", probe0 == nil)
+check("... the build's default probe item is 279938", ns.PROBE_DEFAULT == 279938)
+ns.settings.scanProbe = nil
+advance(1000)
+listings = { { 2589, 1, 100 }, { 279938, 2, 200 }, { 4306, 1, 99 } }
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+fire("AUCTION_HOUSE_CLOSED")
+advance(1)
+local v25 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("... no choice stored: both passes on item 279938", v25.saved and v25.probe and v25.probe.item == 279938
+  and v25.probeEnd and v25.probeEnd.item == 279938)
+ns.InitDB()
+check("... InitDB again: still no probe item written", ns.settings.scanProbe == nil)
+print = function() end
+SlashCmdList.HELLOFOREVER("scan probe off")
+print = print20
+ns.InitDB()
+check("... off, then InitDB: off stays", ns.settings.scanProbe == false)
+advance(1000)
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+fire("AUCTION_HOUSE_CLOSED")
+advance(1)
+local w25 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("... off: no pass", w25 ~= v25 and w25.saved and w25.probe == nil and w25.probeEnd == nil)
 
 print(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
