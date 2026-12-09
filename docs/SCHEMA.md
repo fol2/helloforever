@@ -567,8 +567,28 @@ HelloForeverDB.auctionVisits = {
   client refused the call. `listed` and `throttle` do not tell which request they answer.
 - `errors` (0.21.2): each `AUCTION_HOUSE_SHOW_ERROR` of the visit, before the request too, at most 5:
   `{ at = <server time>, n = <the error's number> }`.
-- `nEnd` (0.21.2): for a request that was never read, the count `GetNumReplicateItems()` returned when the visit
-  ended. It does not tell which request filled the list.
+- `nEnd` (0.21.2): the count `GetNumReplicateItems()` returned when the visit ended. 0.21.2 to 0.23.5 kept it only
+  for a request that was never read; from 0.23.6 every visit keeps it. It does not tell which request filled the list.
+- `nSave` (0.23.6): the count `GetNumReplicateItems()` returned at the save. With `n` and `nEnd`, it says whether the
+  list grew after its first event.
+- `probe`, `probeEnd` (0.23.6): only with `settings.scanProbe` set (`/hello scan probe ITEM|off`, an item id). One
+  pass over the whole list: `probe` starts the frame after the save, `probeEnd` at the close of a visit with a
+  request (not at a reload or logout). Each pass reads as many listings a frame as the scan's read. Read only: no
+  request, and the saved scan does not change.
+
+  ```lua
+  probeEnd = { item = 279938, n = 401396, at = 1796680205, done = 1796680206, found = 2,
+    rows = { { count = 17, buyout = ..., owner = "...", timeLeft = 4, hasAllInfo = true }, ... } }
+  ```
+
+  - `item`: the probe item. `n`: the list's count at the pass's start. `at`: the start's time.
+  - `done`: the time the pass read the whole list. `cut` instead: the listing it reached when it ended early, because
+    the list's count changed or a newer pass started (the close's pass ends the save's pass). Neither: the visit
+    ended by a reload or logout during the pass.
+  - `found`: the item's listings in the pass. `rows`: the first 20 of them, each with `count`, `buyout`, `owner`
+    (`ownerFullName`, else `owner`), `timeLeft` (`GetReplicateItemTimeLeft`, when the client has it) and
+    `hasAllInfo`; a value that is secret or missing has no key.
+  - `raised`: the listings whose read raised; they are passed over.
 - A saved value that is not a list of visits (a gap, or a value that is not a table) starts again empty.
 
 ---

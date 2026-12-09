@@ -405,3 +405,19 @@ With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
   What the check measures, the `null` against the flag-off, holds for this loss whatever cleared the target: the same
   frame. The check is done on that measure. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
   came on, and object 2 came at 04:49:24.870.
+
+## 24. The replicate list's count and one item's rows (HelloForever 0.23.6, `/hello scan probe`)
+
+With 0.23.6's `.lua` loaded on the trading machine and `/hello scan probe 279938` set (a person or the trading
+session types it once; the setting is saved). One slot with a scan, the trading session's batch as usual. Read
+`HelloForeverDB.auctionVisits` after the slot's `/reload`. The mock client checked the logic; only the game shows what
+the client's list holds.
+
+- [ ] The visit with a scan: `n`, `nSave` and `nEnd`. A count that grows from `n` to `nEnd` says the list was not
+      whole at its first event.
+- [ ] `probe`: `done` or `cut`, `n`, `found` and its rows. Then `probeEnd`: `done` or `cut`. A `cut` at the close's
+      pass with a changed count says the client empties or changes the list at the close; `probe` is then the record.
+- [ ] Against the trading session's `price 279938` in the same slot (its time, and the 2-unit lot it shows): the lot
+      in `probeEnd`'s or `probe`'s rows, or in neither while the counts hold.
+- [ ] The game's frame time during the passes: not measured by these steps (the reader's captures are not it).
+- [ ] Then `/hello scan probe off`.
