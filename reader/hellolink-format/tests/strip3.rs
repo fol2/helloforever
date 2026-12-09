@@ -33,7 +33,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 12);
+    assert_eq!(frames.len(), 13);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -99,6 +99,21 @@ fn the_hand_written_frames() {
                 "{name}"
             );
         }
+        // the speed and pitch sections (ids 10 and 11, HelloLink 0.23.1.9), 2 bytes each, when the vector has them
+        let speed = frame.section(three::SPEED).map(three::speed);
+        assert_eq!(speed, f["speed"].as_u64().map(|v| v as u16), "{name}");
+        let pitch = frame.section(three::PITCH).map(three::pitch);
+        assert_eq!(pitch, f["pitch"].as_u64().map(|v| v as u16), "{name}");
+        // the breath section (id 12, HelloLink 0.23.1.9): left (2), max (2), flags (1), when the vector has one
+        let breath = frame.section(three::BREATH).map(three::breath);
+        let written = f["breath"].as_object().map(|b| {
+            (
+                b["left"].as_u64().unwrap() as u16,
+                b["max"].as_u64().unwrap() as u16,
+                b["flags"].as_u64().unwrap() as u8,
+            )
+        });
+        assert_eq!(breath, written, "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -478,4 +493,56 @@ fn a_soft_name_section_not_of_2_bytes_or_not_after_the_soft_section_is_refused()
     );
     // the name hash is the check of section 3 over the name's UTF-8 bytes
     assert_eq!(three::check(b"Mailbox"), [206, 164]);
+}
+
+#[test]
+fn a_speed_pitch_or_breath_section_of_a_wrong_length_is_refused() {
+    let fast = [0u8; 67];
+    let cases: [(u8, &[u8], &str); 6] = [
+        (three::SPEED, &[3], "a speed section not of 2 bytes"),
+        (three::SPEED, &[3, 107, 0], "a speed section not of 2 bytes"),
+        (three::PITCH, &[], "a pitch section not of 2 bytes"),
+        (three::PITCH, &[245], "a pitch section not of 2 bytes"),
+        (
+            three::BREATH,
+            &[2, 31, 2, 88],
+            "a breath section not of 5 bytes",
+        ),
+        (
+            three::BREATH,
+            &[2, 31, 2, 88, 1, 0],
+            "a breath section not of 5 bytes",
+        ),
+    ];
+    for (id, bytes, why) in cases {
+        let frame = three::pack(
+            4711,
+            10,
+            1,
+            &[(FAST, &fast), (DIRECTORY, &[]), (id, bytes)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(three::unpack(&frame).map(|_| ()), Err(why.to_string()));
+    }
+    // in their place, after the soft sections and before the rate and time sections: read
+    let right: &[(u8, &[u8])] = &[
+        (FAST, &fast),
+        (DIRECTORY, &[]),
+        (three::SOFT, &[1, 0, 126, 93]),
+        (three::SPEED, &[3, 107]),
+        (three::PITCH, &[245, 208]),
+        (three::BREATH, &[0, 0, 0, 0, 0]),
+        (three::RATE, &[58]),
+        (three::TIME, &[0, 1]),
+    ];
+    let frame = three::pack(4711, 10, 1, right, None).unwrap();
+    let (got, _) = three::unpack(&frame).unwrap();
+    assert_eq!(three::speed(got.section(three::SPEED).unwrap()), 875);
+    assert_eq!(three::pitch(got.section(three::PITCH).unwrap()), 62928);
+    // no breath timer: all zeros, max 0
+    assert_eq!(
+        three::breath(got.section(three::BREATH).unwrap()),
+        (0, 0, 0)
+    );
 }
