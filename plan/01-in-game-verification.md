@@ -445,9 +445,10 @@ question is settled.
   and buyout): 17 at 141,491; 15 at 124,845; 3 at 24,966 (the trading account's own lot); 1 at 8,322. None has
   `hasAllInfo`. The 2-unit lot at 1,590 a unit is in none of them.
 - Not evidence for "the list lacks the lot": `lists` was 11,706, not 0.
-- The stopping rule: the probe runs for the visits of 9 and 10 Dec 2026. If no save pass has `lists` 0 with a
-  `price 279938` in the same slot by then, the trial ends inconclusive, and a build without the default ends the
-  probe in a later daily swap.
+- The stopping rule: the probe runs for the visits of 9 and 10 Dec 2026. At the end, apply the evidence box above
+  to both passes of each visit (`probe` and `probeEnd`); a pass with no `lists` key had no list events, as one with
+  `lists` 0. If no pass meets that box in a slot with a `price 279938` reply, the trial ends inconclusive, and a
+  build without the default ends the probe in a later daily swap.
 - No `price 279938` came in the same slot. The trading session's batch has no read-only price row. Its gate's price
   takes the first owned item, and a 279938 quote comes only with an order row of the analysis lane for that item. So
   this slot does not show whether the lot was still in the house.
