@@ -406,10 +406,11 @@ With HelloLink 0.23.1.8's `Strip.lua` loaded, on the reader's state.
   frame. The check is done on that measure. The cause of the 04:48:28.340 loss is not recorded. At 04:49:20.357 the flag
   came on, and object 2 came at 04:49:24.870.
 
-## 24. The replicate list's count and one item's rows (HelloForever 0.23.6, `/hello scan probe`)
+## 24. The replicate list's count and one item's rows (HelloForever 0.23.6 and 0.23.7, `/hello scan probe`)
 
-With 0.23.6's `.lua` loaded on the trading machine and `/hello scan probe 279938` set (a person or the trading
-session types it once; the setting is saved). One slot with a scan, the trading session's batch as usual. Read
+With 0.23.7's `.lua` loaded on the trading machine and no key typed: `settings.scanProbe` absent from the trading
+account's `HelloForeverDB.settings` (0.23.7 runs the probe on the build's default item 279938). Read the settings in
+the saved file before the slot. One slot with a scan, the trading session's batch as usual. Read
 `HelloForeverDB.auctionVisits` after the slot's `/reload`. The mock client checked the logic; only the game shows what
 the client's list holds.
 
@@ -425,4 +426,7 @@ the client's list holds.
 - [ ] Against the trading session's `price 279938` in the same slot (its time, and the 2-unit lot it shows): the lot
       in `probeEnd`'s or `probe`'s rows, or in neither while the counts hold.
 - [ ] The game's frame time during the passes: not measured by these steps (the reader's captures are not it).
-- [ ] Then `/hello scan probe off`.
+- [ ] 0.23.7's default: both `probe` and `probeEnd` carry `item` 279938, and `settings.scanProbe` is still absent
+      after the slot's `/reload` (the default is not written).
+- [ ] To end it: a build without the default (or, on a machine where a person may type, `/hello scan probe off`, which
+      then reads `false` in the settings after a `/reload`, and the next visit has no pass).

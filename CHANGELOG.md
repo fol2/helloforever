@@ -7,7 +7,9 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Changed.** The probe of 0.23.6 runs on item 279938 when no choice is stored (`settings.scanProbe` nil). The trading
 character takes no typed command: its keys go only through the trading session's tools. So an install alone starts the
 probe. The default is a constant of the build (`ns.PROBE_DEFAULT`), never written into the settings: a later build
-without it ends the probe. `/hello scan probe off` now stores `false`, so the default does not apply over it.
+without it ends the probe. `/hello scan probe off` now stores `false`, so the default does not apply over it. In
+0.23.6, `off` cleared the setting (nil). So an account that turned the probe off in 0.23.6 runs it on 279938 after this
+upgrade: type `/hello scan probe off` again to keep it off.
 
 ## HelloForever 0.23.6 — 2026-12-09 (the replicate list's count at the save and the close; `/hello scan probe`)
 
