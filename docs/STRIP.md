@@ -683,8 +683,11 @@ The start since #651 (target: under 1 s from the first frame of the window that 
 the first decided state; the owner, 8 Dec 2026: no time or schedule, all by triggers). With the
 window first, the row is found by a look at the window, and then read by the window's own stream:
 
-1. The reader lists the game's window at each game check. Not listed for 60 s since the game
-   start (a minimised or hidden window): the search above, the displays too.
+1. The reader lists the game's window at each game check. Not listed yet: `waiting` with `the
+   game's window is not listed yet (<why>)`, where `<why>` is the failed listing's reason (`no
+   list of the game's window in 3 s`, or the tool's `no window of Wow to capture`); with no
+   `(<why>)` when the list has no window (#651). Not listed for 60 s since the game start (a
+   minimised or hidden window): the search above, the displays too.
 2. The window listed: one look at it (the row first, #651, the redesign of 9 Dec 2026). The look
    takes the listed size and lists the window no more: one frame of the window's top 64 lines,
    then one of the whole window, as `look` reads a display, all in `capture::LOOK_AGAIN_WAIT`
@@ -703,13 +706,28 @@ window first, the row is found by a look at the window, and then read by the win
    it starts nothing: the new process's window is listed.
 3. The look sees the row: the reader starts one tool on the whole window: `--window Wow --shots
    stream 0 0 0 <width> <height> <fps>`, with `--frames` on or off (the frames are `HLC2`). No
-   stream of the game's window starts before a look has seen the row.
+   stream of the game's window starts before a look has seen the row. The look's own row, when
+   its frame decoded and gives a state, is the first decided state at once: the stream's start,
+   its first frame and the row's band take seconds (C - B was 4.08 s and 2.39 s at two game
+   starts on the mini on 9 Dec 2026, before this rule). A look whose frame did not decode gives no
+   state, and neither does a format 2 delta whose keyframe the reader does not have
+   (docs/specs/213.md, section 6): the stream gives the first one (step 4). The game is checked
+   again after the look's state is told (the telling can wait for the output or the slot file's
+   lock): a game that ended meanwhile gets no
+   stream. ACCEPTED (the lead, review of #669): a short `stale` may come between the look's state
+   and the stream's first state. A state goes `stale` when it is not fresh for 3 s (strip format
+   1) or 1.5 s (formats 2 and 3, `KEY_OLD`), and the stream's start can take longer. A state of
+   format 1 or 3 is fresh at each new frame; a state of format 2 is fresh as its keyframe, so it
+   goes `stale` 1.5 s after the last keyframe even while new deltas come. It is honest, and the
+   callers already handle `stale`.
 4. Each frame is read for the row: its top 64 lines first, then the whole frame. The stream stays
    on the whole window until a frame shows the row; there is no find band and no look after a
-   time.
+   time. A frame of the whole window whose row decoded is fed to the state too, so that a state of
+   format 1 or 3 stays fresh (no `stale`) while the row's band is asked and switched; a state of
+   format 2 stays fresh only while its keyframes come (step 3).
 5. The row found: a `band` line narrows the stream to the row's band (or the trade area's band,
-   with the row in it). The frames of that size are the strip: the first one gives the first
-   decided state. The tool is not started again.
+   with the row in it). The frames of that size are the strip; the first decided state came before
+   them, from the look or from a frame of the whole window. The tool is not started again.
 6. A failed start goes back to step 2 at once: the same rule, the row first. There is no count of
    failed starts and no fall-back to the search.
 
@@ -789,20 +807,35 @@ with a refusal and the frame in hand when the stream is left (null fields when t
 decoded), and each frame read as the strip's band.
 
 Notes on stderr: `start: the game's window listed at A s, the strip's first frame at B s (seq S),
-the first decided state at C s` once at each game start. With the window listed, B is the
+the first decided state at C s, the stream's first frame fed at D s` once at each game start, when
+B, C and D are known (a start whose stream feeds no frame, as when the game ends first, gives no
+start note). With no stream (no capture tool: one screencapture a frame), the note comes at C,
+with `no stream` in place of the D part. With the window listed, B is the
 reader's clock when the look that saw the row ended, and S is the seq of that look's frame (#651,
 the row first): the look's frame has no display time. C is the reader's clock when the first
-decided state is given to the callers (`/state`, `/events`, the output), so the stream's start,
-its first frame with the row, the `band` line, the decode and the hand-over are in C - B. C - B
+decided state is given to the callers (`/state`, `/events`, the output). When the look's frame
+decoded and gave a state, C - B runs from the end of the first look that saw the row to that
+state's publication: the game check after the look, and the state's hand-over (step 3). When that
+check fails (a time-out), the reader keeps B and lists and looks again, so C - B includes those
+retries too. When the look gave no state, the stream's start, its first frame with the row, the
+decode and the hand-over are in C - B as well. D is the reader's clock when the first frame of a stream was fed to the state (a frame of
+the whole window with the row, or a frame of the band), taken at the feed: a game check between
+the frame's receive and its feed is in D. D - B measures the stream's own start apart from C. C - B
 does not count the time from the row's first appearance to the end of the look that saw it: a
 miss can end just before the row shows, and the next look can end some time later (no bound is
 given, review of #667). A failed look can also miss a row that already shows, and the row can
 appear during the 2 s pause after it; that time is not in C - B either (review of #666). Right
 after the start note, `looks: N (M with a frame, F failed) at the game's window before the first
-decided state` gives the looks of this start (step 2), those that gave a frame and those that
-gave none apart, for the live check of their CPU cost; it follows each start note, of either form. A start by the search, with no listing of the window, gives `start: by the
-search, with no listing of the game's window: the first streamed frame that showed the strip at B
-s (seq S), the first decided state at C s`. There B is the first frame of a stream that showed the
+decided state, T s in all, the longest L s; listings: K (U not listed), T2 s in all, the longest
+L2 s` gives the looks of this start (step 2), those that gave a frame and those that gave none
+apart, with their time in all and the longest; and the listings of the looks' loop (step 1),
+those that gave no window apart, with their time in all and the longest. These are the data for
+the live check of their cost, and for the next step of `docs/plans/651.md` (one listing a game
+start). The looks and the listings are counted up to the first decided state. The line follows
+each start note, of either form. A start by the search, with no listing of the window, gives `start: by the
+search, with no listing of the game's window: the first frame that showed the strip at B s (seq
+S), the first decided state at C s, the stream's first frame fed at D s` (or `no stream`). There B
+is the first frame of a stream that showed the
 row (the search's look before it is not counted), at its own display time (`display_ns`), put on
 the reader's clock by the least offset (the read time less the display time) of the start's
 frames up to and with that frame (without one, the time the reader read the frame). So B is never
