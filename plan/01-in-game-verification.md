@@ -430,3 +430,22 @@ the client's list holds.
       after the slot's `/reload` (the default is not written).
 - [ ] To end it: a build without the default (or, on a machine where a person may type, `/hello scan probe off`, which
       then reads `false` in the settings after a `/reload`, and the next visit has no pass).
+
+Results. The first slot: 15:48 on 9 Dec 2026, on the MacBook Pro (0.23.7 since 15:29:07). The trading session read
+the saved file of 15:52 and sent the figures; this lane read them by the boxes above. The boxes stay open until the
+question is settled.
+
+- The visit: `nSave` 341,164 and `nEnd` 0. The save pass's `n` was 341,164; the close's pass read `n` 0, `found` 0
+  and no rows. So the client empties the replicate list by the close, and `probe` is the record.
+- `probe`: `done` 2 s after the save, `lists` 11,706, `found` 4, no `raised` key (no read raised). Its rows (count
+  and buyout): 17 at 141,491; 15 at 124,845; 3 at 24,966 (the trading account's own lot); 1 at 8,322. None has
+  `hasAllInfo`. The 2-unit lot at 1,590 a unit is in none of them.
+- Not evidence for "the list lacks the lot": `lists` was 11,706, not 0. A pass of about 2 s during a visit with over
+  ten thousand list events may never see `lists` 0. If no pass meets that bar after a few visits, the bar cannot be
+  met live, and the probe gives no answer to this question.
+- No `price 279938` came in the same slot. The trading session's batch has no read-only price row. Its gate's price
+  takes the first owned item, and a 279938 quote comes only with an order row of the analysis lane for that item. So
+  this slot does not show whether the lot was still in the house.
+- `settings.scanProbe` was absent in the 15:52 save, after the slot's `/reload`: the default is not written.
+- The cause stays open. The trading session reads the next visits with a probe and says when a `price 279938` reply
+  falls in the same slot.
