@@ -761,8 +761,14 @@ running. Each one clears the start's times and its looks, so the new start begin
 at the window (step 2) and has its own start note. A band-only tool prepared for the last process
 (after a refused `--shots`) is dropped. A place of the last process (a search's, or a look's from
 a display) starts no stream either, and so does a place whose listing before its stream, or
-whose `--remember` write, saw the game end or change. A stream that sees another process at its
-game check (each 2 s) is left, and the new process starts from the looks. A check that fails (a timeout) takes no picture, as
+whose `--remember` write, saw the game end or change. A place that the last process gave back
+to try again (a display's after a look at the window that saw no row, a larger band, a place
+whose listing saw no game) is dropped at the first check that sees a new process: the new
+process gets its own listing or search first (review of #667). A place of `--remember` has no
+process and waits for the game, as before. A stream that sees another process at its
+game check (each 2 s) is left, and the new process starts from the looks. A tool that answers
+`shots: ready` when the game is a new process gets `shots off`, and no `shots` again; the order
+ends with the reason `the game is a new process` (#409, section 4, step 3). A check that fails (a timeout) takes no picture, as
 before, but is no game start or end: the start keeps its times and its looks. Only the row's band in use clears the count of
 failed streams in a row (the count of the note that names `killall replayd`; a tool's first frame
 does not clear it). At the first frame of a stream with no row, the reader lists the window again: a window that grew after its listing gives the old size, which the tool takes and
@@ -786,9 +792,9 @@ the row first): the look's frame has no display time. C is the reader's clock wh
 decided state is given to the callers (`/state`, `/events`, the output), so the stream's start,
 its first frame with the row, the `band` line, the decode and the hand-over are in C - B. C - B
 does not count the time from the row's first appearance to the end of the look that saw it: a
-miss can end just before the row shows, and the next look ends up to 3 s later. A failed look
-can also miss a row that already shows, and the row can appear during the 2 s pause after it;
-that time is not in C - B either (review of #666). Right
+miss can end just before the row shows, and the next look can end some time later (no bound is
+given, review of #667). A failed look can also miss a row that already shows, and the row can
+appear during the 2 s pause after it; that time is not in C - B either (review of #666). Right
 after the start note, `looks: N (M with a frame, F failed) at the game's window before the first
 decided state` gives the looks of this start (step 2), those that gave a frame and those that
 gave none apart, for the live check of their CPU cost; it follows each start note, of either form. A start by the search, with no listing of the window, gives `start: by the
