@@ -323,8 +323,9 @@ pub type StreamFn = Box<dyn FnMut(&[String], f64) -> Frames>;
 pub type TurnFn = Box<dyn FnMut(Note) -> Result<Option<Bitmap>, Halt>>;
 pub type WindowLookFn =
     Box<dyn FnMut(&Path, Option<(i64, i64)>, Note) -> Result<Option<Found>, Halt>>;
-/// The game window's width now, from the capture tool (None: not known). Err: Ctrl-C, or a
-/// listing that left a pipe's reader thread (review of #665).
+/// The game window's width now, from the capture tool (None: no window in the list). Err: Ctrl-C;
+/// a listing that left a pipe's reader thread (review of #665); or any other failed listing, a
+/// time-out or the tool's own error, with its reason (#651: said while the reader waits).
 pub type SizeFn = Box<dyn FnMut(&Path) -> Result<Option<(i64, i64)>, Halt>>;
 /// Gets the trade block, the last complete scan and the complete owned lists (newest first).
 pub type TradeFn = Box<dyn FnMut(Value, Option<Arc<Scan>>, Vec<Arc<OwnedList>>)>;
