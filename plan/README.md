@@ -30,10 +30,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **9 Dec 2026: reader 3d80749 (#670) on the mini; the MacBook Pro runs 8173df7 (#664)**. #651's goal is met:
-    C - B was 0.10 s and 0.12 s at the mini's two game starts with 3d80749 (`docs/plans/651.md`, Outcome). All
+  - **9 Dec 2026: reader 3d80749 (#670) on the mini; the MacBook Pro runs 8173df7 (#664)**. #651's goal is met, by the lead's decision:
+    C - B was 0.10 s and 0.12 s at the mini's two game starts with 3d80749 (`docs/plans/651.md`, Outcome). The
+    one-day reading of #651's acceptance is still to do, with the MacBook Pro after it gets 3d80749. All
     times are London. The times of a start are seconds from the reader's launch: A the window listed, B the strip's
-    first frame, C the first decided state, D the stream's first frame fed (`docs/STRIP.md`).
+    first frame (with the window listed: the end of the first look that saw the row), C the first decided state,
+    D the stream's first frame fed (`docs/STRIP.md`).
     - The MacBook Pro: 8173df7 was installed at 00:21:18. The earlier reader (f2b4cef) is kept in
       `reader-previous-18`. Its game start: the window was listed at 17.59 s. macOS declined the capture (TCC)
       at 17.65 s and 17.95 s: the binary was new. Three window starts failed, and the reader fell back to the old
@@ -56,7 +58,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       - The second game start, the same binary: A 149.16 s, B 180.77 s (seq 6), C 180.89 s (C - B 0.12 s),
         D 183.13 s. 8 looks in 26.32 s (the longest 5.03 s). 15 listings (7 not listed) in 2.83 s. No TCC decline.
         The CPU in 54 s: hellolink +0.38 s, `replayd` +2.06 s.
-    - The TCC decline comes only at a new binary's first game start.
+    - In these starts, macOS declined the capture (TCC) only at a new binary's first game start. The declines' effect on the start is not measured.
   - **8 Dec 2026: reader f2b4cef (#660) on both Macs, after a rollback of 6c90d83** (history: replaced by the
     entry above). All times are London.
     - The fault in 6c90d83: after 3 failed window starts, the wait never ended. The MacBook Pro missed the 18:18
