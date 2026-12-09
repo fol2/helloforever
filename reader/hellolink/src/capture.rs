@@ -134,21 +134,6 @@ pub const NO_GAME: &str = "the game is not running";
 /// The answer of a search whose game window gave frames but no row.
 pub const NO_ROW_IN_WINDOW: &str = "no row in the game's window";
 
-/// The answer of a look that ended at the first frame of the game's window (`LookUntil`), which
-/// showed no row (#651). It starts with NO_ROW_IN_WINDOW: it counts as a search of the window
-/// with no row (`next_blank`).
-pub const WINDOW_FRAME: &str = "no row in the game's window's first frame";
-
-/// What ends a look at the game's window (#651, review of #661).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LookUntil {
-    /// The row, in the top 64 lines or in the whole window.
-    Row,
-    /// The first frame of the window: the row in it, or WINDOW_FRAME. The reader's fall-back
-    /// waits for a frame of the window, not for the row.
-    WindowFrame,
-}
-
 /// A game window smaller than this (pixels) is not the game in play: on 29 Nov 2026 Stage Manager
 /// moved the game into its side strip, and the window server's window was 201 x 161. It changes
 /// only the words of a search that found no row, never where the search looks.
@@ -964,44 +949,8 @@ pub fn look(
     one_frame: OneFrame,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Result<Found, String>, String> {
-    look_until(tool, colour, displays, LookUntil::Row, one_frame, note).map(Looked::reason)
-}
-
-/// What one look gave (#651, review of #662). Only a capture of the game's window that gave
-/// pixels makes `WindowFrame`, never a reason's text (a tool's error).
-enum Looked {
-    /// The row, and where it is.
-    Found(Found),
-    /// A frame of the game's window with no row (`LookUntil::WindowFrame`).
-    WindowFrame,
-    /// No row, and why.
-    Missed(String),
-}
-
-impl Looked {
-    /// The place, or why there is none (WINDOW_FRAME for `WindowFrame`).
-    fn reason(self) -> Result<Found, String> {
-        match self {
-            Looked::Found(found) => Ok(found),
-            Looked::WindowFrame => Err(WINDOW_FRAME.into()),
-            Looked::Missed(why) => Err(why),
-        }
-    }
-}
-
-/// `look`, which ends at the first frame of the game's window with `LookUntil::WindowFrame`.
-fn look_until(
-    tool: &Path,
-    colour: Colour,
-    displays: &[(i64, i64, i64)],
-    until: LookUntil,
-    one_frame: OneFrame,
-    note: &mut dyn FnMut(Option<&Row>),
-) -> Result<Looked, String> {
     if displays.is_empty() {
-        return Ok(Looked::Missed(
-            "no display (are the displays asleep?)".into(),
-        ));
+        return Ok(Err("no display (are the displays asleep?)".into()));
     }
     for &(index, width, height) in displays {
         for lines in [64, height] {
@@ -1012,14 +961,11 @@ fn look_until(
             let row = read_row(&frame, None);
             note(row.as_ref());
             if let Some(grid) = row.and_then(|r| r.grid) {
-                return Ok(Looked::Found((index, width, grid)));
-            }
-            if until == LookUntil::WindowFrame && index == GAME_WINDOW_INDEX {
-                return Ok(Looked::WindowFrame);
+                return Ok(Ok((index, width, grid)));
             }
         }
     }
-    Ok(Looked::Missed("no row on any display".into()))
+    Ok(Err("no row on any display".into()))
 }
 
 /// Takes a capture command and gives its first frame, as `one_frame`.
@@ -1053,19 +999,6 @@ pub fn locate_in(
     game: &mut dyn FnMut() -> bool,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Result<Found, String>, String> {
-    locate_until(tool, colour, from, LookUntil::Row, game, note)
-}
-
-/// `locate_in`, whose look at the game's window ends as `until` says: with
-/// `LookUntil::WindowFrame`, at its first frame (WINDOW_FRAME, with no display read).
-pub fn locate_until(
-    tool: &Path,
-    colour: Colour,
-    from: SearchFrom,
-    until: LookUntil,
-    game: &mut dyn FnMut() -> bool,
-    note: &mut dyn FnMut(Option<&Row>),
-) -> Result<Result<Found, String>, String> {
     // the game's window first: a window over the game does not hide the row there
     let mut thumbnail = None;
     if from == SearchFrom::Window
@@ -1082,11 +1015,8 @@ pub fn locate_until(
             frames += 1;
             note(row)
         };
-        match look_until(tool, colour, &window, until, one, &mut seen) {
-            Ok(Looked::Found(found)) => return Ok(Ok(found)),
-            Ok(Looked::WindowFrame) => {
-                return Ok(Err(with_thumbnail(WINDOW_FRAME.into(), thumbnail)));
-            }
+        match look(tool, colour, &window, one, &mut seen) {
+            Ok(Ok(found)) => return Ok(Ok(found)),
             Err(_) if interrupted() => return Err("interrupted".into()),
             // a reader thread left behind ends the watch, as everywhere (review of #321)
             Err(e) if reader_left() => return Err(e),
@@ -1095,7 +1025,7 @@ pub fn locate_until(
             // window's frames then were not recorded). The next search looks at the window again,
             // up to WINDOW_TRIES searches in a row (`window_first`).
             // (also when a later capture of the window failed after a frame came: review of #321)
-            Ok(Looked::Missed(_)) | Err(_) if frames > 0 => {
+            Ok(Err(_)) | Err(_) if frames > 0 => {
                 return Ok(Err(with_thumbnail(NO_ROW_IN_WINDOW.into(), thumbnail)));
             }
             _ => {}
@@ -1117,53 +1047,44 @@ pub fn locate_until(
     }
 }
 
-/// Seconds the whole of one look at the game's window from a display may take (#395, review of #396):
-/// the list and the frame share it, so the display's gap stays short when the window gives no frame.
+/// Seconds the whole of one look at the game's window may take (#395, review of #396): the list and
+/// the frames share it, so the display's gap stays short when the window gives no frame. It is
+/// also the only bound of a look of a game start, which comes back to back with the next (#651).
 pub const LOOK_AGAIN_WAIT: f64 = 3.0;
 
-/// One look at the game's window only, for a reader that reads a display while the window comes
-/// first (#395): the place when one frame of the window shows the row, else None (no window, no
-/// frame, no row, or `--colour display`). Err only at Ctrl-C or a reader thread left behind.
+/// One look at the game's window only: the place when one frame of the window shows the row, else
+/// None (no window, no frame, no row, or `--colour display`). Err only at Ctrl-C or a reader
+/// thread left behind. `listed`: the window's size when the caller listed it just before (the
+/// look of a game start, #651: no second listing a look); None: the look lists it (a reader that
+/// reads a display while the window comes first, #395).
 pub fn look_at_window(
     tool: &Path,
     colour: Colour,
+    listed: Option<(i64, i64)>,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Option<Found>, String> {
-    look_at_window_until(tool, colour, LookUntil::Row, note).map(Result::ok)
-}
-
-/// `look_at_window`, which ends as `until` says, with the reason when no place is found (with
-/// `LookUntil::WindowFrame`, WINDOW_FRAME at the window's first frame with no row). A listing or
-/// capture that failed is said as no frame of the window (review of #662: a tool's error text is
-/// never read as a frame).
-pub fn look_at_window_until(
-    tool: &Path,
-    colour: Colour,
-    until: LookUntil,
-    note: &mut dyn FnMut(Option<&Row>),
-) -> Result<Result<Found, String>, String> {
     if colour != Colour::Srgb {
-        return Ok(Err(
-            "no look at the game's window in the display's colours".into()
-        ));
+        return Ok(None);
     }
     let end = Instant::now() + Duration::from_secs_f64(LOOK_AGAIN_WAIT);
     let left = move || end.saturating_duration_since(Instant::now()).as_secs_f64();
-    let unseen = |why: &str| format!("no frame of the game's window ({why})");
-    let window = match game_window(tool, LOOK_AGAIN_WAIT) {
-        Ok(window) => window,
-        Err(why) => return Ok(Err(unseen(&why))),
+    let window = match listed {
+        Some((width, height)) => vec![(GAME_WINDOW_INDEX, width, height)],
+        None => match game_window(tool, LOOK_AGAIN_WAIT) {
+            Ok(window) => window,
+            Err(_) => return Ok(None),
+        },
     };
     // each capture gets what is left of the look's wait; none is started after it
     let one = &mut |command: &[String]| match left() {
         wait if wait > 0.05 => one_frame(command, wait),
         _ => Ok(None),
     };
-    match look_until(tool, colour, &window, until, one, note) {
+    match look(tool, colour, &window, one, note) {
+        Ok(Ok(found)) => Ok(Some(found)),
         Err(_) if interrupted() => Err("interrupted".into()),
         Err(e) if reader_left() => Err(e),
-        Err(e) => Ok(Err(unseen(&e))),
-        Ok(looked) => Ok(looked.reason()),
+        _ => Ok(None),
     }
 }
 
