@@ -2116,11 +2116,12 @@ local function probeSome(api, st, stop, p, budget, clock)
     return i
 end
 
--- A frame of the pass. It ends, keeping what it read, when a newer pass started or the list's count changed (`cut`:
--- the listing it reached), so the pass never waits on a list that went away.
+-- A frame of the pass. It ends, keeping what it read, when a newer pass or visit started, the client's auction API is
+-- gone or the list's count changed (`cut`: the listing it reached), so the pass never waits on a list that went away.
+-- A list event in the pass does not end it (live, a visit sees thousands); the pass counts them (`lists`).
 local function probeFrame(p, i)
     local api = _G.C_AuctionHouse
-    if probing ~= p or call(api.GetNumReplicateItems) ~= p.n then
+    if probing ~= p or type(api) ~= "table" or call(api.GetNumReplicateItems) ~= p.n then
         p.cut = i
         if probing == p then probing = nil end
         return
@@ -2140,7 +2141,9 @@ local function probeFrame(p, i)
     end
 end
 
-local function startProbe(visit, key)
+-- The pass's record is made now; its first frame runs now, or the next frame with `later` (the save's pass: not in the
+-- save's frame). A close before that frame starts the close's pass, and the save's pass then ends with `cut` 0.
+local function startProbe(visit, key, later)
     local item = ns.settings and ns.settings.scanProbe
     if type(item) ~= "number" then return end
     local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
@@ -2148,7 +2151,7 @@ local function startProbe(visit, key)
     local p = { item = item, n = n, at = serverNow(), found = 0, rows = {} }
     visit.log[key] = p
     probing = p
-    probeFrame(p, 0)
+    if later then ns.After(0, function() probeFrame(p, 0) end) else probeFrame(p, 0) end
 end
 
 local function readDepth(visit, i, n, acc)
@@ -2167,7 +2170,7 @@ local function readDepth(visit, i, n, acc)
         ns.After(0, function() readDepth(visit, i, n, acc) end)
     else
         saveDepth(visit, acc, n)
-        ns.After(0, function() if ah == visit then startProbe(visit, "probe") end end)   -- not in the save's frame
+        startProbe(visit, "probe", true)
     end
 end
 
@@ -2213,6 +2216,7 @@ local function askDepth(visit)
 end
 
 ns.On("AUCTION_HOUSE_SHOW", function()
+    probing = nil   -- a pass of the last visit ends at its next frame (`cut`)
     local api = _G.C_AuctionHouse
     if type(api) ~= "table" or type(api.ReplicateItems) ~= "function"
         or type(_G.HelloForeverDB) ~= "table" then return end
@@ -2277,6 +2281,7 @@ local function browsed() if ah then ah.lastBrowse = GetTime() end end
 ns.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", browsed)
 ns.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", browsed)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
+    if probing then probing.lists = (probing.lists or 0) + 1 end   -- the list may change under the pass
     if not ah then return end
     ah.log.lists = (ah.log.lists or 0) + 1
     if not ah.asked then return end

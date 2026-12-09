@@ -569,6 +569,65 @@ advance(1)
 fire("AUCTION_HOUSE_CLOSED")
 local v22 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
 check("... no pass after the save or at the close", v22.saved and v22.probe == nil and v22.probeEnd == nil)
+
+-- 23. #676's review. A close before the save's pass read its first frame: the save's pass ends with `cut` 0 and the
+-- close's pass reads the list. A secret value is not saved; a listing that raises is passed over and counted, and the
+-- pass goes on after it. The passes send no request.
+print = function() end
+SlashCmdList.HELLOFOREVER("scan probe 279938")
+print = print20
+advance(1000)
+listings = {}
+for i = 1, 1500 do listings[i] = { 2589, 1, 100 } end
+listings[1001] = { 279938, 2, 200, owner = SECRET }
+local get23, raise23 = C_AuctionHouse.GetReplicateItemInfo, false   -- listing 700 raises in the passes only
+C_AuctionHouse.GetReplicateItemInfo = function(i)
+  if raise23 and i == 700 then error("the client raised") end
+  return get23(i)
+end
+local asks23
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+asks23 = asks
+fire("REPLICATE_ITEM_LIST_UPDATE")   -- 1,500 listings: read and saved in this frame
+raise23 = true
+local v23 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("the save's pass: its record made at the save, no frame read yet", v23.saved and v23.probe
+  and v23.probe.done == nil and v23.probe.cut == nil)
+fire("AUCTION_HOUSE_CLOSED")
+advance(1)
+check("a close before its first frame: the save's pass `cut` 0", v23.probe and v23.probe.cut == 0
+  and v23.probe.done == nil)
+local e23 = v23.probeEnd or {}
+local r23 = e23.rows and e23.rows[1] or {}
+check("... the close's pass: done, the row after the listing that raised", e23.done and e23.found == 1
+  and e23.raised == 1 and r23.count == 2 and r23.buyout == 200)
+check("... a secret owner is not saved", e23.rows and r23.owner == nil)
+advance(60)
+check("... the passes sent no request", asks == asks23)
+C_AuctionHouse.GetReplicateItemInfo = get23
+
+-- 24. #676's review. A list event in the pass is counted (`lists`), and a new visit ends the last visit's pass.
+advance(1000)
+listings = {}
+for i = 1, 5000 do listings[i] = { 2589, 1, 100 } end
+fire("AUCTION_HOUSE_SHOW")
+advance(21)
+fire("REPLICATE_ITEM_LIST_UPDATE")
+advance(1)
+local v24 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
+check("the save's pass: done, no list event in it", v24.probe and v24.probe.done and v24.probe.lists == nil)
+fire("AUCTION_HOUSE_CLOSED")
+fire("REPLICATE_ITEM_LIST_UPDATE")
+fire("AUCTION_HOUSE_SHOW")
+advance(1)
+local e24 = v24.probeEnd or {}
+check("the close's pass: a list event counted, then a new visit ends it at 2,000", e24.lists == 1
+  and e24.cut == 2000 and e24.done == nil)
+fire("AUCTION_HOUSE_CLOSED")
+print = function() end
+SlashCmdList.HELLOFOREVER("scan probe off")
+print = print20
 C_AuctionHouse.GetReplicateItemInfo, C_AuctionHouse.GetReplicateItemTimeLeft = get20, nil
 
 print(("== %d checks, %d failed"):format(results, failed))

@@ -413,10 +413,15 @@ session types it once; the setting is saved). One slot with a scan, the trading 
 `HelloForeverDB.auctionVisits` after the slot's `/reload`. The mock client checked the logic; only the game shows what
 the client's list holds.
 
-- [ ] The visit with a scan: `n`, `nSave` and `nEnd`. A count that grows from `n` to `nEnd` says the list was not
-      whole at its first event.
-- [ ] `probe`: `done` or `cut`, `n`, `found` and its rows. Then `probeEnd`: `done` or `cut`. A `cut` at the close's
-      pass with a changed count says the client empties or changes the list at the close; `probe` is then the record.
+- [ ] The visit with a scan: `n`, `nSave` and `nEnd`. A count that grows from `n` to `nEnd` shows only that the list
+      had more listings later, not which ones.
+- [ ] `probe`: `done` or `cut`, `n`, `lists`, `found`, `raised` and its rows. Then the same for `probeEnd`. A `cut` of
+      the close's pass with a changed count suggests that the client empties or changes the list at the close;
+      `probe` is then the record.
+- [ ] Evidence for "the list lacks the lot" needs a pass with `done`, no `lists`, no `raised` and `found` under 21,
+      with the lot in none of its rows. Anything less (`lists`, `raised`, a `cut`, more than 20 found) leaves the
+      question open. The lot in a pass's rows but not in the saved scan, with the same lot in the server's search,
+      supports "the list was not whole at its first event"; a `bidOnly` listing is not in the saved scan either.
 - [ ] Against the trading session's `price 279938` in the same slot (its time, and the 2-unit lot it shows): the lot
       in `probeEnd`'s or `probe`'s rows, or in neither while the counts hold.
 - [ ] The game's frame time during the passes: not measured by these steps (the reader's captures are not it).

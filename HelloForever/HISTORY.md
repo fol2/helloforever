@@ -836,7 +836,8 @@ section 8).
   (`HelloForeverDB.settings.scanProbe`, not set by default) names one item. With it set, one pass over the whole
   replicate list after the save (`probe`) and one at the close of a visit with a request (`probeEnd`) keep that
   item's rows (at most 20 a pass), with the frame budget of the scan's read. A pass ends with `cut` when the list's
-  count changes or a newer pass starts. Read only: no request, and the saved scan does not change. Why: on 9 Dec 2026
+  count changes, a newer pass or visit starts, or the client's auction API is gone; it counts the list events during
+  it (`lists`). Read only: no request, and the saved scan does not change. Why: on 9 Dec 2026
   the server's commodity search for item 279938 showed a 2-unit lot that the saved scan, read at the list's first
   event, did not have. Not known: whether the list is not whole at that event, or the replicate list does not have
   the lot. Not known either: whether the client keeps the list after the close; `probe` covers that case.

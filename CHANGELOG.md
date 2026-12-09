@@ -15,7 +15,9 @@ probe to tell them apart:
 - `/hello scan probe ITEM|off` (`settings.scanProbe`) names one item. With it set, a pass over the whole list after
   the save (`probe`) and one at the close (`probeEnd`) keep that item's rows: count, buyout, owner, time left and
   `hasAllInfo`, at most 20 a pass. A pass reads as many listings a frame as the scan's read. It ends with `cut` when
-  the list's count changes or a newer pass starts.
+  the list's count changes, a newer pass or visit starts, or the client's auction API is gone. It counts the list
+  events during it (`lists`): a lot missing from such a pass is not proof that the list lacks it (`plan/01` section 24
+  says what each record supports).
 
 No new request to the server. The saved scan, the strip and every trade behaviour do not change.
 

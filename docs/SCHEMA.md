@@ -569,25 +569,31 @@ HelloForeverDB.auctionVisits = {
   `{ at = <server time>, n = <the error's number> }`.
 - `nEnd` (0.21.2): the count `GetNumReplicateItems()` returned when the visit ended. 0.21.2 to 0.23.5 kept it only
   for a request that was never read; from 0.23.6 every visit keeps it. It does not tell which request filled the list.
-- `nSave` (0.23.6): the count `GetNumReplicateItems()` returned at the save. With `n` and `nEnd`, it says whether the
-  list grew after its first event.
+- `nSave` (0.23.6): the count `GetNumReplicateItems()` returned at the save. A count that grows from `n` to `nSave` or
+  `nEnd` shows only that the list had more listings later, not which ones.
 - `probe`, `probeEnd` (0.23.6): only with `settings.scanProbe` set (`/hello scan probe ITEM|off`, an item id). One
-  pass over the whole list: `probe` starts the frame after the save, `probeEnd` at the close of a visit with a
-  request (not at a reload or logout). Each pass reads as many listings a frame as the scan's read. Read only: no
-  request, and the saved scan does not change.
+  pass over the whole list: `probe`'s record is made at the save and its first frame is read the frame after;
+  `probeEnd` starts at the close of a visit with a request (not at a reload or logout) and reads its first frame at
+  once. Each pass reads as many listings a frame as the scan's read. Read only: no request, and the saved scan does
+  not change.
 
   ```lua
-  probeEnd = { item = 279938, n = 401396, at = 1796680205, done = 1796680206, found = 2,
+  probeEnd = { item = 279938, n = 401396, at = 1796680205, done = 1796680206, found = 2, lists = 3,
     rows = { { count = 17, buyout = ..., owner = "...", timeLeft = 4, hasAllInfo = true }, ... } }
   ```
 
   - `item`: the probe item. `n`: the list's count at the pass's start. `at`: the start's time.
-  - `done`: the time the pass read the whole list. `cut` instead: the listing it reached when it ended early, because
-    the list's count changed or a newer pass started (the close's pass ends the save's pass). Neither: the visit
-    ended by a reload or logout during the pass.
+  - `done`: the time the pass read the whole list. `cut` instead: the listing it reached when it ended early: the
+    list's count changed, a newer pass started (a close before the save's pass read its first frame gives that pass
+    `cut` 0), a new visit opened, or the client's auction API was gone. Neither: the visit ended by a reload or
+    logout during the pass.
+  - `lists`: the `REPLICATE_ITEM_LIST_UPDATE` events during the pass. They do not end it (live, a visit sees
+    thousands), but the client may have changed listings under it: a lot missing from such a pass is not proof that
+    the list lacks it.
   - `found`: the item's listings in the pass. `rows`: the first 20 of them, each with `count`, `buyout`, `owner`
     (`ownerFullName`, else `owner`), `timeLeft` (`GetReplicateItemTimeLeft`, when the client has it) and
-    `hasAllInfo`; a value that is secret or missing has no key.
+    `hasAllInfo`; a value that is secret or missing has no key. A listing past the 20th, or one whose read raised, is
+    not in `rows`.
   - `raised`: the listings whose read raised; they are passed over.
 - A saved value that is not a list of visits (a gap, or a value that is not a table) starts again empty.
 
