@@ -185,14 +185,17 @@ The strip and reader API is owned jointly with the companion's app session, whic
   - A stored `scanProbe` (`false` or another item id) wins over the default.
   - Reading the result: follow `plan/01` section 24, against the `price` result of the same slot. "The replicate list lacks the lot" needs a pass with `done`, no `lists`, no `raised` and `found` of 20 or less, with the lot in none of its rows. The lot in a pass but not in the saved scan supports "the list was not whole at its first event". With less evidence, the cause stays open.
   - To end it: a build without `ns.PROBE_DEFAULT`. That ends only a probe that runs by the default, not a stored item id.
-- **The mini's window stream after a world entry (9 Dec 2026)**. The trading moved to the mini at about 16:3x (the owner uses the MacBook Pro; the app session). Times are London; sources in brackets.
-  - 16:54:44: the stream's first frame fed, after a game start (`reader.log`, reader 3d80749, started 14:29:36).
-  - About 16:59: the trading character entered the world, a load screen (the trading session).
-  - 16:59:21: "the capture stream does not answer (no frame in 5 s)" (`reader.log`). Each start after it gave no frame in 5 s. The reader lived on single looks, one frame about every 12 to 15 s, with gaps of up to 95 s (the record), so `/state` went live, waiting and stale in turn. Object 10, which needs many chunks in a row, never joined; one-chunk objects (3, 5) did.
+- **The mini's window stream at a new game start (9 Dec 2026)**. The trading moved to the mini at about 16:3x (the owner uses the MacBook Pro; the app session). Times are London; sources in brackets. Each line is an observation.
+  - 16:54:44: the stream's first frame fed, at a game start (`reader.log`, reader 3d80749, started 14:29:36).
+  - 16:58:32: a new game process started (`ps`, game pid 8978); the trading character entered the world at about 16:59 (the trading session).
+  - 16:58:41: the reader listed the new game's window. 16:59:15: the strip's first frame and the first decided state. These three times come from the `start:` note written at 17:11:38 (`reader.log`).
+  - 16:59:21: "the capture stream does not answer (no frame in 5 s)" (`reader.log`). The reader writes a reason once until it changes, so later attempts have no line each.
   - 17:01:19: "the capture stream has failed 3 times in a row ... killall replayd" (`reader.log`).
-  - 17:11:19: this lane ran `killall replayd`, with no slot running (next 17:18), the game up and no owner-stop marker. macOS started it again at once. The reader was not restarted.
-  - 17:11:38: the stream's first frame fed (`reader.log`), then about 16 captures a second (the record). 17:11:58: `/state` live with 18 objects, 10 among them.
-  - Cause not proven. It is the same class as 8 Dec 2026 (State now: the window stream fails during the game's load). Open: the reader asks a person for the restart; whether it should do it itself, and when, is not decided. Until then, when `reader.log` gives that hint and `/state` flaps, run `killall replayd` outside a slot and check the stream's next first frame.
+  - 16:59 to 17:11 (the record): one frame about every 12 to 15 s, with gaps of up to 95 s. `/state` went live, waiting and stale in turn (the trading session). Object 10 needs many chunks in a row and never joined. One-chunk objects (3, 5) did.
+  - 17:11:19: this lane ran `killall replayd`. No slot ran (next 17:18), the game was up, and there was no owner-stop marker. macOS started it again at once. The reader was not restarted.
+  - 17:11:38: the stream's first frame fed, for the game start of 16:58 (the `start:` note, `reader.log`). Then about 16 captures a second (the record). 17:11:58: `/state` live with 18 objects, 10 among them.
+  - Not proven: the cause of the failure, and that the restart ended it (the stream came back 19 s after it). Same class as 8 Dec 2026 (State now: the window stream fails during the game's load).
+  - Open: whether the reader should restart the capture service itself, and when, is not decided. Until then a person may run `killall replayd` by hand, only when all of these hold: `reader.log` has the "3 times in a row" hint for the current game start; `/state` still flaps (live, waiting, stale) at that moment; no slot runs; the game is up; and there is no owner-stop marker. After it, check for the stream's next first frame in `reader.log` and a fresh `/state` with condition live.
 - **The auction scan's time**: studied (#675, `docs/notes/hellotrade/scan-time-study.md`). The owner closed it on 9 Dec 2026, as the app session relayed it: "i'll call it an end for the scan optimisation". So no option of the study (option E included) is followed up.
 - **The add-on merge order** (LESSONS, #674):
   - Merge first.
