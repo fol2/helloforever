@@ -24,10 +24,13 @@ Entry format (newest first):
 - Done right: merge first. Install on the trading Mac after, in the once-a-day swap after a :18 batch. A live-fault fix that the trading session asks for may go earlier. Every install there goes through its script, which checks for a free window right before it starts (`docs/handoff.md`, the MacBook Pro's rules). Never install an unmerged add-on on the trading Mac, for any reason, a live-fault fix included: that puts unreviewed code under live trades. Tell the trading session at the merge, so that it knows main is ahead. The slot check goes by the fingerprint of the proved install. A comparison with main (`installed-vs-main.sh`, in the entry on a machine's new role below) is a diagnosis only.
 - Seen: 1× (2026-12-09)
 
-### Change Rust files only with Edit or Write, never perl or sed
-- Cause: in #662 and #666 a mechanical rename or signature change was made with perl or sed on a `.rs` test file (in #666: the World's `window_size` value and a test helper's rename, in `tests/processes/follow.rs`). The lane's rule allows perl on markdown only; the rule was broken twice, and each time it was reported to the lead after the fact.
-- Fix: #662 and #666 (both reported to the lead); this entry (#667)
-- Done right: for a rename in a `.rs` file, use Edit with `replace_all`; for a signature change, use Edit at each call site. Apply rustfmt's diffs with Edit too.
+### Change code files (Rust and Lua) only with Edit or Write, never perl or sed
+- Cause: three times a file was changed with a shell tool, against the lane's rule (perl on markdown only). The content was right each time, and each time the lead reported it after the fact.
+  - #662 (8 Dec 2026): a mechanical change to a `.rs` test file was made with perl or sed.
+  - #666 (9 Dec 2026): the World's `window_size` value and a test helper's rename, in `tests/processes/follow.rs`, were made with perl or sed.
+  - #676 (9 Dec 2026): a subagent changed a `.lua` file's version string with sed. It also added text to a document with a heredoc.
+- Fix: #662, #666 and #676 (each reported to the lead); this entry (#667, widened to Lua in the PR that records the MacBook Pro's 0.23.7)
+- Done right: for a rename in a `.rs` or `.lua` file, use Edit with `replace_all`; for a signature or version change, use Edit at each place. Apply rustfmt's diffs with Edit too. Put this rule in every subagent's brief.
 - Seen: 2× (2026-12-08, 2026-12-09)
 
 ### Never end a retry path on an event that may not come while the target runs; give it a working fall-back
