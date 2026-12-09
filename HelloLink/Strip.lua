@@ -839,9 +839,12 @@ do
     -- `nameHash`, when known, the soft name section (id 9, HelloLink 0.23.1.7) right after it.
     -- `state.rate`, when known and `rate` is set, is the rate section (id 7, HelloLink 0.23.1.5), but only when the whole
     -- frame with it fits `fit` (when given): that is known before the chunk is packed, so a row with no room for it
-    -- packs the frame once (review of #619). `ms`, when
+    -- packs the frame once (review of #619). With `motion` set, `state.speed`, `state.pitch` and `state.breath`, each
+    -- when known, are the speed, pitch and breath sections (ids 10, 11, 12, HelloLink 0.23.1.9), after the soft
+    -- sections and before the rate section. `ms`, when
     -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
-    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate, fit, soft)
+    local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate, fit, soft,
+                          motion)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -887,6 +890,23 @@ do
                 m = put(bytes, m + 2, state.soft.nameHash, 2)
             end
         end
+        if motion then   -- the speed, pitch and breath sections (ids 10, 11, 12, HelloLink 0.23.1.9), each when known
+            if state.speed then
+                bytes[m + 1], bytes[m + 2] = 10, 2
+                m = put(bytes, m + 2, state.speed, 2)
+            end
+            if state.pitch then
+                bytes[m + 1], bytes[m + 2] = 11, 2
+                m = put(bytes, m + 2, state.pitch, 2)
+            end
+            local b = state.breath
+            if b then
+                bytes[m + 1], bytes[m + 2] = 12, 5
+                m = put(bytes, put(bytes, m + 2, b.left, 2), b.max, 2)
+                bytes[m + 1] = b.flags
+                m = m + 1
+            end
+        end
         -- the bytes after the rate section: the time section, the fixed check, and the chunk (8 + its part) or its 0
         local after = (ms and 4 or 0) + 2 + (sending and 8 + #sending.chunks[sending.index] or 1)
         if rate and state.rate and (not fit or m + 3 + after <= fit) then   -- the rate section (id 7, 0.23.1.5), before the time section
@@ -917,6 +937,7 @@ do
     end
     -- The frame (build3). With `fit`, the bytes the row has room for, a frame too long for it first leaves out
     -- the rate section (0.23.1.5; not in HEAD3): the reader then has no rate, not known.
+    -- Next the speed, pitch and breath sections together (0.23.1.9; not in HEAD3): the reader then has none, not known.
     -- Next the soft section with its soft name section (0.23.1.6, 0.23.1.7; not in HEAD3): the reader then has no soft
     -- target, not known.
     -- Next the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
@@ -926,11 +947,15 @@ do
     -- ring; the next frame that has one says what came in between.
     function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
         local skip, focus, soft = 0, state.focus ~= nil, state.soft ~= nil
-        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, true, fit, soft)
+        local motion = state.speed ~= nil or state.pitch ~= nil or state.breath ~= nil
+        local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, true, fit, soft,
+            motion)
         -- still too long: the rate section is already out (build3 left it out); it stays out as the rest is trimmed
-        while fit and len > fit and (soft or focus or ring) do
-            if soft then soft = false elseif focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
-            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, false, nil, soft)
+        while fit and len > fit and (motion or soft or focus or ring) do
+            if motion then motion = false elseif soft then soft = false elseif focus then focus = false
+            elseif skip < #ring then skip = skip + 1 else ring = nil end
+            len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, false, nil, soft,
+                motion)
         end
         return len
     end
@@ -1440,6 +1465,38 @@ do
         return softLast
     end
 end
+-- The speed, pitch and breath sections (sections 10, 11 and 12 of format 3, HelloLink 0.23.1.9), for a walk that swims,
+-- rides or dives. Each nil (its section left out, not known) when its call is missing, fails or is secret; the speed is
+-- secret in combat (the probe, plan/05). `speed`: GetUnitSpeed("player")'s current speed, yards a second, in hundredths.
+-- `pitch`: GetUnitPitch("player") as a 65536th of a turn, modulo 65536, as the facing. `breath`: the BREATH mirror
+-- timer, its left (GetMirrorTimerProgress) and max in tenths of a second, rounded up, and flags: draining 1 (a scale
+-- under 0), paused 2; all zeros when the client lists no BREATH timer (not under water). In ns.Strip2: Lua's 200 locals.
+do
+    local TURN = 65536 / (2 * math.pi)
+    local BREATH_NONE = { left = 0, max = 0, flags = 0 }
+    local breath, timer = {}, {}
+    local function breathNow()
+        for i = 1, 3 do   -- the client's three mirror timers (MIRRORTIMER_NUMTIMERS)
+            if not readInto(timer, "GetMirrorTimerInfo", i) then return nil end
+            if timer[1] == "BREATH" then
+                local ok, left = read("GetMirrorTimerProgress", "BREATH")
+                local full, scale, paused = timer[3], num(timer[4]), timer[5]
+                if not (ok and finite(left) and finite(full) and scale) then return nil end
+                breath.left, breath.max = ceil(left / 100), ceil(full / 100)
+                breath.flags = (scale < 0 and 1 or 0) + ((paused == true or (num(paused) or 0) ~= 0) and 2 or 0)
+                return breath
+            end
+        end
+        return BREATH_NONE
+    end
+    function ns.Strip2.motionNow(state)
+        local ok, v = read("GetUnitSpeed", "player")
+        state.speed = ok and finite(v) and floor(max(0, v) * 100 + 0.5) or nil
+        ok, v = read("GetUnitPitch", "player")
+        state.pitch = ok and finite(v) and floor(v * TURN + 0.5) % 65536 or nil
+        state.breath = breathNow()
+    end
+end
 
 local function sample()
     local state = fastState
@@ -1505,6 +1562,9 @@ local function sample()
     -- the soft interact target (section 8 of format 3, HelloLink 0.23.1.6), for a walk that ends facing an object:
     -- nil when not known, so the frame has no soft section
     state.soft = ns.Strip2.softNow()
+    -- speed, pitch and breath (sections 10, 11 and 12 of format 3, HelloLink 0.23.1.9), for a walk that swims or dives:
+    -- each nil when not known, so the frame has no such section
+    ns.Strip2.motionNow(state)
 
     if okTarget and hasTarget then
         local tl, name, class = num(get("UnitLevel", "target")), get("UnitName", "target"), get("UnitClassification", "target")

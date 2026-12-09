@@ -302,6 +302,25 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
         }
         fast.push(("soft", Some(fields)));
     }
+    // the speed, pitch and breath sections (HelloLink 0.23.1.9): the state's `speed` {"ydx100": n}, `pitch`
+    // {"angle": n} and `breath` {"left": l, "max": m, "flags": f} groups; none when not known
+    if let Some(s) = f.section(three::SPEED) {
+        fast.push(("speed", Some(vec![("ydx100", u32::from(three::speed(s)))])));
+    }
+    if let Some(p) = f.section(three::PITCH) {
+        fast.push(("pitch", Some(vec![("angle", u32::from(three::pitch(p)))])));
+    }
+    if let Some(b) = f.section(three::BREATH) {
+        let (left, max, flags) = three::breath(b);
+        fast.push((
+            "breath",
+            Some(vec![
+                ("left", u32::from(left)),
+                ("max", u32::from(max)),
+                ("flags", u32::from(flags)),
+            ]),
+        ));
+    }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {
         fast.push(("time", Some(vec![("ms", u32::from(three::time(t)))])));

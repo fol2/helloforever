@@ -2,6 +2,26 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.9 — 2026-12-09 (speed, pitch and breath on the strip)
+
+**Added** (`docs/STRIP.md` section 8; `docs/specs/232.md` section 6). The walk session asked for what a swim, a ride or
+a dive needs: three new sections of format 3, each only when the client can say.
+
+- Section 10, speed: `GetUnitSpeed("player")`'s current speed in hundredths of a yard a second. The client keeps it
+  secret in combat, so then there is none.
+- Section 11, pitch: `GetUnitPitch("player")` as a 65536th of a turn, modulo 65536, as the facing.
+- Section 12, breath: the BREATH mirror timer, its tenths of a second left and at most, and its flags (draining 1,
+  paused 2); all zeros when no breath timer runs.
+
+They come after the soft sections and before the rate section. A row too short for the frame leaves them out together
+after the rate section and before the soft sections. The reader gives them as the state's `speed` (`ydx100`), `pitch`
+(`angle`) and `breath` (`left`, `max`, `flags`) groups. Whether this client has `GetUnitPitch`, and the breath timer's
+flags while it refills, are not checked in the game yet (`plan/01` section 25).
+
+**Tests.** A hand-written vector with the three sections (`tests/vectors/strip3.json`), byte for byte from the add-on
+and read by the reader; their place and trim order; each one missing, failing or secret left out alone
+(`tests/strip1_addon_test.lua`); sections of a wrong length refused (`reader/hellolink-format/tests/strip3.rs`).
+
 ## HelloForever 0.23.7 — 2026-12-09 (the probe's default item; no key typed)
 
 **Changed.** The probe of 0.23.6 runs on item 279938 when no choice is stored (`settings.scanProbe` nil). The trading

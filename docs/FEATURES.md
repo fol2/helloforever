@@ -58,6 +58,9 @@ the tests a row names prove that the capability works.
 | S-rate | strip | section 7: the game's frame rate | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.rate.fps |
 | S-soft | strip | section 8: the soft interact target | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.soft.kind |
 | S-softname | strip | section 9: the soft target's name hash | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:a soft target with a name in front; state.fast.soft.nameHash |
+| S-speed | strip | section 10: the current speed | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.speed.ydx100 |
+| S-pitch | strip | section 11: the pitch | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:plan/01 section 25; state.fast.pitch.angle, if the client has GetUnitPitch |
+| S-breath | strip | section 12: the breath timer | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:plan/01 section 25; state.fast.breath under water |
 | R-state | reader | `GET /state` | reader/hellolink/tests/names.rs reader/hellolink/tests/strip2.rs reader/hellolink/tests/processes/api.rs | strip |
 | R-events | reader | `GET /events` | reader/hellolink/tests/processes/api.rs | route:/events |
 | R-clients | reader | `GET /clients`: the `/events` clients now; each one's join and end noted on stderr | reader/hellolink/tests/processes/api.rs | route:/clients |
