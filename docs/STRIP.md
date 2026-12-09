@@ -681,21 +681,60 @@ while it is covered, on another Space or minimised (`plan/05`, the window-captur
 
 The start since #651 (target: under 1 s from the first frame of the window that shows the row to
 the first decided state; the owner, 8 Dec 2026: no time or schedule, all by triggers). With the
-window first, the row is found by the window's own stream, not by one-frame looks:
+window first, the row is found by a look at the window, and then read by the window's own stream:
 
 1. The reader lists the game's window at each game check. Not listed for 60 s since the game
    start (a minimised or hidden window): the search above, the displays too.
-2. It starts one tool on the whole window: `--window Wow --shots stream 0 0 0 <width> <height>
-   <fps>`, with `--frames` on or off (the frames are `HLC2`).
-3. Each frame is read for the row: its top 64 lines first, then the whole frame, as `look` reads
-   a display. The stream stays on the whole window until a frame shows the row; there is no find
-   band and no look after a time.
-4. The row found: a `band` line narrows the stream to the row's band (or the trade area's band,
+2. The window listed: one look at it (the row first, #651, the redesign of 9 Dec 2026). The look
+   takes the listed size and lists the window no more: one frame of the window's top 64 lines,
+   then one of the whole window, as `look` reads a display, all in `capture::LOOK_AGAIN_WAIT`
+   (3 s). While the looks see no row, they come back to back: the listing, a game check, the look,
+   a game check, and the next listing. A look that gave a frame with no row is a miss: its frame
+   paces it, and the next listing comes at once. A look that gave no frame (a capture error,
+   Ctrl-C, no frame in its wait) is a failure: the next listing comes after `STREAM_PAUSES[0]`
+   (2 s), a fixed pause with no growth, so that a capture that fails at once does not loop the
+   looks as fast as processes start. The row cannot show while the looks fail, so the pause costs
+   the start nothing. A look with no row says `waiting` with `no row in the game's window yet`
+   when that `why` is new, and again after 60 s, as each `waiting` is said. Before each capture
+   after a wait (the listing, or the capture before it), the look asks whether the game runs; no
+   listing and no look start after Ctrl-C. A listing or a look of another game process than the
+   one before it starts nothing: the new process's window is listed.
+3. The look sees the row: the reader starts one tool on the whole window: `--window Wow --shots
+   stream 0 0 0 <width> <height> <fps>`, with `--frames` on or off (the frames are `HLC2`). No
+   stream of the game's window starts before a look has seen the row.
+4. Each frame is read for the row: its top 64 lines first, then the whole frame. The stream stays
+   on the whole window until a frame shows the row; there is no find band and no look after a
+   time.
+5. The row found: a `band` line narrows the stream to the row's band (or the trade area's band,
    with the row in it). The frames of that size are the strip: the first one gives the first
    decided state. The tool is not started again.
-5. A failed start is started again at once. After 3 in a row: the search by one-frame looks (the
-   fall-back, below). Its first frame of the game's window is the trigger for step 2 again, once
-   a game start.
+6. A failed start goes back to step 2 at once: the same rule, the row first. There is no count of
+   failed starts and no fall-back to the search.
+
+Why the row first (#651; replaces the 3-try fall-back of #660 and the reopen of #662). On both
+Macs, 8 to 9 Dec 2026, each window stream started during the game's load ended with
+`application connection being interrupted`. On the mini at 00:29 on 9 Dec, the window's streams
+were interrupted at 26.10 and 29.70 s; a frame of the window came at 35.30 s and the stream opened
+again; it was interrupted at 38.75, 42.18 and 46.05 s; then the search went on until the game's
+next start, with its pauses (`STREAM_PAUSES`), and its start note gave B at 62.08 s with seq 152:
+the strip was up long before the reader saw it. On the MacBook Pro at 00:21 the stream opened again
+at 60.86 s worked, and B was 61.16 s with seq 6. A frame of the window proves only that capture
+works, not that the load has ended. The addon draws its row only once the game's UI is up, so the
+row is the only sign of the load's end that the reader has. HYPOTHESIS, not proved: a stream
+started after a look saw the row is not interrupted. The live check that settles it is in
+`docs/plans/651.md` (Divergences).
+
+The cost of the looks, from the code (not measured). Each command that the reader runs starts 2
+processes: the command and a keeper of its process group (`sleep`). A loop with a miss runs one
+listing, a game check, the capture of the top 64 lines, a game check, the capture of the whole
+window, and a game check. A game check is `pgrep`, then `lsof` for each process named as the game
+(one, as a rule). So a miss starts up to 18 processes (9 commands, 3 of them the capture tool),
+and more for the signals that stop a capture. A capture that gives no frame waits for what is left
+of the 3 s; a capture that fails ends the look at once, and the pause of 2 s follows. So a miss
+takes as long as its captures and checks, up to about 3 s for the captures, and a failed look
+comes at most once in 2 s. The CPU of a look is an estimate: the process starts, `replayd`'s set-up of
+each capture, and the reader's read of one whole frame (a 2560 x 1440 window is 14.7 MB of
+pixels). The live check measures a part of it (`docs/plans/651.md`).
 
 One switch at a time. After a `band` line, no frame is the new band until `band: on`; from then
 on its frames are told by their size. Each band of the window starts at x 0 and the window's top
@@ -705,54 +744,23 @@ band is a `band` line on the same stream; a refused one is not asked again on th
 refused row's band, or `shots: band outside window`, is a failed start at once, at the receive
 that brings the refusal: the next start lists the window again. A stream that ends, fails, or
 gives only layout records before its first frame with pixels (at most 5 s awaited, checked at each
-receive) is a failed start too, and the next one starts at once on the whole window. A still
+receive) is a failed start too, and the reader goes back to the looks at once (step 2). A still
 picture while the find runs (a login or loading screen: frames came, then no new sample) is no
-failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row, so a
-still picture never counts as a failed start. Only a failed start of the window's own stream
-counts; a failed stream of the search or of a display does not, and is tried again after its pause
-(`STREAM_PAUSES`). What changed after 3 failed starts in a row (#660, the live fault of 8 Dec
-2026: the MacBook Pro's window gave 3 interrupted streams within 1.3 s of its listing at 18:14;
-the reader of #655 then waited for a game event, and it read nothing until the game closed): the
-reader no longer waits for a game event. It goes at once to the search by one-frame looks below,
-and retries by that search with its pauses. The note `the game's window gave no stream 3 times in
-a row: the search by one-frame looks, until a frame of the window comes or the game's next start`
-says so.
+failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row. A
+failed start of the window's own stream goes back to the looks with no pause; a failed stream of
+the search or of a display is tried again after its pause (`STREAM_PAUSES`). Its note is `the
+capture stream does not answer (<why>): it is started again at once, once a look at the game's
+window sees the row`. The reader never waits for a game event while the game runs (#660, the live
+fault of 8 Dec 2026 at 18:14 on the MacBook Pro).
 
-The trigger to leave the fall-back (#662, which replaces #661; on the mini on 8 Dec 2026 the
-window's 3 streams failed from 35 to 57 s while the game loaded, the looks gave frames from
-63.3 s, but the search's samples showed the strip's first frame only at 80.4 s) is the first
-frame of the game's window, with the row or not, by any path: the search's look, or the look at
-the window from a display's stream (#395). In the fall-back, a look at
-the window ends at its first frame (`LookUntil::WindowFrame`): it does not wait up to 15 s for a
-capture of the whole window. A frame with no row ends it with `no row in the game's window's first
-frame` (a thumbnail is named, as above). A look that gives no frame of the window (a row on a
-display, or no frame) is no trigger. At the trigger the reader lists the window, then starts the
-window's own stream on the whole window, as in step 2; the note `a frame of the game's window
-came: its own stream again` says so. A frame of the window came (the window is capturable). That
-the window then stays capturable is a hypothesis, until a live start shows it. The reader stays in
-the fall-back until the first frame of that stream: that frame ends the fall-back. The count of
-failed starts was cleared when the fall-back started, and the fall-back counts none, so the count
-begins again at that stream. When the listing gives no window, or when that stream fails before
-its first frame (the note `the game's window gave no frame on its own stream again: the search by
-one-frame looks, until the game's next start`), the search goes on as before, with its own
-pauses: no 60 s wait for a listing, and no wait for a game event. When a display's look opened
-that stream, the display is streamed again at once, with no new search (a search for the row may
-wait up to 15 s for a capture of the whole window). After a listing with no window the trigger
-stays for the next frame of the window; after a failed stream it is used up. There is no clock:
-the frame is the trigger. This is done once a game start, so that failed starts and looks make no
-loop: after it, the looks wait for the row again, and when the stream opened again fails 3 times
-in a row after its first frame, the note `the game's window gave no stream 3 times in a row
-again: the search by one-frame looks, until the game's next start` says that the search and its
-stream carry the row until the game's next start, which uses the window's own stream again. Only a
-capture that gave pixels of the window is a frame: a failed listing or capture of the window is
-none, whatever its text. A game start or end is a change of the game's process id at a check that
-could see the process: a game that the reader saw end, or a new process id with no check between
-that saw the game not running (a restart during a pause of the search). Each one clears the count
-of failed starts, the reopen of the last game and the start's times; a stream prepared for the
-last game is not started, and the window is listed again. A check that fails (a timeout) takes no
-picture, as before, but is no game start or end. Only the row's band in use ends a run of failed
-starts (a tool's first frame does not); the fall-back's start clears the count too. At the first frame of a start with no row, the reader lists the
-window again: a window that grew after its listing gives the old size, which the tool takes and
+A game start or end is a change of the game's process id at a check that could see the process: a
+game that the reader saw end, or a new process id with no check between that saw the game not
+running. Each one clears the start's times and its looks, so the new start begins with the looks
+at the window (step 2) and has its own start note. A band-only tool prepared for the last process
+(after a refused `--shots`) is dropped. A check that fails (a timeout) takes no picture, as
+before, but is no game start or end: the start keeps its times and its looks. Only the row's band in use clears the count of
+failed streams in a row (the count of the note that names `killall replayd`; a tool's first frame
+does not clear it). At the first frame of a stream with no row, the reader lists the window again: a window that grew after its listing gives the old size, which the tool takes and
 which then shows as the whole window; a new size is a failed start, and the next start streams
 the new size. A remembered place starts no stream and gives no band, and a find run does not write
 the `--remember` file (only the search below writes it); at each game start a find run drops the
@@ -767,21 +775,24 @@ with a refusal and the frame in hand when the stream is left (null fields when t
 decoded), and each frame read as the strip's band.
 
 Notes on stderr: `start: the game's window listed at A s, the strip's first frame at B s (seq S),
-the first decided state at C s` once at each game start. B is the strip frame's own display time
-(`display_ns`), put on the reader's clock by the least offset (the read time less the display
-time) of the start's frames with a display time, up to and with the strip's first frame (without
-one, the time the reader read the frame). B is fixed at that frame: later frames do not change it.
-So B is never after the frame's own read, and never after C. B is late by the least queue delay
-seen up to that frame, so C - B is short by that delay (#651; before, the first frame's delay,
-which gave B after C on the mini on 8 Dec 2026 at 23:37). C is the reader's clock when the first decided
-state is given to the callers (`/state`, `/events`, the output), so the decode, the hand-over and the
-queue delay above that least delay are in C - B. A start by the search, with no listing of the
-window, gives `start: by the search, with no listing of the game's window: the first streamed frame
-that showed the strip at B s (seq S), the first decided state at C s` (B: the first frame of a
-stream that showed the row; the search's look before it is not counted). `watch --display` gives
+the first decided state at C s` once at each game start. With the window listed, B is the
+reader's clock when the look that saw the row ended, and S is the seq of that look's frame (#651,
+the row first): the look's frame has no display time. C is the reader's clock when the first
+decided state is given to the callers (`/state`, `/events`, the output), so the stream's start,
+its first frame with the row, the `band` line, the decode and the hand-over are in C - B. Right
+after the start note, `looks: N (M with a frame, F failed) at the game's window before the first
+decided state` gives the looks of this start (step 2), those that gave a frame and those that
+gave none apart, for the live check of their CPU cost; it follows each start note, of either form. A start by the search, with no listing of the window, gives `start: by the
+search, with no listing of the game's window: the first streamed frame that showed the strip at B
+s (seq S), the first decided state at C s`. There B is the first frame of a stream that showed the
+row (the search's look before it is not counted), at its own display time (`display_ns`), put on
+the reader's clock by the least offset (the read time less the display time) of the start's
+frames up to and with that frame (without one, the time the reader read the frame). So B is never
+after the frame's own read, and never after C; B is late by the least queue delay seen up to that
+frame, so C - B is short by that delay (#664). `watch --display` gives
 no start note. All times are from the reader's start. `the capture tool: <line>` for each line of
 a `--shots` tool's stderr that is not a `band:` answer or a `shots:` line, while it runs and at
-its close; `the capture tool refused --shots: ...` at the fall-back.
+its close; `the capture tool refused --shots: ...` when the tool refuses `--shots`.
 
 Frames of the game's window on demand (#409, `docs/specs/409.md`; it replaces the second stream
 of #377), for a program that needs to see the game, such as a test of movement. The strip's own
@@ -948,8 +959,9 @@ both requests answer at once; the first state comes when the row is found, which
 seconds. With `--remember <file>` the reader keeps the row's display and rectangle in that
 file (five whole numbers, no picture; the display -1 is the game's window) and tries that place
 first at the next start, without a look at every display, when it is of the source the search
-reads first (above). With the window first, the window's own stream (the start since #651) finds
-the row: a remembered place is not tried, and only the search writes the file. A place that shows no row, or gives no stream, is looked for again. A
+reads first (above). With the window first, a look at the window finds the row, and the window's
+own stream then reads it (the start since #651): a remembered place is not tried, and only the
+search writes the file. A place that shows no row, or gives no stream, is looked for again. A
 rectangle in the game's window is streamed grown to even pixels (whole points at 2 pixels a
 point): one that is found is kept so; a remembered one is grown when it is read, and the file
 keeps it until the next search writes it (#392: ScreenCaptureKit rounds a window's source
