@@ -931,7 +931,11 @@ fn listed(tool: &Path, before: &[&str], wait: f64) -> Result<Vec<(i64, i64, i64)
     let (code, out, err) = match run_limited(&command, wait) {
         Ok(done) => done,
         Err(Unrun::Late) => {
-            return Err(format!("no list of the displays in {} s", g(wait)));
+            let what = match before.is_empty() {
+                true => "the displays",
+                false => "the game's window",
+            };
+            return Err(format!("no list of {what} in {} s", g(wait)));
         }
         Err(Unrun::Interrupted) => return Err("interrupted".into()),
         Err(Unrun::Start(e) | Unrun::Bad(e)) => return Err(e),

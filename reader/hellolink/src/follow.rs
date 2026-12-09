@@ -361,7 +361,9 @@ pub struct World {
     /// (docs/plans/414-T2.md, step 6).
     pub trade: TradeFn,
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
-    /// asked before a stream of a remembered place in the window. None: not known.
+    /// asked before a stream of a remembered place in the window. None: no window in the list;
+    /// Failed: the listing failed, with its reason: any failure, a time-out or the tool's own
+    /// error (a window not listed, said while the reader waits, #651), unless `reader_left`.
     pub window_size: SizeFn,
     /// The row is found in the game's window by the window's own stream (#651): it starts on the
     /// whole window and narrows to the row's band in place. False: by `locate`'s one-frame looks,
@@ -452,18 +454,15 @@ impl World {
             game: Box::new(move || capture::game_process_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
             trade: Box::new(|_, _, _| {}),
-            // no listing is started after Ctrl-C, and a listing that left a pipe's reader thread
-            // ends the watch, as a capture does; any other failure is a window not listed
-            // (review of #665)
+            // no listing is started after Ctrl-C; a failed listing gives its reason, which the
+            // reader says while it waits (#651); with a pipe's reader thread left, it ends the
+            // watch, as a capture does (review of #665)
             window_size: Box::new(|tool| {
                 if interrupted() {
                     return Err(Halt::Stop);
                 }
-                match capture::window_listed(tool, capture::LOOK_AGAIN_WAIT) {
-                    Ok(listed) => {
-                        Ok(listed
-                            .and_then(|l| l.first().map(|&(_, width, height)| (width, height))))
-                    }
+                match capture::game_window(tool, capture::LOOK_AGAIN_WAIT) {
+                    Ok(listed) => Ok(listed.first().map(|&(_, width, height)| (width, height))),
                     Err(_) if interrupted() => Err(Halt::Stop),
                     Err(e) => Err(Halt::Failed(e)),
                 }
@@ -619,6 +618,18 @@ struct Start {
     looks: usize,
     /// Those of `looks` that gave no frame (review of #665).
     failed: usize,
+    /// The seconds of the looks: in all, and the longest (#651: the live check of their cost).
+    look_time: (f64, f64),
+    /// The listings of the game's window by the looks' loop (`find_place`), those that gave no
+    /// window, and their seconds in all and the longest (#651: the data for one listing a start).
+    lists: usize,
+    unlisted_n: usize,
+    list_time: (f64, f64),
+    /// The first decided state (C). The looks and the listings are counted up to it.
+    decided: Option<f64>,
+    /// The first frame of a stream fed to the Watcher (D): the stream's own start is measured
+    /// apart from C, which a look can give first.
+    fed: Option<f64>,
 }
 
 /// What a look at the game's window gave (#651, review of #665).
@@ -630,6 +641,24 @@ enum Looked {
     NoRow,
     /// No frame: a failure, followed by a fixed pause.
     NoFrame,
+}
+
+/// A listing of the game's window: its size, or why it is not listed (None: no window in the
+/// list).
+type Listing = Result<(i64, i64), Option<String>>;
+
+/// The events without `relocate`: a row that stands still, while the row is being found.
+fn no_relocate(events: Vec<Event>) -> Vec<Event> {
+    events
+        .into_iter()
+        .filter(|e| e["kind"] != "relocate")
+        .collect()
+}
+
+/// Adds `seconds` to a time in all and the longest.
+fn timed(time: &mut (f64, f64), seconds: f64) {
+    time.0 += seconds;
+    time.1 = time.1.max(seconds);
 }
 
 impl Start {
@@ -866,6 +895,9 @@ struct Reader<'a> {
     /// `--plates`: the plates of the last line (docs/PLATES.md), and whether a failed write was said.
     plates: Option<Plates>,
     plates_said: bool,
+    /// The screenshots' fall-back reads the row: no stream runs, so a start note has no D
+    /// (review of #669).
+    no_stream: bool,
     /// The reason last said in `waiting`, and when.
     waiting: (Option<String>, f64),
     /// Why the stream was last taken for failed, as noted.
@@ -1018,24 +1050,54 @@ impl Reader<'_> {
         self.band = None;
     }
 
-    /// The start note at the first state of a game start, with the game's window first (#651):
-    /// the time from the strip's first frame to this state is the start's own measure. With the
-    /// window listed, the strip's first frame is the frame of the look that saw the row, at the
-    /// reader's clock when that look ended (`find_place`); the state's time is the reader's clock
-    /// when the state was given to the callers (`handle` tells it first), so the stream's start,
-    /// its first frame, the decode and the hand-over are in the measure. With no listing of the
-    /// window (the search, the displays), the note has the times it has: the first frame of a
-    /// stream that showed the row, at its sample's display time (`frame_time`; the search's look
-    /// before it is not counted), and the state. A second line gives the looks at the window of
-    /// this start, those with a frame and the failed ones apart: the counts for the live check of
-    /// their CPU cost.
+    /// The first state of a game start (C), once the strip's first frame (B) is known: the
+    /// reader's clock when the state was given to the callers (`handle` tells it first).
     fn started_state(&mut self) -> Result<(), Halt> {
+        if self.start.strip.is_some() && self.start.decided.is_none() {
+            self.start.decided = Some(self.now() - self.started);
+        }
+        self.start_note()
+    }
+
+    /// A stream's frame fed to the Watcher just now (D, the first one of this start): the clock
+    /// at the feed, not at the frame's receive, as a game check can come between them (review
+    /// of #669).
+    fn fed(&mut self) -> Result<(), Halt> {
+        if self.start.fed.is_none() {
+            self.start.fed = Some(self.now() - self.started);
+        }
+        self.start_note()
+    }
+
+    /// The start note of a game start, with the game's window first (#651), once B, C and D are
+    /// known: the time from the strip's first frame to the first state is the start's own
+    /// measure. With the window listed, the strip's first frame is the frame of the look that saw
+    /// the row, at the reader's clock when that look ended (`find_place`); that look's row is the
+    /// first state when its frame decoded, so C - B is the game check after the look. D, the
+    /// stream's first frame fed, still measures the stream's start. With no listing of the window
+    /// (the search, the displays), the note has the times it has: the first frame that showed the
+    /// row, at its sample's display time (`frame_time`; the search's look before it is not
+    /// counted), the state and D. With no stream (the screenshots' fall-back), the note comes at
+    /// C, with "no stream" in place of D (review of #669). A second line gives the looks at the
+    /// window of this start, those with a frame and the failed ones apart, and the listings: the
+    /// counts and the times for the live check of their cost.
+    fn start_note(&mut self) -> Result<(), Halt> {
+        let fed = match (self.start.fed, self.no_stream) {
+            (Some(d), _) => format!("the stream's first frame fed at {d:.2} s"),
+            (None, true) => "no stream".to_string(),
+            (None, false) => return Ok(()),
+        };
         let Start {
             listed,
             strip: Some((b, seq)),
             said: false,
+            decided: Some(c),
             looks,
             failed,
+            look_time,
+            lists,
+            unlisted_n,
+            list_time,
             ..
         } = self.start
         else {
@@ -1045,24 +1107,25 @@ impl Reader<'_> {
             return Ok(()); // `--display`: the displays by choice, not a start of the window's
         }
         self.start.said = true;
-        let c = self.now() - self.started;
         let seq = seq.map_or_else(|| "-".to_string(), |s| s.to_string());
         let text = match listed {
             Some(a) => format!(
                 "start: the game's window listed at {a:.2} s, the strip's first frame at {b:.2} s \
-                 (seq {seq}), the first decided state at {c:.2} s"
+                 (seq {seq}), the first decided state at {c:.2} s, {fed}"
             ),
             None => format!(
-                "start: by the search, with no listing of the game's window: the first streamed \
-                 frame that showed the strip at {b:.2} s (seq {seq}), the first decided state at \
-                 {c:.2} s"
+                "start: by the search, with no listing of the game's window: the first frame \
+                 that showed the strip at {b:.2} s (seq {seq}), the first decided state at \
+                 {c:.2} s, {fed}"
             ),
         };
         self.note(&text)?;
         let framed = looks - failed;
         self.note(&format!(
             "looks: {looks} ({framed} with a frame, {failed} failed) at the game's window before \
-             the first decided state"
+             the first decided state, {:.2} s in all, the longest {:.2} s; listings: {lists} \
+             ({unlisted_n} not listed), {:.2} s in all, the longest {:.2} s",
+            look_time.0, look_time.1, list_time.0, list_time.1
         ))
     }
 
@@ -1224,11 +1287,7 @@ impl Reader<'_> {
             (self.world.tell)(&waiting);
             self.waiting = (Some(why.to_string()), now);
         }
-        let events = events
-            .into_iter()
-            .filter(|e| e["kind"] != "relocate")
-            .collect();
-        self.handle(events).map(|_| ())
+        self.handle(no_relocate(events)).map(|_| ())
     }
 
     /// The Watcher's events for a capture (None: an idle turn), noted in the record first.
@@ -1297,11 +1356,7 @@ impl Reader<'_> {
 
     /// The events of time alone, without `relocate`.
     fn idle_only(&mut self, now: f64) -> Vec<Event> {
-        let events = self.watcher.idle(now);
-        events
-            .into_iter()
-            .filter(|e| e["kind"] != "relocate")
-            .collect()
+        no_relocate(self.watcher.idle(now))
     }
 
     /// A note for the record, from a look or the fall-back: the row and the time now.
@@ -1329,6 +1384,7 @@ impl Reader<'_> {
         self.note(&format!(
             "no capture tool ({why}): one screencapture a frame, which is slow"
         ))?;
+        self.no_stream = true;
         self.watcher.hint = None;
         let mut first = true;
         loop {
@@ -1450,7 +1506,7 @@ impl Reader<'_> {
         let size = match shots {
             true => {
                 let game = self.game;
-                let size = (self.world.window_size)(tool)?;
+                let size = self.window_size(tool)?;
                 // the list may take seconds: no stream for a game that ended meanwhile (#348),
                 // and none of this place for a new process (review of #666)
                 if self.no_game().is_some() {
@@ -1499,7 +1555,7 @@ impl Reader<'_> {
                     true => size, // listed above
                     false => {
                         let game = self.game;
-                        let listed = (self.world.window_size)(tool)?;
+                        let listed = self.window_size(tool)?;
                         // the list may take seconds: no stream for a game that ended
                         // meanwhile (#348), and none of this place for a new process (review
                         // of #666)
@@ -1556,7 +1612,14 @@ impl Reader<'_> {
     ) -> Result<Option<NextStream>, Halt> {
         let (width, height) = loop {
             let game = self.game;
-            let listed = (self.world.window_size)(tool)?;
+            let before = self.now();
+            let listed = self.list_window(tool)?;
+            let took = self.now() - before;
+            if self.start.decided.is_none() {
+                self.start.lists += 1;
+                self.start.unlisted_n += usize::from(listed.is_err());
+                timed(&mut self.start.list_time, took);
+            }
             // the list may take seconds: no look and no stream for a game that ended meanwhile
             // (#348), and a new process's window is listed again
             if self.no_game().is_some() {
@@ -1566,21 +1629,28 @@ impl Reader<'_> {
                 continue;
             }
             let now = self.now();
-            let Some(size) = listed else {
-                let since = *self.start.unlisted.get_or_insert(now);
-                if now - since < UNLISTED_WAIT {
+            let size = match listed {
+                Ok(size) => size,
+                Err(why) => {
+                    let since = *self.start.unlisted.get_or_insert(now);
+                    if now - since >= UNLISTED_WAIT {
+                        return self.place_of_stream(tool, place, recalled, seen_window);
+                    }
+                    let why = match why {
+                        Some(why) => format!("the game's window is not listed yet ({why})"),
+                        None => "the game's window is not listed yet".to_string(),
+                    };
                     let events = self.idle_only(now);
-                    self.no_row("the game's window is not listed yet", events, now)?;
+                    self.no_row(&why, events, now)?;
                     (self.world.sleep)(GAME_PAUSE)?;
                     return Ok(None);
                 }
-                return self.place_of_stream(tool, place, recalled, seen_window);
             };
             self.start.unlisted = None;
             if self.start.listed.is_none() {
                 self.start.listed = Some(now - self.started);
             }
-            let looked = self.look_for_row(tool, size)?;
+            let (looked, seen) = self.look_for_row(tool, size)?;
             // the look may take seconds: no stream for a game that ended meanwhile (#348), and
             // none from a look of the last game process (review of #665)
             if self.no_game().is_some() {
@@ -1590,6 +1660,21 @@ impl Reader<'_> {
                 continue;
             }
             if looked == Looked::Row {
+                // the look's row, when its frame decoded, is the state at once: the stream's
+                // start, its first frame and the row's band take seconds (the mini, 9 Dec 2026)
+                if let Some(row) = seen.filter(|r| r.frame.is_some()) {
+                    let now = self.now();
+                    let events = self.watcher.feed_row(Some(row), now);
+                    self.handle(no_relocate(events))?;
+                    // telling the state can wait (the output, the slot file's lock): no stream
+                    // for a game that ended meanwhile (#348, #438; review of #669)
+                    if self.no_game().is_some() {
+                        return Ok(None);
+                    }
+                    if self.game != game {
+                        continue;
+                    }
+                }
                 break size;
             }
             let now = self.now();
@@ -1621,31 +1706,59 @@ impl Reader<'_> {
     /// is counted for the start's looks note, a failed one apart. The look that sees the row
     /// gives the start note's strip time and seq: the reader's clock when the look ends, and the
     /// seq of its frame (the first of this start, unless a stream showed the strip before).
-    fn look_for_row(&mut self, tool: &Path, size: (i64, i64)) -> Result<Looked, Halt> {
-        self.start.looks += 1;
-        let (mut seq, mut framed) = (None, false);
+    fn look_for_row(
+        &mut self,
+        tool: &Path,
+        size: (i64, i64),
+    ) -> Result<(Looked, Option<Row>), Halt> {
+        let counted = self.start.decided.is_none();
+        let before = self.now();
+        let (mut seen, mut framed) = (None, false);
         let found = self.noting(|world, note| {
             (world.window_look)(tool, Some(size), &mut |row: Option<&Row>| {
                 framed = true; // `note` gets each frame of the look
                 if let Some(row) = row.filter(|r| r.grid.is_some()) {
-                    seq = Some(row.frame.as_ref().map(|f| f.seq));
+                    seen = Some(row.clone());
                 }
                 note(row);
             })
         })??;
+        let took = self.now() - before;
+        if counted {
+            self.start.looks += 1;
+            timed(&mut self.start.look_time, took);
+        }
         match (found, framed) {
             (Some(_), _) => {}
-            (None, true) => return Ok(Looked::NoRow),
+            (None, true) => return Ok((Looked::NoRow, None)),
             (None, false) => {
-                self.start.failed += 1;
-                return Ok(Looked::NoFrame);
+                self.start.failed += usize::from(counted);
+                return Ok((Looked::NoFrame, None));
             }
         }
         if !self.start.said && self.start.strip.is_none() {
             let at = self.now() - self.started;
-            self.start.strip = Some((at, seq.flatten()));
+            let seq = seen.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
+            self.start.strip = Some((at, seq));
         }
-        Ok(Looked::Row)
+        Ok((Looked::Row, seen))
+    }
+
+    /// The game's window listed by the looks' loop: its size, or why it is not listed (None: no
+    /// window in the list). A failed listing is a window not listed, but a listing that left a
+    /// pipe's reader thread ends the watch, as a capture does (review of #665).
+    fn list_window(&mut self, tool: &Path) -> Result<Listing, Halt> {
+        match (self.world.window_size)(tool) {
+            Ok(Some(size)) => Ok(Ok(size)),
+            Ok(None) => Ok(Err(None)),
+            Err(Halt::Failed(why)) if !(self.world.reader_left)() => Ok(Err(Some(why))),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The game's window size, or None when it is not listed (`list_window`).
+    fn window_size(&mut self, tool: &Path) -> Result<Option<(i64, i64)>, Halt> {
+        Ok(self.list_window(tool)?.ok())
     }
 
     /// A tool's `band: on|refused <x> <y> <w> <h> ...` for the band asked (#651); another band's
@@ -1747,6 +1860,13 @@ impl Reader<'_> {
             record.note(row.as_ref(), now).map_err(fatal)?;
         }
         self.join(&bmp, row.as_ref());
+        // a frame of the whole window whose row decoded is fed: the state stays fresh while the
+        // row's band is asked and switched, and gives the first state when the look's did not
+        if row.as_ref().is_some_and(|r| r.frame.is_some()) {
+            let events = self.watcher.feed_row(row, now);
+            self.fed()?;
+            self.handle(no_relocate(events))?;
+        }
         if let Some(band) = band
             && stream.control(&band_line(band))
         {
@@ -1760,8 +1880,9 @@ impl Reader<'_> {
         // listing (the tool takes the old size, which then shows as the whole window)
         if grid.is_none()
             && let Some(tool) = seek.relist.take()
-            && let Some((w, h)) =
-                (self.world.window_size)(tool.as_path())?.filter(|&l| l != seek.size)
+            && let Some((w, h)) = self
+                .window_size(tool.as_path())?
+                .filter(|&l| l != seek.size)
         {
             let (lw, lh) = seek.size;
             return Err(Halt::Failed(format!(
@@ -2156,6 +2277,9 @@ impl Reader<'_> {
                 continue;
             }
             let events = self.feed(frame.as_ref(), now)?;
+            if frame.is_some() {
+                self.fed()?; // D: a frame of a stream (the screenshots' fall-back has none)
+            }
             if self.handle(events)? {
                 // look for the row again; after layout records only, with the band reset
                 return Ok(if layouts { Left::Layout } else { Left::Search });
@@ -2529,6 +2653,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
             .map(|_| Pulls::new(crate::install::BUILT_FROM)),
         plates: args.plates.as_ref().map(|_| Plates::new()),
         plates_said: false,
+        no_stream: false,
         waiting: (None, 0.0),
         said: None,
         tries: 0,
