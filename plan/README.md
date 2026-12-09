@@ -30,7 +30,38 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **8 Dec 2026: reader f2b4cef (#660) on both Macs, after a rollback of 6c90d83**. All times are London.
+  - **9 Dec 2026: reader 3d80749 (#670) on the mini; the MacBook Pro runs 8173df7 (#664)**. #651's goal is met, by the lead's decision:
+    C - B was 0.10 s and 0.12 s at the mini's two game starts with 3d80749 (`docs/plans/651.md`, Outcome). The
+    one-day reading of #651's acceptance is still to do, with the MacBook Pro after it gets 3d80749. All
+    times are London. The times of a start are seconds from the reader's launch: A the window listed, B the strip's
+    first frame (from 7933174 on, with the window listed: the end of the first look that saw the row; with 8173df7,
+    the strip frame's own display time), C the first decided state,
+    D the stream's first frame fed (`docs/STRIP.md`).
+    - The MacBook Pro: 8173df7 was installed at 00:21:18. The earlier reader (f2b4cef) is kept in
+      `reader-previous-18`. Its game start: the window was listed at 17.59 s. macOS declined the capture (TCC)
+      at 17.65 s and 17.95 s: the binary was new. Three window starts failed, and the reader fell back to the old
+      search. A frame of the window came at 60.86 s. B was 61.16 s (seq 6), C 61.29 s.
+    - The MacBook Pro still runs 8173df7. It gets 3d80749 in the day's one swap: from 9 Dec 2026 the MacBook
+      Pro's reader and add-on changes land together once a day, after a :18 batch.
+    - The mini, 8173df7: installed at 00:29:44 (`reader-previous-30` = 47b9c74). Its game start: the window was
+      listed at 15.59 s. The window's stream was opened again at 35.30 s. It was interrupted at 38.75 s, 42.18 s
+      and 46.05 s. macOS declined the capture (TCC) at 54.20 s. B and C were both 62.08 s (seq 152).
+    - The mini, 7933174 (#667): installed at 02:16:51 (`reader-previous-31` = 8173df7). At 02:17 the game's realm
+      was down. The game start at 02:51: the window was listed at 1906.84 s. B was 1945.82 s (seq 10), C 1949.90 s
+      (C - B 4.08 s). 7 looks, all with a frame. No `interrupted` after the row was seen. The CPU in 70 s:
+      hellolink +0.55 s, its child +0.07 s, `replayd` +2.43 s.
+    - The mini, b81573f (#668): installed at 03:04:53 (`reader-previous-32` = 7933174). Its game start: the window
+      was listed at 15.69 s. B was 57.99 s (seq 4), C 60.38 s (C - B 2.39 s). 9 looks. No `interrupted`.
+    - The mini, 3d80749 (#670): installed at 03:39:57 (`reader-previous-33` = b81573f).
+      - The first game start: A 24.07 s, B 58.26 s (seq 52), C 58.36 s (C - B 0.10 s), D 60.40 s. 7 looks in
+        20.50 s (the longest 3.03 s). 18 listings (11 not listed; 4 of them said "declined TCCs": the binary was
+        new) in 5.05 s. The CPU of `replayd`: +2.15 s in 75 s.
+      - The second game start, the same binary: A 149.16 s, B 180.77 s (seq 6), C 180.89 s (C - B 0.12 s),
+        D 183.13 s. 8 looks in 26.32 s (the longest 5.03 s). 15 listings (7 not listed) in 2.83 s. No TCC decline.
+        The CPU in 54 s: hellolink +0.38 s, `replayd` +2.06 s.
+    - In these starts, macOS declined the capture (TCC) only at a new binary's first game start. The declines' effect on the start is not measured.
+  - **8 Dec 2026: reader f2b4cef (#660) on both Macs, after a rollback of 6c90d83** (history: replaced by the
+    entry above). All times are London.
     - The fault in 6c90d83: after 3 failed window starts, the wait never ended. The MacBook Pro missed the 18:18
       slot.
     - The rollbacks: the MacBook Pro went back to a70a913 at 18:27:44. The mini went back to 010000f at 18:29:16.
