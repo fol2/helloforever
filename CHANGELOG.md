@@ -10,8 +10,9 @@ showed the 40 first, which was an effect, so the next take (an expired auction's
 after it and got its kind. A bag rise names no mail, so no guess is made. Now the next take waits until the bags show
 all of the last take's units, within the effect's bounds (`MAIL_SETTLE` after the client was last busy,
 `MAIL_TAKE_MAX` in all). A partial show is still an effect (no why 39). At the bound the command logs "mail SEQ: mail
-I's take is incomplete: ..." and goes on. Units that show after the bound still carry the next take's kind: 414
-section 15.18 states this case.
+I's take is incomplete: ..." and goes on. A row still carries the kind of the last take before the bag read: units
+that show after the bound, or after a rise of the same id from another source filled the count, carry the next
+take's kind. 414 section 15.18 states this case.
 
 **Tests.** `tests/hellotrade_mailsplit_test.lua`: one take's units in two counts, then a returned-auction mail; the
 bound when the rest never show. The test double's `rest` field. Live check `plan/06` L49.

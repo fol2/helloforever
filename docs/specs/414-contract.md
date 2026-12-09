@@ -62,7 +62,8 @@ another add-on, so these rows are maybe done, with the state that may have chang
 - `mail taken` item rows (kind 5): a bag rise names no mail, so a row's sender kind is the kind of the mail taken
   last before the read that saw it. Since HelloTrade 0.4.39 the next take waits for all of the last take's units
   (`MAIL_SETTLE` after the client was last busy, `MAIL_TAKE_MAX` in all; 414 section 15.18). Units that show only
-  after that bound carry the next take's kind. A reader cannot tell such a row from a row of the next mail's own item
+  after that bound carry the next take's kind, and so do units that show after a rise of the same id from another
+  source filled the count (the next take then starts early). A reader cannot tell such a row from a row of the next mail's own item
   with the same id, or from a rise of another source: a kind 3 item row is not proof of a returned auction.
 
 ## 2. Why numbers

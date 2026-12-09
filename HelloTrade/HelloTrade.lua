@@ -1030,8 +1030,8 @@ local function mailTick()
         if #missing > 0 then
             if now - w.at < MAIL_SETTLE and now - w.take < MAIL_TAKE_MAX then return end
             table.sort(missing)
-            log("mail %d: mail %d's take is incomplete: %s not seen in the bags (%.1f s after it): the next take goes on",
-                c.seq, w.i, table.concat(missing, ", "), now - w.take)
+            log("mail %d: mail %d's take is incomplete: %s not seen in the bags (%.1f s after it): goes on", c.seq, w.i,
+                table.concat(missing, ", "), now - w.take)   -- to the next take, or to the end (no mail left, `first N`)
         end
     end
     c.wait = nil

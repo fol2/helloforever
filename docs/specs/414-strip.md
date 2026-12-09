@@ -253,9 +253,10 @@ are not these):
   another source, or miss a receipt that a removal offset. And  one for the mail's money (item id 0, count 0, the money in the mail's header; HelloTrade 0.4.3), each with the mail's
   sender kind (an item row: the sender kind stored at the last take before the bag read that saw it, which can be a
   later mail's; 414 section 15.16, Order. From HelloTrade 0.4.39 the next take waits until the bags show all of the
-  last take's units, up to `MAIL_SETTLE` after the client was last busy and `MAIL_TAKE_MAX` in all; only units that
-  show after that bound carry a later mail's kind, and the reader cannot tell them from that mail's own item of the
-  same id; 414 section 15.18): 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
+  last take's units, up to `MAIL_SETTLE` after the client was last busy and `MAIL_TAKE_MAX` in all. The row still
+  carries the kind of the last take before the bag read: a take's units that show after that bound, or after a rise
+  of the same id from another source filled its count, carry a later mail's kind, and the reader cannot tell them
+  from that mail's own item of the same id; 414 section 15.18): 1 the auction house (the sender is the auction house, an invoice or a sale), 2 a player (the mail can be
   answered), 3 another. Each is posted when the command sees it: an item row at the first bag read that shows the rise (the ticker's reads wait while the Accept dialog or a pending mail call is open; the read at the command's end, a cancel or a close among them, runs at once), the money once one fewer mail
   with the same sender, subject and money shows money (for a player's gold, after the secure dialog is accepted, which
   can come seconds later), and only when nothing else can explain that drop (the conditions are in 414 section 6, the
