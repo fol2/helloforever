@@ -768,7 +768,10 @@ process gets its own listing or search first (review of #667). A place of `--rem
 process and waits for the game, as before. A stream that sees another process at its
 game check (each 2 s) is left, and the new process starts from the looks. A tool that answers
 `shots: ready` when the game is a new process gets `shots off`, and no `shots` again; the order
-ends with the reason `the game is a new process` (#409, section 4, step 3). A check that fails (a timeout) takes no picture, as
+ends with the reason `the game is a new process` (#409, section 4, step 3). So does an order whose
+`shots: ready` is not read yet when the stream's own check sees a new process: the reply may be
+queued or not sent yet. A new process means that the last game ended, and a game end ends the
+order too. The next tool gets no `shots` for that order (review of #667, round 1 of #668). A check that fails (a timeout) takes no picture, as
 before, but is no game start or end: the start keeps its times and its looks. Only the row's band in use clears the count of
 failed streams in a row (the count of the note that names `killall replayd`; a tool's first frame
 does not clear it). At the first frame of a stream with no row, the reader lists the window again: a window that grew after its listing gives the old size, which the tool takes and
@@ -1049,9 +1052,11 @@ window's left edge (`docs/specs/414-strip.md`, section 8). The reader reads it o
 of the game's window, in a capture where this row decodes, and only when its presence marker is
 there. A candidate row with the trade area's marker is never taken for this row. The first time
 the row is found at a place or side, the reader grows the window's stream to the area's band
-at its largest, never smaller in a run (from x 0 and the window's top to the row's top + 8 + ceil(4,000 / per line) ×
-side), keeps that rectangle in the `--remember` file, and starts the stream again through the
-game check. With the window's own stream (the start since #651), that band is a `band` line on the
+at its largest (from x 0 and the window's top to the row's top + 8 + ceil(4,000 / per line) ×
+side). It keeps that rectangle in the `--remember` file, and starts the stream again through the
+game check. While one game process runs, the band never gets smaller, with two exceptions: a
+layout restart (#409, section 3) and a change of the window's size at a listing. A new game
+process starts with no band (review of #667). With the window's own stream (the start since #651), that band is a `band` line on the
 same stream, and the `--remember` file is not written. `/state` then has `trade`: the last good frame's time (`at`, Unix time) and `age`,
 the header's fields by name, the last 64 messages, the scan's progress (`scan id`, `cut`,
 `chunks`, `have`) and the last complete scan (`complete`). `trade.hover` is the newest `hover` message (HelloTrade 0.4.6, `docs/specs/414.md`

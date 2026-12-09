@@ -4956,6 +4956,84 @@ fn a_stream_that_sees_a_new_game_process_is_left_for_the_looks() {
     );
 }
 
+/// The heights of the `band` lines that tool `tool` was sent.
+fn band_heights(rig: &Rig, tool: usize) -> Vec<i64> {
+    band_lines(rig, tool)
+        .iter()
+        .map(|(_, l)| l.split(' ').nth(4).unwrap().parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_new_game_process_starts_with_a_band_of_its_own() {
+    // review of #667, round 2, P1 1: process 1 shows the row at line 120, so the run's band
+    // reaches below it. The game is a new process at 3 s, with its row at line 0 in a window of
+    // the same size. Its stream's band is its own row's, not one with the last process's band.
+    let rig = Rig::new();
+    rig.hands.restart.set(3.0);
+    find_run(
+        &rig,
+        &["--json"],
+        |t| Some(if t < 3.0 { 120 } else { 0 }),
+        8.0,
+        |_, _, _| {},
+    );
+    let starts = rig.hands.tape.borrow().starts.clone();
+    let (old, new) = (band_heights(&rig, 0), band_heights(&rig, 1));
+    assert!(
+        starts.len() >= 2
+            && old.iter().any(|&h| h > 100)
+            && !new.is_empty()
+            && new.iter().all(|&h| h < 100),
+        "process 1's band reaches below line 120; process 2's band is of its row at line 0 \
+         only (heights {old:?}, then {new:?}; starts {starts:?})"
+    );
+}
+
+#[test]
+fn a_ready_queued_at_the_check_that_sees_a_new_process_ends_the_order() {
+    // review of #667, round 2, P1 2: the tool's `shots: ready` is queued when the stream's own
+    // game check (each GAME_PAUSE s) sees a new process. The stream is left before the reply is
+    // read; the order ends all the same (#409, section 4, step 3), and the next tool gets no
+    // `shots` for it.
+    let rig = Rig::new();
+    let (order, dir) = rig.order("ready-queued", "");
+    let h = rig.hands.clone();
+    rig.run(
+        &["--json", "--frames"],
+        GAME_WINDOW_INDEX,
+        move |tool, n| match (tool, n) {
+            (0, 0) => hlc2(1, 0, 0),
+            (0, 1) => {
+                h.reply(0, &format!("shots: ready {order}"));
+                h.restart.set(h.now());
+                h.advance(2.1); // past the stream's own check
+                hlc2(2, 0, 0)
+            }
+            (0, _) => hlc2(3, 0, 0),
+            (_, n) if n < 4 => hlc2(n as u32 + 1, 0, 0),
+            _ => stop(),
+        },
+    );
+    let tape = rig.hands.tape.borrow();
+    assert!(
+        tape.lines[0]
+            .first()
+            .is_some_and(|l| l.starts_with("shots "))
+            && tape.lines.len() >= 2
+            && tape.lines[1..]
+                .iter()
+                .flatten()
+                .all(|l| !l.starts_with("shots ")),
+        "`shots` to the tool of process 1; none to a later tool ({:?})",
+        tape.lines
+    );
+    let status = rig.hands.orders.status();
+    assert_eq!(status["order"], Value::Null, "the order ended");
+    assert_eq!(status["reason"], "the game is a new process");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A find run whose window is not listed for 65 s (#651): after 60 s the search finds the row on
 /// display 1, whose stream works (each frame the search's image). Its first look at the window
 /// comes 10 s into it (#395, #475). Each tool gives a frame each 1/60 s until 90 s on the clock;
