@@ -997,21 +997,6 @@ impl Reader<'_> {
         why
     }
 
-    /// A place given back after a listing that saw no game, for the game's process `game` that
-    /// the listing was for: a remembered place keeps its own tag (review of #667).
-    fn give_back(
-        &mut self,
-        place: &mut Option<[i64; 5]>,
-        rectangle: [i64; 5],
-        game: Option<u32>,
-        recalled: bool,
-    ) {
-        *place = Some(rectangle);
-        if !recalled {
-            self.place_of = game;
-        }
-    }
-
     /// Whether the stream now running is to be left: no game (`no_game`), or a process other
     /// than the one the stream was started for (review of #666).
     fn game_left(&mut self) -> bool {
@@ -1466,7 +1451,12 @@ impl Reader<'_> {
                 // the list may take seconds: no stream for a game that ended meanwhile (#348),
                 // and none of this place for a new process (review of #666)
                 if self.no_game().is_some() {
-                    self.give_back(place, rectangle, game, *recalled);
+                    // given back with the process of its listing; a remembered place keeps its
+                    // own tag (review of #667)
+                    *place = Some(rectangle);
+                    if !*recalled {
+                        self.place_of = game;
+                    }
                     return Ok(None);
                 }
                 if self.game != game {
@@ -1511,7 +1501,11 @@ impl Reader<'_> {
                         // meanwhile (#348), and none of this place for a new process (review
                         // of #666)
                         if self.no_game().is_some() {
-                            self.give_back(place, rectangle, game, *recalled);
+                            // as above (review of #667)
+                            *place = Some(rectangle);
+                            if !*recalled {
+                                self.place_of = game;
+                            }
                             return Ok(None);
                         }
                         if self.game != game {
