@@ -185,6 +185,14 @@ The strip and reader API is owned jointly with the companion's app session, whic
   - A stored `scanProbe` (`false` or another item id) wins over the default.
   - Reading the result: follow `plan/01` section 24, against the `price` result of the same slot. "The replicate list lacks the lot" needs a pass with `done`, no `lists`, no `raised` and `found` of 20 or less, with the lot in none of its rows. The lot in a pass but not in the saved scan supports "the list was not whole at its first event". With less evidence, the cause stays open.
   - To end it: a build without `ns.PROBE_DEFAULT`. That ends only a probe that runs by the default, not a stored item id.
+- **The mini's window stream after a world entry (9 Dec 2026)**. The trading moved to the mini at about 16:3x (the owner uses the MacBook Pro; the app session). Times are London; sources in brackets.
+  - 16:54:44: the stream's first frame fed, after a game start (`reader.log`, reader 3d80749, started 14:29:36).
+  - About 16:59: the trading character entered the world, a load screen (the trading session).
+  - 16:59:21: "the capture stream does not answer (no frame in 5 s)" (`reader.log`). Each start after it gave no frame in 5 s. The reader lived on single looks, one frame about every 12 to 15 s, with gaps of up to 95 s (the record), so `/state` went live, waiting and stale in turn. Object 10, which needs many chunks in a row, never joined; one-chunk objects (3, 5) did.
+  - 17:01:19: "the capture stream has failed 3 times in a row ... killall replayd" (`reader.log`).
+  - 17:11:19: this lane ran `killall replayd`, with no slot running (next 17:18), the game up and no owner-stop marker. macOS started it again at once. The reader was not restarted.
+  - 17:11:38: the stream's first frame fed (`reader.log`), then about 16 captures a second (the record). 17:11:58: `/state` live with 18 objects, 10 among them.
+  - Cause not proven. It is the same class as 8 Dec 2026 (State now: the window stream fails during the game's load). Open: the reader asks a person for the restart; whether it should do it itself, and when, is not decided. Until then, when `reader.log` gives that hint and `/state` flaps, run `killall replayd` outside a slot and check the stream's next first frame.
 - **The auction scan's time**: studied (#675, `docs/notes/hellotrade/scan-time-study.md`). The owner closed it on 9 Dec 2026, as the app session relayed it: "i'll call it an end for the scan optimisation". So no option of the study (option E included) is followed up.
 - **The add-on merge order** (LESSONS, #674):
   - Merge first.
