@@ -1237,22 +1237,27 @@ BAGS[0][4], BAGS[0][2].stackCount = nil, 3
 events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
--- 444 pixels: 335 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 251 bytes; less the 234 the addon keeps for the frame without a chunk (HEAD3, section 11; 30 objects, the time,
--- a ring of 8 actions, #406): 17 (440 pixels until #685, with 29 objects)
-GetPhysicalScreenSize = function() return 444, 1440 end
+-- 440 pixels: 331 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
+-- 248 bytes; less the 231 the addon keeps for the frame without a chunk (HEAD3, section 11; 29 objects, the time,
+-- a ring of 8 actions, #406): 17 (436 pixels until #481, with 28 objects). Object 31 (HelloCast's, #685) takes its
+-- 3 bytes only once HelloCast has made a set: without HelloCast the chunks are as before it (review of #689).
+GetPhysicalScreenSize = function() return 440, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (251 - 234 = 17 bytes)", size == 17, size)
+check("the chunk is as long as the row has room for (248 - 231 = 17 bytes)", size == 17, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
-GetPhysicalScreenSize = function() return 428, 1440 end   -- 319 squares: 239 bytes, chunks of 5 (234 of head)
+GetPhysicalScreenSize = function() return 424, 1440 end   -- 315 squares: 236 bytes, chunks of 5 (231 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
-check("an object of more than 12 chunks is sent as format 254 in one chunk", has(watch(60), '[4, 254, null]'))
+local tight = watch(60)
+check("an object of more than 12 chunks is sent as format 254 in one chunk", has(tight, '[4, 254, null]'))
+size = 0
+for len in tight:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
+check("424 pixels with no HelloCast: chunks of 5 bytes, as before object 31 (review of #689)", size == 5, size)
 GetPhysicalScreenSize = function() return 2560, 1440 end
 for i = 1, 40 do BAGS[0][3 + i] = nil end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED"); events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
@@ -3011,7 +3016,8 @@ do
     check("#406: an action behind a loot event stays while the loot does", #S2.ringNow(4) == 3, acts())
     local kept = S2.ringNow(10.2)
     check("#406: then both leave from the head; the error after them stays", #kept == 1 and kept[1][2] == 2, acts())
-    check("#406: the head reserved before a chunk holds a ring of 8 actions (234 bytes, 30 objects)", S2.HEAD3 == 234, S2.HEAD3)
+    check("#406: the head reserved before a chunk holds a ring of 8 actions (231 bytes, 29 objects; no HelloCast)",
+      S2.HEAD3 == 231, S2.HEAD3)
     S2.ring, S2.ringCount, S2.ringWas = ring, count, was
   end
 
@@ -4916,7 +4922,7 @@ do
   -- the game's window made narrower: the steps choose again against the new room, with no guide
   -- event (chunks of 20 bytes, 240 for 12: the full steps deflate to 325 bytes and do not fit, the
   -- lighter ones to 177 and do; review of #325, round 2), and take their lines again when the room comes back
-  GetPhysicalScreenSize = function() return 444, 1440 end   -- 8 more bytes for the ring of #406, 3 each for objects 29 and 30 (#481, #685)
+  GetPhysicalScreenSize = function() return 440, 1440 end   -- 8 more bytes for the ring of #406, 3 for object 29 (#481)
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   local slim = watch(60)
   local lastL = slim:match('.*(\\"guide\\": \\"L\\".*)') or ""   -- the newest version read
@@ -5006,12 +5012,12 @@ do
   check("...and the next build reads the book anew, not the old one", has(watch(40), q('["Beast Mastery", [[13165, 1, false]]]')))
   -- review of #340: a book too large for the row's 12 chunks gives object 10 without it, not format 254
   -- 200 spells whose ids do not compress away, and a row where object 10 fits without them but not with them:
-  -- 479 pixels, 277 bytes, chunks of 43 (234 of head), 516 bytes in 12; the stub's deflate on
+  -- 475 pixels, 274 bytes, chunks of 43 (231 of head), 516 bytes in 12; the stub's deflate on
   local items, seed = {}, 12345
   for i = 1, 200 do seed = (seed * 1103515245 + 12345) % 2147483648; items[i] = { 100000 + seed % 900000, 1, i % 3 == 0 } end
   BOOK[2].items = items
   C_EncodingUtil = { CompressString = rawDeflate }
-  GetPhysicalScreenSize = function() return 479, 1440 end
+  GetPhysicalScreenSize = function() return 475, 1440 end
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   events.OnEvent(events, "SPELLS_CHANGED")
   local narrow = watch(80)
@@ -5587,52 +5593,80 @@ do
   P.combat = combat
 end
 
--- ---------------- object 30: HelloCast's manifest, the keys bound now (#685, B3) ----------------
--- HelloCast keeps `HelloCast.manifest` = { generation, keys = { {key, spell, unit}, ... } }, a new table at each set
--- of bindings, nil while no set is in force. Object 30 sends it as JSON in its order; absent until the load's first
--- manifest, then null when the set leaves; format 255 for a manifest not in that shape. The text function's key is the
--- manifest table, so a look that finds the same table builds nothing.
+-- ---------------- object 31: HelloCast's manifest, the keys bound now (#685, B3) ----------------
+-- HelloCast keeps `HelloCast.manifest` = { generation, mods, rows = { {key, spell, units}, ... } }, a new table at
+-- each set of bindings, nil while no set is in force, and `HelloCast.everSet`, true from its first set of the load.
+-- Object 31 sends the manifest as compact JSON in its order; absent while everSet is not true (no directory entry, no
+-- 3 bytes in HEAD3), then null while no set is in force; format 255 for a manifest not in that shape. The text
+-- function's key is the manifest table, so a look that finds the same table builds nothing. Object 30 is #449's.
 do
   local function q(json) return (json:gsub('"', '\\"')) end   -- as the reader prints an object's text
   local S2 = ns.Strip2
-  -- before HelloCast's first manifest of the load the object is absent: no directory entry and no chunk, so the
-  -- frames without HelloCast are as before object 30
+  local MODS = { player = "", party1 = "SHIFT-", party2 = "CTRL-", party3 = "ALT-", party4 = "ALT-SHIFT-" }
+  local ALL = { "player", "party1", "party2", "party3", "party4" }
+  local MODJSON = '"mods":{"player":"","party1":"SHIFT-","party2":"CTRL-","party3":"ALT-","party4":"ALT-SHIFT-"}'
   HelloCast = nil
-  check("object 30: absent while HelloCast is not loaded", not has(watch(20), '[30, '))
-  HelloCast = { generation = 0 }
-  check("object 30: absent while HelloCast has made no set (off)", not has(watch(20), '[30, '))
-  local keys = { { key = "SHIFT-NUMPAD2", spell = 2054, unit = "party1" }, { key = "NUMPAD1", spell = 2053, unit = "player" },
-    { key = "ALT-SHIFT-NUMPAD8", spell = 552, unit = "party4" } }
-  HelloCast = { generation = 7, manifest = { generation = 7, keys = keys } }
-  local JSON = '{"generation": 7, "keys": [{"key": "SHIFT-NUMPAD2", "spell": 2054, "unit": "party1"}, '
-    .. '{"key": "NUMPAD1", "spell": 2053, "unit": "player"}, {"key": "ALT-SHIFT-NUMPAD8", "spell": 552, "unit": "party4"}]}'
+  check("object 31: absent while HelloCast is not loaded", not has(watch(20), '[31, ') and S2.HEAD3 == 231, S2.HEAD3)
+  HelloCast = { generation = 0, everSet = false }
+  check("object 31: absent while HelloCast has made no set in this load; no object 30 either",
+    not has(watch(20), '[31, ') and not has(watch(-30), '[30, ') and S2.HEAD3 == 231, S2.HEAD3)
+  -- HelloLink tells HelloCast each frame it puts up, with its byte 3 (for the hold, B3); a hook that raises stops nothing
+  local calls = {}
+  HelloCast.frameBuilt = function(keys) calls[#calls + 1] = keys end
+  watch(-30)
+  local fine = #calls > 0
+  for _, k in ipairs(calls) do fine = fine and k == 0 end
+  check("HelloLink calls HelloCast.frameBuilt with byte 3 (0 here) for the frames it puts up", fine, #calls)
+  HelloCast.frameBuilt = function() error("hook", 0) end
+  local okRaise, err = pcall(watch, -30)
+  check("a frameBuilt that raises stops no frame (the call is guarded)", okRaise, err)
+  local rows = { { key = "NUMPAD2", spell = 2054, units = ALL }, { key = "NUMPAD1", spell = 2053, units = { "player" } } }
+  HelloCast = { generation = 7, everSet = true, manifest = { generation = 7, mods = MODS, rows = rows } }
+  local JSON = '{"generation":7,' .. MODJSON .. ',"rows":[{"key":"NUMPAD2","spell":2054,'
+    .. '"units":["player","party1","party2","party3","party4"]},{"key":"NUMPAD1","spell":2053,"units":["player"]}]}'
   local sent = watch(20)
-  check("object 30: the manifest as JSON, in its order", has(sent, '[30, 0, "' .. q(JSON) .. '"]'),
-    sent:match('%[30, .-%]"?%]') or "no object 30")
+  check("object 31: the manifest as JSON, each unit's modifier with it, rows in their order",
+    has(sent, '[31, 0, "' .. q(JSON) .. '"]'), sent:match('%[31, .-%]"?%]') or "no object 31")
+  check("object 31 exists: HEAD3 takes its 3 directory bytes (234)", S2.HEAD3 == 234, S2.HEAD3)
   HelloCast.generation, HelloCast.manifest = 0, nil
-  check("object 30: null again when the set leaves", has(watch(20), '[30, 0, "null"]'))
-  HelloCast = { generation = 8, manifest = { generation = 8, keys = { keys[1], { key = "NUMPAD1", spell = 2053, unit = "target" } } } }
-  check("object 30: a manifest not in its shape (a unit not a party token) is format 255", has(watch(20), '[30, 255, null]'))
+  check("object 31: null when the set leaves", has(watch(20), '[31, 0, "null"]'))
+  HelloCast = { generation = 8, everSet = true, manifest = { generation = 8, mods = MODS,
+    rows = { rows[1], { key = "NUMPAD1", spell = 2053, units = { "target" } } } } }
+  check("object 31: a manifest not in its shape (a unit not a party token) is format 255", has(watch(20), '[31, 255, null]'))
+  -- a whole priest table: 15 rows, 12 of them for all five units (63 keys), never format 254 (review of #689)
+  local full = {}
+  for i, k in ipairs({ "NUMPAD1", "NUMPAD2", "NUMPAD3", "NUMPAD4", "NUMPAD5", "NUMPAD6", "NUMPAD7", "NUMPAD8", "NUMPAD9",
+    "NUMPAD0", "NUMPADDECIMAL", "NUMPADPLUS" }) do full[i] = { key = k, spell = 10900 + i, units = ALL } end
+  for _, k in ipairs({ "NUMPADMINUS", "NUMPADMULTIPLY", "NUMPADDIVIDE" }) do full[#full + 1] = { key = k, spell = 19243, units = { "player" } } end
+  HelloCast = { generation = 12, everSet = true, manifest = { generation = 12, mods = MODS, rows = full } }
+  local whole = watch(40)
+  check("object 31: a whole priest table (15 rows, 63 keys) is sent whole, not as format 254",
+    not has(whole, '[31, 254') and (has(whole, '[31, 0, "' .. q('{"generation":12,')) or has(whole, '[31, 1, "' .. q('{"generation":12,')))
+      and has(whole, q('{"key":"NUMPADDIVIDE","spell":19243,"units":["player"]}]}')),
+    (whole:match('%[31, %d+, [^\n]?[^\n]?[^\n]?[^\n]?[^\n]?[^\n]?[^\n]?[^\n]?') or "no object 31"))
   -- the text function itself (no ticks): each way a manifest leaves the shape is unreadable (nil), never a part
-  local function text(m) HelloCast = { generation = 9, manifest = m } return S2.castText({}) end
-  local good = { key = "NUMPAD1", spell = 2053, unit = "player" }
+  local function text(m) HelloCast = { generation = 9, everSet = true, manifest = m } return S2.castText({}) end
+  local good = { key = "NUMPAD1", spell = 2053, units = { "player" } }
   local BAD = {
-    { "a generation of 0", { generation = 0, keys = { good } } },
-    { "a generation of 256", { generation = 256, keys = { good } } },
-    { "a generation not whole", { generation = 7.5, keys = { good } } },
-    { "keys not a list", { generation = 9, keys = "NUMPAD1" } },
-    { "a key not a string", { generation = 9, keys = { { key = 96, spell = 2053, unit = "player" } } } },
-    { "a spell not whole", { generation = 9, keys = { { key = "NUMPAD1", spell = 2053.5, unit = "player" } } } },
-    { "a spell of 0", { generation = 9, keys = { { key = "NUMPAD1", spell = 0, unit = "player" } } } },
-    { "a hole in the keys", { generation = 9, keys = { good, nil, good } } },
+    { "a generation of 0", { generation = 0, mods = MODS, rows = { good } } },
+    { "a generation of 256", { generation = 256, mods = MODS, rows = { good } } },
+    { "a generation not whole", { generation = 7.5, mods = MODS, rows = { good } } },
+    { "rows not a list", { generation = 9, mods = MODS, rows = "NUMPAD1" } },
+    { "no mods", { generation = 9, rows = { good } } },
+    { "a unit's modifier missing", { generation = 9, mods = { player = "" }, rows = { good } } },
+    { "a key not a string", { generation = 9, mods = MODS, rows = { { key = 96, spell = 2053, units = { "player" } } } } },
+    { "a spell not whole", { generation = 9, mods = MODS, rows = { { key = "NUMPAD1", spell = 2053.5, units = { "player" } } } } },
+    { "a spell of 0", { generation = 9, mods = MODS, rows = { { key = "NUMPAD1", spell = 0, units = { "player" } } } } },
+    { "a row with no unit", { generation = 9, mods = MODS, rows = { { key = "NUMPAD1", spell = 2053, units = {} } } } },
+    { "a hole in the rows", { generation = 9, mods = MODS, rows = { good, nil, good } } },
     { "a manifest not a table", "manifest" },
   }
   for _, b in ipairs(BAD) do
     local t = text(b[2])
-    check("object 30: " .. b[1] .. " is format 255", t == nil, t)
+    check("object 31: " .. b[1] .. " is format 255", t == nil, t)
   end
-  local t = text({ generation = 9, keys = {} })
-  check("object 30: a set with no key is sent (a priest who knows no row's spell)", t == '{"generation": 9, "keys": []}', t)
+  local t = text({ generation = 9, mods = MODS, rows = {} })
+  check("object 31: a set with no row is sent", t == '{"generation":9,' .. MODJSON .. ',"rows":[]}', t)
   HelloCast = nil
 end
 
