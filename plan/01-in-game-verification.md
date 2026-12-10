@@ -542,7 +542,7 @@ to 3), threat on the target (0 to 3), threat per cent on the target, health (aga
 (against its own maximum), health missing and heals coming and absorbs (full at 2000 hit points), cast, channel,
 speed (full at 14 yards a second).
 
-- [ ] `/hlink probe paint on`: the panel as above. A Lua error at `on` or at an update is a fail; record its text.
+- [x] `/hlink probe paint on`: the panel as above. A Lua error at `on` or at an update is a fail; record its text.
 - [ ] Out of combat, beside the game's own party frames: a party member's and a party pet's range squares go green
       in range and red out of it (walk 50 yards away and back); the checked squares white; the distance bar grows
       as they walk away. The health and power bars agree with the game's own bars.
@@ -559,9 +559,24 @@ speed (full at 14 yards a second).
       blue; Curse 2, green; Disease 3, cyan; Poison 4, red: the strip's digits; these type numbers are this
       client's to confirm). The dispel square does the same only when the player can dispel it (a hunter: never).
 - [ ] A unit that dies: its dead square goes green; its other squares and bars stay as the client gives them.
-- [ ] `/hlink probe paint off`, `/reload`, then read `HelloLinkDB.paintProbe`: for each candidate and state (`in`,
+- [x] `/hlink probe paint off`, `/reload`, then read `HelloLinkDB.paintProbe`: for each candidate and state (`in`,
       `out`, `unknown`), the reads and their kinds (`secret`, `number`, a plain `true` or `false`, `checked` or
       `not checked`, `nil`, …) with the read's first error; the draws (drawn; `empty`, a widget only cleared because there was nothing to show; failed) with the draw's first error (a read can
       answer while the client refuses to draw it); and `byUnit`, the same by unit kind. Record them in
       `docs/SECRETS.md` (the "Measured here" and "The strip now" columns), and tell the companion's lane which
       values can be carried.
+
+Result, 10 Dec 2026, 12:12 to 12:38 (HelloLink 0.23.1.12 on the mini; the owner's hunter and its pet, solo, so no
+party rows; the walk session's recording, 4,989 frames at about 3 a second, on the NAS under
+`recordings/2026-12-10-walker/paint-121046/`). About 6,600 reads in combat and 14,300 out for each candidate. No Lua
+error; no draw refused. Every read answered except the aura ids in combat, which failed for every unit ("Auras
+cannot be accessed when secret while tainted"). Plain in combat: the mob's target (`UnitIsUnit("targettarget",
+unit)`; the pet 938 reads, the player 418), threat state and threat per cent for the player and the pet, dead,
+connected, the 28 yard interaction distance, and distance (checked only for the player itself). Secret, and drawn:
+health, power, health missing, heals coming, absorbs, range and its checked flag, speed in combat; a cast's and a
+channel's time came as an object and `SetTimerDuration` took it. One frame in combat (the pet held the mob) was
+checked against the game's frames: the bars for health, power, health missing and threat agree within the
+frame's resolution (the pet's missing health about 1,040 of 2,000 against 1,042; the target's health 57 per cent
+against 57), and the mob's-target square is green on the pet's row. Still open: the party rows (a party member
+and its pet), the range squares' colours, a heal coming and an absorb, a cast bar's run, the change-over of
+threat, a debuff's colour against its type, and the dead square on a death. `docs/SECRETS.md` has each row.
