@@ -1,12 +1,16 @@
 -- HelloCast (docs/specs/685.md, part B): keys that cast one spell on one unit. Out of combat, and only after
 -- `/hcast on` (saved per character, off by default), each row of KEYS binds its key, with each unit's modifier, to a
 -- named secure action button that casts the highest rank the character knows. A program outside the game reads what
--- is bound from HelloLink's strip: the party section's byte 3 (`HelloCast.generation`) and object 30
--- (`HelloCast.manifest`). A change of the bindings goes in three steps (B3, the hold): the generation goes to 0,
--- HOLD seconds pass, then the bindings change and only then is the new generation published (0 stays for off).
+-- is bound from HelloLink's strip: the party section's byte 3 (`HelloCast.generation`) and object 31
+-- (`HelloCast.manifest`). A change of the bindings goes in three steps (B3, the hold): the generation goes to 0; a
+-- strip frame with byte 3 at 0 goes up, and HOLD seconds pass; then the bindings change and only then is the new
+-- generation published (0 stays for off).
 local addonName = ...
 
 local HOLD = 0.5
+-- HelloLink puts a frame up at least once a second (its slowest dwell, 100). With no frame for GONE seconds no
+-- reader sees a strip, and a hold ends HOLD after it began.
+local GONE = 1.5
 
 -- B2: the key, the spell families in order of preference (each by its rank 1 id), and the units.
 local ALL = { "player", "party1", "party2", "party3", "party4" }
@@ -31,9 +35,11 @@ local KEYS = {
     { key = "NUMPADDIVIDE", spells = { 13908 }, units = SELF },   -- Desperate Prayer
 }
 
--- generation: 1 to 255 while a set is in force, else 0. manifest: { generation, keys = { {key, spell, unit}, ... } },
--- a new table at each set made, nil while no set is in force. HelloLink reads both and never changes them.
-HelloCast = { generation = 0, manifest = nil }
+-- generation: 1 to 255 while a set is in force, else 0. manifest: { generation, mods = { unit = modifier },
+-- rows = { {key, spell, units}, ... } } (a key string is mods[unit] .. key), a new table at each set made, nil while
+-- no set is in force. everSet: true from the first set of this load. HelloLink reads them and changes none of them,
+-- and calls frameBuilt(keys) each time it puts a frame up (keys: that frame's byte 3, 0 without a party section).
+HelloCast = { generation = 0, manifest = nil, everSet = false }
 
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 local function plain(v, kind) return type(v) == kind and not secret(v) end
@@ -75,85 +81,89 @@ local function book()
 end
 
 -- The rank to bind of a family (its rank 1 id), found in the book by the client's name of that id: the highest
--- "Rank N" when every rank known has one, else the last in book order. False: the family is not known. Nil: a read
--- failed or was secret, so the row binds nothing.
+-- "Rank N". A spell with no rank ("", or a text with no number) is bound only when it is the book's one spell of
+-- that name. False: the family is not known. Nil: the row binds nothing (a subtext that is nil, fails or is secret;
+-- a spell with no rank beside another of its name).
 local function rank(known, first)
     local okN, name = read(C_Spell.GetSpellName, first)
     if not okN or not plain(name, "string") then return nil end
-    local best, bestN, last, ranked = nil, -1, nil, true
+    local best, bestN, count, unranked = nil, -1, 0, false
     for _, s in ipairs(known) do
         if s.name == name then
             local okS, sub = read(C_Spell.GetSpellSubtext, s.id)
-            if not okS then return nil end
-            local n = type(sub) == "string" and tonumber(sub:match("(%d+)%s*$"))
+            if not okS or type(sub) ~= "string" then return nil end
+            local n = tonumber(sub:match("(%d+)%s*$"))
             if n then
                 if n > bestN then best, bestN = s.id, n end
             else
-                ranked = false
+                best, unranked = s.id, true
             end
-            last = s.id
+            count = count + 1
         end
     end
-    if not last then return false end
-    return ranked and best or last
+    if count == 0 then return false end
+    if unranked and count > 1 then return nil end
+    return best
 end
 
--- The set of bindings asked for now, in KEYS' order and each row's units' order: { {key, spell, unit}, ... }.
+-- The rows asked for now, in KEYS' order: { {key, spell, units}, ... }.
 local function wanted()
     if not (type(HelloCastDB) == "table" and HelloCastDB.on) then return {} end
     local known = book()
     if not known then return {} end
-    local set = {}
+    local rows = {}
     for _, row in ipairs(KEYS) do
         local id
         for _, first in ipairs(row.spells) do
             id = rank(known, first)
             if id ~= false then break end   -- known, or not readable: the next family is not asked
         end
-        if id then
-            for _, u in ipairs(row.units) do set[#set + 1] = { key = MOD[u] .. row.key, spell = id, unit = u } end
-        end
+        if id then rows[#rows + 1] = { key = row.key, spell = id, units = row.units } end
     end
-    return set
+    return rows
 end
 
 local function same(a, b)
     if #a ~= #b then return false end
-    for i, k in ipairs(a) do
-        local o = b[i]
-        if k.key ~= o.key or k.spell ~= o.spell or k.unit ~= o.unit then return false end
+    for i, r in ipairs(a) do
+        if r.key ~= b[i].key or r.spell ~= b[i].spell then return false end   -- a row's units are KEYS' own table
     end
     return true
 end
 
 local owner = CreateFrame("Frame")   -- the events' frame, and the owner of the override bindings
-local buttons, bound, made, holding = {}, {}, 0, false   -- bound: the set in force; made: the last generation made
+local buttons, bound, made = {}, {}, 0   -- bound: the rows in force; made: the last generation made
+local holding, zeroAt, lastFrame = false, nil, nil   -- zeroAt: the first frame up with byte 3 at 0 in this hold
 
--- Out of combat only: the bindings of `set` in place of the ones in force, then its generation published.
-local function apply(set)
+-- Out of combat only: the bindings of `rows` in place of the ones in force, then its generation published.
+local function apply(rows)
     ClearOverrideBindings(owner)
-    for i, k in ipairs(set) do
-        local name = "HelloCastButton" .. i
-        local b = buttons[i]
-        if not b then
-            b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
-            b:RegisterForClicks("AnyDown", "AnyUp")   -- the edge the client's ActionButtonUseKeyDown selects casts
-            buttons[i] = b
+    local n = 0
+    for _, r in ipairs(rows) do
+        for _, u in ipairs(r.units) do
+            n = n + 1
+            local name = "HelloCastButton" .. n
+            local b = buttons[n]
+            if not b then
+                b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+                b:RegisterForClicks("AnyDown", "AnyUp")   -- the edge the client's ActionButtonUseKeyDown selects casts
+                buttons[n] = b
+            end
+            b:SetAttribute("type", "spell")
+            b:SetAttribute("spell", r.spell)
+            b:SetAttribute("unit", u)
+            SetOverrideBindingClick(owner, true, MOD[u] .. r.key, name, "LeftButton")
         end
-        b:SetAttribute("type", "spell")
-        b:SetAttribute("spell", k.spell)
-        b:SetAttribute("unit", k.unit)
-        SetOverrideBindingClick(owner, true, k.key, name, "LeftButton")
     end
-    bound = set
-    if #set > 0 then
+    bound = rows
+    if n > 0 then
         made = made % 255 + 1   -- 255, then 1: never 0, never set back within a load
-        HelloCast.manifest = { generation = made, keys = set }
-        HelloCast.generation = made
+        HelloCast.manifest = { generation = made, mods = MOD, rows = rows }
+        HelloCast.generation, HelloCast.everSet = made, true
     end
 end
 
--- The hold's end: the set is read again (a change during the hold is taken). Combat that began during the hold
+-- The hold's end: the rows are read again (a change during the hold is taken). Combat that began during the hold
 -- stops it: the generation stays 0, and PLAYER_REGEN_ENABLED asks again.
 local function finish()
     holding = false
@@ -161,23 +171,43 @@ local function finish()
     apply(wanted())
 end
 
--- A change asked for. In combat nothing changes (PLAYER_REGEN_ENABLED asks again); during the hold its end reads
--- the set again. A set equal to the one in force, published, changes nothing.
-local function request()
-    if holding or InCombatLockdown() then return end
-    local set = wanted()
-    if same(set, bound) and (HelloCast.generation ~= 0 or #bound == 0) then return end
-    holding = true
-    HelloCast.generation, HelloCast.manifest = 0, nil
-    C_Timer.After(HOLD, finish)
+-- Ends the hold when it may: HOLD after the first frame put up with byte 3 at 0 since the hold began; or, with no
+-- frame from HelloLink for GONE seconds, at once (no reader sees a strip). Else it looks again when one may hold.
+local check
+check = function()
+    if not holding then return end
+    local now = GetTime()
+    if zeroAt then
+        if now - zeroAt >= HOLD - 1e-6 then finish() end   -- else frameBuilt's own wait is pending
+    elseif not lastFrame or now - lastFrame >= GONE - 1e-6 then
+        finish()
+    else
+        C_Timer.After(GONE - (now - lastFrame), check)   -- HelloLink may have stopped: never wait for a frame alone
+    end
 end
 
-owner:RegisterEvent("ADDON_LOADED")
-owner:RegisterEvent("PLAYER_LOGIN")
-owner:RegisterEvent("PLAYER_ENTERING_WORLD")
-owner:RegisterEvent("SPELLS_CHANGED")
-owner:RegisterEvent("LEARNED_SPELL_IN_TAB")
-owner:RegisterEvent("PLAYER_REGEN_ENABLED")
+-- HelloLink: a frame put up, its byte 3 `keys`.
+function HelloCast.frameBuilt(keys)
+    local now = GetTime()
+    lastFrame = now
+    if holding and keys == 0 and not zeroAt then
+        zeroAt = now
+        C_Timer.After(HOLD, check)
+    end
+end
+
+-- A change asked for. In combat nothing changes (PLAYER_REGEN_ENABLED asks again); during the hold its end reads
+-- the rows again. Rows equal to the ones in force, published, change nothing.
+local function request()
+    if holding or InCombatLockdown() then return end
+    local rows = wanted()
+    if same(rows, bound) and (HelloCast.generation ~= 0 or #bound == 0) then return end
+    holding, zeroAt = true, nil
+    HelloCast.generation, HelloCast.manifest = 0, nil
+    C_Timer.After(HOLD, check)
+end
+
+-- The handler and the command first: an event the client does not know must not stop the load.
 owner:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" then
         if name == addonName then
@@ -197,9 +227,16 @@ SlashCmdList.HELLOCAST = function(msg)
         request()
     end
     local keys = {}
-    for _, k in ipairs(bound) do keys[#keys + 1] = ("%s %d %s"):format(k.key, k.spell, k.unit) end
+    for _, r in ipairs(bound) do
+        for _, u in ipairs(r.units) do keys[#keys + 1] = ("%s %d %s"):format(MOD[u] .. r.key, r.spell, u) end
+    end
     local on = type(HelloCastDB) == "table" and HelloCastDB.on
     DEFAULT_CHAT_FRAME:AddMessage(("HelloCast: %s, generation %d%s; keys bound: %s"):format(on and "on" or "off",
         HelloCast.generation, InCombatLockdown() and " (a change waits for the combat's end)" or "",
         #keys > 0 and table.concat(keys, ", ") or "none"))
+end
+
+-- A learned spell comes with SPELLS_CHANGED.
+for _, event in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED" }) do
+    pcall(owner.RegisterEvent, owner, event)
 end

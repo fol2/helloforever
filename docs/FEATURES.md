@@ -101,7 +101,7 @@ the tests a row names prove that the capability works.
 | L-send | HelloLink | `/hlink send`, `/hlink probe depth` | tests/hellolink_strip_test.lua | manual:`/hlink send` reaches the reader |
 | L-assist | HelloLink | the assistant's way in | tests/hellolink_assist_test.lua | manual:the assistant answers an ask in game |
 | L-objects | HelloLink | objects: target, units, names, completed quests | reader/hellolink-format/src/lib.rs | state:objects |
-| L-cast | HelloLink | object 30: HelloCast's manifest, the keys bound now | tests/strip1_addon_test.lua | manual:with `/hcast on` in a party, object 30 holds the generation that the party section's byte 3 shows |
+| L-cast | HelloLink | object 31: HelloCast's manifest, the keys bound now | tests/strip1_addon_test.lua | manual:with `/hcast on` in a party, object 31 holds the generation that the party section's byte 3 shows |
 | H-cast | HelloCast | `/hcast on\|off`: keys that cast one spell on one unit | tests/hellocast_test.lua | manual:plan/01, section 7: each key casts its spell on its unit, once, also in combat |
 | X-capture | tools | the capture tool's rules | tests/strip_capture_rules_test.swift | strip |
 | X-installed | tools | the installed files equal main | tests/diagnostics_test.sh | ivm |

@@ -503,10 +503,13 @@ With HelloCast 0.1.0 and HelloLink 0.23.1.11 installed (the game closed for the 
 folder) and the reader built from the same main on that Mac. A priest in a party of two or more, out of combat
 first. `docs/specs/685.md`, B4, asks these questions.
 
-- [ ] Before `/hcast on`: `/hcast` prints off, generation 0 and no key; the party section's `keys` is 0 and object
-      30 is null. Another character on the same account stays off (the setting is saved per character).
-- [ ] `/hcast on`: `keys` goes to 0 for about 0.5 s, then to 1 (or the next generation); object 30 then holds the
-      same generation and each bound key, with the highest rank the priest knows of each spell.
+- [ ] Before the first `/hcast on` of the load: `/hcast` prints off, generation 0 and no key; the party section's
+      `keys` is 0 and the reader's state has no object 31 (absent, not null). Another character on the same account
+      stays off (the setting is saved per character). A HelloCast error at the load (an unknown event) is a fail.
+- [ ] `/hcast on`: `keys` goes to 0 for about 0.5 s after a frame with 0 is up, then to 1 (or the next generation);
+      object 31 then holds the same generation, `mods`, and each bound row with the highest rank the priest knows.
+- [ ] At `/hlink strip dwell 100` (a frame a second): `/hcast off`, and record that the keys still cast until a frame
+      with `keys` 0 has been up for 0.5 s. Set the dwell back after.
 - [ ] Which Mac key the client reads as CTRL and ALT (Control or Command; Option): press `CTRL-NUMPAD1` and
       `ALT-NUMPAD1` and record on whom each casts (B4, question 1).
 - [ ] On a Mac with no numpad: the keeper posts a numpad key code (NUMPAD1). Record whether the client takes it as
@@ -516,5 +519,6 @@ first. `docs/specs/685.md`, B4, asks these questions.
 - [ ] In combat: `SHIFT-NUMPAD2` casts on party1 (B4, question 3). `/hcast off` in combat changes nothing until the
       combat ends.
 - [ ] `/hcast off`: `keys` goes to 0, and 0.5 s later the keys do nothing (the game's own binding for NUMPAD1, if
-      any, comes back). `/hcast on` again gives the next generation, never 1 again within the load.
+      any, comes back); object 31 is now null (not absent). `/hcast on` again gives the next generation, never 1
+      again within the load.
 - [ ] Send the result to the companion's lane, and update `docs/specs/685.md` B4.
