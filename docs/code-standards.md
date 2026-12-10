@@ -54,6 +54,10 @@ Each check is one command that exits non-zero on failure. `sh tests/run_all.sh` 
     - 13 Nov 2026 (#38): the reader waited 4.5 min for a frame.
     - 23 Nov 2026 (#332): a test waited for `assist` to exit, with no limit.
     - 29 Nov 2026 (#384): a test left its watch waiting for the game; the suite ran until it was stopped on the MacBook Pro.
+11. Before any build or install on either Mac (an add-on file, a reader, a build), read `docs/handoff.md`'s rules for that machine and follow each step, not only the install script's own checks. On the MacBook Pro the scripts wait for a free window (since 3 Dec 2026, Game or AddOns changes), a write right before the act needs the free-window check again, and a build while its reader runs needs the companion's request. On the mini, the companion's "build go" comes before a build. On both, the SavedVariables are backed up before an add-on swap. Name in the install record the time the script found the machine free, and each go or request; a step not done is a departure, named there. Enforced by: review only. Moved from `LESSONS.md` after three days:
+    - 2 Dec 2026 (#480): HelloForever's `.lua` copied to the MacBook Pro without the trading session's go, and a reader built there without the companion's request.
+    - 9 Dec 2026 (`plan/README.md`, the MacBook Pro's HelloForever 0.23.7 record): no free-window check again before the `.toc` write, and no SavedVariables backup.
+    - 10 Dec 2026 (#690): the mini's reader built without the build go, and the HelloLink folder replaced with no SavedVariables backup.
 
 ## Repo-specific acceptance criteria
 
