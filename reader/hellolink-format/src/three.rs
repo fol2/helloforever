@@ -398,7 +398,7 @@ pub fn party(bytes: &[u8]) -> Party {
         roster: bytes[1],
         keys: bytes[2],
         units: party_bits(bytes[3])
-            .zip(bytes[4..].chunks_exact(3))
+            .zip(bytes[4..].as_chunks::<3>().0)
             .map(|(unit, r)| PartyUnit {
                 unit,
                 flags: r[0],
