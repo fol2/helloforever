@@ -30,6 +30,24 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **10 Dec 2026, 03:58: reader bb0552c, HelloLink 0.23.1.11 and HelloCast 0.1.0 on the mini** (main bb0552c:
+    #684 speed, pitch and breath; #687 the party section; #689 HelloCast and object 31).
+    - The checks: the mini idle 12157 s, the game closed (no game process) at 03:56:00; the build by
+      `build-reader-mini.sh bb0552c` from 03:56:00 to 03:57:46, with the app and its reader still running.
+    - The add-ons at 03:58:09, the game closed: HelloLink and HelloCast as whole folders from `git archive bb0552c`;
+      the old HelloLink 0.23.1.8 kept outside AddOns as `HelloLink-before-20261210T035809`; each file's SHA-256 equal
+      to the commit's. HelloCast is new and stays off until a character types `/hcast on`.
+    - The reader at 03:58:13, by `install-reader.sh mini bb0552c --prebuilt`, after the app session's "app closed
+      (mini)" at 03:58:07 (the app closed for the swap only); `VERSION` read back equal; the earlier reader kept in
+      `reader-previous-34`. The app session was told at once, before its 04:18 slot work, and reopened the app at
+      03:58:21 (its report: the reader serving, condition waiting with the game closed).
+    - Still to prove: the reader's first game start on the mini (the party section and object 31 live), in a gap
+      when the mini is free.
+    - After: `installed-vs-main.sh` gave GREEN for HelloCast 0.1.0, HelloForever 0.23.7, HelloLink 0.23.1.11,
+      HelloTrade 0.4.39 and the reader.
+    - The MacBook Pro keeps its earlier versions until its once-a-day swap. Live checks: `plan/01` sections 25
+      (speed, pitch, breath; the walk session), 26 (the party) and 27 (HelloCast's keys; a priest in a party, under
+      an envelope from the owner).
   - **9 Dec 2026, 15:29: HelloForever 0.23.7 (0d2bc78, #677) on the MacBook Pro**, after the 15:18 batch ended at
     15:26:04, on the app session's "addon go (mbp)".
     - The window: the day's once-a-day swap was the reader's, at 04:21:26 (below); HelloTrade 0.4.39 at 07:56:54
