@@ -248,6 +248,50 @@ fn replay_events(lines: &[String]) -> Vec<Value> {
         .collect()
 }
 
+/// A roster change paints the party's level triples black before the next seq
+/// (docs/specs/685.md, A2): the live reader says the change on the same seq, and /state's
+/// `more` takes it, never the old members' health.
+#[test]
+fn black_level_triples_on_the_same_seq_give_a_levels_event_with_more() {
+    let coloured = line(0.0, 1, &[26, 0, 1], None)
+        .replace(r#""more": []"#, r#""more": [9, 50, 80, null, null]"#);
+    let black = line(0.1, 1, &[26, 0, 1], None)
+        .replace(r#""more": []"#, r#""more": [9, null, null, null, null]"#);
+    let events: Vec<Value> = replay_events(&[coloured, black])
+        .into_iter()
+        .filter(|e| e["kind"] == "state" || e["kind"] == "levels")
+        .collect();
+    assert_eq!(
+        events.len(),
+        2,
+        "a state, then a levels event on the same seq: {events:?}"
+    );
+    assert_eq!(events[0]["more"], json!([9, 50, 80, null, null]));
+    assert!(
+        events[1]["kind"] == "levels" && events[1]["more"] == json!([9, null, null, null, null]),
+        "the black triples come as a levels event with `more`, not known: {:?}",
+        events[1]
+    );
+    let api = hellolink::api::Api::start(0, std::time::Duration::from_secs(5)).unwrap();
+    for e in &events {
+        api.tell(e);
+    }
+    let port = api.port;
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let ask = format!("GET /state HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+    std::io::Write::write_all(&mut s, ask.as_bytes()).unwrap();
+    let mut raw = String::new();
+    std::io::Read::read_to_string(&mut s, &mut raw).unwrap();
+    let state: Value = serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(
+        state["state"]["more"],
+        json!([9, null, null, null, null]),
+        "/state's `more` is the black reading, not the old members' health"
+    );
+}
+
 #[test]
 fn a_chunk_of_a_version_older_than_the_directory_names_is_not_taken() {
     // version 1 in two chunks; the directory names version 2 before its last chunk comes
