@@ -1,6 +1,6 @@
 -- /hlink probe paint on|off (#685, A5; docs/SECRETS.md): which combat values that the client keeps
 -- secret can still reach the screen as a colour or a bar length that the client draws itself. While
--- on, a panel 160 units from the top has one row a unit (player, party1 to party4, target): six
+-- on, a panel 160 units from the top has one row a unit (player, pet, party1 to party4, target): six
 -- squares (range by vertex colour, range by colour, whether the range was checked, whether the
 -- distance was checked, the type of the first debuff the player can dispel, the type of the first
 -- debuff of any kind) and five bars (distance, threat, health
@@ -13,7 +13,7 @@
 local _, ns = ...
 ns = ns or {}
 
-local UNITS = { "player", "party1", "party2", "party3", "party4", "target" }
+local UNITS = { "player", "pet", "party1", "party2", "party3", "party4", "target" }
 local CELL, BAR, GAP, TOP, EVERY = 8, 100, 2, 160, 0.2
 local HP_FULL, DIST_FULL = 2000, 1600   -- a full bar: 2000 hit points; 40 yards, squared
 local WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -251,7 +251,7 @@ function ns.ProbePaint(arg)
         update()
     end)
     panel:Show()
-    return "probe paint: on. Rows: player, party1 to party4, target. Squares: range (vertex colour), range (colour), "
+    return "probe paint: on. Rows: player, pet, party1 to party4, target. Squares: range (vertex colour), range (colour), "
         .. "range checked, distance checked, dispel type (yours to dispel), debuff type (any). Bars: distance (40 yd), threat (0 to 3), health missing "
         .. "(2000), heals coming (2000), cast. /hlink probe paint off ends it."
 end

@@ -530,7 +530,7 @@ first. `docs/specs/685.md`, B4, asks these questions.
 `Paint.lua` is a new file in the `.toc`). A priest in a party of two or more, with a target; out of combat first,
 then a fight with a debuff that the priest can dispel on a party member, if one comes.
 
-- [ ] `/hlink probe paint on`: a panel 160 units from the top, six rows (player, party1 to party4, target), each
+- [ ] `/hlink probe paint on`: a panel 160 units from the top, seven rows (player, pet, party1 to party4, target), each
       six squares and five bars. A Lua error at `on` or at an update is a fail; record its text. A hunter (or any
       class) can run it; only the fifth square (a debuff the player can dispel) needs a class that dispels, and the
       sixth (a debuff of any kind) tries the same colour for any class. The party rows need at least one other
@@ -543,7 +543,8 @@ then a fight with a debuff that the priest can dispel on a party member, if one 
       agrees with the game's frame (its maximum less its health).
 - [ ] A heal cast on a party member by another healer: the heals coming bar grows while it is cast.
 - [ ] A cast by the target: its cast bar runs.
-- [ ] In a fight: the threat bar of the unit the mob attacks is full or near (3), others lower. A debuff on a party
+- [ ] In a fight: the threat bar of the unit the mob attacks is full or near (3), others lower. With a hunter's
+      pet holding the mob, the pet's row has the full bar and the hunter's is lower; record when it changes over. A debuff on a party
       member: its debuff square (and its dispel square, when the player can dispel it) takes the colour of its type (Magic 1, blue; Curse 2, green; Disease 3, cyan;
       Poison 4, red: the strip's digits; these type numbers are this client's to confirm).
 - [ ] `/hlink probe paint off`, `/reload`, then read `HelloLinkDB.paintProbe`: for each candidate and state

@@ -75,11 +75,13 @@ _G.C_CurveUtil = {
 }
 
 -- The game: player and party1 are there, party2 is not, party3's presence is secret, target is there.
-local here = { player = true, party1 = true, party2 = false, party3 = SECRET_BOOL, party4 = false, target = true }
+-- No pet: its row is asked for (the hunter's pet may hold the aggro) and painted empty.
+local here = { player = true, pet = false, party1 = true, party2 = false, party3 = SECRET_BOOL, party4 = false, target = true }
+local existsAsked = {}
 local inCombat = false
 local asked = {}
 local function ask(name) asked[name] = (asked[name] or 0) + 1 end
-_G.UnitExists = function(u) return here[u] end
+_G.UnitExists = function(u) existsAsked[u] = true; return here[u] end
 _G.UnitAffectingCombat = function() return inCombat end
 _G.UnitInRange = function(u) ask("UnitInRange"); return SECRET_BOOL, SECRET_BOOL end
 -- the target's distance comes with checkedDistance false: counted as not checked, painted grey
@@ -120,9 +122,10 @@ check(made.panel and made.panel.shown, "on shows the panel")
 check(type(made.panel.onUpdate) == "function", "on sets the update")
 local db = _G.HelloLinkDB and _G.HelloLinkDB.paintProbe
 check(type(db) == "table" and db.at == 1794516378 and type(db.results) == "table", "on starts HelloLinkDB.paintProbe")
-check(#made.bars == 6 * 5, "five bars a unit, six units")
+check(#made.bars == 7 * 5, "five bars a unit, seven units")
 made.panel.onUpdate(made.panel, 0.01)   -- the first frame after on updates at once
 local r = db.results
+check(existsAsked.pet, "the pet's row is asked for")
 local function res(name, st) return r[name .. ", " .. st] end
 
 -- Out of combat: the counts by candidate; player, party1 and target counted (3 units), party2 and party3 not.

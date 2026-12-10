@@ -7,7 +7,7 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Added** (`docs/specs/685.md` A5, `docs/SECRETS.md`). The client keeps many combat values secret from add-ons, but
 lets an add-on hand a secret to a few display functions. `/hlink probe paint on|off` asks which work here.
 
-- While on, a panel 160 units from the top has a row for the player, party1 to party4 and the target: squares for
+- While on, a panel 160 units from the top has a row for the player, the pet, party1 to party4 and the target: squares for
   range (`UnitInRange`, two ways), whether the range and the distance were checked (their second values), and the
   type of the first debuff the player can dispel and of the first debuff of any kind (`GetAuraDispelTypeColor` with a step
   curve, type k as the strip's digit k), and bars for distance (40 yards), threat state (0 to 3), health missing and
