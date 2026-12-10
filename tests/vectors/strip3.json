@@ -649,6 +649,235 @@
       }
     },
     {
+      "name": "fixed part with the party section and the threat section (id 14, HelloLink 0.23.1.13): the party of the frame before; the mob attacks the pet; the player state 0 at 41 per cent, the pet state 3 at 100, party1 state 1 with its per cent secret, party2 to party4 none",
+      "fields": [
+        [
+          "version",
+          "03"
+        ],
+        [
+          "session",
+          "1267"
+        ],
+        [
+          "dwell",
+          "0A"
+        ],
+        [
+          "seq",
+          "1234"
+        ],
+        [
+          "fixedLen 104",
+          "0068"
+        ],
+        [
+          "section 1 (fast), 67 bytes",
+          "0143"
+        ],
+        [
+          "known: groups 1, 7, 9",
+          "828000"
+        ],
+        [
+          "clock 54321",
+          "D431"
+        ],
+        [
+          "health, unknown",
+          "000000"
+        ],
+        [
+          "power, unknown",
+          "00000000"
+        ],
+        [
+          "level, unknown",
+          "00000000000000"
+        ],
+        [
+          "state, unknown",
+          "0000"
+        ],
+        [
+          "cast, unknown",
+          "00000000"
+        ],
+        [
+          "target: level 35, flags 129, name hash 10475",
+          "238128EB"
+        ],
+        [
+          "pet, unknown",
+          "000000"
+        ],
+        [
+          "position: map 1435, x 30000, y 40000, facing 64",
+          "059B75309C4040"
+        ],
+        [
+          "purse, unknown",
+          "0000000000"
+        ],
+        [
+          "hand, unknown",
+          "0000000000"
+        ],
+        [
+          "loot, unknown",
+          "0000000000"
+        ],
+        [
+          "uiError, unknown",
+          "000000"
+        ],
+        [
+          "threat, unknown",
+          "0000"
+        ],
+        [
+          "targettarget, unknown",
+          "00000000"
+        ],
+        [
+          "pettarget, unknown",
+          "00000000"
+        ],
+        [
+          "section 2 (directory), 6 bytes",
+          "0206"
+        ],
+        [
+          "object 9, version 258",
+          "090102"
+        ],
+        [
+          "object 24, version 48879",
+          "18BEEF"
+        ],
+        [
+          "section 13 (party), 4 + 3 × 2 = 10 bytes",
+          "0D0A"
+        ],
+        [
+          "follow: party1",
+          "01"
+        ],
+        [
+          "roster 3",
+          "03"
+        ],
+        [
+          "keys: HelloCast generation 7",
+          "07"
+        ],
+        [
+          "units: bits 0 (player) and 1 (party1)",
+          "03"
+        ],
+        [
+          "player: flags 0; known 199 (dead, offline, aggro, magic, disease; no range bits); auras 136 (known, Inner Fire missing)",
+          "00C788"
+        ],
+        [
+          "party1: flags 92 (aggro, heal range, follow range, magic); known 255; auras 129 (known, Fortitude missing)",
+          "5CFF81"
+        ],
+        [
+          "section 14 (threat), 13 bytes",
+          "0E0D"
+        ],
+        [
+          "mob: 2, the pet",
+          "02"
+        ],
+        [
+          "player: state 0, 41 per cent",
+          "0029"
+        ],
+        [
+          "pet: state 3, 100 per cent",
+          "0364"
+        ],
+        [
+          "party1: state 1, per cent not known (255)",
+          "01FF"
+        ],
+        [
+          "party2 to party4: none (254), none (254)",
+          "FEFEFEFEFEFE"
+        ],
+        [
+          "check",
+          "7591"
+        ],
+        [
+          "objectId 0",
+          "00"
+        ]
+      ],
+      "hex": "0312670A123400680143828000D4310000000000000000000000000000000000000000238128EB000000059B75309C404000000000000000000000000000000000000000000000000000000000020609010218BEEF0D0A0103070300C7885CFF810E0D020029036401FFFEFEFEFEFEFE759100",
+      "seq": 4660,
+      "state": {
+        "clock": {
+          "clock": 54321
+        },
+        "target": {
+          "level": 35,
+          "flags": 129,
+          "nameHash": 10475
+        },
+        "position": {
+          "map": 1435,
+          "x": 30000,
+          "y": 40000,
+          "facing": 64
+        }
+      },
+      "directory": [
+        [
+          9,
+          258
+        ],
+        [
+          24,
+          48879
+        ]
+      ],
+      "object": null,
+      "chunkError": null,
+      "party": {
+        "follow": 1,
+        "roster": 3,
+        "keys": 7,
+        "units": [
+          {
+            "unit": "player",
+            "flags": 0,
+            "known": 199,
+            "auras": 136
+          },
+          {
+            "unit": "party1",
+            "flags": 92,
+            "known": 255,
+            "auras": 129
+          }
+        ]
+      },
+      "threat": {
+        "mob": 2,
+        "units": [
+          { "unit": "player", "state": 0, "pct": 41 },
+          { "unit": "pet", "state": 3, "pct": 100 },
+          { "unit": "party1", "state": 1, "pct": 255 },
+          { "unit": "party2", "state": 254, "pct": 254 },
+          { "unit": "party3", "state": 254, "pct": 254 },
+          { "unit": "party4", "state": 254, "pct": 254 }
+        ]
+      }
+    },
+    {
       "name": "fixed part with the focus section (id 5, HelloLink 0.23.1.3): an edit box has the keyboard focus",
       "fields": [
         [

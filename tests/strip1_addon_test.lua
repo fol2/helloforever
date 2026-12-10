@@ -2796,9 +2796,25 @@ do
     for k, v in pairs(key) do withParty[k] = v end
     local partyAt = "0d0a0103070300c7885cff81"
     local partyHex   -- the vector by its section, not by its place
-    for _, h in ipairs(hexes) do if h:find(partyAt, 1, true) then partyHex = h end end
+    local threatAt = "0e0d020029036401fffefefefefefe"
+    local threatHex   -- the vector with the threat section (id 14) after the party section
+    for _, h in ipairs(hexes) do
+      if h:find(partyAt .. threatAt, 1, true) then threatHex = h
+      elseif h:find(partyAt, 1, true) then partyHex = h end
+    end
     check("format 3: the vector with the party section, byte for byte",
       partyHex ~= nil and frameHex(0x1234, withParty, objs) == partyHex, frameHex(0x1234, withParty, objs))
+    -- the threat section (id 14, HelloLink 0.23.1.13; spec 685, A6): the mob, then state and per cent for the
+    -- player, the pet and party1 to party4, right after the party section
+    withParty.threat = { mob = 2, units = { 0, 41, 3, 100, 1, 255, 254, 254, 254, 254, 254, 254 } }
+    check("format 3: the vector with the party and threat sections, byte for byte",
+      threatHex ~= nil and frameHex(0x1234, withParty, objs) == threatHex, frameHex(0x1234, withParty, objs))
+    -- no party section: no threat section either (they go together)
+    local alone = { threat = withParty.threat }
+    for k, v in pairs(key) do alone[k] = v end
+    check("format 3: a threat section only with the party section",
+      frameHex(0x1234, alone, objs):find("0e0d", 1, true) == nil, frameHex(0x1234, alone, objs))
+    withParty.threat = nil
     -- the player alone: 7 bytes; a party of five: 19
     party.units = 1
     check("format 3: the player alone is a party section of 7 bytes",
@@ -2817,14 +2833,15 @@ do
     -- its place: right after the directory (the fast section first and the directory second stay), before the event
     -- ring; the other sections keep their order after the ring, the time section last
     local all = { party = party, focus = 1, gains = 7, soft = { kind = 1, entry = 32349 }, speed = 875, pitch = 62928,
-      breath = { left = 543, max = 600, flags = 1 }, rate = 58 }
+      breath = { left = 543, max = 600, flags = 1 }, rate = 58,
+      threat = { mob = 2, units = { 0, 41, 3, 100, 1, 255, 254, 254, 254, 254, 254, 254 } } }
     for k, v in pairs(key) do all[k] = v end
     local count = S2.ringCount
     S2.ringCount = 42
     local full = frameHex(0x1234, all, objs, nil, { { now, 7 } }, nil, 54919)
     S2.ringCount = count
     check("format 3: the party section right after the directory, before the event ring",
-      full:find("020609010218beef" .. partyAt .. "03022a07", 1, true) ~= nil, full)
+      full:find("020609010218beef" .. partyAt .. "0e0d020029036401fffefefefefefe03022a07", 1, true) ~= nil, full)
     check("format 3: after the ring the focus, soft, motion, rate and time sections in their order",
       full:find("03022a07050101060107080401007e5d" .. motionAt .. "07013a0402d687", 1, true) ~= nil, full)
     -- the trim order: the rate section, then the speed, pitch and breath sections, then the soft sections, then the
@@ -2839,17 +2856,19 @@ do
     all.rate = 58
     -- the focus and gains sections apart (neither byte string is elsewhere in this frame): one left without the
     -- other fails
+    -- the threat section (15 bytes) goes with the party section (12)
     local SECTIONS = { "07013a", motionAt, "080401007e5d", "0902cea4", partyAt, "050101", "060107", "03072a04000004d207",
-      "03022a07" }
-    local NAMES = { "rate", "motion", "soft", "soft name", "party", "focus", "gains", "the whole ring", "the newest event" }
+      "03022a07", "0e0d020029" }
+    local NAMES = { "rate", "motion", "soft", "soft name", "party", "focus", "gains", "the whole ring", "the newest event",
+      "threat" }
     -- each row: the bytes short of `whole`, and which of SECTIONS the frame has
     local ROWS = {
-      { 0, { false, true, true, true, true, true, true, true, false } },
-      { 1, { false, false, true, true, true, true, true, true, false } },
-      { 15 + 1, { false, false, false, false, true, true, true, true, false } },
-      { 15 + 10 + 1, { false, false, false, false, false, true, true, true, false } },
-      { 15 + 10 + 12 + 1, { false, false, false, false, false, false, false, true, false } },
-      { 15 + 10 + 12 + 6 + 1, { false, false, false, false, false, false, false, false, true } },
+      { 0, { false, true, true, true, true, true, true, true, false, true } },
+      { 1, { false, false, true, true, true, true, true, true, false, true } },
+      { 15 + 1, { false, false, false, false, true, true, true, true, false, true } },
+      { 15 + 10 + 1, { false, false, false, false, false, true, true, true, false, false } },
+      { 15 + 10 + 27 + 1, { false, false, false, false, false, false, false, true, false, false } },
+      { 15 + 10 + 27 + 6 + 1, { false, false, false, false, false, false, false, false, true, false } },
     }
     for _, r in ipairs(ROWS) do
       local h, wrong = frameHex(0x1234, all, objs, nil, ring, whole - r[1]), {}
@@ -5403,6 +5422,69 @@ do
   local p, _, s = party()
   check("party: the player, party1 and party2 at load: follow 255, roster 0, keys 0", p == group(255, 0, 0, P0, A1, A2),
     p or s:sub(1, 400))
+  -- The threat section (id 14, HelloLink 0.23.1.13; spec 685, A6), read back by the reader as the `threat` group:
+  -- the mob (who the target's target is), then state and per cent for the player, the pet and party1 to party4.
+  -- State: UnitThreatSituation(unit), 254 for nil, 255 not known. Per cent: the third value of
+  -- UnitDetailedThreatSituation(unit, "target"), 254 for nil, 255 not known.
+  do
+    local keptIsUnit, keptDetail, keptState = UnitIsUnit, UnitDetailedThreatSituation, UnitThreatSituation
+    local TT, IS, PCT = false, {}, {}   -- the target has a target; UnitIsUnit's answer by unit; the per cent by unit
+    local exists = UnitExists
+    UnitExists = function(u) if u == "targettarget" then return TT end return exists(u) end
+    UnitIsUnit = function(a, b) if a == "targettarget" then return IS[b] == nil and false or IS[b] end end
+    UnitDetailedThreatSituation = function(u, mob) if mob == "target" then return false, 0, PCT[u] end end
+    UnitThreatSituation = function(u, other) if other == nil then return (u == "pet" and 3) or THREAT[u] end end
+    local function threat()
+      local _, _, line = party()
+      return line:match('"threat": (%b{})')
+    end
+    local function want(mob, ...)
+      local names, v, units = { "player", "pet", "party1", "party2", "party3", "party4" }, { ... }, {}
+      for i, n in ipairs(names) do
+        units[i] = ('{"pct": %d, "state": %d, "unit": "%s"}'):format(v[2 * i], v[2 * i - 1], n)
+      end
+      return ('{"mob": %d, "units": [%s]}'):format(mob, table.concat(units, ", "))
+    end
+    -- no target: mob 0; each per cent none; party2 to party4 have no threat state (nil): 254
+    TGT = nil
+    local t = threat()
+    check("threat: no target: mob 0, the states, every per cent none",
+      t == want(0, 0, 254, 3, 254, 2, 254, 254, 254, 254, 254, 254, 254), t)
+    -- the mob attacks party1; the per cents of the player and the pet plain, party1's another value (not known)
+    TGT, TT = { guid = "Creature-0-1", name = "Mob" }, true
+    IS.party1, PCT.player, PCT.pet, PCT.party1 = true, 41.7, 100, "x"
+    t = threat()
+    check("threat: the mob attacks party1: mob 3; per cents rounded down, one not known",
+      t == want(3, 0, 41, 3, 100, 2, 255, 254, 254, 254, 254, 254, 254), t)
+    -- the first plain true wins even after an answer not known (a unit is one unit)
+    IS.pet, IS.party1, IS.partypet2 = SECRET, nil, true
+    t = threat()
+    check("threat: a party member's pet (partypet2) is the mob's target: mob 8", t and t:match('"mob": (%d+)') == "8", t)
+    -- none true and one not known: 255; none true and all plain: 11 (another unit)
+    IS.partypet2 = nil
+    t = threat()
+    check("threat: none true, one not known: mob 255", t and t:match('"mob": (%d+)') == "255", t)
+    IS.pet = nil
+    t = threat()
+    check("threat: none true, all plain: mob 11, another unit", t and t:match('"mob": (%d+)') == "11", t)
+    -- the target has no target: 0; the target's presence not known: 255
+    TT = false
+    t = threat()
+    check("threat: the target has no target: mob 0", t and t:match('"mob": (%d+)') == "0", t)
+    TT = SECRET
+    t = threat()
+    check("threat: the target's target not known: mob 255", t and t:match('"mob": (%d+)') == "255", t)
+    -- a secret state and a per cent past 100: not known
+    TT, IS.party1 = true, true
+    UnitThreatSituation = function(u, other) if other == nil then return u == "player" and SECRET or THREAT[u] end end
+    PCT.pet = 130
+    t = threat()
+    check("threat: a secret state and a per cent past 100 are not known (255)",
+      t and t:find('{"pct": 41, "state": 255, "unit": "player"}', 1, true)
+        and t:find('{"pct": 255, "state": 254, "unit": "pet"}', 1, true), t)
+    UnitExists, UnitIsUnit, UnitDetailedThreatSituation, UnitThreatSituation = exists, keptIsUnit, keptDetail, keptState
+    TGT = nil
+  end
   -- the scan is kept: no aura read at the next frame, and a change with no UNIT_AURA is not seen
   local before = copy(scans)
   AURAS.party1.HELPFUL = { { name = "Prayer of Fortitude" } }   -- Renew ends

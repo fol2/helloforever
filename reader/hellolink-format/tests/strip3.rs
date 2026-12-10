@@ -33,7 +33,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 14);
+    assert_eq!(frames.len(), 15);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -137,6 +137,25 @@ fn the_hand_written_frames() {
                 .collect(),
         });
         assert_eq!(party, written, "{name}");
+        // the threat section (id 14, HelloLink 0.23.1.13): the mob, then state and per cent for the six units in
+        // `THREAT_UNITS` order, when the vector has one
+        let threat = frame.section(three::THREAT).map(three::threat);
+        let written = f["threat"].as_object().map(|t| three::Threat {
+            mob: t["mob"].as_u64().unwrap() as u8,
+            units: t["units"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .map(|(i, u)| {
+                    assert_eq!(u["unit"].as_str().unwrap(), three::THREAT_UNITS[i], "{name}");
+                    (u["state"].as_u64().unwrap() as u8, u["pct"].as_u64().unwrap() as u8)
+                })
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap(),
+        });
+        assert_eq!(threat, written, "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -658,5 +677,53 @@ fn a_party_section_of_a_wrong_length_or_units_byte_is_refused() {
     assert_eq!(
         three::PARTY_UNITS,
         ["player", "party1", "party2", "party3", "party4"]
+    );
+}
+
+#[test]
+fn a_threat_section_not_of_13_bytes_is_refused() {
+    let fast = [0u8; 67];
+    let why = "a threat section not of 13 bytes";
+    for bytes in [&[][..], &[2u8; 12][..], &[2u8; 14][..]] {
+        let frame = three::pack(
+            4711,
+            10,
+            1,
+            &[(FAST, &fast), (DIRECTORY, &[]), (three::THREAT, bytes)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            three::unpack(&frame).map(|_| ()),
+            Err(why.to_string()),
+            "{bytes:?}"
+        );
+    }
+    // 13 bytes, after the party section: the mob, then state and per cent for each unit in order
+    let bytes: &[u8] = &[11, 0, 41, 3, 100, 1, 255, 254, 254, 255, 255, 2, 7];
+    let frame = three::pack(
+        4711,
+        10,
+        1,
+        &[
+            (FAST, &fast),
+            (DIRECTORY, &[]),
+            (three::PARTY, &[255, 0, 0, 1, 0, 7, 0]),
+            (three::THREAT, bytes),
+        ],
+        None,
+    )
+    .unwrap();
+    let (got, _) = three::unpack(&frame).unwrap();
+    assert_eq!(
+        three::threat(got.section(three::THREAT).unwrap()),
+        three::Threat {
+            mob: 11,
+            units: [(0, 41), (3, 100), (1, 255), (254, 254), (255, 255), (2, 7)],
+        }
+    );
+    assert_eq!(
+        three::THREAT_UNITS,
+        ["player", "pet", "party1", "party2", "party3", "party4"]
     );
 }
