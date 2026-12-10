@@ -27,6 +27,7 @@ Routing table only. Each row names the document that governs an area. Rules live
 | HelloTrade, the trading app's in-game addon: commands, results, the trade strip | `docs/specs/414.md`, `docs/specs/414-strip.md`, `plan/06-hellotrade.md` |
 | HelloTrade's contract for a reader: each outcome, its why, the waits and limits (machine-readable) | `docs/specs/414-contract.md` |
 | HelloAim (proposal only, no code) | `HelloAim/PLAN.md` |
+| The party section (strip id 13) and HelloCast, keys that cast one spell on one unit, for a healer | `docs/specs/685.md` |
 | The assistant and HelloLink | `docs/north-star.md`, `docs/specs/115.md`, `plan/05-assistant-link.md` |
 | The live-state strip: what a reader needs (format, vectors) | `docs/STRIP.md`; the reasons in `docs/specs/29.md` |
 | HelloLink's saved data for a reader (the character's looks) | `docs/STRIP.md`, section 11 |
