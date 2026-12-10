@@ -459,7 +459,7 @@ after the directory and before the event ring (the fast section stays first and 
 length changes with each event and moves every byte after it, and rule 4 of the perf checks counts the squares painted
 again. Its length is 4 + 3 × the set bits of the units
 byte: 7 bytes alone, 19 in a party of five. A frame too long for its row leaves the rate section out first, then the
-speed, pitch and breath sections, then the soft sections, then the party section, then the focus section: a program
+speed, pitch and breath sections, then the soft sections, then the party section (with the threat section), then the focus section: a program
 that presses keys needs the focus bit most. The reference reader refuses a party section of fewer than 4 bytes (before
 it reads byte 4), one whose units byte has bit 0 clear or a bit of 5 to 7 set, and one of another length. It gives the
 section as a group of the state's `fast`: `"party": {"follow": 1, "keys": 7, "roster": 3, "units": [{"auras": 136,
@@ -468,6 +468,24 @@ without it (an addon before 0.23.1.10, or a frame that trimmed it) has no `party
 for that frame. A reader that does not know id 13 skips it. **Not checked in the game yet** (`plan/01` section 26):
 which of these reads are secret in combat, whether aura reads give a party member's `name` and `dispelName` out of
 combat, and whether `AUTOFOLLOW_BEGIN` gives the name on this client.
+
+**The threat section** (format 3, section id 14, HelloLink 0.23.1.13; `docs/specs/685.md`, A6, is the contract): who
+the mob hits, and each unit's threat. 13 bytes, built only with the party section, right after it; a frame too long
+for its row leaves both out together. A frame with no party section has no threat section.
+
+- **mob** (1): which unit the player's target's target is. 0 no target, or the target has no target; 1 `player`;
+  2 `pet`; 3 to 6 `party1` to `party4`; 7 to 10 `partypet1` to `partypet4`; 11 another unit; 255 not known.
+  `UnitExists("target")`, then `UnitExists("targettarget")`, must be plain booleans (else 255; false gives 0). Then
+  `UnitIsUnit("targettarget", unit)` for each of the ten units in that order: the first plain true gives its code;
+  with none true, an answer that is not a plain boolean gives 255, else 11.
+- Then two bytes for each of `player`, `pet`, `party1` to `party4`, in that order: **state**, `UnitThreatSituation(unit)`
+  (0 to 3; 254 nil; 255 not known: secret, failed or another value), and **per cent**, the third value of
+  `UnitDetailedThreatSituation(unit, "target")` (0 to 100, rounded down; 254 nil; 255 not known, or outside 0 to 100).
+
+The paint probe read these plain in combat for the player and the pet (`docs/SECRETS.md`); party units are not
+measured yet. The reference reader refuses a threat section not of 13 bytes or not right after the party section, and gives it as the state's `fast` group
+`aggro` (`threat` is format 2's group): `"aggro": {"mob": 2, "units": [{"pct": 41, "state": 0, "unit": "player"}, {"pct": 100, "state": 3, "unit": "pet"},
+...]}`, all six units always. A reader that does not know id 14 skips it.
 
 ### Format 3 with the computed palette (the digit 1)
 
