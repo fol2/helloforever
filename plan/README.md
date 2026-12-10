@@ -35,6 +35,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     - The build: the companion asked at 18:23 ("MBP swap is go now"); `build-reader-mbp.sh` under the companion's
       `mbp-run.sh`, done 18:27:05. Main was then at af67be57 (#696, docs only); the build was made from c195cd47, the
       mini's commit, with the checkout detached at it for the build and back on main after.
+      `mbp-run.sh 10` waited for and checked the free window itself before the build; the time it passed is not in
+      the output kept here (only the build's end). The MacBook Pro's reader was not sampled during the build; the
+      companion was installing its app there then. So the build may have run beside a live reader: the "Live
+      build" route of `docs/handoff.md` (a departure, at the companion's request), recorded as such.
     - The SavedVariables first: HelloLink's two files (one for each account there) copied on the MacBook Pro to a
       backup folder in its home at 18:23:56.
     - "app closed (MacBook Pro)" at 18:27:19. Each act ran its own free-window check right before it started:
