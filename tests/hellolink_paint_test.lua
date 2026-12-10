@@ -89,8 +89,9 @@ _G.UnitHealthMissing = function() ask("UnitHealthMissing"); return SECRET end
 -- UnitGetIncomingHeals is missing on this client: its candidate counts "absent", the others still run
 _G.UnitCastingDuration = function(u) ask("UnitCastingDuration"); if u == "player" then return SECRET end end
 _G.C_UnitAuras = {
-    GetUnitAuraInstanceIDs = function(u)
+    GetUnitAuraInstanceIDs = function(u, filter)
         ask("GetUnitAuraInstanceIDs")
+        ask("filter " .. filter)
         if u == "player" then return {} end
         if u == "target" then return SECRET end
         return { 77 }
@@ -143,6 +144,9 @@ check(res("cast", "out").reads.secret == 1 and res("cast", "out").reads["nil"] =
 check(res("dispel colour", "out").reads.none == 1, "dispel: the player has no aura")
 check(res("dispel colour", "out").reads["id number"] == 1, "dispel: party1's aura id is a plain number")
 check(res("dispel colour", "out").reads["ids secret"] == 1, "dispel: the target's id list is secret, not indexed")
+check(res("debuff colour", "out").reads["id number"] == 1 and res("debuff colour", "out").reads.none == 1,
+    "debuff (any kind): the same reads, through its own filter")
+check(asked["filter HARMFUL|RAID"] == 3 and asked["filter HARMFUL"] == 3, "each debuff square asks with its own filter")
 check(res("range, vertex colour", "in") == nil, "nothing counted in combat yet")
 
 -- The widgets got the values straight from the calls.

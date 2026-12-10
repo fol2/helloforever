@@ -1,8 +1,9 @@
 -- /hlink probe paint on|off (#685, A5; docs/SECRETS.md): which combat values that the client keeps
 -- secret can still reach the screen as a colour or a bar length that the client draws itself. While
--- on, a panel 160 units from the top has one row a unit (player, party1 to party4, target): five
+-- on, a panel 160 units from the top has one row a unit (player, party1 to party4, target): six
 -- squares (range by vertex colour, range by colour, whether the range was checked, whether the
--- distance was checked, the first dispellable debuff's type) and five bars (distance, threat, health
+-- distance was checked, the type of the first debuff the player can dispel, the type of the first
+-- debuff of any kind) and five bars (distance, threat, health
 -- missing, heals coming, cast). Every 0.2 s each candidate reads its call, then hands the values
 -- straight to its square or bar: the addon never compares, indexes or does arithmetic on a value that
 -- may be secret. For each candidate and combat state, HelloLinkDB.paintProbe counts the reads, what
@@ -75,6 +76,21 @@ local function flagSquare(t, _, flag)   -- white when the flag is true, grey whe
     t:SetColorTexture(1, 1, 1, 1)
     t:SetVertexColorFromBoolean(flag, colour(1, 1, 1), colour(0.3, 0.3, 0.3))
 end
+-- The first debuff that the filter gives, as the colour of its dispel type ("HARMFUL|RAID": one the
+-- player can dispel; "HARMFUL": any, so a class with no dispel still tries the colour).
+local function debuff(filter)
+    return function(u)
+        local ids = need("C_UnitAuras.GetUnitAuraInstanceIDs")(u, filter, 1)
+        if secret(ids) or type(ids) ~= "table" then return nil, "ids " .. kind(ids) end
+        local id = rawget(ids, 1)
+        if rawequal(id, nil) then return nil, "none" end
+        return need("C_UnitAuras.GetAuraDispelTypeColor")(u, id, curve()), "id " .. kind(id)
+    end
+end
+local function said(_, what) return what end
+local function typeSquare(t, c)
+    if rawequal(c, nil) then t:SetColorTexture(0, 0, 0, 1) else t:SetColorTexture(rgba(c)) end
+end
 local function both(v, c) return kind(v) .. ", " .. checked(c) end
 local function flagOnly(_, c) return checked(c) end
 local function first(v) return kind(v) end
@@ -97,15 +113,8 @@ local CANDIDATES = {
     end },
     { "range checked", "square", inRange, flagOnly, flagSquare },
     { "distance checked", "square", distance, flagOnly, flagSquare },
-    { "dispel colour", "square", function(u)
-        local ids = need("C_UnitAuras.GetUnitAuraInstanceIDs")(u, "HARMFUL|RAID", 1)
-        if secret(ids) or type(ids) ~= "table" then return nil, "ids " .. kind(ids) end
-        local id = rawget(ids, 1)
-        if rawequal(id, nil) then return nil, "none" end
-        return need("C_UnitAuras.GetAuraDispelTypeColor")(u, id, curve()), "id " .. kind(id)
-    end, function(_, what) return what end, function(t, c)
-        if rawequal(c, nil) then t:SetColorTexture(0, 0, 0, 1) else t:SetColorTexture(rgba(c)) end
-    end },
+    { "dispel colour", "square", debuff("HARMFUL|RAID"), said, typeSquare },
+    { "debuff colour", "square", debuff("HARMFUL"), said, typeSquare },
     { "distance", "bar", distance, both, bar(DIST_FULL) },
     { "threat", "bar", function(u) return need("UnitThreatSituation")(u) end, first, bar(3) },
     { "health missing", "bar", function(u) return need("UnitHealthMissing")(u) end, first, bar(HP_FULL) },
@@ -243,6 +252,6 @@ function ns.ProbePaint(arg)
     end)
     panel:Show()
     return "probe paint: on. Rows: player, party1 to party4, target. Squares: range (vertex colour), range (colour), "
-        .. "range checked, distance checked, dispel type. Bars: distance (40 yd), threat (0 to 3), health missing "
+        .. "range checked, distance checked, dispel type (yours to dispel), debuff type (any). Bars: distance (40 yd), threat (0 to 3), health missing "
         .. "(2000), heals coming (2000), cast. /hlink probe paint off ends it."
 end
