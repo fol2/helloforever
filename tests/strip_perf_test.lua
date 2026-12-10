@@ -42,7 +42,8 @@
 -- and looked for every 0.5 s (the scan keeps ids 1 to 28). With it left out (`S2.IDS` 28) the sum is still 328967922.
 -- 689977039 until HelloLink 0.23.1.6: the soft section (id 8), the stub's soft interact target a creature of entry 1984,
 -- is in every frame. With it left out (no soft section) the sum is still 689977039.
-local PICTURE = "1474164233"   -- with a press every 0.5 s (#406)
+-- 1474164233 until HelloLink 0.23.1.10: the party section (id 13), the player alone in this play, is in every frame.
+local PICTURE = "682414529"   -- with a press every 0.5 s (#406)
 local BUDGET_KB = 20          -- a second of play; before #175 the strip asked for 133 (LuaJIT, no JIT), 449 (Lua 5.5)
 local FPS, SECONDS = 60, 30
 
