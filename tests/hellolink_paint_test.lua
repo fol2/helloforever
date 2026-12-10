@@ -20,7 +20,7 @@ _G.time = function() return 1794516378 end
 _G.GetPhysicalScreenSize = function() return 1920, 1080 end
 
 -- Widgets that record what they were given (a secret is kept by reference, never looked at).
-local made = { textures = {}, bars = {} }
+local made = { textures = {}, bars = {}, labels = {} }
 local function texture()
     local t = { calls = {} }
     function t:SetColorTexture(...) self.colour = { ... }; self.calls[#self.calls + 1] = "colour" end
@@ -36,6 +36,12 @@ end
 local function frame(kind)
     local f = { kind = kind, shown = false }
     function f:CreateTexture() return texture() end
+    function f:CreateFontString()
+        local s = {}
+        function s:SetPoint() end
+        function s:SetText(text) made.labels[#made.labels + 1] = text end
+        return s
+    end
     function f:SetSize() end
     function f:SetPoint() end
     function f:ClearAllPoints() end
@@ -90,6 +96,20 @@ _G.UnitThreatSituation = function(u) ask("UnitThreatSituation"); if u == "target
 _G.UnitHealthMissing = function() ask("UnitHealthMissing"); return SECRET end
 -- UnitGetIncomingHeals is missing on this client: its candidate counts "absent", the others still run
 _G.UnitCastingDuration = function(u) ask("UnitCastingDuration"); if u == "player" then return SECRET end end
+-- UnitGetTotalAbsorbs is missing too; the rest of the candidates' calls:
+_G.UnitChannelDuration = function() end
+_G.UnitIsUnit = function(a, b) ask("UnitIsUnit " .. a); return SECRET_BOOL end
+_G.UnitIsDeadOrGhost = function() return false end
+_G.UnitDetailedThreatSituation = function(u, mob) ask("threat " .. mob); return false, 0, SECRET, SECRET, SECRET end
+local HEALTH, HEALTH_MAX = secretOf(), secretOf()
+secrets[HEALTH], secrets[HEALTH_MAX] = true, true
+_G.UnitHealth = function() return HEALTH end
+_G.UnitHealthMax = function() return HEALTH_MAX end
+_G.UnitPower = function() return 50 end
+_G.UnitPowerMax = function() return 100 end
+_G.GetUnitSpeed = function(u) return u == "player" and 7 or 0, 7, 4.5, 4.7 end
+_G.UnitIsConnected = function() return true end
+_G.CheckInteractDistance = function(u, i) ask("interact " .. i); return true end
 _G.C_UnitAuras = {
     GetUnitAuraInstanceIDs = function(u, filter)
         ask("GetUnitAuraInstanceIDs")
@@ -122,10 +142,13 @@ check(made.panel and made.panel.shown, "on shows the panel")
 check(type(made.panel.onUpdate) == "function", "on sets the update")
 local db = _G.HelloLinkDB and _G.HelloLinkDB.paintProbe
 check(type(db) == "table" and db.at == 1794516378 and type(db.results) == "table", "on starts HelloLinkDB.paintProbe")
-check(#made.bars == 7 * 5, "five bars a unit, seven units")
+check(#made.bars == 12 * 12, "twelve bars a unit, twelve units")
+check(#made.labels == 12 and made.labels[1] == "player" and made.labels[7] == "partypet1" and made.labels[12] == "targettarget",
+    "each row labelled with its unit token")
 made.panel.onUpdate(made.panel, 0.01)   -- the first frame after on updates at once
 local r = db.results
-check(existsAsked.pet, "the pet's row is asked for")
+check(existsAsked.pet and existsAsked.partypet1 and existsAsked.partypet4 and existsAsked.targettarget,
+    "the pet's, the party's pets' and the target's target's rows are asked for")
 local function res(name, st) return r[name .. ", " .. st] end
 
 -- Out of combat: the counts by candidate; player, party1 and target counted (3 units), party2 and party3 not.
@@ -151,6 +174,27 @@ check(res("debuff colour", "out").reads["id number"] == 1 and res("debuff colour
     "debuff (any kind): the same reads, through its own filter")
 check(asked["filter HARMFUL|RAID"] == 3 and asked["filter HARMFUL"] == 3, "each debuff square asks with its own filter")
 check(res("range, vertex colour", "in") == nil, "nothing counted in combat yet")
+
+-- The further candidates.
+check(res("mob's target", "out").reads["true secret"] == 3 and asked["UnitIsUnit targettarget"] == 3,
+    "the mob's target: UnitIsUnit(targettarget, unit), a secret flag")
+check(res("dead", "out").reads["false"] == 3, "dead: a plain false")
+check(res("threat on target", "out").reads.secret == 2, "threat on the target: the secret level")
+check(res("threat per cent", "out").reads.secret == 3 and asked["threat target"] == 3, "threat per cent: the third value, against the target")
+check(res("health", "out").reads["secret of secret"] == 3, "health: a secret against a secret maximum")
+local function barOf(v, m) for _, b in ipairs(made.bars) do if rawequal(b.value, v) and rawequal(b.hi, m) then return b end end end
+check(barOf(HEALTH, HEALTH_MAX) ~= nil, "a bar holds the secret health against the secret maximum, both untouched")
+check(res("power", "out").reads["number of number"] == 3, "power: plain numbers")
+check(res("absorbs", "out").error == "absent: UnitGetTotalAbsorbs", "absorbs: absent, by name")
+check(res("channel", "out").reads["nil"] == 3, "channel: none")
+check(res("speed", "out").reads.number == 3, "speed: plain numbers")
+check(res("connected", "out").reads["true"] == 3, "connected: a read with no widget, counted")
+check(res("interact 28 yd", "out").reads["true"] == 3 and asked["interact 4"] == 3, "interact distance 4 (28 yards)")
+
+-- By unit kind.
+local tg = res("threat", "out").byUnit
+check(tg.player.secret == 1 and tg.party.secret == 1 and tg.target["nil"] == 1, "threat by unit: player, party, target apart")
+check(res("heals coming", "out").byUnit.party["read failed"] == 1, "a failed read counted by unit kind")
 
 -- The widgets got the values straight from the calls.
 local function sawFromBool(v) for _, t in ipairs(made.textures) do if t.fromBool == v then return true end end end
@@ -208,6 +252,22 @@ local bars = #made.bars
 ns.ProbePaint("on")
 check(#made.bars == bars, "on again makes no new widgets")
 check(next(_G.HelloLinkDB.paintProbe.results) == nil, "on again starts new counts")
+
+-- A pet that comes and goes: counted while there; not counted, and its bars emptied, once gone.
+here.pet = true
+made.panel.onUpdate(made.panel, 0.01)
+local speedNow = _G.HelloLinkDB.paintProbe.results["speed, out"]
+check(speedNow.byUnit.pet and speedNow.byUnit.pet.number == 1, "a pet that is there is counted under pet")
+local petBars = {}
+for _, b in ipairs(made.bars) do if b.value == 0 and b.hi == 14 then petBars[#petBars + 1] = b end end
+check(#petBars >= 1, "the pet's speed bar holds its speed (0) of 14")
+here.pet = false
+made.panel.onUpdate(made.panel, 0.2)
+check(speedNow.byUnit.pet.number == 1 and speedNow.reads.number == 7, "the pet gone: no further count (3 + 1 + 3)")
+local emptied = 0
+for _, b in ipairs(petBars) do if b.hi == 1 and b.value == 0 then emptied = emptied + 1 end end
+check(emptied >= 1, "the gone pet's bar is emptied (0 of 1)")
+here.pet = false
 
 -- Without GetPhysicalScreenSize: refused.
 _G.GetPhysicalScreenSize = nil

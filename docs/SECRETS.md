@@ -40,30 +40,31 @@ Not a way for an add-on: `curve:Evaluate(x)` with a secret `x` (AllowedWhenUntai
 ## 2. The values a fight needs
 
 "Probe" names the candidate of `/hlink probe paint` (`HelloLink/Paint.lua`; `plan/01` section 28) that tries the
-row's way to the screen. "–" in that column: not needed yet, or no way known.
+row's way to the screen, for each of twelve units: player, pet, party1 to party4, partypet1 to partypet4, target and
+target's target (a unit that is not there is not counted). "–" in that column: not needed yet, or no way known.
 
 | Value | Call | Client's mark | Measured here | The strip now | Way to the screen | Probe |
 |---|---|---|---|---|---|---|
-| Health, per cent | `UnitHealthPercent` with a curve | SecretReturns, SecretWhenCurveSecret | `UnitHealth` secret in every sample, also out of combat (P2); `UnitHealthPercent` without a curve secret (P2 again); the colour from a curve read within 1 per cent of a bar (P7). Whether the colour object itself is secret: not recorded | **Carried**: level squares (`docs/STRIP.md` section 4) for player, target, pet, target of target, party1 to party4 | Colour from the client's curve | – |
-| Power, per cent | `UnitPowerPercent` with a curve | SecretWhenUnitPowerRestricted, SecretWhenCurveSecret | `UnitPower` secret in every sample (P2); the colour from a curve read right (P7) | **Carried**: the player's level squares | As above | – |
-| Health in hit points, missing | `UnitHealth`, `UnitHealthMissing` | SecretReturns | `UnitHealth` secret in every sample (P2); `UnitHealthMissing` not measured (section 28) | Not carried | A bar's length, against a fixed full bar | `health missing` |
-| Maximum health (not player, pet) | `UnitHealthMax` | SecretWhenUnitHealthMaxRestricted | Secret (P2) | Not carried | A bar's maximum | – |
-| Heals coming, absorbs | `UnitGetIncomingHeals`, `UnitGetTotalAbsorbs`, `UnitGetTotalHealAbsorbs` | SecretReturns | Not measured | Not carried | A bar's length | `heals coming` |
+| Health, per cent | `UnitHealthPercent` with a curve | SecretReturns, SecretWhenCurveSecret | `UnitHealth` secret in every sample, also out of combat (P2); `UnitHealthPercent` without a curve secret (P2 again); the colour from a curve read within 1 per cent of a bar (P7). Whether the colour object itself is secret: not recorded | **Carried**: level squares (`docs/STRIP.md` section 4) for player, target, pet, target of target, party1 to party4 | Colour from the client's curve | `health` (raw, against its maximum) |
+| Power, per cent | `UnitPowerPercent` with a curve | SecretWhenUnitPowerRestricted, SecretWhenCurveSecret | `UnitPower` secret in every sample (P2); the colour from a curve read right (P7) | **Carried**: the player's level squares | As above | `power` (raw, against its maximum) |
+| Health in hit points, missing | `UnitHealth`, `UnitHealthMissing` | SecretReturns | `UnitHealth` secret in every sample (P2); `UnitHealthMissing` not measured (section 28) | Not carried | A bar's length, against a fixed full bar | `health`; `health missing` |
+| Maximum health (not player, pet) | `UnitHealthMax` | SecretWhenUnitHealthMaxRestricted | Secret (P2) | Not carried | A bar's maximum | `health` (its maximum) |
+| Heals coming, absorbs | `UnitGetIncomingHeals`, `UnitGetTotalAbsorbs`, `UnitGetTotalHealAbsorbs` | SecretReturns | Not measured | Not carried | A bar's length | `heals coming`; `absorbs` |
 | A party member in range | `UnitInRange` (in range, and whether the range was checked) | SecretReturns | Not measured (a target's range was secret, 0.8.3) | Not carried | A square from each boolean | `range, vertex colour`; `range, colour`; `range checked` |
 | A spell in range | `C_Spell.IsSpellInRange` | none | Read in combat on a hostile target: true, false or nil by spell (`plan/05` section 31, 30 Nov 2026); not measured on a party member | Party section's heal range bit, with a known bit | Plain read | – (`plan/01` section 26) |
 | Distance | `UnitDistanceSquared` (yards squared, and whether it was checked) | none | Not measured | Not carried | Plain read if not secret; else a bar, with the checked flag as a square | `distance`; `distance checked` |
-| Interaction distances | `CheckInteractDistance` | none | Read in combat on a hostile plate (`plan/05` section 31, 30 Nov 2026); not measured on a party member | Party section's 28 and 10 yard bits | Plain read | – (section 26) |
-| Threat state | `UnitThreatSituation` | SecretWhenUnitThreatStateRestricted | The mouseover's secret in combat (0.8.2) | Party section's aggro bit, with a known bit | A bar of 0 to 3 | `threat` |
-| Threat values | `UnitDetailedThreatSituation`, `UnitThreatPercentageOfLead` | SecretWhenUnitThreatValuesRestricted | Readable once on the mob's list (P2 again) | The pet's threat (format 2) | Plain read | – |
-| Dead or ghost, connected | `UnitIsDeadOrGhost`, `UnitIsConnected` | none | Dead read (P2) | Party section's bits 1 and 2 | Plain read | – (section 26) |
+| Interaction distances | `CheckInteractDistance` | none | Read in combat on a hostile plate (`plan/05` section 31, 30 Nov 2026); not measured on a party member | Party section's 28 and 10 yard bits | Plain read | `interact 28 yd` (read only); section 26 |
+| Threat state | `UnitThreatSituation` | SecretWhenUnitThreatStateRestricted | The mouseover's secret in combat (0.8.2) | Party section's aggro bit, with a known bit | A bar of 0 to 3 | `threat`; `threat on target` |
+| Threat values | `UnitDetailedThreatSituation`, `UnitThreatPercentageOfLead` | SecretWhenUnitThreatValuesRestricted | Readable once on the mob's list (P2 again) | The pet's threat (format 2) | Plain read | `threat per cent` |
+| Dead or ghost, connected | `UnitIsDeadOrGhost`, `UnitIsConnected` | none | Dead read (P2) | Party section's bits 1 and 2 | Plain read | `dead`; `connected` (read only); section 26 |
 | Aura data (name, dispel type, time) | `C_UnitAuras.GetAuraDataByIndex` and the like | SecretWhenUnitAuraRestricted | In combat the call fails: "Auras cannot be accessed when secret while tainted" (0.8.3) | Party section's aura byte, out of combat only (known bit 128) | The dispel type: a colour from `GetAuraDispelTypeColor`; a buff's presence: open | `dispel colour` (a debuff the player can dispel); `debuff colour` (any debuff) |
 | Aura instance ids | `C_UnitAuras.GetUnitAuraInstanceIDs` | none (needs aura access) | Not measured | Not used | Plain read, feeds the dispel colour | `dispel colour`, `debuff colour` (their reads) |
-| A unit's cast | `UnitCastingInfo`, `UnitChannelInfo` | SecretWhenUnitSpellCastRestricted | The player's cast read (P2) | The state flag "casting" (the player) | Plain read for the player | – |
-| A unit's cast, as time | `UnitCastingDuration` | SecretReturns | Not measured | Not carried | A timer bar (may be refused) | `cast` |
-| Speed | `GetUnitSpeed` | SecretWhenUnitStatsRestricted | Secret in combat (0.8.3) | Speed section, absent in combat | A bar's length | – (on the walk session's request) |
+| A unit's cast | `UnitCastingInfo`, `UnitChannelInfo` | SecretWhenUnitSpellCastRestricted | The player's cast read (P2) | The state flag "casting" (the player) | Plain read for the player | – (`cast` and `channel` give its time) |
+| A unit's cast, as time | `UnitCastingDuration` | SecretReturns | Not measured | Not carried | A timer bar (may be refused) | `cast`; `channel` (`UnitChannelDuration`) |
+| Speed | `GetUnitSpeed` | SecretWhenUnitStatsRestricted | Secret in combat (0.8.3) | Speed section, absent in combat | A bar's length | `speed` |
 | Cooldowns | `C_Spell.GetSpellCooldown` and the like | SecretWhenCooldownsRestricted | Start, duration, counts secret in combat; `isActive`, `isOnGCD` read (0.8.3) | Not carried | Not known | – |
 | Identity (GUID, name, class) | `UnitGUID`, `UnitName`, `UnitClass`, … | SecretWhenUnitIdentityRestricted; `UnitName` SecretWhenUnitNameIdentityRestricted | The target's name read in every sample, in combat too (P2) | Target and soft sections; follow by GUID | Plain read | – |
-| Same unit | `UnitIsUnit` | SecretWhenUnitComparisonRestricted | Whether the target's target is the player read, in a fight (P2 again) | The target's flags | Plain read | – |
+| Same unit | `UnitIsUnit` | SecretWhenUnitComparisonRestricted | Whether the target's target is the player read, in a fight (P2 again) | The target's flags | Plain read | `mob's target` (`UnitIsUnit("targettarget", unit)`) |
 | Stats (attack power, crit, …) | `UnitStat`, `GetCritChance`, … | SecretWhenUnitStatsRestricted | Not recorded yet (`plan/01`, the sheet check) | HelloForever's snapshot, out of combat | – | – |
 | Raid marker, combat text, damage meter, totems | `GetRaidTargetIndex`, `C_CombatText`, `C_DamageMeter`, `GetTotemInfo` | SecretReturns, SecretWhenInCombat, SecretWhenTotemSlotSecret | Not measured | Not carried | – | – |
 

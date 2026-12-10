@@ -526,29 +526,42 @@ first. `docs/specs/685.md`, B4, asks these questions.
 ## 28. The paint probe: secret combat values to the screen (HelloLink 0.23.1.12, `/hlink probe paint`)
 
 `docs/SECRETS.md` lists the values the client keeps secret and the ways an add-on may hand a secret to the screen;
-`docs/specs/685.md` A5 asks which of them work on this client. With HelloLink 0.23.1.12 installed (the game closed:
-`Paint.lua` is a new file in the `.toc`). A priest in a party of two or more, with a target; out of combat first,
-then a fight with a debuff that the priest can dispel on a party member, if one comes.
+`docs/specs/685.md` A5 asks which of them work on this client, and which reads stay plain in a fight. With HelloLink
+0.23.1.12 installed on the mini (the game closed: `Paint.lua` is a new file in the `.toc`). Any class can run it:
+the owner's hunter with its pet, in a party with at least one other player who has a pet if one can be had. Alone,
+only the player, pet, target and target's target rows fill. A unit that is not there (no pet, a pet dismissed or
+dead and gone, an empty party slot) has a black, empty row and no count; dismiss and call the pet once to see it. Record the fights with the walk session's recording of
+the game's window (the reader's frames), not single screenshots: the panel changes every 0.2 s.
 
-- [ ] `/hlink probe paint on`: a panel 160 units from the top, seven rows (player, pet, party1 to party4, target), each
-      six squares and five bars. A Lua error at `on` or at an update is a fail; record its text. A hunter (or any
-      class) can run it; only the fifth square (a debuff the player can dispel) needs a class that dispels, and the
-      sixth (a debuff of any kind) tries the same colour for any class. The party rows need at least one other
-      player in the party; alone, only the player and target rows fill.
-- [ ] Out of combat, beside the game's own party frames: the two range squares of a party member go green in
-      range and red out of it (walk 50 yards away and back); its two "checked" squares are white while the client
-      checked the range and the distance, grey when not (then the range and distance beside them mean nothing). The
-      distance bar grows as the member walks away (full at 40 yards).
-- [ ] A party member below full health: the health missing bar's length, against a full bar of 2000 hit points,
-      agrees with the game's frame (its maximum less its health).
-- [ ] A heal cast on a party member by another healer: the heals coming bar grows while it is cast.
-- [ ] A cast by the target: its cast bar runs.
-- [ ] In a fight: the threat bar of the unit the mob attacks is full or near (3), others lower. With a hunter's
-      pet holding the mob, the pet's row has the full bar and the hunter's is lower; record when it changes over. A debuff on a party
-      member: its debuff square (and its dispel square, when the player can dispel it) takes the colour of its type (Magic 1, blue; Curse 2, green; Disease 3, cyan;
-      Poison 4, red: the strip's digits; these type numbers are this client's to confirm).
-- [ ] `/hlink probe paint off`, `/reload`, then read `HelloLinkDB.paintProbe`: for each candidate and state
-      (`in`, `out`, `unknown`), the reads and their kinds (`secret`, `number`, a plain `checked` or `not checked`,
-      `nil`, …) with the read's first error, and the draws with the draw's first error (a read can answer while the
-      client refuses to draw it). Record them in `docs/SECRETS.md` (the "Measured here" and "The strip now" columns), and tell the
-      companion's lane which values can be carried.
+The panel, 160 units from the top: twelve rows, each with its unit token at the left (player, pet, party1 to party4,
+partypet1 to partypet4, target, targettarget). Squares, in order: range by vertex colour, range by colour (green in
+range, red out), range checked, distance checked (white checked, grey not: then the range and distance beside them
+mean nothing), dispel type (a debuff the player can dispel), debuff type (any debuff), the mob's target (green when
+the target's target is this unit), dead (green when dead). Bars, in order: distance (full at 40 yards), threat (0
+to 3), threat on the target (0 to 3), threat per cent on the target, health (against its own maximum), power
+(against its own maximum), health missing and heals coming and absorbs (full at 2000 hit points), cast, channel,
+speed (full at 14 yards a second).
+
+- [ ] `/hlink probe paint on`: the panel as above. A Lua error at `on` or at an update is a fail; record its text.
+- [ ] Out of combat, beside the game's own party frames: a party member's and a party pet's range squares go green
+      in range and red out of it (walk 50 yards away and back); the checked squares white; the distance bar grows
+      as they walk away. The health and power bars agree with the game's own bars.
+- [ ] A party member below full health: the health missing bar's length, against 2000 hit points, agrees with the
+      game's frame (its maximum less its health).
+- [ ] A heal cast on a party member by another player: the heals coming bar grows while it is cast. An absorb
+      shield, if one is cast: the absorbs bar.
+- [ ] A cast and a channel by the target: its cast or channel bar runs.
+- [ ] Moving: the player's speed bar half full at a run (7), fuller mounted; the pet's moves with it.
+- [ ] In a fight: the unit the mob attacks has the mob's target square green and the full threat bars; with the pet
+      holding the mob, the pet's row has them and the hunter's is lower; record when it changes over (Growl off, or
+      a Distracting Shot). The threat per cent bars agree with the order.
+- [ ] A debuff on the player, the pet or a party member: its debuff square takes the colour of its type (Magic 1,
+      blue; Curse 2, green; Disease 3, cyan; Poison 4, red: the strip's digits; these type numbers are this
+      client's to confirm). The dispel square does the same only when the player can dispel it (a hunter: never).
+- [ ] A unit that dies: its dead square goes green; its other squares and bars stay as the client gives them.
+- [ ] `/hlink probe paint off`, `/reload`, then read `HelloLinkDB.paintProbe`: for each candidate and state (`in`,
+      `out`, `unknown`), the reads and their kinds (`secret`, `number`, a plain `true` or `false`, `checked` or
+      `not checked`, `nil`, …) with the read's first error; the draws with the draw's first error (a read can
+      answer while the client refuses to draw it); and `byUnit`, the same by unit kind. Record them in
+      `docs/SECRETS.md` (the "Measured here" and "The strip now" columns), and tell the companion's lane which
+      values can be carried.

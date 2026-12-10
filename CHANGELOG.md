@@ -7,15 +7,19 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Added** (`docs/specs/685.md` A5, `docs/SECRETS.md`). The client keeps many combat values secret from add-ons, but
 lets an add-on hand a secret to a few display functions. `/hlink probe paint on|off` asks which work here.
 
-- While on, a panel 160 units from the top has a row for the player, the pet, party1 to party4 and the target: squares for
-  range (`UnitInRange`, two ways), whether the range and the distance were checked (their second values), and the
-  type of the first debuff the player can dispel and of the first debuff of any kind (`GetAuraDispelTypeColor` with a step
-  curve, type k as the strip's digit k), and bars for distance (40 yards), threat state (0 to 3), health missing and
-  heals coming (2000 hit points) and a cast. Every 0.2 s each value goes straight from its call to its square or
-  bar; the add-on never compares, indexes or does arithmetic on it.
+- While on, a panel 160 units from the top has a row, labelled with its token, for the player, the pet, party1 to
+  party4, partypet1 to partypet4, the target and the target's target. Squares: range (`UnitInRange`, two ways),
+  whether the range and the distance were checked, the dispel type of the first debuff the player can dispel and of
+  the first debuff of any kind (`GetAuraDispelTypeColor` with a step curve, type k as the strip's digit k), whether
+  the unit is the mob's target (`UnitIsUnit("targettarget", unit)`), and dead. Bars: distance (40 yards), threat
+  state and threat on the target (0 to 3), threat per cent on the target, health and power against their own
+  maxima, health missing, heals coming and absorbs (2000 hit points), cast, channel and speed (14 yards a second).
+  Two reads have no widget and are only counted: connected, and the 28 yard interaction distance. Every 0.2 s each
+  value goes straight from its call to its square or bar; the add-on never compares, indexes or does arithmetic on
+  it.
 - `HelloLinkDB.paintProbe` counts, for each candidate and combat state, the reads with what came back (a type,
   `secret`, a plain checked flag) and the draws, each with its first error: a read that answers is counted even when
-  the client refuses to draw it. A unit that is not there, or whose presence is secret, is painted empty and not counted.
+  the client refuses to draw it; the same counts by unit kind (`byUnit`). A unit that is not there (no pet, an empty party slot), or whose presence is secret, is painted empty and not counted.
 - `docs/SECRETS.md`: every value the client's documentation marks secret that a fight needs, what was measured here,
   what the strip carries now, and the way to the screen.
 
