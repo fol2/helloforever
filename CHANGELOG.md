@@ -16,7 +16,8 @@ needs keys whose effect it knows: a new add-on, HelloCast, and strip object 30.
   bindings change, then the new generation shows (1 to 255, then 1; never set back within a load). In combat
   nothing changes: a change waits for the combat's end.
 - HelloLink sends `HelloCast.manifest` as object 30, `{"generation": N, "keys": [{"key", "spell", "unit"}, ...]}`,
-  null without a set in force. The head reserved before a chunk is 3 bytes longer (234).
+  absent until HelloCast's first set of the load (so a strip without HelloCast is as before), then null without a
+  set in force. The head reserved before a chunk is 3 bytes longer (234).
 
 Not checked in the game yet: which Mac keys the client reads as Ctrl and Alt, the numpad keys from a Mac with no
 numpad, one cast for each press, a cast in combat (`plan/01` section 27). HelloCast is a new add-on folder: install

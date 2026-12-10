@@ -2654,8 +2654,9 @@ end
 
 -- Object 30: HelloCast's manifest, the keys bound now (docs/specs/685.md, B3). HelloCast keeps `HelloCast.manifest`
 -- = { generation, keys = { {key, spell, unit}, ... } }, a new table at each set of bindings, nil while no set is in
--- force. Sent as JSON in its order; null when HelloCast is not loaded, is off or holds no set; format 255 (nil) for a
--- manifest not in that shape, never a part. The key is the manifest table: a look that finds it again builds nothing.
+-- force. Sent as JSON in its order; null when the set leaves (HelloCast off, or in its hold); format 255 (nil) for a
+-- manifest not in that shape, never a part. Absent (not in the directory) until HelloCast's first manifest of the load:
+-- the object's key starts false. The key is the manifest table: a look that finds it again builds nothing.
 do
     local UNITS = { player = true, party1 = true, party2 = true, party3 = true, party4 = true }
     local function whole(v, top) return type(v) == "number" and v == floor(v) and v >= 1 and v <= top end
@@ -4448,7 +4449,9 @@ local function start()
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
         [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
             stale = function(o) return ns.Strip2.merchantStale(o) end, wholeFirst = true, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
-        [30] = { text = function(o) return ns.Strip2.castText(o) end, every = 0, dirty = true },   -- HelloCast's manifest (#685)
+        -- HelloCast's manifest (#685). `key` false: the null of no manifest is "no change" until a first manifest, so
+        -- without HelloCast object 30 is never built and the frames are as before it (no directory entry, no chunks)
+        [30] = { text = function(o) return ns.Strip2.castText(o) end, every = 0, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

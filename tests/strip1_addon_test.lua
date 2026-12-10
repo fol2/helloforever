@@ -5589,16 +5589,18 @@ end
 
 -- ---------------- object 30: HelloCast's manifest, the keys bound now (#685, B3) ----------------
 -- HelloCast keeps `HelloCast.manifest` = { generation, keys = { {key, spell, unit}, ... } }, a new table at each set
--- of bindings, nil while no set is in force. Object 30 sends it as JSON in its order; null when HelloCast is not
--- loaded, is off or holds no set; format 255 for a manifest not in that shape. The text function's key is the
+-- of bindings, nil while no set is in force. Object 30 sends it as JSON in its order; absent until the load's first
+-- manifest, then null when the set leaves; format 255 for a manifest not in that shape. The text function's key is the
 -- manifest table, so a look that finds the same table builds nothing.
 do
   local function q(json) return (json:gsub('"', '\\"')) end   -- as the reader prints an object's text
   local S2 = ns.Strip2
+  -- before HelloCast's first manifest of the load the object is absent: no directory entry and no chunk, so the
+  -- frames without HelloCast are as before object 30
   HelloCast = nil
-  check("object 30: null while HelloCast is not loaded", has(watch(20), '[30, 0, "null"]'))
+  check("object 30: absent while HelloCast is not loaded", not has(watch(20), '[30, '))
   HelloCast = { generation = 0 }
-  check("object 30: null while HelloCast holds no set (off, or in the hold)", has(watch(20), '[30, 0, "null"]'))
+  check("object 30: absent while HelloCast has made no set (off)", not has(watch(20), '[30, '))
   local keys = { { key = "SHIFT-NUMPAD2", spell = 2054, unit = "party1" }, { key = "NUMPAD1", spell = 2053, unit = "player" },
     { key = "ALT-SHIFT-NUMPAD8", spell = 552, unit = "party4" } }
   HelloCast = { generation = 7, manifest = { generation = 7, keys = keys } }
