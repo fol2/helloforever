@@ -210,6 +210,21 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == BREATH && bytes.len() != 5 {
                     return Err("a breath section not of 5 bytes".into());
                 }
+                if id == PARTY {
+                    // byte 4 (the units) is read only after the length shows that the section has it
+                    let Some(&units) = bytes.get(3) else {
+                        return Err("a party section of fewer than 4 bytes".into());
+                    };
+                    if units & 1 == 0 || units & 0xe0 != 0 {
+                        return Err(
+                            "a party section whose units byte has bit 0 clear or a bit of 5 to 7 set"
+                                .into(),
+                        );
+                    }
+                    if bytes.len() != 4 + 3 * party_bits(units).count() {
+                        return Err("a party section not of 4 + 3 bytes a unit".into());
+                    }
+                }
             }
         }
         at += 2 + bytes.len();
@@ -340,6 +355,58 @@ pub fn breath(bytes: &[u8]) -> (u16, u16, u8) {
         u16::from_be_bytes([bytes[2], bytes[3]]),
         bytes[4],
     )
+}
+
+/// The party section's id (HelloLink 0.23.1.10, docs/specs/685.md part A): follow (1), roster (1), keys (1) and the
+/// units byte (1: bit 0 `player`, always set, bits 1 to 4 `party1` to `party4`), then flags, known and auras (1 each)
+/// for each set bit, in bit order. No section: the party state not known (an older addon, or a frame that trimmed it).
+pub const PARTY: u8 = 13;
+
+/// The unit token of each bit of the party section's units byte, bit 0 first.
+pub const PARTY_UNITS: [&str; 5] = ["player", "party1", "party2", "party3", "party4"];
+
+/// A unit's record in the party section: its bit of the units byte (an index of `PARTY_UNITS`), flags, the known
+/// bits (a flags bit means nothing when its known bit is 0) and auras.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartyUnit {
+    pub unit: u8,
+    pub flags: u8,
+    pub known: u8,
+    pub auras: u8,
+}
+
+/// The party section: follow (0 none, 1 to 4 `party1` to `party4`, 5 a unit not in the party, 255 not known), the
+/// roster counter, keys (HelloCast's binding generation, 0 none in force) and the units' records in bit order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Party {
+    pub follow: u8,
+    pub roster: u8,
+    pub keys: u8,
+    pub units: Vec<PartyUnit>,
+}
+
+/// The bits 0 to 4 of a units byte that are set, bit 0 first.
+fn party_bits(units: u8) -> impl Iterator<Item = u8> {
+    (0u8..5).filter(move |b| (units >> b) & 1 == 1)
+}
+
+/// The party section's parts (`unpack` refuses one of fewer than 4 bytes, one whose units byte has bit 0 clear or a
+/// bit of 5 to 7 set, and one whose length is not 4 + 3 × the set bits).
+pub fn party(bytes: &[u8]) -> Party {
+    Party {
+        follow: bytes[0],
+        roster: bytes[1],
+        keys: bytes[2],
+        units: party_bits(bytes[3])
+            .zip(bytes[4..].chunks_exact(3))
+            .map(|(unit, r)| PartyUnit {
+                unit,
+                flags: r[0],
+                known: r[1],
+                auras: r[2],
+            })
+            .collect(),
+    }
 }
 
 /// The time section's milliseconds (`unpack` refuses one not of 2 bytes).

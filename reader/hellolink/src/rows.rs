@@ -3,6 +3,7 @@
 
 use crate::bitmap::Bitmap;
 use crate::strip1::{Assembler, Fast, Row, read_row};
+use hellolink_format::three;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::{self, Write};
@@ -164,12 +165,37 @@ pub fn dumps_compact(value: &Value) -> String {
 pub fn fast_json(fast: &Fast) -> Value {
     let mut out = serde_json::Map::new();
     for (name, fields) in fast {
-        let v = fields
-            .as_ref()
-            .map(|f| f.iter().map(|(k, v)| (k.to_string(), json!(v))).collect());
-        out.insert(name.to_string(), v.map_or(Value::Null, Value::Object));
+        let v = match fields {
+            None => Value::Null,
+            Some(f) if *name == "party" => party_json(f),
+            Some(f) => Value::Object(f.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()),
+        };
+        out.insert(name.to_string(), v);
     }
     Value::Object(out)
+}
+
+/// The party group (docs/specs/685.md, part A3) from its flat fields (`strip2::unpack_three`): follow, roster and
+/// keys, and `units`, a record for each `unit` field (its bit, named by `three::PARTY_UNITS`) with the flags, known
+/// and auras after it.
+fn party_json(fields: &[(&str, u32)]) -> Value {
+    let mut group = serde_json::Map::new();
+    let mut units: Vec<Value> = vec![];
+    for &(k, v) in fields {
+        if k == "unit" {
+            let name = usize::try_from(v)
+                .ok()
+                .and_then(|i| three::PARTY_UNITS.get(i));
+            units.push(json!({ "unit": name }));
+        } else if let (Some(Value::Object(u)), "flags" | "known" | "auras") = (units.last_mut(), k)
+        {
+            u.insert(k.to_string(), json!(v));
+        } else {
+            group.insert(k.to_string(), json!(v));
+        }
+    }
+    group.insert("units".to_string(), Value::Array(units));
+    Value::Object(group)
 }
 
 /// One image's line. `None` is an image with no row.

@@ -2,6 +2,29 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.10 — 2026-12-10 (the party section on the strip)
+
+**Added** (`docs/specs/685.md` part A, the contract; `docs/STRIP.md` section 8; `docs/specs/232.md` section 6). A
+program that heals a party it follows needs the party's state each frame: section 13 of format 3.
+
+- 4 bytes: follow (the `party1` to `party4` slot followed, 5 another unit, 0 none, 255 not known), roster (one more
+  at each `GROUP_ROSTER_UPDATE`), keys (HelloCast's binding generation; 0 until HelloCast exists) and the units byte.
+- 3 bytes for each unit there (the player always, then `party1` to `party4`): flags (dead, offline, aggro, heal range,
+  follow range, near, magic, disease), the known bits for them (a bit not known is never "no") and auras (the priest
+  buffs missing, Weakened Soul and Renew on, and whether the scan was whole).
+- The aura scan is kept until the unit's `UNIT_AURA`, a roster change or combat; in combat it is not made.
+- At `GROUP_ROSTER_UPDATE` the party's level triples go black at once and come back at the first level turn after a
+  frame with the new roster byte.
+
+A row too short for the frame leaves it out after the soft sections and before the focus section. The reader gives it
+as the state's `party` group (`follow`, `roster`, `keys`, `units`). Which reads are secret in combat, the aura reads
+on a party member and `AUTOFOLLOW_BEGIN`'s name are not checked in the game yet (`plan/01` section 26).
+
+**Tests.** A hand-written vector (`tests/vectors/strip3.json`), byte for byte from the add-on and read by the reader;
+its place and trim order; each flag's known bit, the kept scan and its drops, follow, roster, keys and the black
+triples in a stub party (`tests/strip1_addon_test.lua`); sections of a wrong length or units byte refused
+(`reader/hellolink-format/tests/strip3.rs`, `reader/hellolink/tests/strip3.rs`).
+
 ## HelloLink 0.23.1.9 — 2026-12-09 (speed, pitch and breath on the strip)
 
 **Added** (`docs/STRIP.md` section 8; `docs/specs/232.md` section 6). The walk session asked for what a swim, a ride or
