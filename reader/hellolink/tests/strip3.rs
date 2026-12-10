@@ -90,11 +90,25 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             written["soft"] = f["soft"].clone();
             groups += 1;
         }
+        // the speed, pitch and breath sections (ids 10, 11, 12, HelloLink 0.23.1.9): the state's `speed`
+        // {"ydx100": n}, `pitch` {"angle": n} and `breath` {"left": l, "max": m, "flags": f} groups
+        if !f["speed"].is_null() {
+            written["speed"] = json!({"ydx100": f["speed"]});
+            groups += 1;
+        }
+        if !f["pitch"].is_null() {
+            written["pitch"] = json!({"angle": f["pitch"]});
+            groups += 1;
+        }
+        if !f["breath"].is_null() {
+            written["breath"] = f["breath"].clone();
+            groups += 1;
+        }
         assert_eq!(Value::Object(state), written, "{name}");
         assert_eq!(
             frame.fast.len(),
             groups,
-            "{name}: all 16 groups, the time, the focus, the rate and the soft target"
+            "{name}: all 16 groups, the time, the focus, the rate, the soft target, the speed, the pitch and the breath"
         );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],

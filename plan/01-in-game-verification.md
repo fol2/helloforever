@@ -456,3 +456,19 @@ question is settled.
   is one part of the default's box; each pass's `item` is not checked.
 - The cause stays open. The trading session reads the next visits with a probe and says when a `price 279938` reply
   falls in the same slot.
+
+## 25. Speed, pitch and breath on the strip (HelloLink 0.23.1.9 and the reader, `docs/STRIP.md` section 8)
+
+With HelloLink 0.23.1.9's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
+state (`fast`). The walk session asked for them (9 Dec 2026) for swimming, riding and diving.
+
+- [ ] Standing out of combat: `"speed": {"ydx100": 0}`. Running: 700 at the default run speed (the probe gave
+      `GetUnitSpeed` 7 as the run speed); on a mount or with an aura, the faster value. No `speed` group out of combat
+      means the client could not say: record it.
+- [ ] In combat: is there a `speed` group? The probe of 0.8.3 found `GetUnitSpeed` secret in combat, so none is
+      expected.
+- [ ] Look up and down: does `"pitch"` change (`angle` small up, just under 65536 down)? No `pitch` group means this
+      client has no `GetUnitPitch`, or keeps it secret: record which, and tell the walk session.
+- [ ] Swim under water: `"breath"` with `max` 600 (60 s), `left` falling, `flags` 1. Come up: what `flags` and `left`
+      say while the bar refills (the timer's scale then is not checked), and all zeros once the bar is gone.
+- [ ] Send the result to the walk session.

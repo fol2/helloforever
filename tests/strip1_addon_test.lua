@@ -2755,6 +2755,33 @@ do
   -- a row with no room for it: the frame leaves the focus section out (not known), never a stale 0 (review of #598)
   check("format 3: a row too short for the focus section leaves it out",
     frameHex(0x1234, withFocus, objs, nil, nil, #hexes[1] / 2) == hexes[1])
+  -- the speed, pitch and breath sections (ids 10, 11, 12, HelloLink 0.23.1.9): after the soft sections, before the
+  -- rate and time sections
+  local withMotion = { speed = 875, pitch = 62928, breath = { left = 543, max = 600, flags = 1 } }
+  for k, v in pairs(key) do withMotion[k] = v end
+  -- the vector by its sections, not by its place: `hexes` holds the objects' hex too (review of #684)
+  local motionHex
+  for _, h in ipairs(hexes) do if h:find("0a02036b0b02f5d00c05021f025801", 1, true) then motionHex = h end end
+  check("format 3: the vector with the speed, pitch and breath sections, byte for byte",
+    motionHex ~= nil and frameHex(0x1234, withMotion, objs) == motionHex, frameHex(0x1234, withMotion, objs))
+  withMotion.soft, withMotion.rate = { kind = 1, entry = 32349 }, 58
+  local motionAt = "0a02036b0b02f5d00c05021f025801"
+  local full = frameHex(0x1234, withMotion, objs, nil, nil, nil, 54919)
+  check("format 3: the motion sections after the soft section, before the rate section, the time section last",
+    full:find("080401007e5d" .. motionAt .. "07013a0402d687", 1, true) ~= nil, full)
+  -- the trim order: the rate section first, then the three motion sections together, then the soft section
+  local noRate3 = frameHex(0x1234, withMotion, objs):gsub("07013a....00$", "")
+  local short1 = frameHex(0x1234, withMotion, objs, nil, nil, #noRate3 / 2 + 3)
+  check("format 3: a row too short for the rate section keeps the motion sections",
+    short1:find(motionAt, 1, true) ~= nil and not short1:find("07013a", 1, true), short1)
+  local short2 = frameHex(0x1234, withMotion, objs, nil, nil, #noRate3 / 2 + 2)
+  check("format 3: a row too short for the motion sections leaves all three out, the soft section kept",
+    short2:find("080401007e5d", 1, true) ~= nil and not short2:find("0a02", 1, true) and not short2:find("0c05", 1, true),
+    short2)
+  -- no breath timer (not under water): a breath section of zeros, max 0, never left out as not known
+  withMotion.soft, withMotion.rate, withMotion.breath = nil, nil, { left = 0, max = 0, flags = 0 }
+  check("format 3: no breath timer is a breath section of zeros",
+    frameHex(0x1234, withMotion, objs):find("0c050000000000", 1, true) ~= nil, frameHex(0x1234, withMotion, objs))
   -- the trim order with an event ring (review of #619): a row 3 bytes short leaves only the rate section out, and the
   -- focus, gains and the whole ring stay
   do
@@ -5138,6 +5165,73 @@ do
   guid = "Creature-0-4170-0-12-6740-0000A1B2C3"
   check("soft name: a creature sends no name hash", soft() == '{"entry": 6740, "kind": 2}')
   UnitName, UnitGUID = realName, realGuid
+end
+
+-- The speed, pitch and breath sections (sections 10, 11 and 12, HelloLink 0.23.1.9), on a fresh load, for a walk that
+-- swims, rides or dives. Speed: GetUnitSpeed("player")'s first value (the current speed, yards a second) in hundredths.
+-- Pitch: GetUnitPitch("player") in radians as a 65536th of a turn, modulo 65536 (as the facing). Breath: the BREATH
+-- mirror timer, its left (GetMirrorTimerProgress) and max in tenths of a second, rounded up, and its flags (draining 1,
+-- paused 2); all zeros when no breath timer runs. Each one missing, failing or secret: its section left out, its
+-- group not in the reader's state (not known), the others kept.
+do
+  HelloLinkDB = nil
+  ns, events, row = load()
+  local speed, pitch, timers, progress = 8.75, -0.25, {}, 54321
+  GetUnitSpeed = function(u) if u == "player" then return speed, 7, 7, 4.72 end end
+  GetUnitPitch = function(u) if u == "player" then return pitch end end
+  GetMirrorTimerInfo = function(i)
+    local t = timers[i]
+    if t then return t[1], t[2], t[3], t[4], t[5], t[6], 0 end
+    return "UNKNOWN", 0, 0, 0, 0, "", 0
+  end
+  GetMirrorTimerProgress = function(name) if name == "BREATH" then return progress end return 0 end
+  local function groups()   -- the reader's speed, pitch and breath groups (strings, or nil) and its lines
+    tick(0.1)
+    local s = read({ dump() })
+    return s:match('"speed": (%b{})'), s:match('"pitch": (%b{})'), s:match('"breath": (%b{})'), s
+  end
+  local sp, pi, br, s = groups()
+  check("motion: running at 8.75 yards a second is 875", sp == '{"ydx100": 875}', s:sub(1, 300))
+  check("motion: pitched 0.25 radians down is 62928 (a 65536th of a turn)", pi == '{"angle": 62928}', pi)
+  check("motion: no breath timer, all zeros", br == '{"flags": 0, "left": 0, "max": 0}', br)
+  -- under water: the BREATH timer in the second place, as the client gave it (seen in the probe), draining
+  timers[2] = { "BREATH", 60000, 60000, -1, 0, "Breath" }
+  sp, pi, br = groups()
+  check("motion: breath 54321 ms of 60000, draining: 544 and 600 tenths, flags 1",
+    br == '{"flags": 1, "left": 544, "max": 600}', br)
+  timers[2] = { "BREATH", 60000, 60000, 10, 1, "Breath" }
+  progress = 60000
+  sp, pi, br = groups()
+  check("motion: refilling and paused: flags 2", br == '{"flags": 2, "left": 600, "max": 600}', br)
+  speed, pitch = 0, 0.5
+  sp, pi = groups()
+  check("motion: standing still is 0; 0.5 radians up is 5215", sp == '{"ydx100": 0}' and pi == '{"angle": 5215}', pi)
+  -- each one not known alone: the others stay
+  -- secret in combat (plan/05, the probe): a number the client marks secret, so only the guard can leave it out
+  local realSecret, asked = issecretvalue, false
+  issecretvalue = function(v) if v == 8.75 then asked = true return true end return realSecret(v) end
+  speed = 8.75
+  GetUnitPitch = nil
+  sp, pi, br, s = groups()
+  issecretvalue = realSecret
+  check("motion: a secret speed and no GetUnitPitch: no speed or pitch group, breath kept",
+    asked and sp == nil and pi == nil and br ~= nil and has(s, '"time": {"ms"'), s:sub(1, 300))
+  -- a BREATH timer without its paused value: no breath group, never a timer said to run (review of #684)
+  local timerInfo = GetMirrorTimerInfo
+  GetMirrorTimerInfo = function(i)
+    if i == 2 then return "BREATH", 60000, 60000, -1 end
+    return "UNKNOWN", 0, 0, 0, 0, "", 0
+  end
+  sp, pi, br, s = groups()
+  check("motion: a BREATH timer with no paused value: no breath group", br == nil and has(s, '"time": {"ms"'), br)
+  GetMirrorTimerInfo = timerInfo
+  GetMirrorTimerProgress = function() error("no") end
+  sp, pi, br, s = groups()
+  check("motion: a failing GetMirrorTimerProgress under water: no breath group", br == nil and has(s, '"time": {"ms"'))
+  GetMirrorTimerInfo = function() return SECRET end
+  sp, pi, br, s = groups()
+  check("motion: a secret GetMirrorTimerInfo: no breath group", br == nil and has(s, '"time": {"ms"'))
+  GetUnitSpeed, GetUnitPitch, GetMirrorTimerInfo, GetMirrorTimerProgress = nil, nil, nil, nil
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))

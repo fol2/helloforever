@@ -324,7 +324,7 @@ has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.
 a macro, a note), else 0. It differs from the state's chat bit 8192, which is the chat's box only. It comes after
 the event ring and before the time section. When the client cannot say (the call missing, failing or secret), the
 frame has no focus section: not known, never 0. The state group is not touched. A frame too long for its row
-leaves out the rate section first (HelloLink 0.23.1.5), then the soft section (0.23.1.6) with its soft name section (0.23.1.7), then the focus section with the gains section (not
+leaves out the rate section first (HelloLink 0.23.1.5), then the speed, pitch and breath sections together (0.23.1.9), then the soft section (0.23.1.6) with its soft name section (0.23.1.7), then the focus section with the gains section (not
 known), and only then trims its event ring. A row on which even that frame does
 not fit keeps the frame before it up, as for every other group: a reader that must be sure the focus is current
 checks that the time section moves. The reference reader refuses a
@@ -365,7 +365,7 @@ must end facing an object (a mailbox) and interact with it. 4 bytes: the kind (1
 16777215); 5 a player and 255 another kind (entry 0). When the call is missing, fails or is secret, or a GUID of kind
 1 to 4 has no entry, the frame has no soft section: not known, never kind 0. It comes after the focus and gains
 sections and before the rate and time sections. A frame too long for its row leaves the rate section out first, then
-the soft section, then the focus section. The reference reader refuses a soft section not of 4 bytes, and gives it as
+the speed, pitch and breath sections (0.23.1.9), then the soft section, then the focus section. The reference reader refuses a soft section not of 4 bytes, and gives it as
 a group of the state's `fast`: `"soft": {"entry": 32349, "kind": 1}`. A frame without it (an addon before 0.23.1.6, or
 not known) has no `soft` group. A reader that does not know id 8 skips it. **Limit**: a client without the
 `softinteract` unit token would answer nil, which reads as kind 0. This client has soft-target interact (the probe's
@@ -388,6 +388,31 @@ it to the `soft` group: `"soft": {"entry": 696264, "kind": 1, "nameHash": 52900}
 skips it. A reader compares the hash with the hash of a name from the data: two names can share a hash (16 bits), so
 a match is a name that hashes the same, not proof. Live on 7 Dec 2026 (03:28:21, the mini), at the mailbox, the reader gave `"nameHash": 52900` with kind 1 and entry
 696264, which matches the hash of "Mailbox" (`plan/01` section 22).
+
+**The speed, pitch and breath sections** (format 3, section ids 10, 11 and 12, HelloLink 0.23.1.9): for a walk that
+swims, rides or dives, and for its twin's calibration. Each comes only when the client can say, so a missing one is not
+known, never 0; each read is the client's at the frame's build.
+
+- **Speed** (id 10, 2 bytes): `GetUnitSpeed("player")`'s first value, the current speed in yards a second, in
+  hundredths: `floor(v × 100 + 0.5)`, at most 65535. One value for every way of moving: run (7 yards a second by
+  default), swim, a mount, an aura (Aspect of the Cheetah), a ghost; 0 standing still. The client keeps it secret in
+  combat (the probe, `plan/05` section 26): then the frame has no speed section.
+- **Pitch** (id 11, 2 bytes): `GetUnitPitch("player")`, radians, as a 65536th of a turn, modulo 65536, as the facing:
+  `floor(radians / 2π × 65536 + 0.5) modulo 65536`. 0 is level; up is a small number (0.5 radians up: 5215), down
+  just under 65536 (0.25 radians down: 62928). In water, forward goes where the body points, so a pitch down dives.
+- **Breath** (id 12, 5 bytes): the BREATH mirror timer, found among the client's three (`GetMirrorTimerInfo(1)` to
+  `(3)`): tenths of a second left (2 bytes: `GetMirrorTimerProgress("BREATH")`, milliseconds, / 100, rounded up),
+  tenths of a second at most (2 bytes: the timer's max, rounded up; 600 for the 60 s seen in the probe) and flags (1
+  byte): draining 1 (the timer's scale under 0), paused 2. When no BREATH timer runs (not under water), all five bytes
+  are 0: max 0 is no timer. When a call is missing, fails or is secret, the frame has no breath section.
+
+They come after the soft sections and before the rate and time sections, in the order speed, pitch, breath. A frame too
+long for its row leaves the rate section out first, then these three together, then the soft sections. The reference
+reader refuses a speed or pitch section not of 2 bytes and a breath section not of 5, and gives them as groups of the
+state's `fast`: `"speed": {"ydx100": 875}`, `"pitch": {"angle": 62928}`, `"breath": {"flags": 1, "left": 544, "max":
+600}`. A frame without one (an addon before 0.23.1.9, or not known) has no such group. A reader that does not know ids
+10 to 12 skips them. **Not checked in the game yet** (`plan/01` section 25): whether this client has `GetUnitPitch`,
+whether pitch is secret in combat, and the breath timer's scale while it refills.
 
 ### Format 3 with the computed palette (the digit 1)
 

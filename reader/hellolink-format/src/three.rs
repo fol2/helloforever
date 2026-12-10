@@ -201,6 +201,15 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == SOFT_NAME && frame.sections().nth(k - 1).map(|(i, _)| i) != Some(SOFT) {
                     return Err("a soft name section not right after the soft section".into());
                 }
+                if id == SPEED && bytes.len() != 2 {
+                    return Err("a speed section not of 2 bytes".into());
+                }
+                if id == PITCH && bytes.len() != 2 {
+                    return Err("a pitch section not of 2 bytes".into());
+                }
+                if id == BREATH && bytes.len() != 5 {
+                    return Err("a breath section not of 5 bytes".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -299,6 +308,38 @@ pub const SOFT_NAME: u8 = 9;
 /// The soft name section's hash (`unpack` refuses one not of 2 bytes).
 pub fn soft_name(bytes: &[u8]) -> u16 {
     u16::from_be_bytes([bytes[0], bytes[1]])
+}
+
+/// The speed section's id (HelloLink 0.23.1.9): 2 bytes, `GetUnitSpeed("player")`'s current speed in hundredths of a
+/// yard a second, at most 65535. No section: not known (the client keeps it secret in combat).
+pub const SPEED: u8 = 10;
+
+/// The speed section's hundredths of a yard a second (`unpack` refuses one not of 2 bytes).
+pub fn speed(bytes: &[u8]) -> u16 {
+    u16::from_be_bytes([bytes[0], bytes[1]])
+}
+
+/// The pitch section's id (HelloLink 0.23.1.9): 2 bytes, `GetUnitPitch("player")` as a 65536th of a turn, modulo
+/// 65536, as the facing: 0 level, a pitch down just under 65536. No section: not known.
+pub const PITCH: u8 = 11;
+
+/// The pitch section's angle (`unpack` refuses one not of 2 bytes).
+pub fn pitch(bytes: &[u8]) -> u16 {
+    u16::from_be_bytes([bytes[0], bytes[1]])
+}
+
+/// The breath section's id (HelloLink 0.23.1.9): 5 bytes, the BREATH mirror timer: tenths of a second left (2) and at
+/// most (2), rounded up, and flags (1): draining 1, paused 2. All zeros when no breath timer runs. No section: not
+/// known.
+pub const BREATH: u8 = 12;
+
+/// The breath section's left, max and flags (`unpack` refuses one not of 5 bytes).
+pub fn breath(bytes: &[u8]) -> (u16, u16, u8) {
+    (
+        u16::from_be_bytes([bytes[0], bytes[1]]),
+        u16::from_be_bytes([bytes[2], bytes[3]]),
+        bytes[4],
+    )
 }
 
 /// The time section's milliseconds (`unpack` refuses one not of 2 bytes).
