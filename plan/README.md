@@ -47,7 +47,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       unchanged.
     - The reader's start (handshake step 6, the companion's reader check, 16:58 to 17:00): pinned from the installed
       folder; the window listed at 32.25 s, the strip's first frame at 70.06 s, the first decided state at 70.18 s.
-      The game was then on a character with no party section seen, so `fast.aggro` was not seen yet.
+      The companion's check reports no party section seen (the game was on another character); why was not
+      measured, so `fast.aggro` is not seen yet.
     - Still to prove: `plan/01` section 29 (`fast.aggro` in a fight).
     - The MacBook Pro: not changed; reader c195cd47 and HelloLink 0.23.1.13 go with its once-a-day swap.
   - **10 Dec 2026, 10:26:54: HelloLink 0.23.1.12 on the mini** (main 44acbdbd, #692: `/hlink probe paint`).
