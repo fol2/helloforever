@@ -49,9 +49,11 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
         assert_eq!(frame.ring, ring, "{name}");
         assert_eq!(frame.chunk.is_some(), !f["object"].is_null(), "{name}");
         // the known groups, with their fields; the rest unknown
+        // (the party group's fields are flat here, so it is checked below in the state's JSON)
         let state: serde_json::Map<String, Value> = frame
             .fast
             .iter()
+            .filter(|(g, _)| *g != "party")
             .filter_map(|(g, fields)| {
                 fields.as_ref().map(|fs| {
                     let m: serde_json::Map<String, Value> =
@@ -105,10 +107,20 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             groups += 1;
         }
         assert_eq!(Value::Object(state), written, "{name}");
+        // the party section (id 13, HelloLink 0.23.1.10): the state's `party` group, {"follow": f, "roster": r,
+        // "keys": k, "units": [{"unit": "player", "flags": f, "known": k, "auras": a}, ...]}
+        if !f["party"].is_null() {
+            groups += 1;
+        }
+        assert_eq!(
+            hellolink::rows::fast_json(&frame.fast)["party"],
+            f["party"],
+            "{name}: the party in the state's JSON"
+        );
         assert_eq!(
             frame.fast.len(),
             groups,
-            "{name}: all 16 groups, the time, the focus, the rate, the soft target, the speed, the pitch and the breath"
+            "{name}: all 16 groups, the time, the focus, the rate, the soft target, the speed, the pitch, the breath and the party"
         );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],
@@ -783,4 +795,58 @@ fn object_24_of_format_6_and_7_reads_with_the_range_answers() {
         serde_json::json!([false, false, true, true, true, true])
     );
     assert_eq!(got["range"][3], 4660, "seq");
+}
+
+#[test]
+fn the_party_section_reads_as_the_party_group_and_a_bad_one_is_refused() {
+    use hellolink_format::three::{self, DIRECTORY, FAST};
+    let fast = [0u8; 67];
+    let frame = |party: &[u8]| {
+        three::pack(
+            4711,
+            10,
+            1,
+            &[(FAST, &fast), (DIRECTORY, &[]), (three::PARTY, party)],
+            None,
+        )
+        .unwrap()
+    };
+    // units 0b10101: the player, party2 and party4, each unit named by its bit
+    let got = unpack_any(&frame(&[
+        5, 1, 9, 21, 0, 7, 136, 64, 255, 129, 128, 255, 160,
+    ]))
+    .unwrap();
+    assert_eq!(
+        hellolink::rows::fast_json(&got.fast)["party"],
+        json!({"follow": 5, "roster": 1, "keys": 9, "units": [
+            {"unit": "player", "flags": 0, "known": 7, "auras": 136},
+            {"unit": "party2", "flags": 64, "known": 255, "auras": 129},
+            {"unit": "party4", "flags": 128, "known": 255, "auras": 160}]})
+    );
+    // the player alone: 7 bytes
+    let got = unpack_any(&frame(&[255, 0, 0, 1, 0, 7, 0])).unwrap();
+    assert_eq!(
+        hellolink::rows::fast_json(&got.fast)["party"],
+        json!({"follow": 255, "roster": 0, "keys": 0, "units": [
+            {"unit": "player", "flags": 0, "known": 7, "auras": 0}]})
+    );
+    // a frame without the section has no party group: not known
+    let got =
+        unpack_any(&three::pack(4711, 10, 1, &[(FAST, &fast), (DIRECTORY, &[])], None).unwrap())
+            .unwrap();
+    assert_eq!(hellolink::rows::fast_json(&got.fast)["party"], Value::Null);
+    // refused whole: fewer than 4 bytes, the player's bit clear, a length that is not 4 + 3 a unit
+    for (bytes, why) in [
+        (&[1u8, 0, 0][..], "a party section of fewer than 4 bytes"),
+        (
+            &[1, 0, 0, 2, 0, 7, 0][..],
+            "a party section whose units byte has bit 0 clear or a bit of 5 to 7 set",
+        ),
+        (
+            &[1, 0, 0, 3, 0, 7, 0][..],
+            "a party section not of 4 + 3 bytes a unit",
+        ),
+    ] {
+        assert_eq!(unpack_any(&frame(bytes)).err().as_deref(), Some(why));
+    }
 }

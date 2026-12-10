@@ -33,7 +33,7 @@ fn the_hand_written_frames() {
     )
     .unwrap();
     let frames = v["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 13);
+    assert_eq!(frames.len(), 14);
     for f in frames {
         let name = f["name"].as_str().unwrap();
         let bytes = hex(f["hex"].as_str().unwrap());
@@ -114,6 +114,29 @@ fn the_hand_written_frames() {
             )
         });
         assert_eq!(breath, written, "{name}");
+        // the party section (id 13, HelloLink 0.23.1.10): follow, roster, keys, the units byte, then flags, known and
+        // auras for each set bit, when the vector has one
+        let party = frame.section(three::PARTY).map(three::party);
+        let written = f["party"].as_object().map(|p| three::Party {
+            follow: p["follow"].as_u64().unwrap() as u8,
+            roster: p["roster"].as_u64().unwrap() as u8,
+            keys: p["keys"].as_u64().unwrap() as u8,
+            units: p["units"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|u| three::PartyUnit {
+                    unit: three::PARTY_UNITS
+                        .iter()
+                        .position(|n| *n == u["unit"].as_str().unwrap())
+                        .unwrap() as u8,
+                    flags: u["flags"].as_u64().unwrap() as u8,
+                    known: u["known"].as_u64().unwrap() as u8,
+                    auras: u["auras"].as_u64().unwrap() as u8,
+                })
+                .collect(),
+        });
+        assert_eq!(party, written, "{name}");
         match (&frame.chunk, &f["object"]) {
             (None, Value::Null) => {}
             (Some(c), o) => {
@@ -544,5 +567,96 @@ fn a_speed_pitch_or_breath_section_of_a_wrong_length_is_refused() {
     assert_eq!(
         three::breath(got.section(three::BREATH).unwrap()),
         (0, 0, 0)
+    );
+}
+
+#[test]
+fn a_party_section_of_a_wrong_length_or_units_byte_is_refused() {
+    let fast = [0u8; 67];
+    let short = "a party section of fewer than 4 bytes";
+    let units = "a party section whose units byte has bit 0 clear or a bit of 5 to 7 set";
+    let length = "a party section not of 4 + 3 bytes a unit";
+    let cases: [(&[u8], &str); 9] = [
+        (&[], short),
+        (&[1, 0, 0], short),
+        // byte 4 is read only when the section has it
+        (&[1, 0, 0, 0], units),
+        (&[1, 0, 0, 2, 0, 255, 0], units),
+        (&[1, 0, 0, 0x21, 0, 7, 0, 0, 7, 0], units),
+        (&[1, 0, 0, 0x81, 0, 7, 0, 0, 7, 0], units),
+        (&[1, 0, 0, 1], length),
+        (&[1, 0, 0, 1, 0, 7, 128, 0], length),
+        (&[1, 0, 0, 3, 0, 7, 128], length),
+    ];
+    for (bytes, why) in cases {
+        let frame = three::pack(
+            4711,
+            10,
+            1,
+            &[(FAST, &fast), (DIRECTORY, &[]), (three::PARTY, bytes)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            three::unpack(&frame).map(|_| ()),
+            Err(why.to_string()),
+            "{bytes:?}"
+        );
+    }
+    // the player alone (7 bytes) and a party of five (19), each unit by its bit: read
+    let alone: &[u8] = &[255, 0, 0, 1, 0, 7, 0];
+    let five: &[u8] = &[
+        5, 200, 0, 31, 0, 7, 128, 1, 3, 129, 2, 3, 130, 3, 3, 131, 4, 3, 132,
+    ];
+    let gaps: &[u8] = &[0, 1, 9, 21, 0, 7, 136, 64, 255, 129, 128, 255, 160];
+    for (bytes, follow, units) in [
+        (alone, 255, vec![(0, 0, 7, 0)]),
+        (
+            five,
+            5,
+            vec![
+                (0, 0, 7, 128),
+                (1, 1, 3, 129),
+                (2, 2, 3, 130),
+                (3, 3, 3, 131),
+                (4, 4, 3, 132),
+            ],
+        ),
+        // units 0b10101: the player, party2 and party4
+        (
+            gaps,
+            0,
+            vec![(0, 0, 7, 136), (2, 64, 255, 129), (4, 128, 255, 160)],
+        ),
+    ] {
+        let frame = three::pack(
+            4711,
+            10,
+            1,
+            &[
+                (FAST, &fast),
+                (DIRECTORY, &[]),
+                (three::PARTY, bytes),
+                (three::RATE, &[58]),
+            ],
+            None,
+        )
+        .unwrap();
+        let (got, _) = three::unpack(&frame).unwrap();
+        let party = three::party(got.section(three::PARTY).unwrap());
+        assert_eq!(party.follow, follow, "{bytes:?}");
+        assert_eq!(
+            party
+                .units
+                .iter()
+                .map(|u| (u.unit, u.flags, u.known, u.auras))
+                .collect::<Vec<_>>(),
+            units,
+            "{bytes:?}"
+        );
+    }
+    assert_eq!(
+        three::PARTY_UNITS,
+        ["player", "party1", "party2", "party3", "party4"]
     );
 }
