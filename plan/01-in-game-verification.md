@@ -600,12 +600,38 @@ section 14 installed (the game closed for the add-on: a `.toc` change). The owne
 with a member and its pet. Read `/state` (`fast.aggro`) beside the game's own frames, or the walk session's recording
 with the strip.
 
-- [ ] Out of combat, no target: `mob` 0; each `pct` 254; `state` 254 for a unit on no mob's list, and for each party
+- [x] Out of combat, no target: `mob` 0; each `pct` 254; `state` 254 for a unit on no mob's list, and for each party
       unit with no member (the client gives nil).
-- [ ] A target that attacks no one: `mob` 0.
-- [ ] In a fight, the pet holding the mob: `mob` 2 and the pet's `state` 3 with `pct` 100; Growl off or Feign Death
-      until the mob turns to the player: `mob` 1 and the player's `state` 3. Record each frame's time against the
-      recording to see how soon the section follows.
+- [x] A target with no target of its own: `mob` 0 (whether such a target attacks anyone was not checked).
+- [x] In a fight, the pet holding the mob: `mob` 2 and the pet's `state` 3 with `pct` 100.
+- [x] The mob turning from the pet to the player: `mob` 1 and the player's `state` 3 (seen in the record; which
+      action turned it was not recorded).
+- [ ] Growl off or Feign Death until the mob turns to the player, each act's time recorded.
+- [ ] Each frame's time against a recording, to see how soon the section follows the game.
 - [ ] In a party: a party member or its pet held: `mob` 3 to 10 by the unit; party units' `state` and `pct` plain, 254 (nil) or
       255. Record which, as `docs/SECRETS.md` asks (the party rows of section 28 too).
 - [ ] A frame too long for its row leaves the party and threat sections out together, never one without the other.
+
+Result (10 Dec 2026, 21:10:44 to 21:50:44, the mini, reader c195cd47 and HelloLink 0.23.1.13; the owner's hunter and
+its pet, solo, a party not possible). The reader's `/events` stream, its lines with `aggro`, `threat` or the target's
+target kept with a time stamp (21,517 states; on the NAS with the other recordings, not in the repository). Each
+state kept has the `party` and `aggro` groups. `fast.aggro`: an initial reading and 261 changes; over the 262
+readings `mob` was 2 151 times, 1 73 times, 0 36 times, 255 twice.
+
+- No target: `mob` 0 in all 3,734 such states; in 3,629 of them each `state` and `pct` was 254 (the rest had a
+  state from another mob).
+- The pet holding the mob: `mob` 2 with the pet at state 3 and per cent 100, or at state 2 (tanking, not secure)
+  while the player was at state 1 with per cents from 76 to 100. The mob on the player: `mob` 1, seen with the player
+  at 3/100 and once at 2/43 (21:49:06.832).
+- Agreement over 2,328.2 s (from the first reading to the last change; the record goes on 71.6 s more, all `mob`
+  0), the rule: the unit `mob` names is at state 2 or 3, and `mob` 0 agrees. Agreement
+  2,286.7 s in 21 spans; one `mob` 255 span of 1.5 s; 19 mismatch spans, 40.0 s in all. The four longest (12.6, 12.3,
+  5.5 and 4.2 s) are `mob` 2 with the client giving nil (254) for both per cents: the target's target was the pet,
+  and the target was attackable throughout; its hostility and why the per cents were nil are open. The
+  others last under 0.9 s, at change-overs. So `mob` says whom the target targets, not that a mob attacks: a
+  reader needs the per cents too.
+- Per cent 255 (not known) in 68 states (15 of the change records), at most 15 states in a row, next to change-overs,
+  for a unit at state 1 or 3. The strip does not tell a secret, a failed read or a value outside 0 to 100 apart;
+  which it was is open.
+- Not done: the party rows (no party possible), Growl or Feign Death timed, how soon the section follows the game
+  (no recording), and a frame too long for its row.
