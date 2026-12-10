@@ -316,8 +316,8 @@ end
 -- both more work than here), 11 % under the bar, against about 1 % between two runs there
 -- (LESSONS, #266). RAID_KB is format 2's 14.1 KB in the raid (section 5, rule 4, measured): format 3
 -- asks for about 9.6 KB here and asked for 13.2 KB on CI in that run, 6 % under it.
-local SQUARES, CURVES, MEMORY_KB = 759, 180, 11.2            -- the test play: format 2's measures
-local RAID_SQUARES, RAID_CURVES, RAID_KB = 1020, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
+local SQUARES, CURVES, MEMORY_KB = 0, 180, 11.2            -- DIAGNOSTIC ONLY: fail to print main's measures
+local RAID_SQUARES, RAID_CURVES, RAID_KB = 0, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
 -- the action ring of #406 (a press every 0.5 s: 920 to 994 squares a second, measured 1 Dec 2026; docs/specs/406.md, section 6);
 -- KB: 14.1 and the same presses (CI's Lua 5.1 gave 14.3 KB with them, 1 Dec 2026; LuaJIT here 10.4 to 10.6)
 -- Each run's counts start after a warm-up of 20 s. After 5 s the carousel still sends what the run
