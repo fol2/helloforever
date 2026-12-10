@@ -2832,17 +2832,19 @@ do
     all.rate = nil
     local whole = #frameHex(0x1234, all, objs, nil, ring) / 2   -- the frame without the rate section
     all.rate = 58
-    local SECTIONS = { "07013a", motionAt, "080401007e5d", "0902cea4", partyAt, "050101060107", "03072a04000004d207",
+    -- the focus and gains sections apart (neither byte string is elsewhere in this frame): one left without the
+    -- other fails
+    local SECTIONS = { "07013a", motionAt, "080401007e5d", "0902cea4", partyAt, "050101", "060107", "03072a04000004d207",
       "03022a07" }
-    local NAMES = { "rate", "motion", "soft", "soft name", "party", "focus and gains", "the whole ring", "the newest event" }
+    local NAMES = { "rate", "motion", "soft", "soft name", "party", "focus", "gains", "the whole ring", "the newest event" }
     -- each row: the bytes short of `whole`, and which of SECTIONS the frame has
     local ROWS = {
-      { 0, { false, true, true, true, true, true, true, false } },
-      { 1, { false, false, true, true, true, true, true, false } },
-      { 15 + 1, { false, false, false, false, true, true, true, false } },
-      { 15 + 10 + 1, { false, false, false, false, false, true, true, false } },
-      { 15 + 10 + 12 + 1, { false, false, false, false, false, false, true, false } },
-      { 15 + 10 + 12 + 6 + 1, { false, false, false, false, false, false, false, true } },
+      { 0, { false, true, true, true, true, true, true, true, false } },
+      { 1, { false, false, true, true, true, true, true, true, false } },
+      { 15 + 1, { false, false, false, false, true, true, true, true, false } },
+      { 15 + 10 + 1, { false, false, false, false, false, true, true, true, false } },
+      { 15 + 10 + 12 + 1, { false, false, false, false, false, false, false, true, false } },
+      { 15 + 10 + 12 + 6 + 1, { false, false, false, false, false, false, false, false, true } },
     }
     for _, r in ipairs(ROWS) do
       local h, wrong = frameHex(0x1234, all, objs, nil, ring, whole - r[1]), {}
@@ -5421,14 +5423,27 @@ do
   check("party: out of combat the next frame scans again", p == group(255, 0, 0, P0, A1b, A2) and scans.player > before.player, p)
   -- a combat state that is not a plain false (nil, a secret, a failure) counts as in combat: the scans dropped, none made
   local inCombat = group(255, 0, 0, rec("player", 0, 7, 0), rec("party1", 28, 63, 0), rec("party2", 3, 51, 0))
+  -- a secret of a plain type, which a path without the guard would take as an answer: `secretNext` makes the next
+  -- issecretvalue call say secret (read() asks right after the call); `secretKind` marks that dispel type secret.
+  -- `secretAsked` counts the answers it gave, so each check also proves the guard was asked.
+  local realIsSecret, secretNext, secretKind, secretAsked = issecretvalue, false, nil, 0
+  issecretvalue = function(v)
+    if secretNext or (secretKind ~= nil and v == secretKind) then
+      secretNext, secretAsked = false, secretAsked + 1
+      return true
+    end
+    return realIsSecret(v)
+  end
   local realCombat = UnitAffectingCombat
-  for _, c in ipairs({ { "nil", function() return nil end }, { "a secret", function() return SECRET end },
+  for _, c in ipairs({ { "nil", function() return nil end }, { "a secret false", function() secretNext = true return false end },
                        { "a failure", function() error("no", 0) end } }) do
     UnitAffectingCombat = c[2]
     before = copy(scans)
+    local asked = secretAsked
     p = party()
     check("party: a combat state of " .. c[1] .. " counts as in combat: no aura read, auras 0",
-      p == inCombat and scans.player == before.player and scans.party1 == before.party1 and scans.party2 == before.party2, p)
+      p == inCombat and scans.player == before.player and scans.party1 == before.party1 and scans.party2 == before.party2
+        and (c[1] ~= "a secret false" or secretAsked > asked), p)
   end
   UnitAffectingCombat = realCombat
   -- the drop also runs in a frame whose presence cannot be read: in combat with no party section, then out of combat
@@ -5463,11 +5478,15 @@ do
   p = party()
   check("party: a read that fails after a readable disease: party2's scan not known, the disease bit not known",
     p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)), p)
-  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = SECRET } }
+  -- a secret dispel type: the string "Disease", marked secret (without the guard the disease bit would be known)
+  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = "Disease" } }
+  secretKind = "Disease"
+  local askedKind = secretAsked
   events.OnEvent(events, "UNIT_AURA", "party2")
   p = party()
-  check("party: a secret dispel type: party2's scan not known", p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)), p)
-  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = "Disease" } }
+  secretKind = nil
+  check("party: a secret dispel type: party2's scan not known, the guard asked",
+    p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)) and secretAsked > askedKind, p)
   events.OnEvent(events, "UNIT_AURA", "party2")
   -- a secret threat: aggro not known, never "no"
   THREAT.party1 = SECRET
@@ -5548,12 +5567,22 @@ do
   p, _, s = party()
   check("party: UnitExists failing for party3: no party group", p == nil and has(s, '"time": {"ms"'), p)
   -- nil or a secret is no answer either: never "absent"
-  for _, v in ipairs({ "nil", "a secret", "a number" }) do
-    local answer = ({ ["a secret"] = SECRET, ["a number"] = 1 })[v]
-    UnitExists = function(u) if u == "party3" then return answer end return here[u] or kept.UnitExists(u) end
+  -- a secret false: without the guard party3 would read as absent
+  for _, v in ipairs({ "nil", "a secret false", "a number" }) do
+    local answer = ({ ["a number"] = 1 })[v]
+    UnitExists = function(u)
+      if u == "party3" then
+        if v == "a secret false" then secretNext = true return false end
+        return answer
+      end
+      return here[u] or kept.UnitExists(u)
+    end
+    local asked = secretAsked
     p, _, s = party()
     check("party: UnitExists giving " .. v .. " for party3: no party group", p == nil and has(s, '"time": {"ms"'), p)
+    if v == "a secret false" then check("party: the presence guard was asked", secretAsked > asked, secretAsked) end
   end
+  issecretvalue = realIsSecret
   for _, k in ipairs(names) do _G[k] = kept[k] end
   P.combat = combat
 end

@@ -1111,9 +1111,10 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
 
 - `state` is the last state read, or `null` before the first. `age` is how many seconds ago
   it was read. `levels` is the last reading of the level squares (section 4). With a row of
-  format 2 or 3, a `levels` event also gives `more`, the further level triples, when they
-  changed with no new seq (the party's go black at a roster change, `docs/specs/685.md`, A2),
-  and the state's `more` takes it: `null` is not known, never the old members' health.
+  format 2 or 3, every `levels` event also gives `more`, the further level triples, so its
+  presence is no sign of a change. A `levels` event comes when the level squares or the further
+  triples changed with no new seq (the party's go black at a roster change, `docs/specs/685.md`,
+  A2), and the state's `more` takes it: `null` is not known, never the old members' health.
 - `objects` has the last of each object by its id (section 6): `format` and `text` as the
   reader's `object` event gives them, and `stale` as its `stale-object` and `fresh-object`
   events say. `text` is the object's own JSON, as text. The objects are dropped when a state
