@@ -1,0 +1,188 @@
+-- /hlink probe paint (HelloLink/Paint.lua, #685 A5, docs/SECRETS.md): each candidate hands the
+-- call's value straight to a square or a bar, never compares, indexes or does arithmetic on a
+-- secret; one failing or missing call stays in its own count; a unit that is not there gets a
+-- black square and an empty bar and no count; counts go by combat state; updates come every 0.2 s.
+--   lua5.1 tests/hellolink_paint_test.lua
+local fails, checks = 0, 0
+local function check(ok, what)
+    checks = checks + 1
+    if not ok then fails = fails + 1; print("FAIL " .. what) end
+end
+
+local function boom() error("a secret value was used") end
+local function secretOf() return setmetatable({}, { __tostring = boom, __index = boom, __eq = boom, __lt = boom,
+    __le = boom, __concat = boom, __len = boom, __call = boom, __unm = boom, __add = boom }) end
+local SECRET, SECRET_BOOL, SECRET_COLOUR = secretOf(), secretOf(), secretOf()
+local secrets = { [SECRET] = true, [SECRET_BOOL] = true, [SECRET_COLOUR] = true }
+_G.issecretvalue = function(v) return secrets[v] == true end
+_G.time = function() return 1794516378 end
+_G.GetPhysicalScreenSize = function() return 1920, 1080 end
+
+-- Widgets that record what they were given (a secret is kept by reference, never looked at).
+local made = { textures = {}, bars = {} }
+local function texture()
+    local t = { calls = {} }
+    function t:SetColorTexture(...) self.colour = { ... }; self.calls[#self.calls + 1] = "colour" end
+    function t:SetVertexColorFromBoolean(b, yes, no) self.fromBool = b; self.calls[#self.calls + 1] = "fromBool" end
+    function t:SetVertexColor() end
+    function t:SetSize() end
+    function t:SetPoint() end
+    function t:SetAllPoints() end
+    function t:Show() end
+    made.textures[#made.textures + 1] = t
+    return t
+end
+local function frame(kind)
+    local f = { kind = kind, shown = false }
+    function f:CreateTexture() return texture() end
+    function f:SetSize() end
+    function f:SetPoint() end
+    function f:ClearAllPoints() end
+    function f:SetFrameStrata() end
+    function f:SetScript(_, fn) self.onUpdate = fn end
+    function f:Show() self.shown = true end
+    function f:Hide() self.shown = false end
+    if kind == "StatusBar" then
+        function f:SetStatusBarTexture() end
+        function f:SetStatusBarColor() end
+        function f:SetMinMaxValues(lo, hi) self.lo, self.hi = lo, hi end
+        function f:SetValue(v) self.value = v; self.timer = nil end
+        function f:SetTimerDuration(d) self.timer = d end
+        made.bars[#made.bars + 1] = f
+    end
+    return f
+end
+_G.CreateFrame = function(kind) local f = frame(kind); if kind == "Frame" then made.panel = f end; return f end
+_G.UIParent = { GetEffectiveScale = function() return 1 end }
+_G.CreateColor = function(r, g, b, a)
+    return { r = r, g = g, b = b, a = a, GetRGBA = function(c) return c.r, c.g, c.b, c.a end }
+end
+_G.Enum = { LuaCurveType = { Step = 1 } }
+local curvePoints
+_G.C_CurveUtil = {
+    CreateColorCurve = function()
+        curvePoints = {}
+        return { SetType = function() end, AddPoint = function(_, x, c) curvePoints[#curvePoints + 1] = { x, c } end }
+    end,
+    EvaluateColorFromBoolean = function(b, yes, no)
+        if secrets[b] then return { GetRGBA = function() return SECRET_COLOUR, SECRET_COLOUR, SECRET_COLOUR, 1 end } end
+        return b and yes or no
+    end,
+}
+
+-- The game: player and party1 are there, party2 is not, party3's presence is secret, target is there.
+local here = { player = true, party1 = true, party2 = false, party3 = SECRET_BOOL, party4 = false, target = true }
+local inCombat = false
+local asked = {}
+local function ask(name) asked[name] = (asked[name] or 0) + 1 end
+_G.UnitExists = function(u) return here[u] end
+_G.UnitAffectingCombat = function() return inCombat end
+_G.UnitInRange = function(u) ask("UnitInRange"); return SECRET_BOOL, SECRET_BOOL end
+_G.UnitDistanceSquared = function(u) ask("UnitDistanceSquared"); return u == "player" and 0 or 400, true end
+_G.UnitThreatSituation = function(u) ask("UnitThreatSituation"); if u == "target" then return nil end; return SECRET end
+_G.UnitHealthMissing = function() ask("UnitHealthMissing"); return SECRET end
+-- UnitGetIncomingHeals is missing on this client: its candidate counts "absent", the others still run
+_G.UnitCastingDuration = function(u) ask("UnitCastingDuration"); if u == "player" then return SECRET end end
+_G.C_UnitAuras = {
+    GetUnitAuraInstanceIDs = function(u)
+        ask("GetUnitAuraInstanceIDs")
+        if u == "player" then return {} end
+        if u == "target" then return SECRET end
+        return { 77 }
+    end,
+    GetAuraDispelTypeColor = function(u, id, curve)
+        ask("GetAuraDispelTypeColor")
+        if inCombat then error("Auras cannot be accessed when secret while tainted by 'HelloLink'") end
+        return { GetRGBA = function() return SECRET_COLOUR, SECRET_COLOUR, SECRET_COLOUR, 1 end }
+    end,
+}
+
+_G.HelloLinkDB = nil
+local ns = {}
+assert(loadfile("HelloLink/Paint.lua"))("HelloLink", ns)
+check(type(ns.ProbePaint) == "function", "Paint.lua gives ns.ProbePaint")
+
+-- A word that is not on or off changes nothing.
+check(ns.ProbePaint("maybe"):find("use /hlink probe paint on|off", 1, true) ~= nil, "a wrong word gives the usage")
+check(made.panel == nil, "... and makes no panel")
+
+-- On: a panel, one update at once.
+local said = ns.ProbePaint("on")
+check(said:find("probe paint: on", 1, true) ~= nil, "on says so")
+check(made.panel and made.panel.shown, "on shows the panel")
+check(type(made.panel.onUpdate) == "function", "on sets the update")
+local db = _G.HelloLinkDB and _G.HelloLinkDB.paintProbe
+check(type(db) == "table" and db.at == 1794516378 and type(db.results) == "table", "on starts HelloLinkDB.paintProbe")
+check(#made.bars == 6 * 5, "five bars a unit, six units")
+made.panel.onUpdate(made.panel, 0.01)   -- the first frame after on updates at once
+local r = db.results
+local function res(name, st) return r[name .. ", " .. st] end
+
+-- Out of combat: the counts by candidate; player, party1 and target counted (3 units), party2 and party3 not.
+check(res("range, vertex colour", "out") and res("range, vertex colour", "out").ok == 3, "range (vertex colour): 3 units counted")
+check(res("range, vertex colour", "out").reads.secret == 3, "... each read a secret")
+check(res("range, colour", "out").ok == 3 and res("range, colour", "out").reads.secret == 3, "range (colour): 3 secret reads")
+check(res("distance", "out").ok == 3 and res("distance", "out").reads.number == 3, "distance: 3 plain numbers")
+check(res("threat", "out").reads.secret == 2 and res("threat", "out").reads["nil"] == 1, "threat: 2 secret, the target's nil")
+check(res("health missing", "out").reads.secret == 3, "health missing: 3 secret")
+check(res("heals coming", "out").ok == 0 and res("heals coming", "out").failed == 3, "heals coming: 3 failed")
+check(res("heals coming", "out").error == "absent: UnitGetIncomingHeals", "... as absent, by name")
+check(res("cast", "out").reads.secret == 1 and res("cast", "out").reads["nil"] == 2, "cast: the player's secret, 2 with none")
+check(res("dispel colour", "out").reads.none == 1, "dispel: the player has no aura")
+check(res("dispel colour", "out").reads["id number"] == 1, "dispel: party1's aura id is a plain number")
+check(res("dispel colour", "out").reads["ids secret"] == 1, "dispel: the target's id list is secret, not indexed")
+check(res("range, vertex colour", "in") == nil, "nothing counted in combat yet")
+
+-- The widgets got the values straight from the calls.
+local function sawFromBool(v) for _, t in ipairs(made.textures) do if t.fromBool == v then return true end end end
+check(sawFromBool(SECRET_BOOL), "a square's vertex colour came from the secret boolean itself")
+local function barWith(field, v) for _, b in ipairs(made.bars) do if rawequal(b[field], v) then return b end end end
+local missing = barWith("value", SECRET)
+check(missing ~= nil, "a bar's value is the secret itself")
+check(barWith("timer", SECRET) ~= nil, "the player's cast bar runs from the secret duration")
+local dist = barWith("value", 400)
+check(dist and dist.hi == 1600, "a distance bar holds 400 of 1600 (40 yards squared)")
+local function colouredBy(v) for _, t in ipairs(made.textures) do if t.colour and rawequal(t.colour[1], v) then return true end end end
+check(colouredBy(SECRET_COLOUR), "a square's colour is the client's secret colour")
+check(#curvePoints == 8 and curvePoints[1][1] == 0 and curvePoints[8][1] == 7, "the dispel curve has a step a type, 0 to 7")
+
+-- Updates come every 0.2 s, not every frame.
+local before = asked.UnitInRange
+made.panel.onUpdate(made.panel, 0.1)
+check(asked.UnitInRange == before, "0.1 s later: no update")
+made.panel.onUpdate(made.panel, 0.1)
+check(asked.UnitInRange == before + 3 * 2, "0.2 s after the last: an update (two range candidates, 3 units)")
+
+-- In combat: counts go to "in"; a call that raises keeps its first text and the other candidates still run.
+inCombat = true
+made.panel.onUpdate(made.panel, 0.2)
+local d = res("dispel colour", "in")
+check(d and d.failed == 1 and d.error:find("Auras cannot be accessed", 1, true) ~= nil, "in combat: the dispel colour's error kept")
+check(res("range, vertex colour", "in").ok == 3, "in combat: range still counted")
+check(res("range, vertex colour", "out").ok == 6, "out of combat's counts stay")
+
+-- A secret combat state counts as unknown.
+inCombat = SECRET_BOOL
+made.panel.onUpdate(made.panel, 0.2)
+check(res("distance", "unknown") and res("distance", "unknown").ok == 3, "a secret combat state: counts under unknown")
+inCombat = false
+
+-- Off hides the panel and stops the updates; the counts stay.
+check(ns.ProbePaint("off"):find("off", 1, true) ~= nil, "off says so")
+check(not made.panel.shown and made.panel.onUpdate == nil, "off hides the panel and stops the update")
+check(_G.HelloLinkDB.paintProbe.results["distance, out"].ok == 6, "the counts stay after off")
+
+-- On again: new counts, the same panel and widgets.
+local bars = #made.bars
+ns.ProbePaint("on")
+check(#made.bars == bars, "on again makes no new widgets")
+check(next(_G.HelloLinkDB.paintProbe.results) == nil, "on again starts new counts")
+
+-- Without GetPhysicalScreenSize: refused.
+_G.GetPhysicalScreenSize = nil
+local ns2 = {}
+assert(loadfile("HelloLink/Paint.lua"))("HelloLink", ns2)
+check(ns2.ProbePaint("on"):find("no GetPhysicalScreenSize", 1, true) ~= nil, "no screen size: refused")
+
+print(("hellolink paint probe: %d checks, %d failed"):format(checks, fails))
+os.exit(fails == 0 and 0 or 1)
