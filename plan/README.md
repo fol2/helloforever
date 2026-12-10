@@ -30,6 +30,28 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **10 Dec 2026, 16:58: reader c195cd47 and HelloLink 0.23.1.13 on the mini** (main c195cd47, #695: the threat section, `fast.aggro`).
+    - The build: `build-reader-mini.sh` from 16:46:13 to 16:57:39, after the companion's "build go" (14:13). The
+      script's input guard refused at 14:13:40 and at 16:46:09 (input 21 s before). The owner said at 16:45, relayed by
+      the companion, that the mini "is free for anything"; on that word the guard was set to 0 (`IDLE=0`): a departure
+      from the idle rule, on the owner's word.
+    - The checks: "app closed (mini)" at 16:57:50; at 16:58:07 no game process, no reader, the main checkout clean at
+      c195cd47.
+    - The SavedVariables first: four files in all (`HelloLink.lua` and its `.bak` for each of the two accounts) copied to
+      `dist/sv-backup-before-hellolink-0.23.1.13/`; the old 0.23.1.12 folder kept outside AddOns as
+      `Interface/HelloLink-before-20261210T165808`.
+    - The reader: `install-reader.sh mini c195cd47 --prebuilt` at 16:58:12; `VERSION` read back equal to the commit;
+      the earlier install kept as `reader-previous-35`.
+    - The add-on: `hellolink install` (the installed reader) at 16:58:16, as `docs/handoff.md` gives it, with the 200
+      slots; each of the 6 files' SHA-256 equal to the commit's; the `.toc` reads 0.23.1.13. HelloCast 0.1.0
+      unchanged.
+    - The reader's start (handshake step 6, the companion's reader check, 16:58 to 17:00, as it reported): pinned
+      from the installed folder; the window listed at 32.25 s, the strip's first frame at 70.06 s, the first decided
+      state at 70.18 s. The report gives no `/state` condition or age.
+    - The same report: no party section seen. Separately, the game was on another character. The cause of the
+      missing section is open (not measured).
+    - Still to prove: `plan/01` section 29 (`fast.aggro` in a fight).
+    - The MacBook Pro: not changed; reader c195cd47 and HelloLink 0.23.1.13 go with its once-a-day swap.
   - **10 Dec 2026, 10:26:54: HelloLink 0.23.1.12 on the mini** (main 44acbdbd, #692: `/hlink probe paint`).
     - The checks: no game process right before the backup and again right before the swap; an add-on-only
       install, so no build and no build go; the reader not touched (bb0552c stays).
