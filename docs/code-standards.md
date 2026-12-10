@@ -54,6 +54,9 @@ Each check is one command that exits non-zero on failure. `sh tests/run_all.sh` 
     - 13 Nov 2026 (#38): the reader waited 4.5 min for a frame.
     - 23 Nov 2026 (#332): a test waited for `assist` to exit, with no limit.
     - 29 Nov 2026 (#384): a test left its watch waiting for the game; the suite ran until it was stopped on the MacBook Pro.
+11. Change a code file (`.rs`, `.lua`) only with an editor tool (Edit or Write), never with perl, sed, awk or a heredoc. For a rename use Edit with `replace_all`; for a signature or version change, Edit at each place; apply rustfmt's diffs with Edit too. Put this rule in every subagent's brief. Enforced by: review only. Moved from `LESSONS.md` after three days:
+    - 8 Dec 2026 (#662) and 9 Dec 2026 (#666, #676): perl, sed or a heredoc on `.rs` and `.lua` files.
+    - 10 Dec 2026 (#684, #687): a test appended to a `.rs` file with a heredoc (the brief named the rule).
 
 ## Repo-specific acceptance criteria
 
