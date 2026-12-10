@@ -30,6 +30,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **10 Dec 2026, 10:26:54: HelloLink 0.23.1.12 on the mini** (main 44acbdbd, #692: `/hlink probe paint`).
+    - The checks: no game process right before the backup and again right before the swap; an add-on-only
+      install, so no build and no build go; the reader not touched (bb0552c stays).
+    - The SavedVariables first: the four files (`HelloLink.lua` and its `.bak` for each of the two accounts) copied from
+      the WTF folder to `dist/sv-backup-before-hellolink-0.23.1.12/`.
+    - The add-on: HelloLink as a whole folder from `git archive 44acbdbd`; the old 0.23.1.11 kept outside AddOns
+      as `HelloLink-before-20261210T102654`; each of the 6 files' SHA-256 equal to the commit's; the `.toc` reads
+      0.23.1.12. HelloCast 0.1.0 unchanged.
+    - Still to prove: `plan/01` section 28, the paint probe in a few fights (the owner's hunter with its pet).
+    - The MacBook Pro: not changed; 0.23.1.12 goes with its once-a-day swap, with bb0552c's set.
   - **10 Dec 2026, 03:58: reader bb0552c, HelloLink 0.23.1.11 and HelloCast 0.1.0 on the mini** (main bb0552c:
     #684 speed, pitch and breath; #687 the party section; #689 HelloCast and object 31).
     - The checks: the mini idle 12157 s, the game closed (no game process) at 03:56:00; the build by
