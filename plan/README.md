@@ -34,13 +34,19 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     #684 speed, pitch and breath; #687 the party section; #689 HelloCast and object 31).
     - The checks: the mini idle 12157 s, the game closed (no game process) at 03:56:00; the build by
       `build-reader-mini.sh bb0552c` from 03:56:00 to 03:57:46, with the app and its reader still running.
+    - Departures: the build started without the app session's "build go" (`docs/handoff.md`, the reader's
+      install, step 1); the app session was told "ready" after the build and agreed to the swap. No SavedVariables
+      backup was made before the add-on swap (`docs/handoff.md`, "Before either"); the swap moved only the two
+      add-on folders, and the WTF folder was not touched.
     - The add-ons at 03:58:09, the game closed: HelloLink and HelloCast as whole folders from `git archive bb0552c`;
       the old HelloLink 0.23.1.8 kept outside AddOns as `HelloLink-before-20261210T035809`; each file's SHA-256 equal
       to the commit's. HelloCast is new and stays off until a character types `/hcast on`.
     - The reader at 03:58:13, by `install-reader.sh mini bb0552c --prebuilt`, after the app session's "app closed
       (mini)" at 03:58:07 (the app closed for the swap only); `VERSION` read back equal; the earlier reader kept in
       `reader-previous-34`. The app session was told at once, before its 04:18 slot work, and reopened the app at
-      03:58:21 (its report: the reader serving, condition waiting with the game closed).
+      03:58:21 (its report: the reader serving, condition waiting with the game closed). Read at about 04:10: the
+      `hellolink watch` pid 135 started at 03:58:21 from `~/Library/Application Support/HelloLink/reader/`, after
+      the install; `/state` gave `condition` "waiting" and `age` null (no frame yet: the game closed).
     - Still to prove: the reader's first game start on the mini (the party section and object 31 live), in a gap
       when the mini is free.
     - After: `installed-vs-main.sh` gave GREEN for HelloCast 0.1.0, HelloForever 0.23.7, HelloLink 0.23.1.11,
