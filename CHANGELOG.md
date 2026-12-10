@@ -19,7 +19,7 @@ lets an add-on hand a secret to a few display functions. `/hlink probe paint on|
   it.
 - `HelloLinkDB.paintProbe` counts, for each candidate and combat state, the reads with what came back (a type,
   `secret`, a plain checked flag) and the draws, each with its first error: a read that answers is counted even when
-  the client refuses to draw it; the same counts by unit kind (`byUnit`). A unit that is not there (no pet, an empty party slot), or whose presence is secret, is painted empty and not counted.
+  the client refuses to draw it; the same counts, first errors included, by unit kind (`byUnit`); a widget only cleared (nothing to show) is counted `empty`, not drawn. A unit that is not there (no pet, an empty party slot), or whose presence is secret, is painted empty and not counted.
 - `docs/SECRETS.md`: every value the client's documentation marks secret that a fight needs, what was measured here,
   what the strip carries now, and the way to the screen.
 

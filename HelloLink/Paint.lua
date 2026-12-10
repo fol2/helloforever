@@ -108,13 +108,22 @@ local function fromBool(yes, no)
 end
 local GREEN, RED, WHITE_RGB, GREY = { 0, 1, 0 }, { 1, 0, 0 }, { 1, 1, 1 }, { 0.3, 0.3, 0.3 }
 local function secondFromBool(t, _, c) fromBool(WHITE_RGB, GREY)(t, c) end
+-- A draw that only clears its widget (nothing to show) says "empty", so it is not counted as drawn.
 local function typeSquare(t, c)
-    if rawequal(c, nil) then t:SetColorTexture(0, 0, 0, 1) else t:SetColorTexture(rgba(c)) end
+    if rawequal(c, nil) then
+        t:SetColorTexture(0, 0, 0, 1)
+        return "empty"
+    end
+    t:SetColorTexture(rgba(c))
 end
 local function bar(full)
     return function(b, v)
         b:SetMinMaxValues(0, full)
-        if rawequal(v, nil) then b:SetValue(0) else b:SetValue(v) end
+        if rawequal(v, nil) then
+            b:SetValue(0)
+            return "empty"
+        end
+        b:SetValue(v)
     end
 end
 local function ofMax(b, v, m)   -- the value against its own maximum, both straight from the client
@@ -123,7 +132,11 @@ local function ofMax(b, v, m)   -- the value against its own maximum, both strai
 end
 local function timer(b, d)
     b:SetMinMaxValues(0, 1)
-    if rawequal(d, nil) then b:SetValue(0) else b:SetTimerDuration(d) end
+    if rawequal(d, nil) then
+        b:SetValue(0)
+        return "empty"
+    end
+    b:SetTimerDuration(d)
 end
 
 -- Name; widget ("square", "bar" or "read": no widget); read(unit) gives the call's values; label(values)
@@ -182,44 +195,54 @@ local function state()
     return "unknown"
 end
 
+-- The counts of one candidate: reads (ok, failed, what came back, the first error) and draws (drawn,
+-- empty: only cleared, failed, the first error).
+local function counts()
+    return { ok = 0, failed = 0, reads = {}, drawn = 0, empty = 0, drawFailed = 0 }
+end
+
 local function entry(name, st)
     local key = name .. ", " .. st
-    local r = results[key] or { ok = 0, failed = 0, reads = {}, drawn = 0, drawFailed = 0, byUnit = {} }
+    local r = results[key] or counts()
+    r.byUnit = r.byUnit or {}
     results[key] = r
     return r
 end
 
-local function tally(r, group, what)
-    local g = r.byUnit[group] or {}
-    r.byUnit[group] = g
-    g[what] = (g[what] or 0) + 1
+-- The same counts, for the candidate and state and for the unit's kind within them.
+local function count(sets, field, what, err)
+    for _, t in ipairs(sets) do
+        t[field] = t[field] + 1
+        if what then t.reads[what] = (t.reads[what] or 0) + 1 end
+        if err then
+            local key = field == "failed" and "error" or "drawError"
+            t[key] = t[key] or err
+        end
+    end
 end
 
 -- One candidate for one unit: the read, then the draw, each counted on its own.
 local function try(c, w, u, st)
     local r, group = entry(c[1], st), u:gsub("%d", "")
+    r.byUnit[group] = r.byUnit[group] or counts()
+    local sets = { r, r.byUnit[group] }
     local okR, a, b = pcall(c[3], u)
     if not okR then
-        r.failed = r.failed + 1
-        r.error = r.error or errtext(a)
-        tally(r, group, "read failed")
+        count(sets, "failed", nil, errtext(a))
         if w then pcall(blank, w, c[2]) end
         return
     end
     local okL, what = pcall(c[4], a, b)
-    what = okL and what or "unknown"
-    r.ok = r.ok + 1
-    r.reads[what] = (r.reads[what] or 0) + 1
-    tally(r, group, what)
+    count(sets, "ok", okL and what or "unknown")
     if not w then return end
     local okD, e = pcall(c[5], w, a, b)
-    if okD then
-        r.drawn = r.drawn + 1
-    else
-        r.drawFailed = r.drawFailed + 1
-        r.drawError = r.drawError or errtext(e)
-        tally(r, group, "draw failed")
+    if not okD then
+        count(sets, "drawFailed", nil, errtext(e))
         pcall(blank, w, c[2])
+    elseif rawequal(e, "empty") then
+        count(sets, "empty")
+    else
+        count(sets, "drawn")
     end
 end
 

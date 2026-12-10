@@ -92,7 +92,13 @@ _G.UnitAffectingCombat = function() return inCombat end
 _G.UnitInRange = function(u) ask("UnitInRange"); return SECRET_BOOL, SECRET_BOOL end
 -- the target's distance comes with checkedDistance false: counted as not checked, painted grey
 _G.UnitDistanceSquared = function(u) ask("UnitDistanceSquared"); return u == "player" and 0 or 400, u ~= "target" end
-_G.UnitThreatSituation = function(u) ask("UnitThreatSituation"); if u == "target" then return nil end; return SECRET end
+-- With a mob given, a plain 2 (so a call that drops the mob reads the secret, and the test sees it)
+_G.UnitThreatSituation = function(u, mob)
+    ask("UnitThreatSituation")
+    if mob == "target" then return 2 end
+    if u == "target" then return nil end
+    return SECRET
+end
 _G.UnitHealthMissing = function() ask("UnitHealthMissing"); return SECRET end
 -- UnitGetIncomingHeals is missing on this client: its candidate counts "absent", the others still run
 _G.UnitCastingDuration = function(u) ask("UnitCastingDuration"); if u == "player" then return SECRET end end
@@ -100,7 +106,7 @@ _G.UnitCastingDuration = function(u) ask("UnitCastingDuration"); if u == "player
 _G.UnitChannelDuration = function() end
 _G.UnitIsUnit = function(a, b) ask("UnitIsUnit " .. a); return SECRET_BOOL end
 _G.UnitIsDeadOrGhost = function() return false end
-_G.UnitDetailedThreatSituation = function(u, mob) ask("threat " .. mob); return false, 0, SECRET, SECRET, SECRET end
+_G.UnitDetailedThreatSituation = function(u, mob) ask("threat " .. mob); return false, 0, 55, 66, SECRET end   -- scaled 55, raw 66
 local HEALTH, HEALTH_MAX = secretOf(), secretOf()
 secrets[HEALTH], secrets[HEALTH_MAX] = true, true
 _G.UnitHealth = function() return HEALTH end
@@ -150,6 +156,7 @@ local r = db.results
 check(existsAsked.pet and existsAsked.partypet1 and existsAsked.partypet4 and existsAsked.targettarget,
     "the pet's, the party's pets' and the target's target's rows are asked for")
 local function res(name, st) return r[name .. ", " .. st] end
+local function barWith(field, v) for _, b in ipairs(made.bars) do if rawequal(b[field], v) then return b end end end
 
 -- Out of combat: the counts by candidate; player, party1 and target counted (3 units), party2 and party3 not.
 check(res("range, vertex colour", "out") and res("range, vertex colour", "out").ok == 3, "range (vertex colour): 3 units counted")
@@ -179,8 +186,13 @@ check(res("range, vertex colour", "in") == nil, "nothing counted in combat yet")
 check(res("mob's target", "out").reads["true secret"] == 3 and asked["UnitIsUnit targettarget"] == 3,
     "the mob's target: UnitIsUnit(targettarget, unit), a secret flag")
 check(res("dead", "out").reads["false"] == 3, "dead: a plain false")
-check(res("threat on target", "out").reads.secret == 2, "threat on the target: the secret level")
-check(res("threat per cent", "out").reads.secret == 3 and asked["threat target"] == 3, "threat per cent: the third value, against the target")
+check(res("threat on target", "out").reads.number == 3, "threat on the target: asked with the target as the mob")
+check(barWith("value", 2) and barWith("value", 2).hi == 3, "... its bar holds 2 of 3")
+check(res("threat per cent", "out").reads.number == 3 and asked["threat target"] == 3, "threat per cent: against the target")
+local pct = barWith("value", 55)
+check(pct and pct.hi == 100 and barWith("value", 66) == nil, "... the third value (scaled, 55), not the fourth (raw, 66)")
+local dsp = res("dispel colour", "out")
+check(dsp.drawn == 1 and dsp.empty == 2, "a square only cleared (no aura, a secret id list) is empty, not drawn")
 check(res("health", "out").reads["secret of secret"] == 3, "health: a secret against a secret maximum")
 local function barOf(v, m) for _, b in ipairs(made.bars) do if rawequal(b.value, v) and rawequal(b.hi, m) then return b end end end
 check(barOf(HEALTH, HEALTH_MAX) ~= nil, "a bar holds the secret health against the secret maximum, both untouched")
@@ -193,13 +205,17 @@ check(res("interact 28 yd", "out").reads["true"] == 3 and asked["interact 4"] ==
 
 -- By unit kind.
 local tg = res("threat", "out").byUnit
-check(tg.player.secret == 1 and tg.party.secret == 1 and tg.target["nil"] == 1, "threat by unit: player, party, target apart")
-check(res("heals coming", "out").byUnit.party["read failed"] == 1, "a failed read counted by unit kind")
+check(tg.player.reads.secret == 1 and tg.party.reads.secret == 1 and tg.target.reads["nil"] == 1,
+    "threat by unit: player, party, target apart")
+check(tg.player.drawn == 1 and tg.target.empty == 1, "... with each kind's draws: drawn, or only cleared")
+local hp = res("heals coming", "out").byUnit.party
+check(hp.failed == 1 and type(hp.error) == "string", "a failed read counted by unit kind, with its own first error")
+local dsg = res("dispel colour", "out").byUnit
+check(dsg.player.empty == 1 and dsg.party.drawn == 1, "the dispel square by unit: empty for the player, drawn for party1")
 
 -- The widgets got the values straight from the calls.
 local function sawFromBool(v) for _, t in ipairs(made.textures) do if t.fromBool == v then return true end end end
 check(sawFromBool(SECRET_BOOL), "a square's vertex colour came from the secret boolean itself")
-local function barWith(field, v) for _, b in ipairs(made.bars) do if rawequal(b[field], v) then return b end end end
 local missing = barWith("value", SECRET)
 check(missing ~= nil, "a bar's value is the secret itself")
 check(barWith("timer", SECRET) ~= nil, "the player's cast bar runs from the secret duration")
@@ -239,7 +255,8 @@ check(cast.drawError and cast.drawError:find("refused", 1, true) ~= nil, "... th
 local dispel = res("dispel colour", "out")
 check(dispel.reads["id number"] == 3 and dispel.drawFailed == 1, "dispel: the read counted, the draw failed")
 check(dispel.drawError == "a secret colour object", "... a secret colour object is not asked for its parts")
-check(res("threat", "out").drawn == 9, "the other candidates still drew")
+check(res("threat", "out").drawn == 6 and res("threat", "out").empty == 3,
+    "the other candidates still drew (the target's nil threat only cleared)")
 refuseTimer, secretObject = false, false
 
 -- Off hides the panel and stops the updates; the counts stay.
@@ -257,13 +274,13 @@ check(next(_G.HelloLinkDB.paintProbe.results) == nil, "on again starts new count
 here.pet = true
 made.panel.onUpdate(made.panel, 0.01)
 local speedNow = _G.HelloLinkDB.paintProbe.results["speed, out"]
-check(speedNow.byUnit.pet and speedNow.byUnit.pet.number == 1, "a pet that is there is counted under pet")
+check(speedNow.byUnit.pet and speedNow.byUnit.pet.reads.number == 1, "a pet that is there is counted under pet")
 local petBars = {}
 for _, b in ipairs(made.bars) do if b.value == 0 and b.hi == 14 then petBars[#petBars + 1] = b end end
 check(#petBars >= 1, "the pet's speed bar holds its speed (0) of 14")
 here.pet = false
 made.panel.onUpdate(made.panel, 0.2)
-check(speedNow.byUnit.pet.number == 1 and speedNow.reads.number == 7, "the pet gone: no further count (3 + 1 + 3)")
+check(speedNow.byUnit.pet.reads.number == 1 and speedNow.reads.number == 7, "the pet gone: no further count (3 + 1 + 3)")
 local emptied = 0
 for _, b in ipairs(petBars) do if b.hi == 1 and b.value == 0 then emptied = emptied + 1 end end
 check(emptied >= 1, "the gone pet's bar is emptied (0 of 1)")

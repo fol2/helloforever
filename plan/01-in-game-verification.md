@@ -561,7 +561,7 @@ speed (full at 14 yards a second).
 - [ ] A unit that dies: its dead square goes green; its other squares and bars stay as the client gives them.
 - [ ] `/hlink probe paint off`, `/reload`, then read `HelloLinkDB.paintProbe`: for each candidate and state (`in`,
       `out`, `unknown`), the reads and their kinds (`secret`, `number`, a plain `true` or `false`, `checked` or
-      `not checked`, `nil`, …) with the read's first error; the draws with the draw's first error (a read can
+      `not checked`, `nil`, …) with the read's first error; the draws (drawn; `empty`, a widget only cleared because there was nothing to show; failed) with the draw's first error (a read can
       answer while the client refuses to draw it); and `byUnit`, the same by unit kind. Record them in
       `docs/SECRETS.md` (the "Measured here" and "The strip now" columns), and tell the companion's lane which
       values can be carried.

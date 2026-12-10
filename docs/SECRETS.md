@@ -19,18 +19,18 @@ read says what is secret on this client and when. Update this file when a probe 
 | `SecretWhenCooldownsRestricted`, `SecretWhenInCombat`, `SecretWhenTotemSlotSecret` | Secret in those states. |
 | `SecretWhenCurveSecret` | The value it gives through a curve can be secret (the mark's own condition is the client's). |
 | `SecretArguments = "AllowedWhenTainted"` | An add-on may pass a secret argument to it. |
-| `SecretArguments = "AllowedWhenUntainted"` | Only the client's own code may pass a **secret argument**. An add-on may still call it with plain arguments (`issecretvalue` itself has this mark); a secret argument from an add-on is refused. |
+| `SecretArguments = "AllowedWhenUntainted"` | Only the client's own code may pass a **secret argument**. An add-on may still call it with plain arguments; a secret argument from an add-on is refused. One exception: `issecretvalue` has this mark, but its argument is a `LuaValueReference`, a reference to the value it tests, so an add-on may pass it a secret (this repo does, at every guard). |
 
 The functions an add-on may pass a secret to, by kind:
 
 - **A square's colour**: a texture's `SetColorTexture`, `SetVertexColor`, `SetVertexColorFromBoolean`,
   `SetAlphaFromBoolean`; `C_CurveUtil.EvaluateColorFromBoolean` and `EvaluateColorValueFromBoolean`.
-- **A display value from data the client holds**: `UnitHealthPercent(unit, usePredicted, curve)`,
+- **A display value from data the client holds** (these are not functions that take a secret; they are listed here because they give one to the functions above): `UnitHealthPercent(unit, usePredicted, curve)`,
   `UnitPowerPercent(…, curve)` and `C_UnitAuras.GetAuraDispelTypeColor(unit, auraInstanceID, curve)`. These do not
   take a secret argument (they are marked AllowedWhenUntainted): the add-on passes plain arguments (a unit, a curve
   made once with plain points, an aura instance id) and the client computes the colour from the data it keeps
   secret. The colour may come back secret (SecretWhenCurveSecret); its parts then go to `SetColorTexture` as above.
-  `GetAuraDispelTypeColor` also needs aura access and a valid aura instance.
+  `GetAuraDispelTypeColor` also carries SecretWhenUnitAuraRestricted, and needs aura access and a valid aura instance.
 - **A bar's length**: a status bar's `SetMinMaxValues` and `SetValue`.
 - **Text**: a font string's `SetText` and `SetFormattedText` (a reader would need to read text: not used).
 
@@ -55,12 +55,12 @@ target's target (a unit that is not there is not counted). "–" in that column:
 | Distance | `UnitDistanceSquared` (yards squared, and whether it was checked) | none | Not measured | Not carried | Plain read if not secret; else a bar, with the checked flag as a square | `distance`; `distance checked` |
 | Interaction distances | `CheckInteractDistance` | none | Read in combat on a hostile plate (`plan/05` section 31, 30 Nov 2026); not measured on a party member | Party section's 28 and 10 yard bits | Plain read | `interact 28 yd` (read only); section 26 |
 | Threat state | `UnitThreatSituation` | SecretWhenUnitThreatStateRestricted | The mouseover's secret in combat (0.8.2) | Party section's aggro bit, with a known bit | A bar of 0 to 3 | `threat`; `threat on target` |
-| Threat values | `UnitDetailedThreatSituation`, `UnitThreatPercentageOfLead` | SecretWhenUnitThreatValuesRestricted | Readable once on the mob's list (P2 again) | The pet's threat (format 2) | Plain read | `threat per cent` |
+| Threat values | `UnitDetailedThreatSituation`, `UnitThreatPercentageOfLead` | SecretWhenUnitThreatValuesRestricted | `UnitDetailedThreatSituation` for the player and the pet: readable once the unit is on the mob's list (`plan/05`, P2 again). `UnitThreatPercentageOfLead`: not measured | The player's and the pet's threat per cent on the target, 0 to 100 (`docs/STRIP.md`, the `threat` block, id 14) | Plain read | `threat per cent` |
 | Dead or ghost, connected | `UnitIsDeadOrGhost`, `UnitIsConnected` | none | Dead read (P2) | Party section's bits 1 and 2 | Plain read | `dead`; `connected` (read only); section 26 |
 | Aura data (name, dispel type, time) | `C_UnitAuras.GetAuraDataByIndex` and the like | SecretWhenUnitAuraRestricted | In combat the call fails: "Auras cannot be accessed when secret while tainted" (0.8.3) | Party section's aura byte, out of combat only (known bit 128) | The dispel type: a colour from `GetAuraDispelTypeColor`; a buff's presence: open | `dispel colour` (a debuff the player can dispel); `debuff colour` (any debuff) |
 | Aura instance ids | `C_UnitAuras.GetUnitAuraInstanceIDs` | none (needs aura access) | Not measured | Not used | Plain read, feeds the dispel colour | `dispel colour`, `debuff colour` (their reads) |
 | A unit's cast | `UnitCastingInfo`, `UnitChannelInfo` | SecretWhenUnitSpellCastRestricted | The player's cast read (P2) | The state flag "casting" (the player) | Plain read for the player | – (`cast` and `channel` give its time) |
-| A unit's cast, as time | `UnitCastingDuration` | SecretReturns | Not measured | Not carried | A timer bar (may be refused) | `cast`; `channel` (`UnitChannelDuration`) |
+| A unit's cast, as time | `UnitCastingDuration`, `UnitChannelDuration` | SecretReturns (`UnitCastingDuration` only; `UnitChannelDuration` has no SecretReturns mark) | Not measured | Not carried | A timer bar (may be refused) | `cast`; `channel` (`UnitChannelDuration`) |
 | Speed | `GetUnitSpeed` | SecretWhenUnitStatsRestricted | Secret in combat (0.8.3) | Speed section, absent in combat | A bar's length | `speed` |
 | Cooldowns | `C_Spell.GetSpellCooldown` and the like | SecretWhenCooldownsRestricted | Start, duration, counts secret in combat; `isActive`, `isOnGCD` read (0.8.3) | Not carried | Not known | – |
 | Identity (GUID, name, class) | `UnitGUID`, `UnitName`, `UnitClass`, … | SecretWhenUnitIdentityRestricted; `UnitName` SecretWhenUnitNameIdentityRestricted | The target's name read in every sample, in combat too (P2) | Target and soft sections; follow by GUID | Plain read | – |
