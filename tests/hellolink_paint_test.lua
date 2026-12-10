@@ -12,8 +12,9 @@ end
 local function boom() error("a secret value was used") end
 local function secretOf() return setmetatable({}, { __tostring = boom, __index = boom, __eq = boom, __lt = boom,
     __le = boom, __concat = boom, __len = boom, __call = boom, __unm = boom, __add = boom }) end
-local SECRET, SECRET_BOOL, SECRET_COLOUR = secretOf(), secretOf(), secretOf()
-local secrets = { [SECRET] = true, [SECRET_BOOL] = true, [SECRET_COLOUR] = true }
+local SECRET, SECRET_BOOL, SECRET_COLOUR, SECRET_OBJECT = secretOf(), secretOf(), secretOf(), secretOf()
+local secrets = { [SECRET] = true, [SECRET_BOOL] = true, [SECRET_COLOUR] = true, [SECRET_OBJECT] = true }
+local refuseTimer, secretObject = false, false   -- later: the timer refuses a secret; the colour comes as a secret object
 _G.issecretvalue = function(v) return secrets[v] == true end
 _G.time = function() return 1794516378 end
 _G.GetPhysicalScreenSize = function() return 1920, 1080 end
@@ -47,7 +48,10 @@ local function frame(kind)
         function f:SetStatusBarColor() end
         function f:SetMinMaxValues(lo, hi) self.lo, self.hi = lo, hi end
         function f:SetValue(v) self.value = v; self.timer = nil end
-        function f:SetTimerDuration(d) self.timer = d end
+        function f:SetTimerDuration(d)
+            if refuseTimer then error("a secret argument is refused") end
+            self.timer = d
+        end
         made.bars[#made.bars + 1] = f
     end
     return f
@@ -78,7 +82,8 @@ local function ask(name) asked[name] = (asked[name] or 0) + 1 end
 _G.UnitExists = function(u) return here[u] end
 _G.UnitAffectingCombat = function() return inCombat end
 _G.UnitInRange = function(u) ask("UnitInRange"); return SECRET_BOOL, SECRET_BOOL end
-_G.UnitDistanceSquared = function(u) ask("UnitDistanceSquared"); return u == "player" and 0 or 400, true end
+-- the target's distance comes with checkedDistance false: counted as not checked, painted grey
+_G.UnitDistanceSquared = function(u) ask("UnitDistanceSquared"); return u == "player" and 0 or 400, u ~= "target" end
 _G.UnitThreatSituation = function(u) ask("UnitThreatSituation"); if u == "target" then return nil end; return SECRET end
 _G.UnitHealthMissing = function() ask("UnitHealthMissing"); return SECRET end
 -- UnitGetIncomingHeals is missing on this client: its candidate counts "absent", the others still run
@@ -93,6 +98,7 @@ _G.C_UnitAuras = {
     GetAuraDispelTypeColor = function(u, id, curve)
         ask("GetAuraDispelTypeColor")
         if inCombat then error("Auras cannot be accessed when secret while tainted by 'HelloLink'") end
+        if secretObject then return SECRET_OBJECT end
         return { GetRGBA = function() return SECRET_COLOUR, SECRET_COLOUR, SECRET_COLOUR, 1 end }
     end,
 }
@@ -120,9 +126,15 @@ local function res(name, st) return r[name .. ", " .. st] end
 
 -- Out of combat: the counts by candidate; player, party1 and target counted (3 units), party2 and party3 not.
 check(res("range, vertex colour", "out") and res("range, vertex colour", "out").ok == 3, "range (vertex colour): 3 units counted")
-check(res("range, vertex colour", "out").reads.secret == 3, "... each read a secret")
-check(res("range, colour", "out").ok == 3 and res("range, colour", "out").reads.secret == 3, "range (colour): 3 secret reads")
-check(res("distance", "out").ok == 3 and res("distance", "out").reads.number == 3, "distance: 3 plain numbers")
+check(res("range, vertex colour", "out").reads["secret, checked secret"] == 3, "... each read a secret, its checked flag too")
+check(res("range, vertex colour", "out").drawn == 3, "... and each drawn")
+check(res("range, colour", "out").ok == 3 and res("range, colour", "out").reads["secret, checked secret"] == 3,
+    "range (colour): 3 secret reads")
+check(res("range checked", "out").reads["checked secret"] == 3, "range checked: 3 secret flags")
+check(res("distance", "out").ok == 3 and res("distance", "out").reads["number, checked"] == 2, "distance: 2 plain and checked")
+check(res("distance", "out").reads["number, not checked"] == 1, "... the target's not checked, counted so")
+check(res("distance checked", "out").reads.checked == 2 and res("distance checked", "out").reads["not checked"] == 1,
+    "distance checked: 2 checked, 1 not")
 check(res("threat", "out").reads.secret == 2 and res("threat", "out").reads["nil"] == 1, "threat: 2 secret, the target's nil")
 check(res("health missing", "out").reads.secret == 3, "health missing: 3 secret")
 check(res("heals coming", "out").ok == 0 and res("heals coming", "out").failed == 3, "heals coming: 3 failed")
@@ -151,7 +163,7 @@ local before = asked.UnitInRange
 made.panel.onUpdate(made.panel, 0.1)
 check(asked.UnitInRange == before, "0.1 s later: no update")
 made.panel.onUpdate(made.panel, 0.1)
-check(asked.UnitInRange == before + 3 * 2, "0.2 s after the last: an update (two range candidates, 3 units)")
+check(asked.UnitInRange == before + 3 * 3, "0.2 s after the last: an update (three range candidates, 3 units)")
 
 -- In combat: counts go to "in"; a call that raises keeps its first text and the other candidates still run.
 inCombat = true
@@ -167,10 +179,22 @@ made.panel.onUpdate(made.panel, 0.2)
 check(res("distance", "unknown") and res("distance", "unknown").ok == 3, "a secret combat state: counts under unknown")
 inCombat = false
 
+-- A draw that fails keeps the read's kind: the timer refuses the secret duration; the colour comes as a secret object.
+refuseTimer, secretObject = true, true
+made.panel.onUpdate(made.panel, 0.2)
+local cast = res("cast", "out")
+check(cast.reads.secret == 3 and cast.drawFailed == 1, "cast: the secret read counted, the refused draw apart")
+check(cast.drawError and cast.drawError:find("refused", 1, true) ~= nil, "... the draw's error kept")
+local dispel = res("dispel colour", "out")
+check(dispel.reads["id number"] == 3 and dispel.drawFailed == 1, "dispel: the read counted, the draw failed")
+check(dispel.drawError == "a secret colour object", "... a secret colour object is not asked for its parts")
+check(res("threat", "out").drawn == 9, "the other candidates still drew")
+refuseTimer, secretObject = false, false
+
 -- Off hides the panel and stops the updates; the counts stay.
 check(ns.ProbePaint("off"):find("off", 1, true) ~= nil, "off says so")
 check(not made.panel.shown and made.panel.onUpdate == nil, "off hides the panel and stops the update")
-check(_G.HelloLinkDB.paintProbe.results["distance, out"].ok == 6, "the counts stay after off")
+check(_G.HelloLinkDB.paintProbe.results["distance, out"].ok == 9, "the counts stay after off")
 
 -- On again: new counts, the same panel and widgets.
 local bars = #made.bars

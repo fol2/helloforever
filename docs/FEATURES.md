@@ -98,7 +98,7 @@ the tests a row names prove that the capability works.
 | F-strip | HelloForever | the live-state strip's row | tests/strip1_addon_test.lua tests/strip_perf_test.lua | strip |
 | L-slots | HelloLink | a tool's text reaches the add-on through a slot | tests/hellolink_test.lua | manual:a tool's text reaches the add-on through a slot |
 | L-probe | HelloLink | `/hlink probe`: the API probe | tests/hellolink_probe_test.lua tests/hellolink_probe_errors_test.lua | sv:HelloLink:probe |
-| L-paint | HelloLink | `/hlink probe paint`: secret combat values straight to squares and bars (#685 A5) | tests/hellolink_paint_test.lua | sv:HelloLink:paintProbe |
+| L-paint | HelloLink | `/hlink probe paint`: secret combat values straight to squares and bars (#685 A5) | tests/hellolink_paint_test.lua | manual:the panel beside the game's own frames (`plan/01` section 28) |
 | L-send | HelloLink | `/hlink send`, `/hlink probe depth` | tests/hellolink_strip_test.lua | manual:`/hlink send` reaches the reader |
 | L-assist | HelloLink | the assistant's way in | tests/hellolink_assist_test.lua | manual:the assistant answers an ask in game |
 | L-objects | HelloLink | objects: target, units, names, completed quests | reader/hellolink-format/src/lib.rs | state:objects |
