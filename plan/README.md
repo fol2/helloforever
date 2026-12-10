@@ -30,8 +30,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **10 Dec 2026, 18:27: reader c195cd47, HelloLink 0.23.1.13 and HelloCast 0.1.0 on the MacBook Pro** (main c195cd47,
-    #695), its once-a-day swap after the 18:18 batch (the trading session: done 18:22:57, game closed).
+  - **10 Dec 2026, 18:27: reader c195cd47 and HelloLink 0.23.1.13 on the MacBook Pro** (main c195cd47, #695), its once-a-day swap after the 18:18 batch (the trading session: done 18:22:57, game closed).
     - The build: the companion asked at 18:23 ("MBP swap is go now"); `build-reader-mbp.sh` under the companion's
       `mbp-run.sh`, done 18:27:05. Main was then at af67be57 (#696, docs only); the build was made from c195cd47, the
       mini's commit, with the checkout detached at it for the build and back on main after.
@@ -41,8 +40,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       the reader by `install-reader.sh mbp --prebuilt` (free 18:27:25, installed 18:27:27, `VERSION` read back equal to
       the commit, the earlier install kept as `reader-previous-20`); HelloLink by `install-addon-mbp.sh` (free
       18:27:28, installed 18:27:28, every file equal to the commit's, the old 0.23.1.8 kept outside AddOns);
-      HelloCast the same way (free 18:27:38, installed 18:27:39).
-    - The reader's start after the app reopens: the companion's check, not in this record.
+      HelloCast the same way too (free 18:27:38, installed 18:27:39), from this file's swap list.
+    - HelloCast out again: the companion's rule (18:29) is that HelloCast goes on a Mac only when the healer plays
+      there, in a later swap with the game closed; it is not on the trading path. At 18:29:37 (free check passed,
+      the game closed) the folder was moved out of AddOns and kept outside it. The game never started with it.
+    - The reader's start (the companion's reader check from 18:27:38, as it reported): the window listed at 15.16 s,
+      the strip's first frame at 39.97 s, the first decided state at 40.03 s; its acceptance check all green.
   - **10 Dec 2026, 16:58: reader c195cd47 and HelloLink 0.23.1.13 on the mini** (main c195cd47, #695: the threat section, `fast.aggro`).
     - The build: `build-reader-mini.sh` from 16:46:13 to 16:57:39, after the companion's "build go" (14:13). The
       script's input guard refused at 14:13:40 and at 16:46:09 (input 21 s before). The owner said at 16:45, relayed by
