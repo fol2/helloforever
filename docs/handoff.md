@@ -42,7 +42,7 @@ The strip and reader API is owned jointly with the companion's app session, whic
 - The strip's health over a span of a record: `hellolink health RECORD FROM TO` (#398, #403). Only records of a reader of main `a60922d` or later carry its time anchor `at` (installed on 30 Nov 2026: the MacBook Pro at 06:05, its record has `at`; the mini at 06:06, no capture there yet); for an older record take `--clock t`: `FROM` and `TO` are then the run's own `t`, and the record must hold one run with captures.
 - Diagnostics: tools that print facts (record chunks, reader-log spans, BMP and window tools) and four procedures by hand (one frame of the window, an object's health from the reader's replay, a mutation, the MacBook Pro suite and install build), with the method that found the 29 Nov 2026 causes: `tools/diagnostics/README.md`.
 - The MacBook Pro, the second game machine (access, display, strip settings, Stage Manager, builds, checks, installs): `docs/code-standards.md`, "The MacBook Pro".
-- The owner's decisions, each quoted or marked as paraphrased: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: `~/jev-tools/owner-says.sh '<regex>'` lists the owner's own messages in every lane (this lane's transcripts: the folder the local instructions name).
+- The owner's decisions, each quoted or marked as paraphrased: `docs/owner-decisions.md`. Search the legacy transcripts before you ask the owner about a past decision: the local transcript search (`owner-says.sh '<regex>'`, where the local instructions name it) lists the owner's own messages in every lane (this lane's transcripts: the folder the local instructions name).
 - Local memory (not in the repository; read it, never copy it): `~/.claude/projects/<this project>/memory/MEMORY.md`.
 - Out of the repository on purpose: the scripts that type into the game, in a folder outside it (`tools/diagnostics/README.md`, "Outside the repository").
 
@@ -242,7 +242,7 @@ The strip and reader API is owned jointly with the companion's app session, whic
 2. Read, in this order: that index; `AGENTS.md`; `LESSONS.md`; `docs/autonomy-ledger.md`; this file; `docs/owner-decisions.md`; the memory index (`~/.claude/projects/<this project>/memory/MEMORY.md`).
 3. Run Next step 1. Where the files and your memory or an old chat disagree, the files win.
 4. Tell the other lanes "HelloForever is live in this session" (the app, trading, walk and simulator sessions; their names are in the local memory index). The old session of this lane stops acting.
-5. Before you ask the owner about a past decision, search `docs/owner-decisions.md`, then the transcripts (`~/jev-tools/owner-says.sh '<regex>'`).
+5. Before you ask the owner about a past decision, search `docs/owner-decisions.md`, then the transcripts (the local transcript search (`owner-says.sh '<regex>'`, where the local instructions name it)).
 6. Carry on with the Next steps. Keep this file current in every PR that changes the state.
 
 ## Contacts
