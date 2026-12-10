@@ -37,7 +37,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       the WTF folder to `dist/sv-backup-before-hellolink-0.23.1.12/`.
     - Departure: the folder was swapped by hand from `git archive`, not by `hellolink install` as
       `docs/handoff.md` gives it (the same way as at 03:58). The hash check below shows the result equal to
-      the commit; whether `hellolink install` would add more steps (slots) was not checked.
+      the commit. Skipped with it: `hellolink install` also writes the 200 slot add-ons' manifests and empties
+      their inboxes (`reader/hellolink/src/slots.rs`); the swap did not. All 200 slots still have both files.
     - The add-on: HelloLink as a whole folder from `git archive 44acbdbd`; the old 0.23.1.11 kept outside AddOns
       as `HelloLink-before-20261210T102654`; each of the 6 files' SHA-256 equal to the commit's; the `.toc` reads
       0.23.1.12. HelloCast 0.1.0 unchanged.
