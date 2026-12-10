@@ -44,7 +44,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     - The reader at 03:58:13, by `install-reader.sh mini bb0552c --prebuilt`, after the app session's "app closed
       (mini)" at 03:58:07 (the app closed for the swap only); `VERSION` read back equal; the earlier reader kept in
       `reader-previous-34`. The app session was told at once, before its 04:18 slot work, and reopened the app at
-      03:58:21 (its report: the reader serving, condition waiting with the game closed). Read at about 04:10: the
+      03:58:21 (its report: the reader serving, condition waiting with the game closed). Read at about 04:00: the
       `hellolink watch` pid 135 started at 03:58:21 from `~/Library/Application Support/HelloLink/reader/`, after
       the install; `/state` gave `condition` "waiting" and `age` null (no frame yet: the game closed).
     - Still to prove: the reader's first game start on the mini (the party section and object 31 live), in a gap
