@@ -2,6 +2,29 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloCast 0.1.0 and HelloLink 0.23.1.11 — 2026-12-10 (keys that cast one spell on one unit)
+
+**Added** (`docs/specs/685.md` part B; `docs/STRIP.md` sections 6 and 8). A program that heals a party it follows
+needs keys whose effect it knows: a new add-on, HelloCast, and strip object 30.
+
+- HelloCast is off by default; `/hcast on` and `/hcast off` are saved per character, and `/hcast` prints the state,
+  the generation and the keys bound.
+- Out of combat it binds each row of B2's key table (the numpad keys; Shift, Ctrl, Alt and Alt-Shift for `party1`
+  to `party4`) to a named secure button that casts the highest rank known of the row's spell on the row's unit. A
+  spell not known binds nothing; NUMPAD8 is Abolish Disease when known, else Cure Disease.
+- Each change of the bindings holds 0.5 s first: the generation (the party section's byte 3) goes to 0, then the
+  bindings change, then the new generation shows (1 to 255, then 1; never set back within a load). In combat
+  nothing changes: a change waits for the combat's end.
+- HelloLink sends `HelloCast.manifest` as object 30, `{"generation": N, "keys": [{"key", "spell", "unit"}, ...]}`,
+  null without a set in force. The head reserved before a chunk is 3 bytes longer (234).
+
+Not checked in the game yet: which Mac keys the client reads as Ctrl and Alt, the numpad keys from a Mac with no
+numpad, one cast for each press, a cast in combat (`plan/01` section 27). HelloCast is a new add-on folder: install
+it with the game closed.
+
+**Tests.** `tests/hellocast_test.lua` (the bindings, the ranks, the hold, combat, off, the counter's wrap, the
+manifest); object 30's JSON, null and format 255 in `tests/strip1_addon_test.lua`.
+
 ## HelloLink 0.23.1.10 — 2026-12-10 (the party section on the strip)
 
 **Added** (`docs/specs/685.md` part A, the contract; `docs/STRIP.md` section 8; `docs/specs/232.md` section 6). A

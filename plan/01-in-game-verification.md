@@ -496,3 +496,25 @@ in a party of two or more will do. No key is pressed for the check: the reads on
       in the party: 5. Move to stop following: 0. A `follow` of 255 right after `/follow` with a target means
       `AUTOFOLLOW_BEGIN` gave no name, or another one, on this client (A5, question 3): record it.
 - [ ] Send the result to the companion's lane (the healer's policy is theirs), and update `docs/specs/685.md` A5.
+
+## 27. HelloCast's keys (HelloCast 0.1.0 and HelloLink 0.23.1.11, `docs/specs/685.md` part B)
+
+With HelloCast 0.1.0 and HelloLink 0.23.1.11 installed (the game closed for the install: HelloCast is a new add-on
+folder) and the reader built from the same main on that Mac. A priest in a party of two or more, out of combat
+first. `docs/specs/685.md`, B4, asks these questions.
+
+- [ ] Before `/hcast on`: `/hcast` prints off, generation 0 and no key; the party section's `keys` is 0 and object
+      30 is null. Another character on the same account stays off (the setting is saved per character).
+- [ ] `/hcast on`: `keys` goes to 0 for about 0.5 s, then to 1 (or the next generation); object 30 then holds the
+      same generation and each bound key, with the highest rank the priest knows of each spell.
+- [ ] Which Mac key the client reads as CTRL and ALT (Control or Command; Option): press `CTRL-NUMPAD1` and
+      `ALT-NUMPAD1` and record on whom each casts (B4, question 1).
+- [ ] On a Mac with no numpad: the keeper posts a numpad key code (NUMPAD1). Record whether the client takes it as
+      NUMPAD1 (B4, question 2).
+- [ ] One press of NUMPAD1 casts Lesser Heal once on the player, never twice (both click edges are registered).
+- [ ] `SHIFT-NUMPAD2` casts Heal on party1 with no change of target, also while the priest follows someone.
+- [ ] In combat: `SHIFT-NUMPAD2` casts on party1 (B4, question 3). `/hcast off` in combat changes nothing until the
+      combat ends.
+- [ ] `/hcast off`: `keys` goes to 0, and 0.5 s later the keys do nothing (the game's own binding for NUMPAD1, if
+      any, comes back). `/hcast on` again gives the next generation, never 1 again within the load.
+- [ ] Send the result to the companion's lane, and update `docs/specs/685.md` B4.

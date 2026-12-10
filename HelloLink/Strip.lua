@@ -131,6 +131,14 @@ do
         -- after the fast block's flags lost it (7 Dec 2026). Only a loss: a build at every target change paints over
         -- rule 4's bars in the perf test's play (761 and 1026 squares a second). `refresh` builds at most once a second
         -- (`every`); the mark stays until it has built, and that version goes first (`first`, below; a later version of object 2 does not).
+        -- HelloCast's manifest (30, #685) is looked for at each decision, as 29 (not while its own new send goes): a
+        -- reader presses no key until it holds the manifest of byte 3's generation. The text function's key is the
+        -- manifest table, so a look that finds the same table builds nothing.
+        local o30 = ids >= 30 and objects[30]
+        if o30 and not (sending and sending.new and sending.id == 30 and sending.index < #sending.chunks) then
+            o30.dirty = true
+            refresh(30, now)
+        end
         local o2 = ids >= 2 and objects[2]
         if o2 and o2.soon and not (sending and sending.new and sending.id == 2 and sending.index < #sending.chunks) then
             refresh(2, now)
@@ -256,8 +264,9 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 29      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481)
-    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 has its own look every 0.5 s (#481)
+    S2.IDS = 30      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+                     -- 30: HelloCast's manifest, #685)
+    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 and 30 have their own looks (#481, #685)
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
 
@@ -2643,6 +2652,38 @@ do
     end
 end
 
+-- Object 30: HelloCast's manifest, the keys bound now (docs/specs/685.md, B3). HelloCast keeps `HelloCast.manifest`
+-- = { generation, keys = { {key, spell, unit}, ... } }, a new table at each set of bindings, nil while no set is in
+-- force. Sent as JSON in its order; null when HelloCast is not loaded, is off or holds no set; format 255 (nil) for a
+-- manifest not in that shape, never a part. The key is the manifest table: a look that finds it again builds nothing.
+do
+    local UNITS = { player = true, party1 = true, party2 = true, party3 = true, party4 = true }
+    local function whole(v, top) return type(v) == "number" and v == floor(v) and v >= 1 and v <= top end
+    local function dense(t)   -- keys 1 to #t and no other (`#` of a list with a hole may name either border)
+        local n = 0
+        for _ in pairs(t) do n = n + 1 end
+        return n == #t
+    end
+    ns.Strip2.castText = function(o)
+        local cast = rawget(_G, "HelloCast")
+        local m = type(cast) == "table" and rawget(cast, "manifest") or nil
+        if m == nil then return "null", false end
+        if m == o.key then return nil, m end   -- built already: refresh sees the same key
+        if type(m) ~= "table" or not whole(m.generation, 255) or type(m.keys) ~= "table" or not dense(m.keys) then
+            return nil, m
+        end
+        local keys = {}
+        for i = 1, #m.keys do
+            local k = m.keys[i]
+            if type(k) ~= "table" or type(k.key) ~= "string" or not whole(k.spell, 2 ^ 31) or not UNITS[k.unit] then
+                return nil, m
+            end
+            keys[i] = ('{"key": %s, "spell": %s, "unit": %s}'):format(jsonString(k.key), jsonNumber(k.spell), jsonString(k.unit))
+        end
+        return ('{"generation": %d, "keys": [%s]}'):format(m.generation, concat(keys, ", ")), m
+    end
+end
+
 -- A long text of a guide for the JSON: as guideText, but a text over `limit` bytes is cut and
 -- ends with an ellipsis, the whole within `limit`. The cut is at a character's border, and
 -- not inside a texture code (|T...|t) or the ten characters of a colour code (|cAARRGGBB).
@@ -4407,6 +4448,7 @@ local function start()
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
         [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
             stale = function(o) return ns.Strip2.merchantStale(o) end, wholeFirst = true, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
+        [30] = { text = function(o) return ns.Strip2.castText(o) end, every = 0, dirty = true },   -- HelloCast's manifest (#685)
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")
