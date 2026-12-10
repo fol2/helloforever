@@ -62,6 +62,7 @@ the tests a row names prove that the capability works.
 | S-pitch | strip | section 11: the pitch | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:plan/01 section 25; state.fast.pitch.angle, if the client has GetUnitPitch |
 | S-breath | strip | section 12: the breath timer | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:plan/01 section 25; state.fast.breath under water |
 | S-party | strip | section 13: the party (follow, roster, keys, each unit's flags, known bits and auras) | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/strip3.rs | state:state.fast.party.units |
+| S-threat | strip | section 14: who the mob attacks, and each unit's threat state and per cent on the target (#685 A6) | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:plan/01 section 29; state.fast.aggro in a fight with a pet |
 | R-state | reader | `GET /state` | reader/hellolink/tests/names.rs reader/hellolink/tests/strip2.rs reader/hellolink/tests/processes/api.rs | strip |
 | R-events | reader | `GET /events` | reader/hellolink/tests/processes/api.rs | route:/events |
 | R-clients | reader | `GET /clients`: the `/events` clients now; each one's join and end noted on stderr | reader/hellolink/tests/processes/api.rs | route:/clients |

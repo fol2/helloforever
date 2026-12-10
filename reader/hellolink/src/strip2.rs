@@ -341,6 +341,18 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
         }
         fast.push(("party", Some(fields)));
     }
+    // the threat section (HelloLink 0.23.1.13, docs/specs/685.md A6): the state's `aggro` group (`threat` is format
+    // 2's group); none when the frame has no such section. Its fields go flat here (mob, then state and pct for each
+    // unit of `three::THREAT_UNITS`), and `rows::fast_json` gives them as
+    // {"mob": m, "units": [{"unit": "player", "state": s, "pct": p}, ...]}
+    if let Some(t) = f.section(three::THREAT) {
+        let t = three::threat(t);
+        let mut fields = vec![("mob", u32::from(t.mob))];
+        for (state, pct) in t.units {
+            fields.extend([("state", u32::from(state)), ("pct", u32::from(pct))]);
+        }
+        fast.push(("aggro", Some(fields)));
+    }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {
         fast.push(("time", Some(vec![("ms", u32::from(three::time(t)))])));

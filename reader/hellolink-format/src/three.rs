@@ -225,6 +225,9 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                         return Err("a party section not of 4 + 3 bytes a unit".into());
                     }
                 }
+                if id == THREAT && bytes.len() != 13 {
+                    return Err("a threat section not of 13 bytes".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -406,6 +409,34 @@ pub fn party(bytes: &[u8]) -> Party {
                 auras: r[2],
             })
             .collect(),
+    }
+}
+
+/// The threat section's id (HelloLink 0.23.1.13, docs/specs/685.md A6): 13 bytes, built only with the party section.
+/// The mob (which unit the player's target's target is: 0 none, 1 to 10 `player`, `pet`, `party1` to `party4`,
+/// `partypet1` to `partypet4`, 11 another unit, 255 not known), then a threat state and a per cent on the target for
+/// each of `THREAT_UNITS` (each 254 when the client gave nil, 255 when not known).
+pub const THREAT: u8 = 14;
+
+/// The units of the threat section's pairs, in order.
+pub const THREAT_UNITS: [&str; 6] = ["player", "pet", "party1", "party2", "party3", "party4"];
+
+/// The threat section: the mob, and (state, per cent) for each of `THREAT_UNITS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Threat {
+    pub mob: u8,
+    pub units: [(u8, u8); 6],
+}
+
+/// The threat section's parts (`unpack` refuses one not of 13 bytes).
+pub fn threat(bytes: &[u8]) -> Threat {
+    let mut units = [(0, 0); 6];
+    for (u, pair) in units.iter_mut().zip(bytes[1..].as_chunks::<2>().0) {
+        *u = (pair[0], pair[1]);
+    }
+    Threat {
+        mob: bytes[0],
+        units,
     }
 }
 

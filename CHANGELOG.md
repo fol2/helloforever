@@ -2,6 +2,22 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.13 — 2026-12-10 (the threat section: who the mob attacks)
+
+**Added** (`docs/specs/685.md` A6, `docs/STRIP.md`). The paint probe's first run read these plain in combat for the
+player and the pet, so they go into the strip as plain values.
+
+- Strip format 3, section 14, 13 bytes, right after the party section and only with it (trimmed together): `mob`,
+  which unit the player's target's target is (0 none, 1 the player, 2 the pet, 3 to 6 party1 to party4, 7 to 10
+  their pets, 11 another unit, 255 not known), then for the player, the pet and party1 to party4 the threat state
+  (`UnitThreatSituation`) and the threat per cent on the target (`UnitDetailedThreatSituation`), each 254 for nil and
+  255 not known.
+- The reader refuses a threat section not of 13 bytes and gives it as `fast.aggro` (`fast.threat` stays format 2's
+  group). A reader that does not know id 14 skips it.
+
+Not checked in the game yet: `plan/01` section 29. Install with the game closed (a `.toc` change); the reader goes
+with it for `fast.aggro`.
+
 ## HelloLink 0.23.1.12 — 2026-12-10 (the paint probe: secret combat values to the screen)
 
 **Added** (`docs/specs/685.md` A5, `docs/SECRETS.md`). The client keeps many combat values secret from add-ons, but

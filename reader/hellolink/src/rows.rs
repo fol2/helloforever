@@ -168,6 +168,7 @@ pub fn fast_json(fast: &Fast) -> Value {
         let v = match fields {
             None => Value::Null,
             Some(f) if *name == "party" => party_json(f),
+            Some(f) if *name == "aggro" => threat_json(f),
             Some(f) => Value::Object(f.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()),
         };
         out.insert(name.to_string(), v);
@@ -192,6 +193,28 @@ fn party_json(fields: &[(&str, u32)]) -> Value {
             u.insert(k.to_string(), json!(v));
         } else {
             group.insert(k.to_string(), json!(v));
+        }
+    }
+    group.insert("units".to_string(), Value::Array(units));
+    Value::Object(group)
+}
+
+/// The threat group (docs/specs/685.md, A6) from its flat fields (`strip2::unpack_three`): `mob`, and `units`, a
+/// record for each `state` field (named in order by `three::THREAT_UNITS`) with the `pct` after it.
+fn threat_json(fields: &[(&str, u32)]) -> Value {
+    let mut group = serde_json::Map::new();
+    let mut units: Vec<Value> = vec![];
+    for &(k, v) in fields {
+        match k {
+            "state" => units.push(json!({ "unit": three::THREAT_UNITS.get(units.len()), "state": v })),
+            "pct" => {
+                if let Some(Value::Object(u)) = units.last_mut() {
+                    u.insert(k.to_string(), json!(v));
+                }
+            }
+            _ => {
+                group.insert(k.to_string(), json!(v));
+            }
         }
     }
     group.insert("units".to_string(), Value::Array(units));

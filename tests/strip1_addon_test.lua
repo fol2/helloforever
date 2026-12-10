@@ -2806,15 +2806,15 @@ do
       partyHex ~= nil and frameHex(0x1234, withParty, objs) == partyHex, frameHex(0x1234, withParty, objs))
     -- the threat section (id 14, HelloLink 0.23.1.13; spec 685, A6): the mob, then state and per cent for the
     -- player, the pet and party1 to party4, right after the party section
-    withParty.threat = { mob = 2, units = { 0, 41, 3, 100, 1, 255, 254, 254, 254, 254, 254, 254 } }
+    withParty.threatSection = { mob = 2, units = { 0, 41, 3, 100, 1, 255, 254, 254, 254, 254, 254, 254 } }
     check("format 3: the vector with the party and threat sections, byte for byte",
       threatHex ~= nil and frameHex(0x1234, withParty, objs) == threatHex, frameHex(0x1234, withParty, objs))
     -- no party section: no threat section either (they go together)
-    local alone = { threat = withParty.threat }
+    local alone = { threatSection = withParty.threatSection }
     for k, v in pairs(key) do alone[k] = v end
     check("format 3: a threat section only with the party section",
       frameHex(0x1234, alone, objs):find("0e0d", 1, true) == nil, frameHex(0x1234, alone, objs))
-    withParty.threat = nil
+    withParty.threatSection = nil
     -- the player alone: 7 bytes; a party of five: 19
     party.units = 1
     check("format 3: the player alone is a party section of 7 bytes",
@@ -2834,7 +2834,7 @@ do
     -- ring; the other sections keep their order after the ring, the time section last
     local all = { party = party, focus = 1, gains = 7, soft = { kind = 1, entry = 32349 }, speed = 875, pitch = 62928,
       breath = { left = 543, max = 600, flags = 1 }, rate = 58,
-      threat = { mob = 2, units = { 0, 41, 3, 100, 1, 255, 254, 254, 254, 254, 254, 254 } } }
+      threatSection = { mob = 2, units = { 0, 41, 3, 100, 1, 255, 254, 254, 254, 254, 254, 254 } } }
     for k, v in pairs(key) do all[k] = v end
     local count = S2.ringCount
     S2.ringCount = 42
@@ -5431,12 +5431,16 @@ do
     local TT, IS, PCT = false, {}, {}   -- the target has a target; UnitIsUnit's answer by unit; the per cent by unit
     local exists = UnitExists
     UnitExists = function(u) if u == "targettarget" then return TT end return exists(u) end
-    UnitIsUnit = function(a, b) if a == "targettarget" then return IS[b] == nil and false or IS[b] end end
+    UnitIsUnit = function(a, b)
+      if a ~= "targettarget" then return nil end
+      if IS[b] == nil then return false end
+      return IS[b]
+    end
     UnitDetailedThreatSituation = function(u, mob) if mob == "target" then return false, 0, PCT[u] end end
     UnitThreatSituation = function(u, other) if other == nil then return (u == "pet" and 3) or THREAT[u] end end
     local function threat()
       local _, _, line = party()
-      return line:match('"threat": (%b{})')
+      return line:match('"aggro": (%b{})')
     end
     local function want(mob, ...)
       local names, v, units = { "player", "pet", "party1", "party2", "party3", "party4" }, { ... }, {}

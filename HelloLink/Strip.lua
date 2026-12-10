@@ -896,6 +896,14 @@ do
                 end
             end
             bytes[at + 2] = m - at - 2
+            -- the threat section (id 14, HelloLink 0.23.1.13; spec 685, A6) right after it, only with it: the mob,
+            -- then state and per cent for the player, the pet and party1 to party4
+            local t = state.threatSection   -- `state.threat` is format 2's threat group
+            if t then
+                bytes[m + 1], bytes[m + 2], bytes[m + 3] = 14, 13, t.mob
+                for i = 1, 12 do bytes[m + 3 + i] = t.units[i] end
+                m = m + 15
+            end
         end
         if ring then
             local at = m
@@ -1667,7 +1675,61 @@ do
         return slot
     end
 
+    -- The threat section (section 14 of format 3, HelloLink 0.23.1.13; docs/specs/685.md, A6), built with the party
+    -- section: `mob`, which unit the target's target is (0 none, 1 to 10 MOB_UNITS, 11 another unit, 255 not known),
+    -- and for each of THREAT_UNITS its threat state and its per cent on the target (254 nil, 255 not known). The paint
+    -- probe read these plain in combat for the player and the pet (plan/01 section 28). A kept table.
+    local MOB_UNITS = { "player", "pet", "party1", "party2", "party3", "party4", "partypet1", "partypet2", "partypet3",
+        "partypet4" }
+    local THREAT_UNITS = { "player", "pet", "party1", "party2", "party3", "party4" }
+    local threat = { mob = 255, units = {} }
+    local function third(ok, _, _, v) return ok, v end   -- the third value of a pcall's results, no table made
+
+    local function mobNow()
+        local here = yes("UnitExists", "target")
+        if here == nil then return 255 end
+        if not here then return 0 end
+        here = yes("UnitExists", "targettarget")
+        if here == nil then return 255 end
+        if not here then return 0 end
+        local unknown = false
+        for i = 1, #MOB_UNITS do
+            local v = yes("UnitIsUnit", "targettarget", MOB_UNITS[i])
+            if v == true then return i end   -- a unit is one unit: a true settles it
+            if v == nil then unknown = true end
+        end
+        return unknown and 255 or 11
+    end
+
+    local function threatNow()
+        threat.mob = mobNow()
+        local u, fn, detail = threat.units, lookup("UnitThreatSituation"), lookup("UnitDetailedThreatSituation")
+        for i = 1, #THREAT_UNITS do
+            local unit = THREAT_UNITS[i]
+            local ok, s = false, nil
+            if type(fn) == "function" then ok, s = pcall(fn, unit) end
+            if not ok or secret(s) then
+                u[2 * i - 1] = 255
+            elseif s == nil then
+                u[2 * i - 1] = 254
+            else
+                u[2 * i - 1] = (s == 0 or s == 1 or s == 2 or s == 3) and s or 255
+            end
+            local okP, p = false, nil
+            if type(detail) == "function" then okP, p = third(pcall(detail, unit, "target")) end
+            if not okP or secret(p) then
+                u[2 * i] = 255
+            elseif p == nil then
+                u[2 * i] = 254
+            else
+                u[2 * i] = (type(p) == "number" and p >= 0 and p <= 100) and floor(p) or 255
+            end
+        end
+        return threat
+    end
+
     function S2.partyNow(state)
+        state.threatSection = nil   -- only with the party section (A6)
         -- combat first: only a plain false allows a scan; nil, a secret or a failure counts as in combat, and every
         -- frame in combat drops the scans (a known "no" never outlives its conditions), also a frame with no section
         local okCombat, inCombat = read("UnitAffectingCombat", "player")
@@ -1688,6 +1750,7 @@ do
         local g = type(cast) == "table" and rawget(cast, "generation")
         party.keys = type(g) == "number" and g >= 1 and g <= 255 and g == floor(g) and g or 0
         state.party = party
+        state.threatSection = threatNow()
     end
     -- The client's events (the EVENTS table below)
     function S2.partyRoster()   -- GROUP_ROSTER_UPDATE: the party's level triples are held black (S2.partyHold)

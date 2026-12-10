@@ -44,7 +44,9 @@
 -- is in every frame. With it left out (no soft section) the sum is still 689977039.
 -- 1474164233 until HelloLink 0.23.1.10: the party section (id 13), the player alone in this play, is in every frame,
 -- right after the directory.
-local PICTURE = "281092846"   -- with a press every 0.5 s (#406)
+-- 281092846 until HelloLink 0.23.1.13: the threat section (id 14), 15 bytes, is in every frame right after the party
+-- section (the stub's target and threat answers as they are).
+local PICTURE = "887900294"   -- with a press every 0.5 s (#406)
 local BUDGET_KB = 20          -- a second of play; before #175 the strip asked for 133 (LuaJIT, no JIT), 449 (Lua 5.5)
 local FPS, SECONDS = 60, 30
 
