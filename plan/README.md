@@ -37,7 +37,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       from the idle rule, on the owner's word.
     - The checks: "app closed (mini)" at 16:57:50; at 16:58:07 no game process, no reader, the main checkout clean at
       c195cd47.
-    - The SavedVariables first: the four `HelloLink.lua` files (and `.bak`) copied to
+    - The SavedVariables first: four files in all (`HelloLink.lua` and its `.bak` for each of the two accounts) copied to
       `dist/sv-backup-before-hellolink-0.23.1.13/`; the old 0.23.1.12 folder kept outside AddOns as
       `Interface/HelloLink-before-20261210T165808`.
     - The reader: `install-reader.sh mini c195cd47 --prebuilt` at 16:58:12; `VERSION` read back equal to the commit;
@@ -45,10 +45,11 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     - The add-on: `hellolink install` (the installed reader) at 16:58:16, as `docs/handoff.md` gives it, with the 200
       slots; each of the 6 files' SHA-256 equal to the commit's; the `.toc` reads 0.23.1.13. HelloCast 0.1.0
       unchanged.
-    - The reader's start (handshake step 6, the companion's reader check, 16:58 to 17:00): pinned from the installed
-      folder; the window listed at 32.25 s, the strip's first frame at 70.06 s, the first decided state at 70.18 s.
-      The companion's check reports no party section seen (the game was on another character); why was not
-      measured, so `fast.aggro` is not seen yet.
+    - The reader's start (handshake step 6, the companion's reader check, 16:58 to 17:00, as it reported): pinned
+      from the installed folder; the window listed at 32.25 s, the strip's first frame at 70.06 s, the first decided
+      state at 70.18 s. The report gives no `/state` condition or age.
+    - The same report: no party section seen. Separately, the game was on another character. The cause of the
+      missing section is open (not measured).
     - Still to prove: `plan/01` section 29 (`fast.aggro` in a fight).
     - The MacBook Pro: not changed; reader c195cd47 and HelloLink 0.23.1.13 go with its once-a-day swap.
   - **10 Dec 2026, 10:26:54: HelloLink 0.23.1.12 on the mini** (main 44acbdbd, #692: `/hlink probe paint`).
