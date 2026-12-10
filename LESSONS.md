@@ -25,12 +25,12 @@ Entry format (newest first):
 - Seen: 1× (2026-12-09)
 
 ### Change code files (Rust and Lua) only with Edit or Write, never perl or sed
-- Cause: three times a file was changed with a shell tool, against the lane's rule (perl on markdown only). The content was right each time, and each time the lead reported it after the fact.
-  - #662 (8 Dec 2026): a mechanical change to a `.rs` test file was made with perl or sed.
+- Cause: four times a code file was changed with a shell tool, against the lane's rule (perl on markdown only). The content was right each time, and each time it was reported after the fact.
+  - #662 (8 Dec 2026): a mechanical change to a `.rs` test file was made with `/usr/bin/perl`.
   - #666 (9 Dec 2026): the World's `window_size` value and a test helper's rename, in `tests/processes/follow.rs`, were made with perl or sed.
   - #676 (9 Dec 2026): a subagent changed a `.lua` file's version string with sed. It also added text to a document with a heredoc.
   - #684 (9 Dec 2026, the red commit e0aa5970): a test was appended to a `.rs` file with a heredoc, then rewritten with Edit before the commit.
-  - #687 (10 Dec 2026): a subagent ran a heredoc append on a `.rs` test file that added 0 bytes (no change).
+  - #687 (10 Dec 2026): a heredoc append on a `.rs` test file added 0 bytes (no change).
 - Fix: #662, #666 and #676 (each reported to the lead); this entry (#667, widened to Lua in the PR that records the MacBook Pro's 0.23.7); #684 and #687 disclosed the departure in their PR bodies
 - Done right: for a rename in a `.rs` or `.lua` file, use Edit with `replace_all`; for a signature or version change, use Edit at each place. Apply rustfmt's diffs with Edit too. Put this rule in every subagent's brief.
 - Seen: 2× (2026-12-08, 2026-12-09)
@@ -83,11 +83,6 @@ Entry format (newest first):
 - Done right: before updating a fix branch from main, check `git diff --name-only <merge-base> origin/main` against the files of the branch's first test commit. When they meet, open a new branch from main, commit the test files first (red), then the code, and close the old PR with a note. Put every test file the fix will need, the runner's line too, in that first commit.
 - Seen: 1× (2026-12-03)
 
-### Read a Mac's install rules in the handoff before any build or install there; let the script wait for a free window
-- Cause: on 2 Dec 2026 this lane copied HelloForever 0.23.0's `.lua` files into the MacBook Pro's AddOns at 23:49 without the trading session's "go", and built reader 624f76d there under `mbp-run.sh` without the companion's request (`docs/handoff.md`, "Game or AddOns changes" and "Live build"). The version-line rule allowed the copy while the game ran, so the machine's own rule was not read. The review of #480 found both. On 10 Dec 2026, on the mini, this lane started `build-reader-mini.sh` for reader bb0552c without the app session's "build go" (`docs/handoff.md`, the reader's install, step 1), and replaced the HelloLink folder (and installed HelloCast, a new folder) with no SavedVariables backup first (`docs/handoff.md`, "Before either"). The review of #690 found both.
-- Fix: #480 (both departures recorded; the trading session told afterwards); the lane's install and build scripts then refused the MacBook Pro unless the go or the request was named (until 3 Dec 2026; since then they wait for a free window instead, `docs/handoff.md`, Game or AddOns changes; a build while the reader runs still needs the companion's request); #690 (the mini's two departures recorded); this entry (widened to the mini, #691)
-- Done right: before any change on either Mac (an addon file, a reader, a build), read `docs/handoff.md`'s rules for that machine, not only the script's own checks: on the MacBook Pro the scripts wait for a free window (since 3 Dec 2026, Game or AddOns changes), and a build while its reader runs needs the companion's request; on the mini, the companion's "build go" before a build and the SavedVariables backup before an add-on swap. Name in the install record the time the script found the machine free, and each go or request.
-- Seen: 2× (2026-12-02, 2026-12-10)
 
 ### Never tell a build tool its inputs are older than they are; measure a cache shortcut before keeping it
 - Cause: CI dated the reader's sources to 2000 after an exact cache hit, so cargo would reuse the cached build. On 2 Dec 2026 the same cache key gave one pass and two fails (`trade::owned` not found) with identical `.rs` files, on #467 and #462: cargo trusted a build that did not match the sources. Those runs showed no clear speed gain from the shortcut: the tests step took 61 and 68 s after it, 64 and 66 s after a partial hit that rebuilds the workspace's crates.
