@@ -45,7 +45,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     - The add-on: `hellolink install` (the installed reader) at 16:58:16, as `docs/handoff.md` gives it, with the 200
       slots; each of the 6 files' SHA-256 equal to the commit's; the `.toc` reads 0.23.1.13. HelloCast 0.1.0
       unchanged.
-    - Still to prove: `plan/01` section 29 (`fast.aggro` in a fight), and the reader's start after the app reopens.
+    - The reader's start (handshake step 6, the companion's reader check, 16:58 to 17:00): pinned from the installed
+      folder; the window listed at 32.25 s, the strip's first frame at 70.06 s, the first decided state at 70.18 s.
+      The game was then on a character with no party section seen, so `fast.aggro` was not seen yet.
+    - Still to prove: `plan/01` section 29 (`fast.aggro` in a fight).
     - The MacBook Pro: not changed; reader c195cd47 and HelloLink 0.23.1.13 go with its once-a-day swap.
   - **10 Dec 2026, 10:26:54: HelloLink 0.23.1.12 on the mini** (main 44acbdbd, #692: `/hlink probe paint`).
     - The checks: no game process right before the backup and again right before the swap; an add-on-only
