@@ -2,6 +2,37 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloCast 0.1.0 and HelloLink 0.23.1.11 — 2026-12-10 (keys that cast one spell on one unit)
+
+**Added** (`docs/specs/685.md` part B; `docs/STRIP.md` sections 6 and 8). A program that heals a party it follows
+needs keys whose effect it knows: a new add-on, HelloCast, and strip object 31 (object 30 stays `docs/specs/449.md`'s).
+
+- HelloCast is off by default; `/hcast on` and `/hcast off` are saved per character, and `/hcast` prints the state,
+  the generation and the keys bound. Its handler and command are in place before it registers its events, each
+  through a guarded call, so an event the client does not know cannot stop the load.
+- Out of combat it binds each row of B2's key table (the numpad keys; Shift, Ctrl, Alt and Alt-Shift for `party1`
+  to `party4`) to a named secure button that casts the highest rank known of the row's spell on the row's unit. A
+  spell not known binds nothing; NUMPAD8 is Abolish Disease when known, else Cure Disease. A rank read that gives
+  nil, fails or is secret binds nothing; a spell with no rank only when it is the book's one spell of its name.
+- Each change of the bindings holds first: the generation (the party section's byte 3) goes to 0; HelloLink tells
+  HelloCast each frame it puts up (`HelloCast.frameBuilt`), and 0.5 s after the first frame up with 0 the bindings
+  change, then the new generation shows (1 to 255, each once in a load: after the 255th set no set is made until a
+  `/reload`, and `/hcast` says so). When no new frame comes, the change goes 1.5 s after the last frame, never
+  sooner than 0.5 s after the hold began; a reader presses only after a new frame within its last 0.3 s. In combat
+  nothing changes: a change waits for the combat's end.
+- HelloLink sends `HelloCast.manifest` as object 31, compact JSON with each unit's modifier and the rows
+  (`{"generation":N,"mods":{...},"rows":[{"key","spell","units"}, ...]}`): a whole priest table is about 1.3 KB. It
+  is absent until HelloCast's first set of the load (`HelloCast.everSet`), and so are its 3 bytes in the head
+  reserved before a chunk: a strip without HelloCast is as before. After that it is null without a set in force.
+
+Not checked in the game yet: which Mac keys the client reads as Ctrl and Alt, the numpad keys from a Mac with no
+numpad, one cast for each press, a cast in combat (`plan/01` section 27). HelloCast is a new add-on folder: install
+it with the game closed.
+
+**Tests.** `tests/hellocast_test.lua` (the bindings, the ranks, the hold, combat, off, the counter's wrap, the
+manifest, events the client has, the hold against a 1 s dwell); object 31's JSON, absence, null, format 255, a
+whole priest table, the `frameBuilt` call, and the 424-pixel chunks without HelloCast in `tests/strip1_addon_test.lua`.
+
 ## HelloLink 0.23.1.10 — 2026-12-10 (the party section on the strip)
 
 **Added** (`docs/specs/685.md` part A, the contract; `docs/STRIP.md` section 8; `docs/specs/232.md` section 6). A

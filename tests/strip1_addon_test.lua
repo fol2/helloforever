@@ -1239,7 +1239,8 @@ events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
 -- 440 pixels: 331 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
 -- 248 bytes; less the 231 the addon keeps for the frame without a chunk (HEAD3, section 11; 29 objects, the time,
--- a ring of 8 actions, #406): 17 (436 pixels until #481, with 28 objects)
+-- a ring of 8 actions, #406): 17 (436 pixels until #481, with 28 objects). Object 31 (HelloCast's, #685) takes its
+-- 3 bytes only once HelloCast has made a set: without HelloCast the chunks are as before it (review of #689).
 GetPhysicalScreenSize = function() return 440, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
@@ -1252,7 +1253,11 @@ check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]')
 GetPhysicalScreenSize = function() return 424, 1440 end   -- 315 squares: 236 bytes, chunks of 5 (231 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
-check("an object of more than 12 chunks is sent as format 254 in one chunk", has(watch(60), '[4, 254, null]'))
+local tight = watch(60)
+check("an object of more than 12 chunks is sent as format 254 in one chunk", has(tight, '[4, 254, null]'))
+size = 0
+for len in tight:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
+check("424 pixels with no HelloCast: chunks of 5 bytes, as before object 31 (review of #689)", size == 5, size)
 GetPhysicalScreenSize = function() return 2560, 1440 end
 for i = 1, 40 do BAGS[0][3 + i] = nil end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED"); events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
@@ -2832,17 +2837,19 @@ do
     all.rate = nil
     local whole = #frameHex(0x1234, all, objs, nil, ring) / 2   -- the frame without the rate section
     all.rate = 58
-    local SECTIONS = { "07013a", motionAt, "080401007e5d", "0902cea4", partyAt, "050101060107", "03072a04000004d207",
+    -- the focus and gains sections apart (neither byte string is elsewhere in this frame): one left without the
+    -- other fails
+    local SECTIONS = { "07013a", motionAt, "080401007e5d", "0902cea4", partyAt, "050101", "060107", "03072a04000004d207",
       "03022a07" }
-    local NAMES = { "rate", "motion", "soft", "soft name", "party", "focus and gains", "the whole ring", "the newest event" }
+    local NAMES = { "rate", "motion", "soft", "soft name", "party", "focus", "gains", "the whole ring", "the newest event" }
     -- each row: the bytes short of `whole`, and which of SECTIONS the frame has
     local ROWS = {
-      { 0, { false, true, true, true, true, true, true, false } },
-      { 1, { false, false, true, true, true, true, true, false } },
-      { 15 + 1, { false, false, false, false, true, true, true, false } },
-      { 15 + 10 + 1, { false, false, false, false, false, true, true, false } },
-      { 15 + 10 + 12 + 1, { false, false, false, false, false, false, true, false } },
-      { 15 + 10 + 12 + 6 + 1, { false, false, false, false, false, false, false, true } },
+      { 0, { false, true, true, true, true, true, true, true, false } },
+      { 1, { false, false, true, true, true, true, true, true, false } },
+      { 15 + 1, { false, false, false, false, true, true, true, true, false } },
+      { 15 + 10 + 1, { false, false, false, false, false, true, true, true, false } },
+      { 15 + 10 + 12 + 1, { false, false, false, false, false, false, false, true, false } },
+      { 15 + 10 + 12 + 6 + 1, { false, false, false, false, false, false, false, false, true } },
     }
     for _, r in ipairs(ROWS) do
       local h, wrong = frameHex(0x1234, all, objs, nil, ring, whole - r[1]), {}
@@ -3009,7 +3016,8 @@ do
     check("#406: an action behind a loot event stays while the loot does", #S2.ringNow(4) == 3, acts())
     local kept = S2.ringNow(10.2)
     check("#406: then both leave from the head; the error after them stays", #kept == 1 and kept[1][2] == 2, acts())
-    check("#406: the head reserved before a chunk holds a ring of 8 actions (231 bytes, 29 objects)", S2.HEAD3 == 231, S2.HEAD3)
+    check("#406: the head reserved before a chunk holds a ring of 8 actions (231 bytes, 29 objects; no HelloCast)",
+      S2.HEAD3 == 231, S2.HEAD3)
     S2.ring, S2.ringCount, S2.ringWas = ring, count, was
   end
 
@@ -5421,14 +5429,27 @@ do
   check("party: out of combat the next frame scans again", p == group(255, 0, 0, P0, A1b, A2) and scans.player > before.player, p)
   -- a combat state that is not a plain false (nil, a secret, a failure) counts as in combat: the scans dropped, none made
   local inCombat = group(255, 0, 0, rec("player", 0, 7, 0), rec("party1", 28, 63, 0), rec("party2", 3, 51, 0))
+  -- a secret of a plain type, which a path without the guard would take as an answer: `secretNext` makes the next
+  -- issecretvalue call say secret (read() asks right after the call); `secretKind` marks that dispel type secret.
+  -- `secretAsked` counts the answers it gave, so each check also proves the guard was asked.
+  local realIsSecret, secretNext, secretKind, secretAsked = issecretvalue, false, nil, 0
+  issecretvalue = function(v)
+    if secretNext or (secretKind ~= nil and v == secretKind) then
+      secretNext, secretAsked = false, secretAsked + 1
+      return true
+    end
+    return realIsSecret(v)
+  end
   local realCombat = UnitAffectingCombat
-  for _, c in ipairs({ { "nil", function() return nil end }, { "a secret", function() return SECRET end },
+  for _, c in ipairs({ { "nil", function() return nil end }, { "a secret false", function() secretNext = true return false end },
                        { "a failure", function() error("no", 0) end } }) do
     UnitAffectingCombat = c[2]
     before = copy(scans)
+    local asked = secretAsked
     p = party()
     check("party: a combat state of " .. c[1] .. " counts as in combat: no aura read, auras 0",
-      p == inCombat and scans.player == before.player and scans.party1 == before.party1 and scans.party2 == before.party2, p)
+      p == inCombat and scans.player == before.player and scans.party1 == before.party1 and scans.party2 == before.party2
+        and (c[1] ~= "a secret false" or secretAsked > asked), p)
   end
   UnitAffectingCombat = realCombat
   -- the drop also runs in a frame whose presence cannot be read: in combat with no party section, then out of combat
@@ -5463,11 +5484,15 @@ do
   p = party()
   check("party: a read that fails after a readable disease: party2's scan not known, the disease bit not known",
     p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)), p)
-  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = SECRET } }
+  -- a secret dispel type: the string "Disease", marked secret (without the guard the disease bit would be known)
+  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = "Disease" } }
+  secretKind = "Disease"
+  local askedKind = secretAsked
   events.OnEvent(events, "UNIT_AURA", "party2")
   p = party()
-  check("party: a secret dispel type: party2's scan not known", p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)), p)
-  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = "Disease" } }
+  secretKind = nil
+  check("party: a secret dispel type: party2's scan not known, the guard asked",
+    p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)) and secretAsked > askedKind, p)
   events.OnEvent(events, "UNIT_AURA", "party2")
   -- a secret threat: aggro not known, never "no"
   THREAT.party1 = SECRET
@@ -5548,14 +5573,107 @@ do
   p, _, s = party()
   check("party: UnitExists failing for party3: no party group", p == nil and has(s, '"time": {"ms"'), p)
   -- nil or a secret is no answer either: never "absent"
-  for _, v in ipairs({ "nil", "a secret", "a number" }) do
-    local answer = ({ ["a secret"] = SECRET, ["a number"] = 1 })[v]
-    UnitExists = function(u) if u == "party3" then return answer end return here[u] or kept.UnitExists(u) end
+  -- a secret false: without the guard party3 would read as absent
+  for _, v in ipairs({ "nil", "a secret false", "a number" }) do
+    local answer = ({ ["a number"] = 1 })[v]
+    UnitExists = function(u)
+      if u == "party3" then
+        if v == "a secret false" then secretNext = true return false end
+        return answer
+      end
+      return here[u] or kept.UnitExists(u)
+    end
+    local asked = secretAsked
     p, _, s = party()
     check("party: UnitExists giving " .. v .. " for party3: no party group", p == nil and has(s, '"time": {"ms"'), p)
+    if v == "a secret false" then check("party: the presence guard was asked", secretAsked > asked, secretAsked) end
   end
+  issecretvalue = realIsSecret
   for _, k in ipairs(names) do _G[k] = kept[k] end
   P.combat = combat
+end
+
+-- ---------------- object 31: HelloCast's manifest, the keys bound now (#685, B3) ----------------
+-- HelloCast keeps `HelloCast.manifest` = { generation, mods, rows = { {key, spell, units}, ... } }, a new table at
+-- each set of bindings, nil while no set is in force, and `HelloCast.everSet`, true from its first set of the load.
+-- Object 31 sends the manifest as compact JSON in its order; absent while everSet is not true (no directory entry, no
+-- 3 bytes in HEAD3), then null while no set is in force; format 255 for a manifest not in that shape. The text
+-- function's key is the manifest table, so a look that finds the same table builds nothing. Object 30 is #449's.
+do
+  local function q(json) return (json:gsub('"', '\\"')) end   -- as the reader prints an object's text
+  local S2 = ns.Strip2
+  local MODS = { player = "", party1 = "SHIFT-", party2 = "CTRL-", party3 = "ALT-", party4 = "ALT-SHIFT-" }
+  local ALL = { "player", "party1", "party2", "party3", "party4" }
+  local MODJSON = '"mods":{"player":"","party1":"SHIFT-","party2":"CTRL-","party3":"ALT-","party4":"ALT-SHIFT-"}'
+  HelloCast = nil
+  check("object 31: absent while HelloCast is not loaded", not has(watch(20), '[31, ') and S2.HEAD3 == 231, S2.HEAD3)
+  HelloCast = { generation = 0, everSet = false }
+  check("object 31: absent while HelloCast has made no set in this load; no object 30 either",
+    not has(watch(20), '[31, ') and not has(watch(-30), '[30, ') and S2.HEAD3 == 231, S2.HEAD3)
+  -- HelloLink tells HelloCast each frame it puts up, with its byte 3 (for the hold, B3); a hook that raises stops nothing
+  local calls = {}
+  HelloCast.frameBuilt = function(keys) calls[#calls + 1] = keys end
+  watch(-30)
+  local fine = #calls > 0
+  for _, k in ipairs(calls) do fine = fine and k == 0 end
+  check("HelloLink calls HelloCast.frameBuilt with byte 3 (0 here) for the frames it puts up", fine, #calls)
+  HelloCast.frameBuilt = function() error("hook", 0) end
+  local okRaise, err = pcall(watch, -30)
+  check("a frameBuilt that raises stops no frame (the call is guarded)", okRaise, err)
+  -- the first set and an off both between two of HelloLink's looks: HelloLink never saw a manifest, and object 31 is
+  -- null all the same once everSet is true (review of #689, round 2)
+  HelloCast = { generation = 0, everSet = true, manifest = nil }
+  local unseen = watch(20)
+  check("object 31: null after a first set HelloLink never saw (everSet, no manifest), with HEAD3 234",
+    has(unseen, '[31, 0, "null"]') and S2.HEAD3 == 234, S2.HEAD3)
+  local rows = { { key = "NUMPAD2", spell = 2054, units = ALL }, { key = "NUMPAD1", spell = 2053, units = { "player" } } }
+  HelloCast = { generation = 7, everSet = true, manifest = { generation = 7, mods = MODS, rows = rows } }
+  local JSON = '{"generation":7,' .. MODJSON .. ',"rows":[{"key":"NUMPAD2","spell":2054,'
+    .. '"units":["player","party1","party2","party3","party4"]},{"key":"NUMPAD1","spell":2053,"units":["player"]}]}'
+  local sent = watch(20)
+  check("object 31: the manifest as JSON, each unit's modifier with it, rows in their order",
+    has(sent, '[31, 0, "' .. q(JSON) .. '"]'), sent:match('%[31, .-%]"?%]') or "no object 31")
+  check("object 31 exists: HEAD3 takes its 3 directory bytes (234)", S2.HEAD3 == 234, S2.HEAD3)
+  HelloCast.generation, HelloCast.manifest = 0, nil
+  check("object 31: null when the set leaves", has(watch(20), '[31, 0, "null"]'))
+  HelloCast = { generation = 8, everSet = true, manifest = { generation = 8, mods = MODS,
+    rows = { rows[1], { key = "NUMPAD1", spell = 2053, units = { "target" } } } } }
+  check("object 31: a manifest not in its shape (a unit not a party token) is format 255", has(watch(20), '[31, 255, null]'))
+  -- a whole priest table: 15 rows, 12 of them for all five units (63 keys), never format 254 (review of #689)
+  local full = {}
+  for i, k in ipairs({ "NUMPAD1", "NUMPAD2", "NUMPAD3", "NUMPAD4", "NUMPAD5", "NUMPAD6", "NUMPAD7", "NUMPAD8", "NUMPAD9",
+    "NUMPAD0", "NUMPADDECIMAL", "NUMPADPLUS" }) do full[i] = { key = k, spell = 10900 + i, units = ALL } end
+  for _, k in ipairs({ "NUMPADMINUS", "NUMPADMULTIPLY", "NUMPADDIVIDE" }) do full[#full + 1] = { key = k, spell = 19243, units = { "player" } } end
+  HelloCast = { generation = 12, everSet = true, manifest = { generation = 12, mods = MODS, rows = full } }
+  local whole = watch(40)
+  check("object 31: a whole priest table (15 rows, 63 keys) is sent whole, not as format 254",
+    not has(whole, '[31, 254') and (has(whole, '[31, 0, "' .. q('{"generation":12,')) or has(whole, '[31, 1, "' .. q('{"generation":12,')))
+      and has(whole, q('{"key":"NUMPADDIVIDE","spell":19243,"units":["player"]}]}')),
+    (whole:match('%[31, %d+, [^\n]?[^\n]?[^\n]?[^\n]?[^\n]?[^\n]?[^\n]?[^\n]?') or "no object 31"))
+  -- the text function itself (no ticks): each way a manifest leaves the shape is unreadable (nil), never a part
+  local function text(m) HelloCast = { generation = 9, everSet = true, manifest = m } return S2.castText({}) end
+  local good = { key = "NUMPAD1", spell = 2053, units = { "player" } }
+  local BAD = {
+    { "a generation of 0", { generation = 0, mods = MODS, rows = { good } } },
+    { "a generation of 256", { generation = 256, mods = MODS, rows = { good } } },
+    { "a generation not whole", { generation = 7.5, mods = MODS, rows = { good } } },
+    { "rows not a list", { generation = 9, mods = MODS, rows = "NUMPAD1" } },
+    { "no mods", { generation = 9, rows = { good } } },
+    { "a unit's modifier missing", { generation = 9, mods = { player = "" }, rows = { good } } },
+    { "a key not a string", { generation = 9, mods = MODS, rows = { { key = 96, spell = 2053, units = { "player" } } } } },
+    { "a spell not whole", { generation = 9, mods = MODS, rows = { { key = "NUMPAD1", spell = 2053.5, units = { "player" } } } } },
+    { "a spell of 0", { generation = 9, mods = MODS, rows = { { key = "NUMPAD1", spell = 0, units = { "player" } } } } },
+    { "a row with no unit", { generation = 9, mods = MODS, rows = { { key = "NUMPAD1", spell = 2053, units = {} } } } },
+    { "a hole in the rows", { generation = 9, mods = MODS, rows = { good, nil, good } } },
+    { "a manifest not a table", "manifest" },
+  }
+  for _, b in ipairs(BAD) do
+    local t = text(b[2])
+    check("object 31: " .. b[1] .. " is format 255", t == nil, t)
+  end
+  local t = text({ generation = 9, mods = MODS, rows = {} })
+  check("object 31: a set with no row is sent", t == '{"generation":9,' .. MODJSON .. ',"rows":[]}', t)
+  HelloCast = nil
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))

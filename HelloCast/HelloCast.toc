@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: HelloCast
+## Notes: Keys that cast one spell on one unit (player, party1 to party4), for a program outside the game. Off until /hcast on (per character). /hcast prints what is bound.
+## Author: James To
+## Version: 0.1.0
+## SavedVariablesPerCharacter: HelloCastDB
+
+HelloCast.lua

@@ -75,6 +75,8 @@ L-probe
 L-send
 L-assist
 L-objects
+L-cast
+H-cast
 X-capture
 X-installed
 X-live

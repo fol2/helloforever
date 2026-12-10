@@ -42,6 +42,14 @@ files["HelloTrade/*.lua"] = {
     },
 }
 
+files["HelloCast/*.lua"] = {
+    globals = { "HelloCast", "HelloCastDB", "SlashCmdList", "SLASH_HELLOCAST1" },
+    read_globals = {
+        "CreateFrame", "UIParent", "C_Timer", "C_Spell", "C_SpellBook", "Enum", "InCombatLockdown", "issecretvalue",
+        "SetOverrideBindingClick", "ClearOverrideBindings", "DEFAULT_CHAT_FRAME", "GetTime",
+    },
+}
+
 files["tests/*.lua"] = {
     ignore = { "111", "112", "113", "121", "122", "131", "211", "212", "213", "311", "411", "421", "431", "432", "542", "611", "612", "631" },
 }

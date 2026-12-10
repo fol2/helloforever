@@ -131,6 +131,14 @@ do
         -- after the fast block's flags lost it (7 Dec 2026). Only a loss: a build at every target change paints over
         -- rule 4's bars in the perf test's play (761 and 1026 squares a second). `refresh` builds at most once a second
         -- (`every`); the mark stays until it has built, and that version goes first (`first`, below; a later version of object 2 does not).
+        -- HelloCast's manifest (31, #685) is looked for at each decision, as 29 (not while its own new send goes): a
+        -- reader presses no key until it holds the manifest of byte 3's generation. The text function's key is the
+        -- manifest table, so a look that finds the same table builds nothing.
+        local o31 = ids >= 31 and objects[31]
+        if o31 and not (sending and sending.new and sending.id == 31 and sending.index < #sending.chunks) then
+            o31.dirty = true
+            refresh(31, now)
+        end
         local o2 = ids >= 2 and objects[2]
         if o2 and o2.soon and not (sending and sending.new and sending.id == 2 and sending.index < #sending.chunks) then
             refresh(2, now)
@@ -256,8 +264,9 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 29      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481)
-    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 has its own look every 0.5 s (#481)
+    S2.IDS = 31      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+                     -- 30: none yet, #449's; 31: HelloCast's manifest, #685)
+    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 and 31 have their own looks (#481, #685)
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
 
@@ -800,9 +809,12 @@ do
     S2.SLOW_FPS, S2.slow, S2.rateAt = 20, false, 0
     -- `fps` is that read for the rate section (id 7, HelloLink 0.23.1.5): floored, at most 255; nil when not known
     S2.fps = nil
-    -- The head before a chunk at most: the frame head, the fast section, a directory of S2.IDS
-    -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
-    S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
+    -- The head before a chunk at most: the frame head, the fast section, a directory of objects 1 to 29 (each
+    -- version that may be there from the load), the event ring at its longest, the fixed check, the chunk's head and its
+    -- check. Object 31 (HelloCast's manifest, #685) adds its 3 bytes only once it exists in this load (S2.castHead):
+    -- without HelloCast the chunks are as long as before it (review of #689).
+    S2.HEAD3_BASE = 8 + 2 + 67 + 2 + 3 * 29 + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
+    S2.HEAD3 = S2.HEAD3_BASE
     -- The soft section (0.23.1.6) is not in it either: a frame too long for its row leaves it out after the rate section
     -- Nor are the speed, pitch and breath sections (0.23.1.9) and the party section (0.23.1.10): trimmed the same way
     -- The focus section (0.23.1.3) is not in it: a frame too long for its row leaves it out first (S2.frame3);
@@ -868,6 +880,7 @@ do
         bytes[to + 1], bytes[to + 2] = 2, m - dir
         local p = party and state.party
         S2.partyIn = p and true or false
+        S2.framedKeys = p and p.keys or 0   -- byte 3 of this frame, for HelloCast's hold (S2.castFramed)
         -- the party section (id 13, HelloLink 0.23.1.10) right after the directory (the format keeps the fast section
         -- first and the directory second) and before the ring: the ring's length changes with each event, and every
         -- byte after it moves and is painted again (rule 4)
@@ -1435,6 +1448,7 @@ end
 ns.Strip2.noteDrawn = function()
     local p, c, S2 = fastState.position, fastState.clock, ns.Strip2
     S2.drawnSeq, S2.drawnClock, S2.drawnAt = seq, c and c.clock, S2.frameNow   -- the update's monotonic clock
+    S2.castFramed()   -- a frame up: HelloCast's hold counts from one with byte 3 at 0 (#685, B3)
     if p then S2.drawnMap, S2.drawnX, S2.drawnY = p.map, p.x, p.y else S2.drawnMap, S2.drawnX, S2.drawnY = nil, nil, nil end
 end
 -- Keyboard focus gains (section 6 of format 3, HelloLink 0.23.1.4), for an app reader: each update of the game, a
@@ -2640,6 +2654,67 @@ do
         return ('{"read": %d, "npc": %d, "at": %s, "realm": %s, "faction": %s, "class": %s, "name": %s, "filter": %s, "count": %s, "items": [%s]}')
             :format(m.seq, npc, fits(e.at) and jsonNumber(e.at) or "null", str(e.realm), str(e.faction), str(e.class), str(e.name),
                 fits(e.filter) and jsonNumber(e.filter) or "null", jsonNumber(e.count), concat(rows, ", ")), m
+    end
+end
+
+-- Object 31: HelloCast's manifest, the keys bound now (docs/specs/685.md, B3). HelloCast keeps `HelloCast.manifest`
+-- = { generation, mods = { unit = modifier }, rows = { {key, spell, units}, ... } }, a new table at each set of
+-- bindings, nil while no set is in force, and `HelloCast.everSet`, true from its first set of the load. Sent as
+-- compact JSON in its order, each unit's modifier with it (a key string is mods[unit] .. key), so that a full priest
+-- table fits a narrow row's 12 chunks (review of #689); null when no set is in force; format 255 (nil) for a manifest
+-- not in that shape, never a part. Absent (no directory entry, no 3 bytes in HEAD3) while `everSet` is not true: the
+-- object's key starts false. The key is the manifest table: a look that finds it again builds nothing.
+do
+    local UNITS = { "player", "party1", "party2", "party3", "party4" }
+    local KNOWN = { player = true, party1 = true, party2 = true, party3 = true, party4 = true }
+    local function whole(v, top) return type(v) == "number" and v == floor(v) and v >= 1 and v <= top end
+    local function dense(t)   -- keys 1 to #t and no other (`#` of a list with a hole may name either border)
+        local n = 0
+        for _ in pairs(t) do n = n + 1 end
+        return n == #t
+    end
+    local function set(cast) return type(cast) == "table" and rawget(cast, "everSet") == true end
+    -- HEAD3 takes object 31's 3 directory bytes once HelloCast has made a set in this load: true at that change
+    -- (the update then lays the row out again: shorter chunks)
+    ns.Strip2.castHead = function()
+        local S2 = ns.Strip2
+        if S2.HEAD3 ~= S2.HEAD3_BASE or not set(rawget(_G, "HelloCast")) then return false end
+        S2.HEAD3 = S2.HEAD3_BASE + 3
+        return true
+    end
+    -- a frame put up: HelloCast learns its byte 3 (0 when it has no party section), for its hold (B3)
+    ns.Strip2.castFramed = function()
+        local cast = rawget(_G, "HelloCast")
+        local f = type(cast) == "table" and rawget(cast, "frameBuilt")
+        if type(f) == "function" then pcall(f, ns.Strip2.framedKeys or 0) end
+    end
+    ns.Strip2.castText = function(o)
+        local cast = rawget(_G, "HelloCast")
+        if not set(cast) then return "null", false end   -- the key's first value: no object
+        local m = rawget(cast, "manifest")
+        if m == nil then return "null", "null" end
+        if m == o.key then return nil, m end   -- built already: refresh sees the same key
+        if type(m) ~= "table" or not whole(m.generation, 255) or type(m.mods) ~= "table" or type(m.rows) ~= "table"
+            or not dense(m.rows) then return nil, m end
+        local mods = {}
+        for i, u in ipairs(UNITS) do
+            local s = m.mods[u]
+            if type(s) ~= "string" or not s:find("^[A-Z%-]*$") then return nil, m end
+            mods[i] = ('"%s":"%s"'):format(u, s)
+        end
+        local rows = {}
+        for i = 1, #m.rows do
+            local r = m.rows[i]
+            if type(r) ~= "table" or type(r.key) ~= "string" or not whole(r.spell, 2 ^ 31) or type(r.units) ~= "table"
+                or #r.units == 0 or not dense(r.units) then return nil, m end
+            local units = {}
+            for j = 1, #r.units do
+                if not KNOWN[r.units[j]] then return nil, m end
+                units[j] = '"' .. r.units[j] .. '"'
+            end
+            rows[i] = ('{"key":%s,"spell":%s,"units":[%s]}'):format(jsonString(r.key), jsonNumber(r.spell), concat(units, ","))
+        end
+        return ('{"generation":%d,"mods":{%s},"rows":[%s]}'):format(m.generation, concat(mods, ","), concat(rows, ",")), m
     end
 end
 
@@ -3927,7 +4002,7 @@ local function drawFrame(now)
     local n = S2.frame3(body, session, db.dwell, (seq + 1) % 65536, state, sending, objects, S2.IDS,
         S2.ringNow(now), floor(capacity * S2.bits() / 8), floor(now * 1000) % 65536)
     S2.partyFramed()   -- a frame with the new roster byte built: the party's triples may be coloured again
-    if unchanged(n) then return end                   -- nothing changed: the same seq stays up
+    if unchanged(n) then return S2.castFramed() end  -- nothing changed: the same seq stays up, with this byte 3
     seq = (seq + 1) % 65536
     return S2.show(n)
 end
@@ -4147,6 +4222,7 @@ local function onUpdate(_, elapsed)
         S2.fps = fps and fps >= 0 and math.min(255, math.floor(fps)) or nil
     end
     if now >= S2.nextFrame or lastBody == nil then
+        if S2.castHead() then layout() end   -- HelloCast's first set: object 31's 3 bytes in HEAD3, shorter chunks
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -4407,6 +4483,9 @@ local function start()
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
         [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
             stale = function(o) return ns.Strip2.merchantStale(o) end, wholeFirst = true, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
+        -- 30: none yet (docs/specs/449.md). 31: HelloCast's manifest (#685). `key` false: "no change" until HelloCast's
+        -- first set, so without it object 31 is never built and the frames are as before it (no directory entry, no chunks)
+        [31] = { text = function(o) return ns.Strip2.castText(o) end, every = 0, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")
