@@ -2782,6 +2782,78 @@ do
   withMotion.soft, withMotion.rate, withMotion.breath = nil, nil, { left = 0, max = 0, flags = 0 }
   check("format 3: no breath timer is a breath section of zeros",
     frameHex(0x1234, withMotion, objs):find("0c050000000000", 1, true) ~= nil, frameHex(0x1234, withMotion, objs))
+  -- the party section (id 13, HelloLink 0.23.1.10; docs/specs/685.md, part A): follow, roster, keys, the units byte,
+  -- then flags, known and auras for each unit (1 the player, 2 to 5 party1 to party4), right after the directory and
+  -- before the event ring (the ring's length moves every byte after it; rule 4 counts the squares painted again)
+  do
+    local party = { follow = 1, roster = 3, keys = 7, units = 3, flags = { 0, 92 }, known = { 199, 255 }, auras = { 136, 129 } }
+    local withParty = { party = party }
+    for k, v in pairs(key) do withParty[k] = v end
+    local partyAt = "0d0a0103070300c7885cff81"
+    local partyHex   -- the vector by its section, not by its place
+    for _, h in ipairs(hexes) do if h:find(partyAt, 1, true) then partyHex = h end end
+    check("format 3: the vector with the party section, byte for byte",
+      partyHex ~= nil and frameHex(0x1234, withParty, objs) == partyHex, frameHex(0x1234, withParty, objs))
+    -- the player alone: 7 bytes; a party of five: 19
+    party.units = 1
+    check("format 3: the player alone is a party section of 7 bytes",
+      frameHex(0x1234, withParty, objs):find("0d070103070100c788", 1, true) ~= nil, frameHex(0x1234, withParty, objs))
+    for i = 3, 5 do party.flags[i], party.known[i], party.auras[i] = i, 3, 128 end
+    party.units = 31
+    check("format 3: a party of five is a party section of 19 bytes, the units in bit order",
+      frameHex(0x1234, withParty, objs):find("0d130103071f00c7885cff81030380040380050380", 1, true) ~= nil,
+      frameHex(0x1234, withParty, objs))
+    -- units 0b10101: the player, party2 and party4 only
+    party.units = 21
+    check("format 3: the records of the set bits only (the player, party2, party4)",
+      frameHex(0x1234, withParty, objs):find("0d0d0103071500c788030380050380", 1, true) ~= nil, frameHex(0x1234, withParty, objs))
+    party.units, party.flags[3], party.known[3], party.auras[3] = 3, nil, nil, nil
+    party.flags[4], party.known[4], party.auras[4], party.flags[5], party.known[5], party.auras[5] = nil, nil, nil, nil, nil, nil
+    -- its place: right after the directory (the fast section first and the directory second stay), before the event
+    -- ring; the other sections keep their order after the ring, the time section last
+    local all = { party = party, focus = 1, gains = 7, soft = { kind = 1, entry = 32349 }, speed = 875, pitch = 62928,
+      breath = { left = 543, max = 600, flags = 1 }, rate = 58 }
+    for k, v in pairs(key) do all[k] = v end
+    local count = S2.ringCount
+    S2.ringCount = 42
+    local full = frameHex(0x1234, all, objs, nil, { { now, 7 } }, nil, 54919)
+    S2.ringCount = count
+    check("format 3: the party section right after the directory, before the event ring",
+      full:find("020609010218beef" .. partyAt .. "03022a07", 1, true) ~= nil, full)
+    check("format 3: after the ring the focus, soft, motion, rate and time sections in their order",
+      full:find("03022a07050101060107080401007e5d" .. motionAt .. "07013a0402d687", 1, true) ~= nil, full)
+    -- the trim order: the rate section, then the speed, pitch and breath sections, then the soft sections, then the
+    -- party section, then the focus and gains sections, then the event ring's oldest events (spec 685, A3). The frame
+    -- has a ring of two events and the soft name section: the soft name goes with the soft section, and the ring
+    -- stays whole until the focus and gains sections are out
+    all.soft.nameHash = 52900
+    local ring = { { now, 4, 1234 }, { now, 7 } }
+    S2.ringCount = 42
+    all.rate = nil
+    local whole = #frameHex(0x1234, all, objs, nil, ring) / 2   -- the frame without the rate section
+    all.rate = 58
+    local SECTIONS = { "07013a", motionAt, "080401007e5d", "0902cea4", partyAt, "050101060107", "03072a04000004d207",
+      "03022a07" }
+    local NAMES = { "rate", "motion", "soft", "soft name", "party", "focus and gains", "the whole ring", "the newest event" }
+    -- each row: the bytes short of `whole`, and which of SECTIONS the frame has
+    local ROWS = {
+      { 0, { false, true, true, true, true, true, true, false } },
+      { 1, { false, false, true, true, true, true, true, false } },
+      { 15 + 1, { false, false, false, false, true, true, true, false } },
+      { 15 + 10 + 1, { false, false, false, false, false, true, true, false } },
+      { 15 + 10 + 12 + 1, { false, false, false, false, false, false, true, false } },
+      { 15 + 10 + 12 + 6 + 1, { false, false, false, false, false, false, false, true } },
+    }
+    for _, r in ipairs(ROWS) do
+      local h, wrong = frameHex(0x1234, all, objs, nil, ring, whole - r[1]), {}
+      for i, want in ipairs(r[2]) do
+        if (h:find(SECTIONS[i], 1, true) ~= nil) ~= want then wrong[#wrong + 1] = NAMES[i] end
+      end
+      check(("format 3: a row %d bytes short of the frame without the rate section trims in the order"):format(r[1]),
+        #wrong == 0, table.concat(wrong, ", ") .. ": " .. h)
+    end
+    S2.ringCount, all.soft.nameHash = count, nil
+  end
   -- the trim order with an event ring (review of #619): a row 3 bytes short leaves only the rate section out, and the
   -- focus, gains and the whole ring stay
   do
@@ -5232,6 +5304,258 @@ do
   sp, pi, br, s = groups()
   check("motion: a secret GetMirrorTimerInfo: no breath group", br == nil and has(s, '"time": {"ms"'))
   GetUnitSpeed, GetUnitPitch, GetMirrorTimerInfo, GetMirrorTimerProgress = nil, nil, nil, nil
+end
+
+-- The party section (section 13, HelloLink 0.23.1.10; docs/specs/685.md, part A), on a fresh load, with the player,
+-- party1 and party2. Each flag bit is known only when the client answered; the player's range bits are never known;
+-- heal range is C_Spell.IsSpellInRange(2050) only; the aura scan is whole or not known, kept until UNIT_AURA for the
+-- unit, GROUP_ROSTER_UPDATE or PLAYER_REGEN_DISABLED, never made in combat; follow by the GUID kept at
+-- AUTOFOLLOW_BEGIN; the roster counter; HelloCast's generation; the party's level triples black from
+-- GROUP_ROSTER_UPDATE until the first level turn after a frame with the new roster byte.
+do
+  HelloLinkDB = nil
+  ns, events, row = load()
+  local names = { "UnitExists", "UnitGUID", "UnitName", "UnitIsDeadOrGhost", "UnitIsConnected", "UnitThreatSituation",
+    "CheckInteractDistance", "C_Spell", "C_UnitAuras", "UnitHealthPercent", "UnitInRange" }
+  local kept, combat = {}, P.combat
+  for _, k in ipairs(names) do kept[k] = _G[k] end
+  P.combat = false
+  local here = { party1 = true, party2 = true }
+  local GUID = { party1 = "Player-1-0000BEEF", party2 = "Player-1-0000CAFE" }
+  local NAME = { party1 = "Ally", party2 = "Friend" }
+  local TGT   -- the target, { guid, name }, or none
+  UnitExists = function(u)
+    if here[u] then return true end
+    if u == "target" then return TGT ~= nil end
+    if u:match("^party%d$") then return false end
+    return kept.UnitExists(u)
+  end
+  UnitGUID = function(u)
+    if u == "target" and TGT then return TGT.guid end
+    if u:match("^party%d$") then
+      if GUID[u] == "fails" then error("no") end
+      return here[u] and GUID[u] or nil
+    end
+    return kept.UnitGUID(u)
+  end
+  UnitName = function(u)
+    if u == "target" and TGT then return TGT.name end
+    return NAME[u] or kept.UnitName(u)
+  end
+  local DEAD, OFFLINE = { party2 = true }, { party2 = true }
+  UnitIsDeadOrGhost = function(u) return DEAD[u] == true end
+  UnitIsConnected = function(u) return not OFFLINE[u] end
+  -- the player 0, party1 2 (a mob attacks it), party2 nil (no threat table: not known)
+  local THREAT = { player = 0, party1 = 2 }
+  UnitThreatSituation = function(u, other) if other == nil then return THREAT[u] end end
+  -- the player's range answers are given, and still not known: they do not apply
+  local HEAL = { player = true, party1 = true }   -- party2: nil, the client did not check
+  local FOLLOW = { player = true, party1 = true, party2 = false }
+  local NEAR = { player = true, party1 = false, party2 = false }
+  CheckInteractDistance = function(u, i) if i == 4 then return FOLLOW[u] elseif i == 3 then return NEAR[u] end end
+  local inRangeAsked = false
+  UnitInRange = function() inRangeAsked = true return true end
+  local SPELL = { [1243] = "Power Word: Fortitude", [21562] = "Prayer of Fortitude", [14752] = "Divine Spirit",
+    [27681] = "Prayer of Spirit", [976] = "Shadow Protection", [27683] = "Prayer of Shadow Protection", [588] = "Inner Fire",
+    [6788] = "Weakened Soul", [139] = "Renew" }
+  C_Spell = setmetatable({ IsSpellInRange = function(id, u) if id == 2050 then return HEAL[u] end end,
+    GetSpellName = function(id) return SPELL[id] end }, { __index = kept.C_Spell })
+  local AURAS = {
+    player = { HELPFUL = { { name = "Power Word: Fortitude" }, { name = "Inner Fire" } }, HARMFUL = {} },
+    party1 = { HELPFUL = { { name = "Prayer of Fortitude" }, { name = "Renew" } },
+      HARMFUL = { { name = "Weakened Soul" }, { name = "Shadow Word: Pain", dispelName = "Magic" } } },
+    party2 = { HELPFUL = {}, HARMFUL = { { name = "Fever", dispelName = "Disease" } } },
+  }
+  local scans = {}   -- aura reads, by unit
+  C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
+    scans[u] = (scans[u] or 0) + 1
+    local list = AURAS[u] and AURAS[u][filter]
+    local a = list and list[i]
+    if a == "fails" then error("no", 0) end   -- a read that fails
+    return a
+  end }
+  local HP = { party1 = 0.10, party2 = 0.50 }
+  UnitHealthPercent = function(u, a, curve) if HP[u] then return curve:at(HP[u]) end return kept.UnitHealthPercent(u, a, curve) end
+  local function rec(unit, flags, known, auras)
+    return ('{"auras": %d, "flags": %d, "known": %d, "unit": "%s"}'):format(auras, flags, known, unit)
+  end
+  local function group(follow, roster, keys, ...)
+    return ('{"follow": %d, "keys": %d, "roster": %d, "units": [%s]}'):format(follow, keys, roster, table.concat({ ... }, ", "))
+  end
+  local function party()   -- the reader's party group (a string, or nil), the party's three `more` values and the lines
+    tick(0.1)
+    local s = read({ dump() })
+    return s:match('"party": (%b{})'), s:match('"more": %[[^,]*, ([^%]]*)%]'), s
+  end
+  local function copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
+  -- player: dead, offline and aggro known and "no"; no range bit known; Fortitude and Inner Fire on: Spirit and
+  -- Shadow Protection missing. party1: aggro, heal range, follow range, magic; Fortitude by the group version,
+  -- Renew and Weakened Soul on. party2: dead, offline, disease; aggro and heal range not known; nothing on.
+  local P0, A1, A2 = rec("player", 0, 199, 134), rec("party1", 92, 255, 182), rec("party2", 131, 243, 135)
+  local p, _, s = party()
+  check("party: the player, party1 and party2 at load: follow 255, roster 0, keys 0", p == group(255, 0, 0, P0, A1, A2),
+    p or s:sub(1, 400))
+  -- the scan is kept: no aura read at the next frame, and a change with no UNIT_AURA is not seen
+  local before = copy(scans)
+  AURAS.party1.HELPFUL = { { name = "Prayer of Fortitude" } }   -- Renew ends
+  p = party()
+  check("party: the kept scan: no aura read at the next frame",
+    p == group(255, 0, 0, P0, A1, A2) and scans.player == before.player and scans.party1 == before.party1, p)
+  -- UNIT_AURA for party1: its scan alone is made again at the next frame
+  events.OnEvent(events, "UNIT_AURA", "party1")
+  before = copy(scans)
+  p = party()
+  local A1b = rec("party1", 92, 255, 150)
+  check("party: UNIT_AURA for party1 scans party1 again, Renew gone; the others kept",
+    p == group(255, 0, 0, P0, A1b, A2) and scans.party1 > before.party1 and scans.player == before.player
+      and scans.party2 == before.party2, p)
+  -- in combat: every frame drops the scans and makes none; auras 0, the magic and disease bits not known
+  P.combat = true
+  before = copy(scans)
+  p = party()
+  check("party: in combat no aura is read; auras 0, magic and disease not known",
+    p == group(255, 0, 0, rec("player", 0, 7, 0), rec("party1", 28, 63, 0), rec("party2", 3, 51, 0))
+      and scans.player == before.player and scans.party1 == before.party1 and scans.party2 == before.party2, p)
+  P.combat = false
+  p = party()
+  check("party: out of combat the next frame scans again", p == group(255, 0, 0, P0, A1b, A2) and scans.player > before.player, p)
+  -- a combat state that is not a plain false (nil, a secret, a failure) counts as in combat: the scans dropped, none made
+  local inCombat = group(255, 0, 0, rec("player", 0, 7, 0), rec("party1", 28, 63, 0), rec("party2", 3, 51, 0))
+  local realCombat = UnitAffectingCombat
+  for _, c in ipairs({ { "nil", function() return nil end }, { "a secret", function() return SECRET end },
+                       { "a failure", function() error("no", 0) end } }) do
+    UnitAffectingCombat = c[2]
+    before = copy(scans)
+    p = party()
+    check("party: a combat state of " .. c[1] .. " counts as in combat: no aura read, auras 0",
+      p == inCombat and scans.player == before.player and scans.party1 == before.party1 and scans.party2 == before.party2, p)
+  end
+  UnitAffectingCombat = realCombat
+  -- the drop also runs in a frame whose presence cannot be read: in combat with no party section, then out of combat
+  -- with it, every unit is scanned again (a kept scan from before the combat would be stale)
+  p = party()
+  check("party: out of combat again, the scans made", p == group(255, 0, 0, P0, A1b, A2), p)
+  local realExists = UnitExists
+  P.combat = true
+  UnitExists = function(u) if u == "party3" then error("no", 0) end return realExists(u) end
+  p = party()
+  check("party: in combat with a presence that cannot be read: no party group", p == nil, p)
+  P.combat, UnitExists = false, realExists
+  before = copy(scans)
+  p = party()
+  check("party: the frame with no section dropped the scans too: every unit scanned again",
+    p == group(255, 0, 0, P0, A1b, A2) and scans.player > before.player and scans.party1 > before.party1
+      and scans.party2 > before.party2, p)
+  -- PLAYER_REGEN_DISABLED drops every scan: the next frame out of combat scans again
+  before = copy(scans)
+  events.OnEvent(events, "PLAYER_REGEN_DISABLED")
+  p = party()
+  check("party: PLAYER_REGEN_DISABLED drops every scan", p == group(255, 0, 0, P0, A1b, A2) and scans.player > before.player
+    and scans.party1 > before.party1 and scans.party2 > before.party2, p)
+  -- a secret aura name: the scan is not known for that unit only
+  AURAS.party2.HARMFUL = { { name = SECRET, dispelName = "Disease" } }
+  events.OnEvent(events, "UNIT_AURA", "party2")
+  p = party()
+  check("party: a secret aura name: party2's scan not known, auras 0", p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)), p)
+  -- a read that fails after a readable harmful aura (its disease seen), and a secret dispel type: never a part scan
+  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = "Disease" }, "fails" }
+  events.OnEvent(events, "UNIT_AURA", "party2")
+  p = party()
+  check("party: a read that fails after a readable disease: party2's scan not known, the disease bit not known",
+    p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)), p)
+  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = SECRET } }
+  events.OnEvent(events, "UNIT_AURA", "party2")
+  p = party()
+  check("party: a secret dispel type: party2's scan not known", p == group(255, 0, 0, P0, A1b, rec("party2", 3, 51, 0)), p)
+  AURAS.party2.HARMFUL = { { name = "Fever", dispelName = "Disease" } }
+  events.OnEvent(events, "UNIT_AURA", "party2")
+  -- a secret threat: aggro not known, never "no"
+  THREAT.party1 = SECRET
+  p = party()
+  check("party: a secret threat: party1's aggro not known", p == group(255, 0, 0, P0, rec("party1", 88, 251, 150), A2), p)
+  THREAT.party1 = 2
+  check("party: heal range is never asked of UnitInRange", not inRangeAsked)
+  -- follow: a GUID kept at AUTOFOLLOW_BEGIN only for the target of the event's name
+  TGT = { guid = GUID.party2, name = "Friend" }
+  events.OnEvent(events, "AUTOFOLLOW_BEGIN", "Friend")
+  p = party()
+  check("party: following the target party2: follow 2", p == group(2, 0, 0, P0, A1b, A2), p)
+  GUID.party1, GUID.party2 = GUID.party2, GUID.party1
+  p = party()
+  check("party: the slot found again every frame: the same GUID now in party1, follow 1", p and p:match('"follow": 1,'), p)
+  GUID.party1, GUID.party2 = GUID.party2, "fails"
+  p = party()
+  check("party: a party member's GUID that cannot be read: follow 255", p and p:match('"follow": 255,'), p)
+  -- a present member's GUID that reads nil or not a string: 255, never 5 (it might be the one followed); party3 and
+  -- party4 are absent, and their nil GUIDs are not asked
+  for _, g in ipairs({ "nil", 42 }) do
+    GUID.party2 = g ~= "nil" and g or nil
+    p = party()
+    check("party: a present member's GUID of " .. tostring(g) .. ": follow 255, never 5", p and p:match('"follow": 255,'), p)
+  end
+  GUID.party2 = "Player-1-0000CAFE"
+  TGT = { guid = "Player-1-0000D00D", name = "Stranger" }
+  events.OnEvent(events, "AUTOFOLLOW_BEGIN", "Stranger")
+  p = party()
+  check("party: following a unit not in the party: follow 5", p and p:match('"follow": 5,'), p)
+  TGT = { guid = GUID.party1, name = "Friend" }
+  events.OnEvent(events, "AUTOFOLLOW_BEGIN", "Ally")
+  p = party()
+  check("party: the event's name is not the target's: no GUID kept, follow 255", p and p:match('"follow": 255,'), p)
+  TGT = nil
+  events.OnEvent(events, "AUTOFOLLOW_BEGIN", "Ally")
+  p = party()
+  check("party: no target at AUTOFOLLOW_BEGIN: follow 255", p and p:match('"follow": 255,'), p)
+  events.OnEvent(events, "AUTOFOLLOW_END")
+  p = party()
+  check("party: AUTOFOLLOW_END: follow 0", p and p:match('"follow": 0,'), p)
+  -- keys: HelloCast's binding generation, 1 to 255 in force, else 0
+  HelloCast = { generation = 7 }
+  p = party()
+  check("party: HelloCast's generation 7 is keys 7", p and p:match('"keys": 7,'), p)
+  for _, g in ipairs({ 0, 256, 7.5, "7" }) do
+    HelloCast.generation = g
+    p = party()
+    check("party: HelloCast's generation " .. tostring(g) .. " is keys 0", p and p:match('"keys": 0,'), p)
+  end
+  HelloCast = nil
+  -- the roster: one more at each GROUP_ROSTER_UPDATE. The party's level triples go black in the event's handler and
+  -- are coloured again at the first level turn after the first frame with the new roster byte
+  for _ = 1, 4 do tick(0.1) end
+  local _, more = party()
+  check("party: the party's level triples coloured before the roster changes", more == "9, 50, null, null", more)
+  -- party1's Fortitude ends with no UNIT_AURA: only the roster's drop makes party1's scan again
+  local helpful = AURAS.party1.HELPFUL
+  AURAS.party1.HELPFUL = {}
+  events.OnEvent(events, "GROUP_ROSTER_UPDATE")
+  more = read({ dump() }):match('"more": %[[^,]*, ([^%]]*)%]')
+  check("party: GROUP_ROSTER_UPDATE paints the party's level triples black at once", more == "null, null, null, null", more)
+  p, more = party()
+  check("party: the first frame with roster 1; its triples still black",
+    p and p:match('"roster": 1,') and more == "null, null, null, null", tostring(p) .. " " .. tostring(more))
+  check("party: GROUP_ROSTER_UPDATE dropped the scans: party1 scanned again, Fortitude missing",
+    p and p:find(rec("party1", 92, 255, 151), 1, true) ~= nil, p)
+  AURAS.party1.HELPFUL = helpful
+  for _ = 1, 3 do tick(0.1) end
+  p, more = party()
+  check("party: the triples coloured again at the next level turn", p and p:match('"roster": 1,') and more == "9, 50, null, null",
+    more)
+  events.OnEvent(events, "GROUP_ROSTER_UPDATE")
+  p = party()
+  check("party: the next GROUP_ROSTER_UPDATE: roster 2", p and p:match('"roster": 2,'), p)
+  -- a party member's presence that cannot be read: no party section, not known
+  UnitExists = function(u) if u == "party3" then error("no") end return here[u] or kept.UnitExists(u) end
+  p, _, s = party()
+  check("party: UnitExists failing for party3: no party group", p == nil and has(s, '"time": {"ms"'), p)
+  -- nil or a secret is no answer either: never "absent"
+  for _, v in ipairs({ "nil", "a secret", "a number" }) do
+    local answer = ({ ["a secret"] = SECRET, ["a number"] = 1 })[v]
+    UnitExists = function(u) if u == "party3" then return answer end return here[u] or kept.UnitExists(u) end
+    p, _, s = party()
+    check("party: UnitExists giving " .. v .. " for party3: no party group", p == nil and has(s, '"time": {"ms"'), p)
+  end
+  for _, k in ipairs(names) do _G[k] = kept[k] end
+  P.combat = combat
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))

@@ -804,6 +804,7 @@ do
     -- objects, the event ring at its longest, the fixed check, the chunk's head and its check.
     S2.HEAD3 = 8 + 2 + 67 + 2 + 3 * S2.IDS + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
     -- The soft section (0.23.1.6) is not in it either: a frame too long for its row leaves it out after the rate section
+    -- Nor are the speed, pitch and breath sections (0.23.1.9) and the party section (0.23.1.10): trimmed the same way
     -- The focus section (0.23.1.3) is not in it: a frame too long for its row leaves it out first (S2.frame3);
     -- so is the rate section (0.23.1.5), which goes before it
 
@@ -841,10 +842,14 @@ do
     -- frame with it fits `fit` (when given): that is known before the chunk is packed, so a row with no room for it
     -- packs the frame once (review of #619). With `motion` set, `state.speed`, `state.pitch` and `state.breath`, each
     -- when known, are the speed, pitch and breath sections (ids 10, 11, 12, HelloLink 0.23.1.9), after the soft
-    -- sections and before the rate section. `ms`, when
+    -- sections and before the rate section. With `party` set, `state.party`, when known, is the party section (id 13,
+    -- HelloLink 0.23.1.10): follow, roster, keys, the units byte, then flags, known and auras for each set bit (1 the
+    -- player, 2 to 5 party1 to party4), right after the directory and before the ring; S2.partyIn says whether the frame
+    -- has it. `ms`, when
     -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
+    local PARTY_BIT = { 1, 2, 4, 8, 16 }
     local function build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, rate, fit, soft,
-                          motion)
+                          motion, party)
         bytes[1] = S2.VERSION3
         local to = put(bytes, 1, session, 2)
         bytes[to + 1] = dwell
@@ -861,6 +866,24 @@ do
             end
         end
         bytes[to + 1], bytes[to + 2] = 2, m - dir
+        local p = party and state.party
+        S2.partyIn = p and true or false
+        -- the party section (id 13, HelloLink 0.23.1.10) right after the directory (the format keeps the fast section
+        -- first and the directory second) and before the ring: the ring's length changes with each event, and every
+        -- byte after it moves and is painted again (rule 4)
+        if p then
+            local at, units = m, p.units
+            bytes[m + 1], bytes[m + 3], bytes[m + 4], bytes[m + 5], bytes[m + 6] = 13, p.follow, p.roster, p.keys, units
+            m = m + 6
+            for i = 1, 5 do
+                local bit = PARTY_BIT[i]
+                if units % (2 * bit) >= bit then
+                    bytes[m + 1], bytes[m + 2], bytes[m + 3] = p.flags[i], p.known[i], p.auras[i]
+                    m = m + 3
+                end
+            end
+            bytes[at + 2] = m - at - 2
+        end
         if ring then
             local at = m
             bytes[m + 1], bytes[m + 3] = 3, S2.ringCount
@@ -940,6 +963,8 @@ do
     -- Next the speed, pitch and breath sections together (0.23.1.9; not in HEAD3): the reader then has none, not known.
     -- Next the soft section with its soft name section (0.23.1.6, 0.23.1.7; not in HEAD3): the reader then has no soft
     -- target, not known.
+    -- Next the party section (0.23.1.10; not in HEAD3): the reader then has no party state, not known. It goes before
+    -- the focus section: a program that presses keys needs the focus bit most (docs/specs/685.md, A3).
     -- Next the focus section and the gains section with it (0.23.1.3, 0.23.1.4; not in HEAD3): the reader then has no focus, not known, never a stale 0.
     -- Then a ring too long for it keeps its newest events and its counter: the reader says the rest lost, and
     -- the fast state still goes.
@@ -948,14 +973,15 @@ do
     function S2.frame3(bytes, session, dwell, seq, state, sending, objects, ids, ring, fit, ms)
         local skip, focus, soft = 0, state.focus ~= nil, state.soft ~= nil
         local motion = state.speed ~= nil or state.pitch ~= nil or state.breath ~= nil
+        local party = state.party ~= nil
         local len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, true, fit, soft,
-            motion)
+            motion, party)
         -- still too long: the rate section is already out (build3 left it out); it stays out as the rest is trimmed
-        while fit and len > fit and (motion or soft or focus or ring) do
-            if motion then motion = false elseif soft then soft = false elseif focus then focus = false
-            elseif skip < #ring then skip = skip + 1 else ring = nil end
+        while fit and len > fit and (motion or soft or party or focus or ring) do
+            if motion then motion = false elseif soft then soft = false elseif party then party = false
+            elseif focus then focus = false elseif skip < #ring then skip = skip + 1 else ring = nil end
             len = build3(bytes, session, dwell, seq, state, sending, objects, ids, ring, skip, ms, focus, false, nil, soft,
-                motion)
+                motion, party)
         end
         return len
     end
@@ -1501,6 +1527,182 @@ do
         state.breath = breathNow()
     end
 end
+-- The party section (section 13 of format 3, HelloLink 0.23.1.10; docs/specs/685.md, part A), for a program that heals
+-- a party it follows. Each frame: the units there (bit 0 the player, bits 1 to 4 party1 to party4), and for each its
+-- flags and known bits: a flags bit counts only when its known bit is 1, set when the client answered this frame (a
+-- boolean, or for aggro a plain number 0 to 3); missing, failing or secret leaves both bits 0. The player's range bits
+-- are never known. Heal range is C_Spell.IsSpellInRange(2050) alone: UnitInRange answers another question. The magic
+-- and disease bits and the auras byte come from the kept aura scan, whole or not known. Follow comes from the GUID kept
+-- at AUTOFOLLOW_BEGIN, roster counts GROUP_ROSTER_UPDATE, keys is HelloCast's binding generation. The section is left
+-- out (not known) when a party slot's presence cannot be read. Kept tables only: no table a frame (#175).
+-- In ns.Strip2: Lua's 200 locals.
+do
+    local S2 = ns.Strip2
+    local UNITS = { "player", "party1", "party2", "party3", "party4" }
+    local SLOT = { player = 1, party1 = 2, party2 = 3, party3 = 4, party4 = 5 }
+    local BIT = { 1, 2, 4, 8, 16 }
+    -- the auras byte (spec 685, A2): each rank 1 spell id and the bit its name sets when found on the unit
+    local AURA_IDS = { 1243, 21562, 14752, 27681, 976, 27683, 588, 6788, 139 }
+    local AURA_BITS = { 1, 1, 2, 2, 4, 4, 8, 16, 32 }
+    local FILTERS = { "HELPFUL", "HARMFUL" }
+    local party = { follow = 255, roster = 0, keys = 0, units = 1, flags = {}, known = {}, auras = {} }
+    -- the kept aura scan of each slot: whole (true) or dropped (false), its magic and disease answers and auras byte
+    local scanned, magic, disease, aurasOf = {}, {}, {}, {}
+    local names, hit = {}, {}
+    -- follow: the GUID kept at AUTOFOLLOW_BEGIN, or nil; `followOff` after AUTOFOLLOW_END. At load neither: 255
+    local followGuid, followOff = nil, false
+
+    local function secret(v)
+        local f = _G.issecretvalue
+        return type(f) == "function" and f(v) and true or false
+    end
+    -- true or false when the client answered with a boolean; nil when not known (missing, failing, secret, other)
+    local function yes(path, ...)
+        local ok, v = read(path, ...)
+        if ok and type(v) == "boolean" then return v end
+        return nil
+    end
+    local function drop()
+        for i = 1, 5 do scanned[i] = false end
+    end
+    drop()
+
+    -- A whole aura scan of the unit at `slot`, or false: every aura of both filters read, each with a readable name and
+    -- dispel type (none is no type); any failed, secret or missing read makes it not known. Run under pcall.
+    local function scan(slot, unit)
+        local auraAt = lookup("C_UnitAuras.GetAuraDataByIndex")
+        if type(auraAt) ~= "function" then return false end
+        for k = 1, #AURA_IDS do   -- the client's names of the rank 1 spells: any rank and the group version match
+            local ok, name = read("C_Spell.GetSpellName", AURA_IDS[k])
+            if not (ok and type(name) == "string") then return false end
+            names[k] = name
+        end
+        for k = 1, 32 do hit[k] = nil end
+        local m, d = false, false
+        for f = 1, 2 do
+            local filter, whole = FILTERS[f], false
+            for i = 1, 255 do
+                local ok, a = pcall(auraAt, unit, i, filter)
+                if not ok or secret(a) then return false end
+                if a == nil then whole = true break end
+                if type(a) ~= "table" then return false end
+                local name, kind = a.name, a.dispelName
+                if secret(name) or secret(kind) or type(name) ~= "string" or (kind ~= nil and type(kind) ~= "string") then
+                    return false
+                end
+                if f == 2 then
+                    if kind == "Magic" then m = true elseif kind == "Disease" then d = true end
+                end
+                for k = 1, #names do
+                    if names[k] == name then hit[AURA_BITS[k]] = true end
+                end
+            end
+            if not whole then return false end
+        end
+        magic[slot], disease[slot] = m, d
+        -- missing: Fortitude 1, Divine Spirit 2, Shadow Protection 4, Inner Fire 8 (the player only); on: Weakened
+        -- Soul 16, Renew 32; 128: known
+        aurasOf[slot] = 128 + (hit[1] and 0 or 1) + (hit[2] and 0 or 2) + (hit[4] and 0 or 4)
+            + ((slot == 1 and not hit[8]) and 8 or 0) + (hit[16] and 16 or 0) + (hit[32] and 32 or 0)
+        return true
+    end
+
+    local function record(slot, unit, combat)
+        local f, k = 0, 0
+        local v = yes("UnitIsDeadOrGhost", unit)
+        if v ~= nil then f, k = f + (v and 1 or 0), k + 1 end
+        v = yes("UnitIsConnected", unit)
+        if v ~= nil then f, k = f + (v and 0 or 2), k + 2 end
+        local ok, t = read("UnitThreatSituation", unit)
+        if ok and (t == 0 or t == 1 or t == 2 or t == 3) then f, k = f + (t >= 2 and 4 or 0), k + 4 end
+        if slot > 1 then   -- the range bits do not apply to the player
+            v = yes("C_Spell.IsSpellInRange", 2050, unit)   -- Lesser Heal, 40 yards; no fall-back
+            if v ~= nil then f, k = f + (v and 8 or 0), k + 8 end
+            v = yes("CheckInteractDistance", unit, 4)       -- 28 yards
+            if v ~= nil then f, k = f + (v and 16 or 0), k + 16 end
+            v = yes("CheckInteractDistance", unit, 3)       -- 10 yards
+            if v ~= nil then f, k = f + (v and 32 or 0), k + 32 end
+        end
+        -- out of combat, a dropped scan is made again now; in combat none is made (the client refuses it)
+        if not combat and not scanned[slot] then
+            local okScan, whole = pcall(scan, slot, unit)
+            scanned[slot] = okScan and whole == true
+        end
+        if scanned[slot] then
+            f, k = f + (magic[slot] and 64 or 0) + (disease[slot] and 128 or 0), k + 192
+            party.auras[slot] = aurasOf[slot]
+        else
+            party.auras[slot] = 0
+        end
+        party.flags[slot], party.known[slot] = f, k
+    end
+
+    -- 1 to 4 for the present party slot whose GUID is the kept one, 5 when none; 255 when none is kept or a present
+    -- member's GUID cannot be read (a failure, a secret, nil or not a string): it might be the one followed
+    local function followNow(units)
+        if followOff then return 0 end
+        if not followGuid then return 255 end
+        local slot = 5
+        for i = 2, 5 do
+            if units % (2 * BIT[i]) >= BIT[i] then
+                local ok, g = read("UnitGUID", UNITS[i])
+                if not ok or type(g) ~= "string" or g == "" then return 255 end
+                if g == followGuid and slot == 5 then slot = i - 1 end
+            end
+        end
+        return slot
+    end
+
+    function S2.partyNow(state)
+        -- combat first: only a plain false allows a scan; nil, a secret or a failure counts as in combat, and every
+        -- frame in combat drops the scans (a known "no" never outlives its conditions), also a frame with no section
+        local okCombat, inCombat = read("UnitAffectingCombat", "player")
+        local combat = not (okCombat and inCombat == false)
+        if combat then drop() end
+        -- each slot's presence a plain boolean, or the frame has no party section (not known)
+        local units = 1
+        for i = 2, 5 do
+            local ok, here = read("UnitExists", UNITS[i])
+            if not ok or type(here) ~= "boolean" then state.party = nil return end
+            if here then units = units + BIT[i] end
+        end
+        for i = 1, 5 do
+            if units % (2 * BIT[i]) >= BIT[i] then record(i, UNITS[i], combat) else scanned[i] = false end
+        end
+        party.units, party.follow = units, followNow(units)
+        local cast = rawget(_G, "HelloCast")
+        local g = type(cast) == "table" and rawget(cast, "generation")
+        party.keys = type(g) == "number" and g >= 1 and g <= 255 and g == floor(g) and g or 0
+        state.party = party
+    end
+    -- The client's events (the EVENTS table below)
+    function S2.partyRoster()   -- GROUP_ROSTER_UPDATE: the party's level triples are held black (S2.partyHold)
+        party.roster = (party.roster + 1) % 256
+        drop()
+        S2.partyHold = 1
+    end
+    function S2.partyAura(unit)   -- UNIT_AURA: that unit's scan only
+        local slot = SLOT[plain(unit)]
+        if slot then scanned[slot] = false end
+    end
+    S2.partyCombat = drop   -- PLAYER_REGEN_DISABLED: aura reads may fail from now
+    -- AUTOFOLLOW_BEGIN: a follow begun on the target (`/follow` with a target), kept by its GUID only when the target's
+    -- name is the event's; a name alone cannot name a unit
+    function S2.followBegin(name)
+        name = plain(name)
+        local okTarget, here = read("UnitExists", "target")
+        local okName, targetName = read("UnitName", "target")
+        local okGuid, guid = read("UnitGUID", "target")
+        local same = okTarget and here and type(name) == "string" and okName and targetName == name
+        followGuid, followOff = same and okGuid and type(guid) == "string" and guid or nil, false
+    end
+    function S2.followEnd() followGuid, followOff = nil, true end
+    -- 1: from GROUP_ROSTER_UPDATE until a frame with the new roster byte is built; 2: until the next party level turn
+    S2.partyHold = nil
+    function S2.partyFramed()
+        if S2.partyHold == 1 and S2.partyIn then S2.partyHold = 2 end
+    end
+end
 
 local function sample()
     local state = fastState
@@ -1569,6 +1771,9 @@ local function sample()
     -- speed, pitch and breath (sections 10, 11 and 12 of format 3, HelloLink 0.23.1.9), for a walk that swims or dives:
     -- each nil when not known, so the frame has no such section
     ns.Strip2.motionNow(state)
+    -- the party (section 13 of format 3, HelloLink 0.23.1.10), for a program that heals a party it follows: nil when a
+    -- party slot's presence cannot be read, so the frame has no party section
+    ns.Strip2.partyNow(state)
 
     if okTarget and hasTarget then
         local tl, name, class = num(get("UnitLevel", "target")), get("UnitName", "target"), get("UnitClassification", "target")
@@ -3594,9 +3799,14 @@ local function colourFromClient(t, fn, who, a, b, curve)
 end
 
 local levelUp = {}   -- the level squares that are shown: a shown square is not shown again (#175)
-local function paintLevels()
-    local mainTurn, partyTurn = ns.Strip2.levelTurn()
+-- With `black`, only the party's four triples, black (GROUP_ROSTER_UPDATE's handler). While ns.Strip2.partyHold is set
+-- they stay black; a party turn with it at 2 (a frame with the new roster byte built) colours them again (spec 685, A2).
+local function paintLevels(black)
+    local mainTurn, partyTurn
+    if black then mainTurn, partyTurn = false, true else mainTurn, partyTurn = ns.Strip2.levelTurn() end
     if not mainTurn and not partyTurn then return end
+    if partyTurn and not black and ns.Strip2.partyHold == 2 then ns.Strip2.partyHold = nil end
+    local held = ns.Strip2.partyHold ~= nil
     for v = 1, mainTurn and #LEVEL_SOURCES or 0 do
         local source = LEVEL_SOURCES[v]
         local who, fn, a, b = source[1], _G[source[2]], source[3], source[4]
@@ -3616,7 +3826,7 @@ local function paintLevels()
     for v = 1, #ns.Strip2.MORE do
         local who = ns.Strip2.MORE[v]
         if v == 1 and not mainTurn or v > 1 and not partyTurn then who = nil end
-        local live = who and curves and type(fn) == "function" and get("UnitExists", who)
+        local live = who and curves and type(fn) == "function" and not (v > 1 and held) and get("UnitExists", who)
         for part = 1, who and 3 or 0 do
             local i = base + (v - 1) * 3 + part
             local t = cell(i)
@@ -3716,6 +3926,7 @@ local function drawFrame(now)
     S2.noteRing(state, now)
     local n = S2.frame3(body, session, db.dwell, (seq + 1) % 65536, state, sending, objects, S2.IDS,
         S2.ringNow(now), floor(capacity * S2.bits() / 8), floor(now * 1000) % 65536)
+    S2.partyFramed()   -- a frame with the new roster byte built: the party's triples may be coloured again
     if unchanged(n) then return end                   -- nothing changed: the same seq stays up
     seq = (seq + 1) % 65536
     return S2.show(n)
@@ -4090,6 +4301,16 @@ local EVENTS = {
     LOOT_SLOT_CHANGED = function() mark(28) end,
     GET_ITEM_INFO_RECEIVED = function() if ns.Strip2.windows.merchant then mark(28) end end,   -- a merchant item's link that came late
     QUEST_FINISHED = function() ns.Strip2.windows.quest = false mark(28) end,
+    -- the party section (HelloLink 0.23.1.10, docs/specs/685.md part A)
+    GROUP_ROSTER_UPDATE = function()
+        ns.Strip2.partyRoster()
+        -- the party's level triples black now, in the handler: a capture never pairs the new roster with old colours
+        if row and db.on then paintLevels(true) end
+    end,
+    UNIT_AURA = function(who) ns.Strip2.partyAura(who) end,
+    PLAYER_REGEN_DISABLED = function() ns.Strip2.partyCombat() end,
+    AUTOFOLLOW_BEGIN = function(name) ns.Strip2.followBegin(name) end,
+    AUTOFOLLOW_END = function() ns.Strip2.followEnd() end,
     UI_SCALE_CHANGED = function() if row then repaint() end end,
     DISPLAY_SIZE_CHANGED = function() if row then repaint() end end,
     UI_ERROR_MESSAGE = function(kind)

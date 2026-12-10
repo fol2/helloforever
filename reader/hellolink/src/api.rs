@@ -480,7 +480,14 @@ impl Api {
                     p.levels = levels.clone();
                 }
             }
-            "levels" => p.levels = event.get("levels").cloned().unwrap_or(Value::Null),
+            "levels" => {
+                p.levels = event.get("levels").cloned().unwrap_or(Value::Null);
+                // format 2 and 3: the further triples changed with no new seq (black after a
+                // roster change: not known), so the state's `more` is the new reading
+                if let (Some(more), Some(state)) = (event.get("more"), p.state.as_object_mut()) {
+                    state.insert("more".into(), more.clone());
+                }
+            }
             // format 253: secret now; keep the copy held and mark it old (docs/specs/213.md)
             "object" if event["format"] == 253 => {
                 p.new_session(event);

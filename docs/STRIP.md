@@ -324,7 +324,7 @@ has no `time` group. A reader that does not know id 4 skips it (`docs/specs/232.
 a macro, a note), else 0. It differs from the state's chat bit 8192, which is the chat's box only. It comes after
 the event ring and before the time section. When the client cannot say (the call missing, failing or secret), the
 frame has no focus section: not known, never 0. The state group is not touched. A frame too long for its row
-leaves out the rate section first (HelloLink 0.23.1.5), then the speed, pitch and breath sections together (0.23.1.9), then the soft section (0.23.1.6) with its soft name section (0.23.1.7), then the focus section with the gains section (not
+leaves out the rate section first (HelloLink 0.23.1.5), then the speed, pitch and breath sections together (0.23.1.9), then the soft section (0.23.1.6) with its soft name section (0.23.1.7), then the party section (0.23.1.10), then the focus section with the gains section (not
 known), and only then trims its event ring. A row on which even that frame does
 not fit keeps the frame before it up, as for every other group: a reader that must be sure the focus is current
 checks that the time section moves. The reference reader refuses a
@@ -353,7 +353,7 @@ that must rule that case out needs a bound of its own. A reader that does not kn
 read it for its back-off (once a second), floored, at most 255. The frame carries the latest read, so the value can
 be up to 1 s old. Before the first read, or when the call is missing, fails or is secret, the frame has no rate
 section: not known, never 0. It comes after the event ring, the focus section and the gains section, and before the
-time section. A frame too long for its row leaves the rate section out first, before the soft and focus sections. The
+time section. A frame too long for its row leaves the rate section out first, before the motion, soft, party and focus sections. The
 reference reader refuses a rate section not of 1 byte, and gives it as a group of the state's `fast`:
 `"rate": {"fps": 58}`. A frame without it (an addon before 0.23.1.5, or not known) has no `rate` group. A reader
 that does not know id 7 skips it.
@@ -365,7 +365,7 @@ must end facing an object (a mailbox) and interact with it. 4 bytes: the kind (1
 16777215); 5 a player and 255 another kind (entry 0). When the call is missing, fails or is secret, or a GUID of kind
 1 to 4 has no entry, the frame has no soft section: not known, never kind 0. It comes after the focus and gains
 sections and before the rate and time sections. A frame too long for its row leaves the rate section out first, then
-the speed, pitch and breath sections (0.23.1.9), then the soft section, then the focus section. The reference reader refuses a soft section not of 4 bytes, and gives it as
+the speed, pitch and breath sections (0.23.1.9), then the soft section, then the party section (0.23.1.10), then the focus section. The reference reader refuses a soft section not of 4 bytes, and gives it as
 a group of the state's `fast`: `"soft": {"entry": 32349, "kind": 1}`. A frame without it (an addon before 0.23.1.6, or
 not known) has no `soft` group. A reader that does not know id 8 skips it. **Limit**: a client without the
 `softinteract` unit token would answer nil, which reads as kind 0. This client has soft-target interact (the probe's
@@ -407,12 +407,63 @@ known, never 0; each read is the client's at the frame's build.
   are 0: max 0 is no timer. When a call is missing, fails or is secret, the frame has no breath section.
 
 They come after the soft sections and before the rate and time sections, in the order speed, pitch, breath. A frame too
-long for its row leaves the rate section out first, then these three together, then the soft sections. The reference
+long for its row leaves the rate section out first, then these three together, then the soft sections, then the party
+section. The reference
 reader refuses a speed or pitch section not of 2 bytes and a breath section not of 5, and gives them as groups of the
 state's `fast`: `"speed": {"ydx100": 875}`, `"pitch": {"angle": 62928}`, `"breath": {"flags": 1, "left": 544, "max":
 600}`. A frame without one (an addon before 0.23.1.9, or not known) has no such group. A reader that does not know ids
 10 to 12 skips them. **Not checked in the game yet** (`plan/01` section 25): whether this client has `GetUnitPitch`,
 whether pitch is secret in combat, and the breath timer's scale while it refills.
+
+**The party section** (format 3, section id 13, HelloLink 0.23.1.10; `docs/specs/685.md`, part A, is the contract):
+what a program that heals a party it follows needs each frame. 4 bytes, then 3 bytes a unit:
+
+- **follow** (1): 0 not following; 1 to 4 following `party1` to `party4`; 5 following a unit not in the party; 255
+  not known. At `AUTOFOLLOW_BEGIN` the addon keeps `UnitGUID("target")` when the target exists and its name is the
+  event's (a follow begun on the target); else it keeps no GUID. `AUTOFOLLOW_END` sets 0. A load of the UI starts at
+  255: a follow can survive a load and no event says so. Each frame the GUID is found among `party1` to `party4`; 255
+  when no GUID is kept or a party member's GUID cannot be read.
+- **roster** (1): one more, modulo 256, at each `GROUP_ROSTER_UPDATE`; 0 at each load. A decision made on one roster
+  is dropped when a later frame's roster differs. At that event the addon paints the four party level triples black
+  in the handler, and colours them again only at the first level turn after it built the first frame with the new
+  roster byte. A reader takes no health from a black triple (`null` in `more`).
+- **keys** (1): HelloCast's binding generation (`HelloCast.generation`, 1 to 255) while a set of its bindings is in
+  force, else 0 (no HelloCast yet: always 0).
+- **units** (1): bit 0 `player` (always set), bits 1 to 4 `party1` to `party4` (set when `UnitExists`), bits 5 to 7
+  0. A record follows for each set bit, in bit order: **flags**, **known** and **auras**, 1 byte each.
+
+The flags bits, each the client's answer this frame: 1 dead (`UnitIsDeadOrGhost`), 2 offline (`UnitIsConnected`
+false), 4 aggro (`UnitThreatSituation(unit)` 2 or 3; known only for a plain number 0 to 3), 8 heal range
+(`C_Spell.IsSpellInRange(2050, unit)`, Lesser Heal, with no fall-back: a character without the spell has it not known),
+16 follow range (`CheckInteractDistance(unit, 4)`), 32 near (`CheckInteractDistance(unit, 3)`), 64 magic and 128
+disease (a harmful aura of that `dispelName`). The known byte has the same bits: 1 when the client answered (a boolean;
+for aggro the number), 0 when the call is missing, fails or is secret. A flags bit whose known bit is 0 is 0 and means
+nothing: not known is never "no". The player's range bits (8, 16, 32) are never known.
+
+The auras byte: 1 Fortitude missing, 2 Divine Spirit missing, 4 Shadow Protection missing, 8 Inner Fire missing (the
+player only), 16 Weakened Soul on, 32 Renew on, 64 none yet, 128 known. Names are matched against
+`C_Spell.GetSpellName` of the rank 1 ids (1243 and 21562, 14752 and 27681, 976 and 27683, 588, 6788, 139), so any rank
+and the group version match. The magic and disease bits and the auras byte come from a kept aura scan of
+`C_UnitAuras.GetAuraDataByIndex` over both filters. Only a whole scan counts: every aura read, each with a readable
+name and dispel type (none is no type). Else the auras byte is 0 and the magic and disease known bits are 0. The scan
+is dropped at the unit's `UNIT_AURA`, at `GROUP_ROSTER_UPDATE`, at `PLAYER_REGEN_DISABLED` and at every frame while
+`UnitAffectingCombat("player")` is true (or cannot be read). Out of combat the next frame scans again; in combat none is
+made, as the client refuses aura reads to an addon there.
+
+When a party slot's `UnitExists` cannot be read, the frame has no party section. The section comes right
+after the directory and before the event ring (the fast section stays first and the directory second). The ring's
+length changes with each event and moves every byte after it, and rule 4 of the perf checks counts the squares painted
+again. Its length is 4 + 3 × the set bits of the units
+byte: 7 bytes alone, 19 in a party of five. A frame too long for its row leaves the rate section out first, then the
+speed, pitch and breath sections, then the soft sections, then the party section, then the focus section: a program
+that presses keys needs the focus bit most. The reference reader refuses a party section of fewer than 4 bytes (before
+it reads byte 4), one whose units byte has bit 0 clear or a bit of 5 to 7 set, and one of another length. It gives the
+section as a group of the state's `fast`: `"party": {"follow": 1, "keys": 7, "roster": 3, "units": [{"auras": 136,
+"flags": 0, "known": 199, "unit": "player"}, {"auras": 129, "flags": 92, "known": 255, "unit": "party1"}]}`. A frame
+without it (an addon before 0.23.1.10, or a frame that trimmed it) has no `party` group: the party state is not known
+for that frame. A reader that does not know id 13 skips it. **Not checked in the game yet** (`plan/01` section 26):
+which of these reads are secret in combat, whether aura reads give a party member's `name` and `dispelName` out of
+combat, and whether `AUTOFOLLOW_BEGIN` gives the name on this client.
 
 ### Format 3 with the computed palette (the digit 1)
 
@@ -527,7 +578,7 @@ More lanes are more room, not more squares painted: the chunk stays at most 128 
 budget, spec 232, section 4 B), so at the full width of a display a frame fits lane 1 and the lanes
 under it stay empty. The lanes fill only when the row is narrow (a game window, or the row placed
 far to the right). Before a chunk, a row keeps room for the rest of the frame at its longest
-(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1; the focus section of 0.23.1.3, the rate section of 0.23.1.5 and the soft section of 0.23.1.6 are not in it: a frame too long for its row leaves the rate section out first, then the soft section, then the focus section, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
+(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1; the focus section of 0.23.1.3, the rate section of 0.23.1.5, the soft section of 0.23.1.6, the motion sections of 0.23.1.9 and the party section of 0.23.1.10 are not in it: a frame too long for its row leaves the rate section out first, then the motion sections, then the soft section, then the party section, then the focus section, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
 object reaches a reader, and the addon says so while the strip is on (since HelloLink 1.25.0): in
 the reply to any `/hlink strip <setting>` and in the settings window. Seen on 22 Nov 2026 on a 2560-pixel display:
 at `/hlink strip at 2400 0` and 6 bits, 4 lanes held no frame at all; at `2300 0` they held a
@@ -1059,7 +1110,10 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
      "age": 0.12}
 
 - `state` is the last state read, or `null` before the first. `age` is how many seconds ago
-  it was read. `levels` is the last reading of the level squares (section 4).
+  it was read. `levels` is the last reading of the level squares (section 4). With a row of
+  format 2 or 3, a `levels` event also gives `more`, the further level triples, when they
+  changed with no new seq (the party's go black at a roster change, `docs/specs/685.md`, A2),
+  and the state's `more` takes it: `null` is not known, never the old members' health.
 - `objects` has the last of each object by its id (section 6): `format` and `text` as the
   reader's `object` event gives them, and `stale` as its `stale-object` and `fresh-object`
   events say. `text` is the object's own JSON, as text. The objects are dropped when a state

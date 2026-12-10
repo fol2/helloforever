@@ -472,3 +472,27 @@ state (`fast`). The walk session asked for them (9 Dec 2026) for swimming, ridin
 - [ ] Swim under water: `"breath"` with `max` 600 (60 s), `left` falling, `flags` 1. Come up: what `flags` and `left`
       say while the bar refills (the timer's scale then is not checked), and all zeros once the bar is gone.
 - [ ] Send the result to the walk session.
+
+## 26. The party section on the strip (HelloLink 0.23.1.10 and the reader, `docs/STRIP.md` section 8)
+
+With HelloLink 0.23.1.10's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
+state (`fast.party`). `docs/specs/685.md`, part A5, asks these questions; the known bits are the probe. Any character
+in a party of two or more will do. No key is pressed for the check: the reads only.
+
+- [ ] Alone, out of combat: `"party"` with `"follow": 255` (after a load), `"roster": 0`, `"keys": 0` and one unit,
+      `player`, with `known` 195, or 199 when `UnitThreatSituation` gives a number (the range bits 8, 16 and 32 are
+      never known for the player).
+- [ ] Join a party: `roster` goes up by one, and `units` gains `party1` (and more). Right after the change the reader's
+      `more` shows the party's triples `null` (black) for a moment, then their health again.
+- [ ] Out of combat, in a party: for each party member, record `known`. Bit 128 of `auras` and the known bits 64 and
+      128 say whether `C_UnitAuras.GetAuraDataByIndex` gave a whole read with `name` and `dispelName` (A5, question 2).
+      Put a buff on the member (Power Word: Fortitude, or the group version): its missing bit (1) clears.
+- [ ] Out of combat, in a party: bit 8 (heal range) known only on a character that knows Lesser Heal; bits 16 and 32
+      known when `CheckInteractDistance` answers.
+- [ ] In combat, in a party: record `known` for each unit. Which of bits 1, 2, 4, 8, 16 and 32 stay known answers A5
+      question 1 (dead, aggro, heal range, the interaction distances readable or secret). Expected: `auras` 0 and the
+      known bits 64 and 128 at 0 (no scan in combat).
+- [ ] Target a party member and type `/follow`: `follow` is that member's slot (1 to 4). Then `/follow` on a unit not
+      in the party: 5. Move to stop following: 0. A `follow` of 255 right after `/follow` with a target means
+      `AUTOFOLLOW_BEGIN` gave no name, or another one, on this client (A5, question 3): record it.
+- [ ] Send the result to the companion's lane (the healer's policy is theirs), and update `docs/specs/685.md` A5.

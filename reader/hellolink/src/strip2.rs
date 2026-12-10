@@ -321,6 +321,26 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
             ]),
         ));
     }
+    // the party section (HelloLink 0.23.1.10, docs/specs/685.md part A): the state's `party` group; none when not
+    // known. Its fields go flat here (follow, roster, keys, then unit, flags, known and auras for each record), and
+    // `rows::fast_json` gives them as {"follow": f, "roster": r, "keys": k, "units": [{"unit": "player", ...}, ...]}
+    if let Some(p) = f.section(three::PARTY) {
+        let p = three::party(p);
+        let mut fields = vec![
+            ("follow", u32::from(p.follow)),
+            ("roster", u32::from(p.roster)),
+            ("keys", u32::from(p.keys)),
+        ];
+        for u in p.units {
+            fields.extend([
+                ("unit", u32::from(u.unit)),
+                ("flags", u32::from(u.flags)),
+                ("known", u32::from(u.known)),
+                ("auras", u32::from(u.auras)),
+            ]);
+        }
+        fast.push(("party", Some(fields)));
+    }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {
         fast.push(("time", Some(vec![("ms", u32::from(three::time(t)))])));

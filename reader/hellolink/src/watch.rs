@@ -112,6 +112,10 @@ pub struct Watcher {
     session: Option<u32>,
     seq: Option<u16>,
     levels: Option<[Option<i64>; 4]>,
+    /// Format 2 and 3: the further level triples of the last state or `levels` event. The addon
+    /// paints the party's triples black at `GROUP_ROSTER_UPDATE` before the next seq
+    /// (docs/specs/685.md, A2), so a change with no new seq is said too.
+    more: Option<Vec<Option<i64>>>,
     /// The last step a fall-back was asked for, as (session, the row's bits): once for each
     /// step, since the addon keeps its session at a step (docs/specs/232.md, part C).
     asked: Option<(Option<u32>, Option<u8>)>,
@@ -147,6 +151,7 @@ impl Default for Watcher {
             session: None,
             seq: None,
             levels: None,
+            more: None,
             asked: None,
             misses: 0,
             fresh_at: None,
@@ -239,7 +244,7 @@ impl Watcher {
             && r.depth.is_some()
             && r.session != self.session
         {
-            (self.session, self.seq, self.levels) = (r.session, None, None);
+            (self.session, self.seq, self.levels, self.more) = (r.session, None, None, None);
             self.quality = Quality::default();
             self.stale_objects.clear();
             self.dir_old.clear();
@@ -285,6 +290,7 @@ impl Watcher {
             && let Some(fast) = &fast
         {
             (self.seq, self.levels) = (Some(frame.seq), Some(row.levels));
+            self.more = Some(row.more.clone());
             // format 2: fresh as its keyframe, not as the delta
             // (format 3: every frame is whole, so fresh when it came, by its whole seq)
             let fresh = if frame.two.is_some() && frame.version == 2 {
@@ -310,9 +316,17 @@ impl Watcher {
             if let Some((counter, kept)) = &frame.ring {
                 self.happened(frame.session, *counter, kept, &mut events);
             }
-        } else if Some(frame.seq) == self.seq && Some(row.levels) != self.levels {
+        } else if Some(frame.seq) == self.seq
+            && (Some(row.levels) != self.levels || Some(&row.more) != self.more.as_ref())
+        {
             self.levels = Some(row.levels);
-            events.push(json!({"kind": "levels", "levels": levels_json(&row.levels)}));
+            self.more = Some(row.more.clone());
+            let mut levels = json!({"kind": "levels", "levels": levels_json(&row.levels)});
+            if row.format >= 2 {
+                // the further triples too: black (null) is not known, never the old health
+                levels["more"] = json!(row.more);
+            }
+            events.push(levels);
         }
         let done = match (&frame.two, &frame.chunk) {
             (None, _) => self.joiner.feed(frame, now),
