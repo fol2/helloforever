@@ -565,3 +565,30 @@ speed (full at 14 yards a second).
       answer while the client refuses to draw it); and `byUnit`, the same by unit kind. Record them in
       `docs/SECRETS.md` (the "Measured here" and "The strip now" columns), and tell the companion's lane which
       values can be carried.
+
+Result, 10 Dec 2026 (HelloLink 0.23.1.12 on the mini; the owner's hunter and its pet, solo, so no party rows).
+- The counts: `HelloLinkDB.paintProbe`, started at 12:12:18 (its `at`), in the account's SavedVariables file of
+  12:38:17 (the file's modification time); 6,585 reads in combat
+  and 14,316 out for each candidate. No draw failure counted. The aura ids failed in every read in combat, for every
+  unit (the error the probe kept: "Auras cannot be accessed when secret while tainted"); those are the only failed
+  reads. Whether an uncaught Lua error showed in the game was not recorded.
+- The recording, filed on the NAS as `recordings/2026-12-10-walker/paint-121046/`: its `sync.txt` gives 4,989
+  frames, each joined to a strip line. The walk session's message to this lane at about 12:40 on 10 Dec gives the
+  start (12:10:46), the span (1,648 s, so about 3 frames a second) and the samples the capture tool dropped when
+  busy (7,820).
+- Read plain in combat: the mob's target for every unit; dead and connected; the client's answer to
+  `CheckInteractDistance(unit, 4)` (true for the target in 1,316 of 1,690 reads, false for the player and the pet in
+  every read; no distance measured apart); threat state and threat per cent for the player and the pet (or nil).
+  Through `targettarget`, `UnitThreatSituation` alone plain (1,356) or nil (83); both calls against the target secret
+  (1,356) or nil (83); distance as a number,
+  checked for the player and sometimes the target's target. Secret, and drawn with no draw failure counted: health,
+  power, health missing, heals coming, absorbs, range and its checked flag, speed in combat; a cast's and a
+  channel's time came as an object and `SetTimerDuration` took it.
+- One frame in combat checked by eye against the game's frames: health, power and health missing agree at the
+  frame's resolution (the pet's missing health about 1,040 of 2,000 against 1,042; the target's health 57 per cent
+  against 57). The pet's three threat bars are full and its mob's-target square green while the game shows the pet
+  as the mob's target; the game gives no number to check the pet's threat bars against (the tooltip's 16 per cent threat is the
+  player's).
+- Still open: whether an uncaught Lua error showed in the game (not recorded; the panel showed); the party rows (a party member and its pet), the range squares' colours, a heal coming and an
+  absorb, a cast bar's run, the change-over of threat, a debuff's colour against its type, the dead square on a
+  death, and telling the companion's lane which values can be carried (after this record merges).
