@@ -8,9 +8,13 @@
 local addonName = ...
 
 local HOLD = 0.5
--- HelloLink puts a frame up at least once a second (its slowest dwell, 100). With no frame for GONE seconds no
--- reader sees a strip, and a hold ends HOLD after it began.
+-- HelloLink puts a frame up at least once a second (its slowest dwell, 100). With no new frame for GONE seconds a hold
+-- ends (never sooner than HOLD after it began): a reader presses only after a new frame (a new seq) within its last
+-- 0.3 s, so a strip that stopped, or still shows its old pixels, allows no press (B3).
 local GONE = 1.5
+-- The generations of a load: 1 to LIMIT, never again. After the LIMIT-th set no set is made until a /reload (keys 0,
+-- no bindings, no manifest), so a generation names one set within a load (B3: a reader needs no gap rule).
+local LIMIT = 255
 
 -- B2: the key, the spell families in order of preference (each by its rank 1 id), and the units.
 local ALL = { "player", "party1", "party2", "party3", "party4" }
@@ -35,7 +39,7 @@ local KEYS = {
     { key = "NUMPADDIVIDE", spells = { 13908 }, units = SELF },   -- Desperate Prayer
 }
 
--- generation: 1 to 255 while a set is in force, else 0. manifest: { generation, mods = { unit = modifier },
+-- generation: 1 to 255 while a set is in force (each once in a load), else 0. manifest: { generation, mods = { unit = modifier },
 -- rows = { {key, spell, units}, ... } } (a key string is mods[unit] .. key), a new table at each set made, nil while
 -- no set is in force. everSet: true from the first set of this load. HelloLink reads them and changes none of them,
 -- and calls frameBuilt(keys) each time it puts a frame up (keys: that frame's byte 3, 0 without a party section).
@@ -157,7 +161,7 @@ local function apply(rows)
     end
     bound = rows
     if n > 0 then
-        made = made % 255 + 1   -- 255, then 1: never 0, never set back within a load
+        made = made + 1   -- 1 to LIMIT, never set back within a load: each generation names one set of the load
         HelloCast.manifest = { generation = made, mods = MOD, rows = rows }
         HelloCast.generation, HelloCast.everSet = made, true
     end
@@ -168,7 +172,7 @@ end
 local function finish()
     holding = false
     if InCombatLockdown() then return end
-    apply(wanted())
+    apply(made >= LIMIT and {} or wanted())
 end
 
 -- Ends the hold when it may: HOLD after the first frame put up with byte 3 at 0 since the hold began; or, with no
@@ -197,11 +201,13 @@ function HelloCast.frameBuilt(keys)
 end
 
 -- A change asked for. In combat nothing changes (PLAYER_REGEN_ENABLED asks again); during the hold its end reads
--- the rows again. Rows equal to the ones in force, published, change nothing.
+-- the rows again. Rows equal to the ones in force, published, change nothing. After the LIMIT-th set the only change
+-- is to none.
 local function request()
     if holding or InCombatLockdown() then return end
     local rows = wanted()
     if same(rows, bound) and (HelloCast.generation ~= 0 or #bound == 0) then return end
+    if made >= LIMIT and #bound == 0 then return end   -- the hold's end makes none (finish)
     holding, zeroAt = true, nil
     HelloCast.generation, HelloCast.manifest = 0, nil
     C_Timer.After(HOLD, check)
@@ -231,9 +237,9 @@ SlashCmdList.HELLOCAST = function(msg)
         for _, u in ipairs(r.units) do keys[#keys + 1] = ("%s %d %s"):format(MOD[u] .. r.key, r.spell, u) end
     end
     local on = type(HelloCastDB) == "table" and HelloCastDB.on
-    DEFAULT_CHAT_FRAME:AddMessage(("HelloCast: %s, generation %d%s; keys bound: %s"):format(on and "on" or "off",
+    DEFAULT_CHAT_FRAME:AddMessage(("HelloCast: %s, generation %d%s%s; keys bound: %s"):format(on and "on" or "off",
         HelloCast.generation, InCombatLockdown() and " (a change waits for the combat's end)" or "",
-        #keys > 0 and table.concat(keys, ", ") or "none"))
+        made >= LIMIT and " (generation limit: /reload)" or "", #keys > 0 and table.concat(keys, ", ") or "none"))
 end
 
 -- A learned spell comes with SPELLS_CHANGED.

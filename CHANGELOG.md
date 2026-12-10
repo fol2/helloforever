@@ -16,9 +16,10 @@ needs keys whose effect it knows: a new add-on, HelloCast, and strip object 31 (
   nil, fails or is secret binds nothing; a spell with no rank only when it is the book's one spell of its name.
 - Each change of the bindings holds first: the generation (the party section's byte 3) goes to 0; HelloLink tells
   HelloCast each frame it puts up (`HelloCast.frameBuilt`), and 0.5 s after the first frame up with 0 the bindings
-  change, then the new generation shows (1 to 255, then 1; never set back within a load). With no frame for 1.5 s
-  (no HelloLink, or the strip off) the change goes 0.5 s after the hold began. In combat nothing changes: a change
-  waits for the combat's end.
+  change, then the new generation shows (1 to 255, each once in a load: after the 255th set no set is made until a
+  `/reload`, and `/hcast` says so). When no new frame comes, the change goes 1.5 s after the last frame, never
+  sooner than 0.5 s after the hold began; a reader presses only after a new frame within its last 0.3 s. In combat
+  nothing changes: a change waits for the combat's end.
 - HelloLink sends `HelloCast.manifest` as object 31, compact JSON with each unit's modifier and the rows
   (`{"generation":N,"mods":{...},"rows":[{"key","spell","units"}, ...]}`): a whole priest table is about 1.3 KB. It
   is absent until HelloCast's first set of the load (`HelloCast.everSet`), and so are its 3 bytes in the head
