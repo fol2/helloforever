@@ -507,6 +507,39 @@ do
     ("%.0f"):format(raidPaints))
   check(("in a raid of 40, the client's colour curves are asked at most %d times a second (rule 4)"):format(RAID_CURVES),
     raidCalls <= RAID_CURVES, raidCalls)
+  -- out of combat, the same party of five (docs/specs/685.md, A4): a scan is made for each unit whose kept scan was
+  -- dropped. party2's harmful auras fail after a readable one, so its scan is made again every frame.
+  local realCombat = UnitAffectingCombat
+  local AURA, auraReads = { name = "Shadow Word: Pain", dispelName = "Magic" }, {}   -- kept: the stub makes no table
+  UnitAffectingCombat = function() return false end
+  C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
+    auraReads[u] = (auraReads[u] or 0) + 1
+    if filter ~= "HARMFUL" then return nil end
+    if i == 1 then return AURA end
+    if u == "party2" then error("no", 0) end
+    return nil
+  end }
+  UnitExists = function(u) return party[u] or realExists(u) end
+  local calm, calmMs, calmPaints = measure(460 * FPS)
+  -- the section alone, 600 frames with the collector stopped: no table a frame (a table is 32 bytes or more)
+  local st = {}
+  for _ = 1, 10 do ns.Strip2.partyNow(st) end
+  collectgarbage("collect")
+  collectgarbage("stop")
+  local bytes0, player0, party20 = collectgarbage("count"), auraReads.player or 0, auraReads.party2 or 0
+  for _ = 1, 600 do ns.Strip2.partyNow(st) end
+  local grown = (collectgarbage("count") - bytes0) * 1024
+  collectgarbage("restart")
+  local sp = st.party
+  check("out of combat, 600 frames of the party section with a scan that fails every frame ask for no table (under 1 KB)",
+    grown < 1024, ("%.0f bytes"):format(grown))
+  check("out of combat, the failing scan is made again every frame and the whole ones are kept",
+    (auraReads.party2 or 0) - party20 >= 600 * 3 and (auraReads.player or 0) == player0,
+    ("party2 %d, player %d reads"):format((auraReads.party2 or 0) - party20, (auraReads.player or 0) - player0))
+  check("out of combat, the party of five: party1's scan known, party2's not known, its auras 0",
+    sp ~= nil and sp.units == 31 and sp.known[2] >= 192 and sp.auras[2] >= 128 and sp.known[3] < 64 and sp.auras[3] == 0,
+    sp and ("units %d, known %d %d, auras %d %d"):format(sp.units, sp.known[2], sp.known[3], sp.auras[2], sp.auras[3]))
+  UnitAffectingCombat, C_UnitAuras = realCombat, nil
   UnitExists, UnitHealthPercent = realExists, realPercent
   print(("format 3: %.1f KB, %.2f ms, %.0f squares painted a second, %.0f curve calls a second; slowest update %.2f ms")
     :format(three, threeMs, threePaints, threeCalls, threeSlow))
@@ -539,6 +572,9 @@ do
   -- lanes: more room for a frame, not more squares painted
   print(("format 3, 4 lanes: %.1f KB, %.2f ms, %.0f squares painted a second"):format(lanes, lanesMs, lanesPaints))
   bars("4 lanes", lanes, lanesPaints, true)
+  print(("format 3, a party of five out of combat: %.1f KB, %.2f ms, %.0f squares painted a second")
+    :format(calm, calmMs, calmPaints))
+  bars("a party of five out of combat", calm, calmPaints, true)
 end
 if arg[1] == "print" then print("PICTURE = " .. sum) end
 check("the picture is PICTURE: format 3's strip of HelloLink 2.8.0", tostring(sum) == PICTURE, sum)

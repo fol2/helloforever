@@ -1637,33 +1637,39 @@ do
         party.flags[slot], party.known[slot] = f, k
     end
 
-    -- 1 to 4 for the party slot whose GUID is the kept one, 5 when none; 255 when none is kept or a GUID cannot be read
-    local function followNow()
+    -- 1 to 4 for the present party slot whose GUID is the kept one, 5 when none; 255 when none is kept or a present
+    -- member's GUID cannot be read (a failure, a secret, nil or not a string): it might be the one followed
+    local function followNow(units)
         if followOff then return 0 end
         if not followGuid then return 255 end
         local slot = 5
         for i = 2, 5 do
-            local ok, g = read("UnitGUID", UNITS[i])
-            if not ok then return 255 end
-            if g == followGuid and slot == 5 then slot = i - 1 end
+            if units % (2 * BIT[i]) >= BIT[i] then
+                local ok, g = read("UnitGUID", UNITS[i])
+                if not ok or type(g) ~= "string" or g == "" then return 255 end
+                if g == followGuid and slot == 5 then slot = i - 1 end
+            end
         end
         return slot
     end
 
     function S2.partyNow(state)
+        -- combat first: only a plain false allows a scan; nil, a secret or a failure counts as in combat, and every
+        -- frame in combat drops the scans (a known "no" never outlives its conditions), also a frame with no section
+        local okCombat, inCombat = read("UnitAffectingCombat", "player")
+        local combat = not (okCombat and inCombat == false)
+        if combat then drop() end
+        -- each slot's presence a plain boolean, or the frame has no party section (not known)
         local units = 1
         for i = 2, 5 do
             local ok, here = read("UnitExists", UNITS[i])
-            if not ok then state.party = nil return end
+            if not ok or type(here) ~= "boolean" then state.party = nil return end
             if here then units = units + BIT[i] end
         end
-        local okCombat, inCombat = read("UnitAffectingCombat", "player")
-        local combat = not okCombat or inCombat and true or false
-        if combat then drop() end   -- every frame in combat: a known "no" never outlives its conditions
         for i = 1, 5 do
             if units % (2 * BIT[i]) >= BIT[i] then record(i, UNITS[i], combat) else scanned[i] = false end
         end
-        party.units, party.follow = units, followNow()
+        party.units, party.follow = units, followNow(units)
         local cast = rawget(_G, "HelloCast")
         local g = type(cast) == "table" and rawget(cast, "generation")
         party.keys = type(g) == "number" and g >= 1 and g <= 255 and g == floor(g) and g or 0
