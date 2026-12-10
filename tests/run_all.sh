@@ -71,6 +71,7 @@ step harness "HelloTrade 0.4.29: search and price send their query once the clie
 step harness "HelloTrade 0.4.9: the scan's chunks with trader mode off" "lua5.1 tests/hellotrade_scanoff_test.lua"
 step harness "HelloTrade 0.4.5: mail with the Accept hook refused (secure environment)" "lua5.1 tests/hellotrade_mail3_test.lua"
 step harness "HelloTrade 0.4.0: search a commodity, bag (414 section 15)" "lua5.1 tests/hellotrade_040_test.lua"
+step harness "HelloCast 0.1.0: keys that cast one spell on one unit, the hold and the generation (#685)" "lua5.1 tests/hellocast_test.lua"
 step harness "HelloTrade: the trade strip's bytes and squares against tests/vectors/trade (#414)" "lua5.1 tests/hellotrade_strip_test.lua"
 step harness "Mock-client harness" "lua5.1 tests/fights_harness_v4.lua ./HelloForever '$T/sv1.lua' '$T/truth1.json'"
 step harness "Mock-client harness, with the extra reset sections" "lua5.1 tests/fights_harness_more.lua ./HelloForever '$T/sv2.lua' '$T/truth2.json'"
@@ -87,7 +88,7 @@ step rest "The assistant's way in (what HelloLink takes from the slot file's ass
 step rest "The capture tool's rules (#409: swiftc -D STRIP_RULES_TEST, the tool's control, saver and checks)" "swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o '$T/strip_rules' && '$T/strip_rules'"
 step rest "The regression gate's live tools, offline (installed-vs-main.sh, live-features.pl)" "sh tests/diagnostics_test.sh"
 step rest "The feature register is whole: every verb, section, route and command has a row; its tests run (docs/FEATURES.md)" "lua5.1 tests/features_gate.lua"
-step rest "Lint" "luacheck HelloForever HelloLink HelloTrade tests"
+step rest "Lint" "luacheck HelloForever HelloLink HelloTrade HelloCast tests"
 step addon "Release checks (versions agree, changelog entry, TOC files exist)" "reader/target/release/hellolink package --check --no-tests"
 wait
 failed=0
