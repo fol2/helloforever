@@ -600,11 +600,12 @@ section 14 installed (the game closed for the add-on: a `.toc` change). The owne
 with a member and its pet. Read `/state` (`fast.aggro`) beside the game's own frames, or the walk session's recording
 with the strip.
 
-- [ ] Out of combat, no target: `mob` 0; each `pct` 254; `state` 254 for a unit on no mob's list.
+- [ ] Out of combat, no target: `mob` 0; each `pct` 254; `state` 254 for a unit on no mob's list, and for each party
+      unit with no member (the client gives nil).
 - [ ] A target that attacks no one: `mob` 0.
 - [ ] In a fight, the pet holding the mob: `mob` 2 and the pet's `state` 3 with `pct` 100; Growl off or Feign Death
       until the mob turns to the player: `mob` 1 and the player's `state` 3. Record each frame's time against the
       recording to see how soon the section follows.
-- [ ] In a party: a party member or its pet held: `mob` 3 to 10 by the unit; party units' `state` and `pct` plain or
+- [ ] In a party: a party member or its pet held: `mob` 3 to 10 by the unit; party units' `state` and `pct` plain, 254 (nil) or
       255. Record which, as `docs/SECRETS.md` asks (the party rows of section 28 too).
 - [ ] A frame too long for its row leaves the party and threat sections out together, never one without the other.

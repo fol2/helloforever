@@ -691,12 +691,18 @@ fn a_party_section_of_a_wrong_length_or_units_byte_is_refused() {
 fn a_threat_section_not_of_13_bytes_is_refused() {
     let fast = [0u8; 67];
     let why = "a threat section not of 13 bytes";
+    let party: &[u8] = &[255, 0, 0, 1, 0, 7, 0];
     for bytes in [&[][..], &[2u8; 12][..], &[2u8; 14][..]] {
         let frame = three::pack(
             4711,
             10,
             1,
-            &[(FAST, &fast), (DIRECTORY, &[]), (three::THREAT, bytes)],
+            &[
+                (FAST, &fast),
+                (DIRECTORY, &[]),
+                (three::PARTY, party),
+                (three::THREAT, bytes),
+            ],
             None,
         )
         .unwrap();
@@ -705,6 +711,29 @@ fn a_threat_section_not_of_13_bytes_is_refused() {
             Err(why.to_string()),
             "{bytes:?}"
         );
+    }
+    // 13 bytes, but with no party section, before it, or not right after it: refused (A6: only with it, right after)
+    let thirteen = [2u8; 13];
+    let after = "a threat section not right after the party section";
+    let wrong: [&[(u8, &[u8])]; 3] = [
+        &[(FAST, &fast), (DIRECTORY, &[]), (three::THREAT, &thirteen)],
+        &[
+            (FAST, &fast),
+            (DIRECTORY, &[]),
+            (three::THREAT, &thirteen),
+            (three::PARTY, party),
+        ],
+        &[
+            (FAST, &fast),
+            (DIRECTORY, &[]),
+            (three::PARTY, party),
+            (three::RATE, &[58]),
+            (three::THREAT, &thirteen),
+        ],
+    ];
+    for sections in wrong {
+        let frame = three::pack(4711, 10, 1, sections, None).unwrap();
+        assert_eq!(three::unpack(&frame).map(|_| ()), Err(after.to_string()));
     }
     // 13 bytes, after the party section: the mob, then state and per cent for each unit in order
     let bytes: &[u8] = &[11, 0, 41, 3, 100, 1, 255, 254, 254, 255, 255, 2, 7];

@@ -5486,6 +5486,17 @@ do
     check("threat: a secret state and a per cent past 100 are not known (255)",
       t and t:find('{"pct": 41, "state": 255, "unit": "player"}', 1, true)
         and t:find('{"pct": 255, "state": 254, "unit": "pet"}', 1, true), t)
+    -- a secret that is a valid number (a state of 1, a per cent of 57): only issecretvalue tells it, so each value must
+    -- be asked before it is used; without the guard it would go out plain
+    local plainSecret = issecretvalue
+    issecretvalue = function(v) return v == SECRET or v == 1 or v == 57 end
+    UnitThreatSituation = function(u, other) if other == nil then return u == "player" and 1 or THREAT[u] end end
+    PCT.pet = 57
+    t = threat()
+    issecretvalue = plainSecret
+    check("threat: a secret state and a secret per cent that are valid numbers are not known (255)",
+      t and t:find('{"pct": 41, "state": 255, "unit": "player"}', 1, true)
+        and t:find('{"pct": 255, "state": 254, "unit": "pet"}', 1, true), t)
     UnitExists, UnitIsUnit, UnitDetailedThreatSituation, UnitThreatSituation = exists, keptIsUnit, keptDetail, keptState
     TGT = nil
   end

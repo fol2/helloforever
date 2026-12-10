@@ -483,7 +483,7 @@ for its row leaves both out together. A frame with no party section has no threa
   `UnitDetailedThreatSituation(unit, "target")` (0 to 100, rounded down; 254 nil; 255 not known, or outside 0 to 100).
 
 The paint probe read these plain in combat for the player and the pet (`docs/SECRETS.md`); party units are not
-measured yet. The reference reader refuses a threat section not of 13 bytes and gives it as the state's `fast` group
+measured yet. The reference reader refuses a threat section not of 13 bytes or not right after the party section, and gives it as the state's `fast` group
 `aggro` (`threat` is format 2's group): `"aggro": {"mob": 2, "units": [{"pct": 41, "state": 0, "unit": "player"}, {"pct": 100, "state": 3, "unit": "pet"},
 ...]}`, all six units always. A reader that does not know id 14 skips it.
 

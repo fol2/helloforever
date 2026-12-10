@@ -228,6 +228,9 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == THREAT && bytes.len() != 13 {
                     return Err("a threat section not of 13 bytes".into());
                 }
+                if id == THREAT && frame.sections().nth(k - 1).map(|(i, _)| i) != Some(PARTY) {
+                    return Err("a threat section not right after the party section".into());
+                }
             }
         }
         at += 2 + bytes.len();
