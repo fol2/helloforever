@@ -286,18 +286,6 @@ slash("on")
 runTimers()
 check("on again: the counter goes on (9), never back to 1", HelloCast.generation == 9, HelloCast.generation)
 
--- the counter: 255, then 1
-local guard = 0
-while HelloCast.generation ~= 255 and guard < 300 do
-  guard = guard + 1
-  slash("off") runTimers()
-  slash("on") runTimers()
-end
-check("the counter reaches 255", HelloCast.generation == 255, HelloCast.generation)
-slash("off") runTimers()
-slash("on") runTimers()
-check("after 255 comes 1, never 0", HelloCast.generation == 1 and HelloCast.manifest.generation == 1, HelloCast.generation)
-
 -- every row known for every unit: 15 rows, 63 keys
 for _, id in ipairs({ 10901, 10963, 10917, 988, 27841, 10958, 20770, 19243 }) do
   BOOK[#BOOK + 1] = id
@@ -310,8 +298,9 @@ check("all 15 rows known: 63 keys, 15 rows in the manifest", count(bindings) == 
 check("no protected call in combat, in all", #inCombatCalls == 0, table.concat(inCombatCalls, " "))
 
 -- ---------------- the hold against HelloLink's frames (review of #689) ----------------
--- HelloLink calls HelloCast.frameBuilt(keys) each time it puts a frame up. The bindings change only HOLD after the
--- first frame put up with byte 3 at 0 since the hold began. A slow dwell: one frame a second.
+-- HelloLink calls HelloCast.frameBuilt(keys) each time it puts a frame up. The bindings change HOLD after the first
+-- frame put up with byte 3 at 0 since the hold began; or, when no new frame comes, GONE (1.5 s) after the last frame,
+-- never sooner than HOLD after the hold began: whichever is first. A slow dwell: one frame a second.
 local gen = HelloCast.generation
 local function frame() HelloCast.frameBuilt(HelloCast.generation) end   -- a frame up, its byte 3 as HelloLink reads it
 frame()                                          -- t = 0: a frame with the old generation goes up
@@ -339,7 +328,7 @@ advance(0.1)
 frame()                                          -- t = 3: the first frame since the hold began
 advance(0.5)
 check("...bound HOLD after the first frame put up since the hold began", count(bindings) == 63
-  and HelloCast.generation == gen % 255 + 1, HelloCast.generation)
+  and HelloCast.generation == gen + 1, HelloCast.generation)
 -- HelloLink stops putting frames up (the strip off, HelloLink gone): the hold ends GONE after its last frame
 advance(0.2)
 frame()                                          -- t = 3.7: its last frame
@@ -348,7 +337,34 @@ slash("off")
 advance(0.5)
 check("HelloLink's frames stop: the bindings stay while a frame may still come", count(bindings) == 63, count(bindings))
 advance(0.95)
-check("...and are cleared once no frame came for 1.5 s (no reader sees a strip)", count(bindings) == 0, count(bindings))
+check("...and are cleared once no new frame came for 1.5 s (a reader presses only after a new frame)",
+  count(bindings) == 0, count(bindings))
+-- a hold that begins more than GONE after HelloLink's last frame ends HOLD after it began
+slash("on")
+advance(0.5)
+check("no new frame for over 1.5 s when the hold begins: bound HOLD after it began",
+  count(bindings) == 63 and HelloCast.generation == gen + 2, HelloCast.generation)
+
+-- ---------------- the generations of a load: 1 to 255, each once (review of #689, round 2) ----------------
+-- after the 255th set no set is made until a /reload: keys 0, no bindings, no manifest
+local guard = 0
+while HelloCast.generation ~= 255 and guard < 300 do
+  guard = guard + 1
+  slash("off") runTimers()
+  slash("on") runTimers()
+end
+check("the counter reaches 255", HelloCast.generation == 255 and count(bindings) == 63, HelloCast.generation)
+fire("SPELLS_CHANGED")
+check("at 255, a look that finds the same set changes nothing", #timers == 0 and HelloCast.generation == 255)
+slash("off") runTimers()
+check("at 255, off clears as before", count(bindings) == 0 and HelloCast.generation == 0 and HelloCast.manifest == nil)
+slash("on") runTimers()
+check("the 256th set is refused: keys 0, no bindings, no manifest, no hold",
+  HelloCast.generation == 0 and count(bindings) == 0 and HelloCast.manifest == nil and #timers == 0, HelloCast.generation)
+said = {}
+slash("")
+check("/hcast says the limit", table.concat(said):find("generation limit: /reload", 1, true) ~= nil, table.concat(said))
+check("no protected call in combat, after all", #inCombatCalls == 0, table.concat(inCombatCalls, " "))
 
 -- ---------------- an event the client does not know never stops the load ----------------
 EVENTS.SPELLS_CHANGED = nil

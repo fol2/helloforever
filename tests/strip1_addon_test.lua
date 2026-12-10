@@ -5620,6 +5620,12 @@ do
   HelloCast.frameBuilt = function() error("hook", 0) end
   local okRaise, err = pcall(watch, -30)
   check("a frameBuilt that raises stops no frame (the call is guarded)", okRaise, err)
+  -- the first set and an off both between two of HelloLink's looks: HelloLink never saw a manifest, and object 31 is
+  -- null all the same once everSet is true (review of #689, round 2)
+  HelloCast = { generation = 0, everSet = true, manifest = nil }
+  local unseen = watch(20)
+  check("object 31: null after a first set HelloLink never saw (everSet, no manifest), with HEAD3 234",
+    has(unseen, '[31, 0, "null"]') and S2.HEAD3 == 234, S2.HEAD3)
   local rows = { { key = "NUMPAD2", spell = 2054, units = ALL }, { key = "NUMPAD1", spell = 2053, units = { "player" } } }
   HelloCast = { generation = 7, everSet = true, manifest = { generation = 7, mods = MODS, rows = rows } }
   local JSON = '{"generation":7,' .. MODJSON .. ',"rows":[{"key":"NUMPAD2","spell":2054,'
