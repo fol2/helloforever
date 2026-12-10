@@ -49,11 +49,11 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
         assert_eq!(frame.ring, ring, "{name}");
         assert_eq!(frame.chunk.is_some(), !f["object"].is_null(), "{name}");
         // the known groups, with their fields; the rest unknown
-        // (the party group's fields are flat here, so it is checked below in the state's JSON)
+        // (the party and aggro groups' fields are flat here, so they are checked below in the state's JSON)
         let state: serde_json::Map<String, Value> = frame
             .fast
             .iter()
-            .filter(|(g, _)| *g != "party")
+            .filter(|(g, _)| *g != "party" && *g != "aggro")
             .filter_map(|(g, fields)| {
                 fields.as_ref().map(|fs| {
                     let m: serde_json::Map<String, Value> =
@@ -117,10 +117,20 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             f["party"],
             "{name}: the party in the state's JSON"
         );
+        // the threat section (id 14, HelloLink 0.23.1.13): the state's `aggro` group (format 2's `threat` group is
+        // another), {"mob": m, "units": [{"unit": "player", "state": s, "pct": p}, ...]}
+        if !f["threat"].is_null() {
+            groups += 1;
+        }
+        assert_eq!(
+            hellolink::rows::fast_json(&frame.fast)["aggro"],
+            f["threat"],
+            "{name}: the threat section in the state's JSON"
+        );
         assert_eq!(
             frame.fast.len(),
             groups,
-            "{name}: all 16 groups, the time, the focus, the rate, the soft target, the speed, the pitch, the breath and the party"
+            "{name}: all 16 groups, the time, the focus, the rate, the soft target, the speed, the pitch, the breath, the party and the aggro"
         );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],

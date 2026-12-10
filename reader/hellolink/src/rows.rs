@@ -206,7 +206,9 @@ fn threat_json(fields: &[(&str, u32)]) -> Value {
     let mut units: Vec<Value> = vec![];
     for &(k, v) in fields {
         match k {
-            "state" => units.push(json!({ "unit": three::THREAT_UNITS.get(units.len()), "state": v })),
+            "state" => {
+                units.push(json!({ "unit": three::THREAT_UNITS.get(units.len()), "state": v }));
+            }
             "pct" => {
                 if let Some(Value::Object(u)) = units.last_mut() {
                     u.insert(k.to_string(), json!(v));

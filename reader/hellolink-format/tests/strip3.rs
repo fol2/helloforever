@@ -148,8 +148,15 @@ fn the_hand_written_frames() {
                 .iter()
                 .enumerate()
                 .map(|(i, u)| {
-                    assert_eq!(u["unit"].as_str().unwrap(), three::THREAT_UNITS[i], "{name}");
-                    (u["state"].as_u64().unwrap() as u8, u["pct"].as_u64().unwrap() as u8)
+                    assert_eq!(
+                        u["unit"].as_str().unwrap(),
+                        three::THREAT_UNITS[i],
+                        "{name}"
+                    );
+                    (
+                        u["state"].as_u64().unwrap() as u8,
+                        u["pct"].as_u64().unwrap() as u8,
+                    )
                 })
                 .collect::<Vec<_>>()
                 .try_into()
