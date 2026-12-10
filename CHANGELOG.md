@@ -12,6 +12,7 @@ program that heals a party it follows needs the party's state each frame: sectio
 - 3 bytes for each unit there (the player always, then `party1` to `party4`): flags (dead, offline, aggro, heal range,
   follow range, near, magic, disease), the known bits for them (a bit not known is never "no") and auras (the priest
   buffs missing, Weakened Soul and Renew on, and whether the scan was whole).
+- The section is right after the directory and before the event ring, so the ring's changes do not move it (rule 4).
 - The aura scan is kept until the unit's `UNIT_AURA`, a roster change or combat; in combat it is not made.
 - At `GROUP_ROSTER_UPDATE` the party's level triples go black at once and come back at the first level turn after a
   frame with the new roster byte.

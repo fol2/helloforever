@@ -343,7 +343,8 @@ do
     collectgarbage("restart")
     return kb, work / SECONDS * 1000, (painted - paints) / SECONDS, slowest * 1000
   end
-  -- in a party of four, the client's colour curve asked no more often (review of #227)
+  -- in a party of four, the client's colour curve asked no more often (review of #227); the player and the four are
+  -- also the party section's five units (HelloLink 0.23.1.10, docs/specs/685.md, A4) in the squares measures below
   local realExists, realPercent, calls = UnitExists, UnitHealthPercent, 0
   local party = { party1 = true, party2 = true, party3 = true, party4 = true }
   UnitExists = function(u) return party[u] or realExists(u) end
@@ -355,7 +356,15 @@ do
   C_Spell.GetSpellName = function(id) return "Spell " .. id end
   C_ActionBar = C_ActionBar or {}
   C_ActionBar.GetActionCooldown = function() return cooldown end
+  local partyNow, samples, fives = ns.Strip2.partyNow, 0, 0
+  ns.Strip2.partyNow = function(state)
+    partyNow(state)
+    samples, fives = samples + 1, fives + (state.party and state.party.units == 31 and 1 or 0)
+  end
   local three, threeMs, threePaints, threeSlow = measure(160 * FPS, function() calls = 0 end)
+  ns.Strip2.partyNow = partyNow
+  check("the squares are measured with a party section of five units (docs/specs/685.md, A4)",
+    samples > 0 and fives == samples and ns.Strip2.partyIn == true, ("%d of %d"):format(fives, samples))
   local threeCalls = calls / SECONDS
   -- the ramp row at 6 bits (docs/specs/232.md, part C): the same play as the drawn row above
   ns.StripSet("ramp", "on")

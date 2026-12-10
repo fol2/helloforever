@@ -2783,8 +2783,8 @@ do
   check("format 3: no breath timer is a breath section of zeros",
     frameHex(0x1234, withMotion, objs):find("0c050000000000", 1, true) ~= nil, frameHex(0x1234, withMotion, objs))
   -- the party section (id 13, HelloLink 0.23.1.10; docs/specs/685.md, part A): follow, roster, keys, the units byte,
-  -- then flags, known and auras for each unit (1 the player, 2 to 5 party1 to party4), after the speed, pitch and
-  -- breath sections and before the rate section
+  -- then flags, known and auras for each unit (1 the player, 2 to 5 party1 to party4), right after the directory and
+  -- before the event ring (the ring's length moves every byte after it; rule 4 counts the squares painted again)
   do
     local party = { follow = 1, roster = 3, keys = 7, units = 3, flags = { 0, 92 }, known = { 199, 255 }, auras = { 136, 129 } }
     local withParty = { party = party }
@@ -2809,13 +2809,19 @@ do
       frameHex(0x1234, withParty, objs):find("0d0d0103071500c788030380050380", 1, true) ~= nil, frameHex(0x1234, withParty, objs))
     party.units, party.flags[3], party.known[3], party.auras[3] = 3, nil, nil, nil
     party.flags[4], party.known[4], party.auras[4], party.flags[5], party.known[5], party.auras[5] = nil, nil, nil, nil, nil, nil
-    -- its place: after the soft and the motion sections, before the rate section, the time section last
+    -- its place: right after the directory (the fast section first and the directory second stay), before the event
+    -- ring; the other sections keep their order after the ring, the time section last
     local all = { party = party, focus = 1, gains = 7, soft = { kind = 1, entry = 32349 }, speed = 875, pitch = 62928,
       breath = { left = 543, max = 600, flags = 1 }, rate = 58 }
     for k, v in pairs(key) do all[k] = v end
-    local full = frameHex(0x1234, all, objs, nil, nil, nil, 54919)
-    check("format 3: the party section after the soft and motion sections, before the rate section, the time section last",
-      full:find("050101060107080401007e5d" .. motionAt .. partyAt .. "07013a0402d687", 1, true) ~= nil, full)
+    local count = S2.ringCount
+    S2.ringCount = 42
+    local full = frameHex(0x1234, all, objs, nil, { { now, 7 } }, nil, 54919)
+    S2.ringCount = count
+    check("format 3: the party section right after the directory, before the event ring",
+      full:find("020609010218beef" .. partyAt .. "03022a07", 1, true) ~= nil, full)
+    check("format 3: after the ring the focus, soft, motion, rate and time sections in their order",
+      full:find("03022a07050101060107080401007e5d" .. motionAt .. "07013a0402d687", 1, true) ~= nil, full)
     -- the trim order: the rate section, then the speed, pitch and breath sections, then the soft sections, then the
     -- party section, then the focus and gains sections (spec 685, A3)
     all.rate = nil

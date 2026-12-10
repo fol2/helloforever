@@ -844,7 +844,7 @@ do
     -- when known, are the speed, pitch and breath sections (ids 10, 11, 12, HelloLink 0.23.1.9), after the soft
     -- sections and before the rate section. With `party` set, `state.party`, when known, is the party section (id 13,
     -- HelloLink 0.23.1.10): follow, roster, keys, the units byte, then flags, known and auras for each set bit (1 the
-    -- player, 2 to 5 party1 to party4), after the speed, pitch and breath sections; S2.partyIn says whether the frame
+    -- player, 2 to 5 party1 to party4), right after the directory and before the ring; S2.partyIn says whether the frame
     -- has it. `ms`, when
     -- given, is the time section (id 4, HelloLink 2.8.0): the client's milliseconds modulo 65536, after the others.
     local PARTY_BIT = { 1, 2, 4, 8, 16 }
@@ -866,6 +866,24 @@ do
             end
         end
         bytes[to + 1], bytes[to + 2] = 2, m - dir
+        local p = party and state.party
+        S2.partyIn = p and true or false
+        -- the party section (id 13, HelloLink 0.23.1.10) right after the directory (the format keeps the fast section
+        -- first and the directory second) and before the ring: the ring's length changes with each event, and every
+        -- byte after it moves and is painted again (rule 4)
+        if p then
+            local at, units = m, p.units
+            bytes[m + 1], bytes[m + 3], bytes[m + 4], bytes[m + 5], bytes[m + 6] = 13, p.follow, p.roster, p.keys, units
+            m = m + 6
+            for i = 1, 5 do
+                local bit = PARTY_BIT[i]
+                if units % (2 * bit) >= bit then
+                    bytes[m + 1], bytes[m + 2], bytes[m + 3] = p.flags[i], p.known[i], p.auras[i]
+                    m = m + 3
+                end
+            end
+            bytes[at + 2] = m - at - 2
+        end
         if ring then
             local at = m
             bytes[m + 1], bytes[m + 3] = 3, S2.ringCount
@@ -911,21 +929,6 @@ do
                 bytes[m + 1] = b.flags
                 m = m + 1
             end
-        end
-        local p = party and state.party
-        S2.partyIn = p and true or false
-        if p then   -- the party section (id 13, HelloLink 0.23.1.10), before the rate section
-            local at, units = m, p.units
-            bytes[m + 1], bytes[m + 3], bytes[m + 4], bytes[m + 5], bytes[m + 6] = 13, p.follow, p.roster, p.keys, units
-            m = m + 6
-            for i = 1, 5 do
-                local bit = PARTY_BIT[i]
-                if units % (2 * bit) >= bit then
-                    bytes[m + 1], bytes[m + 2], bytes[m + 3] = p.flags[i], p.known[i], p.auras[i]
-                    m = m + 3
-                end
-            end
-            bytes[at + 2] = m - at - 2
         end
         -- the bytes after the rate section: the time section, the fixed check, and the chunk (8 + its part) or its 0
         local after = (ms and 4 or 0) + 2 + (sending and 8 + #sending.chunks[sending.index] or 1)

@@ -450,8 +450,10 @@ is dropped at the unit's `UNIT_AURA`, at `GROUP_ROSTER_UPDATE`, at `PLAYER_REGEN
 `UnitAffectingCombat("player")` is true (or cannot be read). Out of combat the next frame scans again; in combat none is
 made, as the client refuses aura reads to an addon there.
 
-When a party slot's `UnitExists` cannot be read, the frame has no party section. The section comes after the speed,
-pitch and breath sections and before the rate and time sections. Its length is 4 + 3 × the set bits of the units
+When a party slot's `UnitExists` cannot be read, the frame has no party section. The section comes right
+after the directory and before the event ring (the fast section stays first and the directory second). The ring's
+length changes with each event and moves every byte after it, and rule 4 of the perf checks counts the squares painted
+again. Its length is 4 + 3 × the set bits of the units
 byte: 7 bytes alone, 19 in a party of five. A frame too long for its row leaves the rate section out first, then the
 speed, pitch and breath sections, then the soft sections, then the party section, then the focus section: a program
 that presses keys needs the focus bit most. The reference reader refuses a party section of fewer than 4 bytes (before
