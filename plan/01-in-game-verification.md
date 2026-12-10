@@ -522,3 +522,27 @@ first. `docs/specs/685.md`, B4, asks these questions.
       any, comes back); object 31 is now null (not absent). `/hcast on` again gives the next generation, never 1
       again within the load.
 - [ ] Send the result to the companion's lane, and update `docs/specs/685.md` B4.
+
+## 28. The paint probe: secret combat values to the screen (HelloLink 0.23.1.12, `/hlink probe paint`)
+
+`docs/SECRETS.md` lists the values the client keeps secret and the ways an add-on may hand a secret to the screen;
+`docs/specs/685.md` A5 asks which of them work on this client. With HelloLink 0.23.1.12 installed (the game closed:
+`Paint.lua` is a new file in the `.toc`). A priest in a party of two or more, with a target; out of combat first,
+then a fight with a debuff that the priest can dispel on a party member, if one comes.
+
+- [ ] `/hlink probe paint on`: a panel 160 units from the top, six rows (player, party1 to party4, target), each
+      three squares and five bars. A Lua error at `on` or at an update is a fail; record its text.
+- [ ] Out of combat, beside the game's own party frames: the two range squares of a party member go green in
+      range and red out of it (walk 50 yards away and back). The distance bar grows as the member walks away (full
+      at 40 yards).
+- [ ] A party member below full health: the health missing bar's length, against a full bar of 2000 hit points,
+      agrees with the game's frame (its maximum less its health).
+- [ ] A heal cast on a party member by another healer: the heals coming bar grows while it is cast.
+- [ ] A cast by the target: its cast bar runs.
+- [ ] In a fight: the threat bar of the unit the mob attacks is full or near (3), others lower. A debuff on a party
+      member: its dispel square takes the colour of its type (Magic 1, blue; Curse 2, green; Disease 3, cyan;
+      Poison 4, red: the strip's digits; these type numbers are this client's to confirm).
+- [ ] `/hlink probe paint off`, `/reload`, then read `HelloLinkDB.paintProbe`: for each candidate and state
+      (`in`, `out`, `unknown`), the counts, the kinds read (`secret`, `number`, `boolean`, `nil`, …) and the first
+      error. Record them in `docs/SECRETS.md` (the "Measured here" and "The strip now" columns), and tell the
+      companion's lane which values can be carried.

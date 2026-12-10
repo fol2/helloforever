@@ -324,6 +324,9 @@ SlashCmdList["HELLOLINK"] = function(msg)
     if cmd == "probe" and rest:lower() == "api" and ns.ProbeApi then
         return say(("probe api: %d answers kept in HelloLinkDB.probe; /reload writes them to disk."):format(ns.ProbeApi("command")))
     end
-    if cmd == "probe" then return say("use /hlink probe depth <levels> [pixels] [lines] [floor], /hlink probe lanes, or /hlink probe api") end
+    if cmd == "probe" and rest:lower():match("^paint") and ns.ProbePaint then
+        return say(ns.ProbePaint((rest:lower():gsub("^paint%s*", ""))))
+    end
+    if cmd == "probe" then return say("use /hlink probe depth <levels> [pixels] [lines] [floor], /hlink probe lanes, /hlink probe api, or /hlink probe paint on|off") end
     say("use /hlink send <text>, /hlink strip ..., /hlink settings, /hlink probe depth <levels> [pixels], or /hlink alone for the next slot")
 end

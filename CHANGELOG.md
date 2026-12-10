@@ -2,6 +2,24 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.12 — 2026-12-10 (the paint probe: secret combat values to the screen)
+
+**Added** (`docs/specs/685.md` A5, `docs/SECRETS.md`). The client keeps many combat values secret from add-ons, but
+lets an add-on hand a secret to a few display functions. `/hlink probe paint on|off` asks which work here.
+
+- While on, a panel 160 units from the top has a row for the player, party1 to party4 and the target: squares for
+  range (`UnitInRange`, two ways) and the first dispellable debuff's type (`GetAuraDispelTypeColor` with a step
+  curve, type k as the strip's digit k), and bars for distance (40 yards), threat state (0 to 3), health missing and
+  heals coming (2000 hit points) and a cast. Every 0.2 s each value goes straight from its call to its square or
+  bar; the add-on never compares, indexes or does arithmetic on it.
+- `HelloLinkDB.paintProbe` counts, for each candidate and combat state, what came back (a type or `secret`) and the
+  first error. A unit that is not there, or whose presence is secret, is painted empty and not counted.
+- `docs/SECRETS.md`: every value the client's documentation marks secret that a fight needs, what was measured here,
+  what the strip carries now, and the way to the screen.
+
+Not checked in the game yet: `plan/01` section 28. `Paint.lua` is a new file in the `.toc`: install with the game
+closed.
+
 ## HelloCast 0.1.0 and HelloLink 0.23.1.11 — 2026-12-10 (keys that cast one spell on one unit)
 
 **Added** (`docs/specs/685.md` part B; `docs/STRIP.md` sections 6 and 8). A program that heals a party it follows
