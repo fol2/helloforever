@@ -164,6 +164,32 @@ impl Bitmap {
         Ok(Bitmap::of(width, height, rgb))
     }
 
+    /// As a 32-bit top-down BMP, which `new` and `hellolink rows` read back: a frame kept for a
+    /// look offline (`capture::look_with_dump`). A side of 0 (`top(0)`) is refused, as `new`
+    /// refuses it (review of #707).
+    pub fn to_bmp(&self) -> Result<Vec<u8>, String> {
+        let too_large = || {
+            format!(
+                "an image of {} x {} does not fit a BMP",
+                self.width, self.height
+            )
+        };
+        let side = |s: usize| i32::try_from(s).ok().filter(|&s| s > 0);
+        let (Some(w), Some(h)) = (side(self.width), side(self.height)) else {
+            return Err(too_large());
+        };
+        let px: Vec<u8> = self
+            .rgb
+            .iter()
+            .flat_map(|c| [c[2], c[1], c[0], 255])
+            .collect();
+        let size = u32::try_from(px.len())
+            .ok()
+            .filter(|n| n.checked_add(HEAD).is_some())
+            .ok_or_else(too_large)?;
+        Ok(bmp_file(w, h, size, px))
+    }
+
     fn of(width: usize, height: usize, rgb: Vec<[u8; 3]>) -> Bitmap {
         let digits = rgb
             .iter()
@@ -446,10 +472,9 @@ pub fn render(
     width: usize,
     height: usize,
 ) -> Result<Vec<u8>, String> {
-    // The header screencapture writes: 14 + 124 bytes, then 4 bytes a pixel. Each side must be
+    // The header screencapture writes: HEAD bytes, then 4 bytes a pixel. Each side must be
     // above 0 and fit the header's signed fields, and the whole file's size its unsigned one:
     // checked before the pixels are made.
-    const HEAD: u32 = 14 + 124;
     let too_large = || format!("an image of {width} x {height} does not fit a BMP");
     let side = |s: usize| i32::try_from(s).ok().filter(|&s| s > 0);
     let (Some(bmp_width), Some(bmp_height)) = (side(width), side(height)) else {
@@ -515,6 +540,15 @@ pub fn render(
             colour,
         );
     }
+    Ok(bmp_file(bmp_width, bmp_height, size, px))
+}
+
+/// The header's bytes in a BMP that `bmp_file` writes.
+const HEAD: u32 = 14 + 124;
+
+/// A 32-bit top-down BMP of `px` (blue green red alpha), as screencapture writes it: 14 + 124
+/// bytes of header, then the pixels. The sides and `size` are checked by the caller.
+fn bmp_file(bmp_width: i32, bmp_height: i32, size: u32, px: Vec<u8>) -> Vec<u8> {
     // The header: 124 bytes, 32 bits, bit fields, rows from the top.
     let mut header = Vec::with_capacity(124);
     for v in [124, bmp_width, -bmp_height].map(i32::cast_unsigned) {
@@ -534,5 +568,5 @@ pub fn render(
     out.extend(HEAD.to_le_bytes());
     out.extend(header);
     out.extend(px);
-    Ok(out)
+    out
 }
