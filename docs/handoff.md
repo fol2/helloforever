@@ -26,7 +26,7 @@ The strip and reader API is owned jointly with the companion's app session, whic
   - `PATH` needs a `lua5.1`; a script `exec luajit "$@"` works.
   - The install step needs a committed HEAD.
 - The review:
-  1. Run `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null` (the owner's model choice, 11 Dec 2026; codex-cli 0.177 or later). It takes several minutes: run it in the background.
+  1. Run `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null` (the owner's model choice, 11 Dec 2026). It takes 5 to 15 minutes: run it in the background.
   2. Post a PR comment that carries the reviewer's own verdict: its first two lines are the reviewer's `VERDICT: ...` line and `Reviewed head: <sha>`, then the review quoted with `> `. Write `VERDICT: APPROVE` only when the reviewer approved. After a first `REQUEST CHANGES`, fix and review again. After a second one on the same PR, stop patching: post a redesign note (the findings' class, the root cause in the design, the redesign), build the redesign and review it as a new round 1 (`REVIEW.md`, Rounds; owner, 30 Nov 2026).
   3. Run `sh .ai-sdlc/review_on_head.sh <N> <sha> --repo fol2/helloforever`.
 - The merge: only when every check passes, as `LESSONS.md` gives the command (one exception: a lead decision after round 2 may leave `ai-sdlc/review-on-head` pending; `REVIEW.md`, Rounds). Then `gh pr merge <N> --squash --delete-branch --match-head-commit <sha>`.
