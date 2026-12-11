@@ -1262,6 +1262,51 @@ GetPhysicalScreenSize = function() return 2560, 1440 end
 for i = 1, 40 do BAGS[0][3 + i] = nil end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED"); events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
+-- ---------------- the square's size fits a game drawn smaller than its window ----------------
+-- On 11 Dec 2026 the mini's game drew at 3840 x 2160 in a window of 5120 x 2880 pixels (the client's default
+-- size for the display), so a square of 1 pixel came out 1.33 pixels in the capture, and the reader refused it.
+-- The addon takes the ratio of the client's default game window size to its physical size, and draws squares of
+-- the smallest side whose captured size is a whole number of at least 2 pixels (docs/STRIP.md, section 1).
+do
+  local function sideNow(height)
+    for _, t in ipairs(textures) do
+      if t.shown and t.parent == row and t.w then return t.w / (768 / height / 0.7) end
+    end
+  end
+  local fit = ns.Strip2.fitSide
+  check("fitSide: no default size known, side 1", fit and fit(3840, nil) == 1)
+  check("fitSide: the game at the default size, side 1", fit and fit(2560, 2560) == 1)
+  check("fitSide: 3840 in 5120 (1.33), side 3: 4 pixels", fit and fit(3840, 5120) == 3)
+  check("fitSide: 2560 in 5120 (2.0), side 1: 2 pixels", fit and fit(2560, 5120) == 1)
+  check("fitSide: 3413 in 5120 (1.5), side 2: 3 pixels", fit and fit(3413, 5120) == 2)
+  check("fitSide: 4096 in 5120 (1.25), side 4: 5 pixels", fit and fit(4096, 5120) == 4)
+  check("fitSide: a game larger than its default, side 1", fit and fit(5120, 3840) == 1)
+
+  local keptVideo, keptCVar = C_VideoOptions, GetCVar
+  GetCVar = function(name) if name == "gxMonitor" then return "2" end end
+  local asked
+  C_VideoOptions = { GetDefaultGameWindowSize = function(m) asked = m; return { x = 5120, y = 2880 } end }
+  GetPhysicalScreenSize = function() return 3840, 2160 end
+  events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+  local side = sideNow(2160)
+  check("3840 x 2160 in a 5120 default: squares of 3 physical pixels", side and math.abs(side - 3) < 1e-6, side)
+  check("the default size is asked for the game's monitor (gxMonitor)", asked == 2, asked)
+  HelloLinkDB.size2 = 4
+  events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+  side = sideNow(2160)
+  check("a larger size the player set stays (4)", side and math.abs(side - 4) < 1e-6, side)
+  HelloLinkDB.size2 = nil
+  C_VideoOptions = { GetDefaultGameWindowSize = function() error("no") end }
+  events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+  side = sideNow(2160)
+  check("a failed default size: squares of 1 pixel, as before", side and math.abs(side - 1) < 1e-6, side)
+  C_VideoOptions, GetCVar = keptVideo, keptCVar
+  GetPhysicalScreenSize = function() return 2560, 1440 end
+  events.OnEvent(events, "DISPLAY_SIZE_CHANGED"); watch(20)
+  side = sideNow(1440)
+  check("back at 2560 x 1440 with no default size: squares of 1 pixel", side and math.abs(side - 1) < 1e-6, side)
+end
+
 -- ---------------- #406: an action used, painted in the row and read by the reader ----------------
 -- (docs/specs/406.md, section 6, test 7) the first frame read sets the ring's counter; the press
 -- comes after it, so the next frames carry it as new
