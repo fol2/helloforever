@@ -1027,17 +1027,15 @@ fn dump_looked(folder: &Path, frame: Bitmap) {
         return; // no trigger: the usual case
     }
     let folder = folder.to_path_buf();
-    let spawned = thread::Builder::new().spawn(move || {
+    // no thread: this frame is not kept, with no log line, since a write to a full stderr pipe
+    // could hold the look (review of #707, rounds 2 and 3); the look goes on
+    let _ = thread::Builder::new().spawn(move || {
         let said = match write_dump(&folder, &frame) {
             Ok(path) => format!("a look's frame written: {}", path.display()),
             Err(e) => format!("a look's frame not written: {e}"),
         };
         let _ = writeln!(io::stderr(), "{said}");
     });
-    // no thread: this frame is not kept, and the look goes on (review of #707, round 2)
-    if let Err(e) = spawned {
-        let _ = writeln!(io::stderr(), "a look's frame not written: {e}");
-    }
 }
 
 fn write_dump(folder: &Path, frame: &Bitmap) -> Result<PathBuf, String> {
