@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.14 — 2026-12-11 (the strip's squares fit a game drawn smaller than its window)
+
+**Fixed** (`docs/STRIP.md` section 1). On 11 Dec 2026 at about 19:00 the mini's game went to 3840 x 2160 in a window
+of 5120 x 2880 pixels. Each square of 1 pixel came out 1.33 pixels in the capture, and the reader refused the row
+("squares of about 1.3 pixels"). The addon now reads the client's default game window size for the game's monitor
+(`C_VideoOptions.GetDefaultGameWindowSize`, `gxMonitor`) at every layout (a load, `DISPLAY_SIZE_CHANGED`,
+`UI_SCALE_CHANGED`). When the window has more pixels than the game draws, the square's side is at least the first
+side whose captured size is a whole number of at least 2 pixels: 3 at 3840 in 5120 (4 pixels). A larger size set by
+`/hlink strip size` stays. With no default size, or the same as the game's, nothing changes.
+
+Not checked in the game yet: the next frame on the mini after the install. Install with the game closed (a `.toc`
+change).
+
 ## HelloForever 0.23.8 — 2026-12-11 (the probe's default item removed)
 
 **Removed.** 0.23.7's default probe item (`ns.PROBE_DEFAULT`, 279938). Its trial ended inconclusive (`plan/01` section

@@ -768,9 +768,30 @@ do
         ring.seq[ring.at] = seq
     end
 
-    -- The square's side in pixels, 1 to 4 (`size2`: `size` was format 1's, never under 2).
+    -- The square's side in pixels, 1 to 4 (`size2`: `size` was format 1's, never under 2), never under
+    -- `S2.fitMin`: the least side a capture of the game's window can read (`S2.fitSide`, set by the layout).
+    S2.fitMin = 1
     function S2.side(db)
-        return db.size2 or 1
+        return math.max(db.size2 or 1, S2.fitMin)
+    end
+
+    -- The least side, 1 to 4, for a game drawn at `physical` pixels wide in a window of `native` pixels (the
+    -- client's default game window size). A capture of the window has `native / physical` pixels for each of the
+    -- game's: 1 pixel a square is read only at a ratio of 1, so at any larger ratio the side is the first whose
+    -- captured size is a whole number of at least 2 pixels (clean edges), else the first of at least 2. Live on
+    -- 11 Dec 2026: 3840 in 5120 made 1.33 pixels, refused; side 3 makes 4. No native size: 1, as before.
+    function S2.fitSide(physical, native)
+        if type(physical) ~= "number" or type(native) ~= "number" or physical <= 0 then return 1 end
+        local ratio = native / physical
+        if ratio < 1.05 then return 1 end
+        for s = 1, 4 do
+            local px = s * ratio
+            if px >= 2 - 0.05 and math.abs(px - math.floor(px + 0.5)) < 0.05 then return s end
+        end
+        for s = 1, 4 do
+            if s * ratio >= 2 then return s end
+        end
+        return 4
     end
 
     -- The chunks' length changed (size, place, depth): every object gets a new version, so that a
@@ -3982,9 +4003,21 @@ local function frameStart()
     return PALETTE_AT + ns.Strip2.span() + 2 + 3 * #ns.Strip2.MORE   -- `more` and its triples
 end
 
+-- The client's default game window size, in pixels, for the game's monitor (`gxMonitor`), or nil: no such call,
+-- a failed call or a shape not as documented (C_VideoOptions.GetDefaultGameWindowSize gives a vector2).
+local function nativeWidth()
+    local video = _G.C_VideoOptions
+    if type(video) ~= "table" or type(video.GetDefaultGameWindowSize) ~= "function" then return nil end
+    local monitor = tonumber(_G.GetCVar and _G.GetCVar("gxMonitor")) or 0
+    local ok, size = pcall(video.GetDefaultGameWindowSize, monitor)
+    if not ok or type(size) ~= "table" or type(size.x) ~= "number" then return nil end
+    return size.x
+end
+
 -- Sizes in physical pixels (measured exact on 12 Nov 2026), and what fits the game's width.
 local function layout()
     local width, height = _G.GetPhysicalScreenSize()
+    ns.Strip2.fitMin = ns.Strip2.fitSide(width, nativeWidth())
     unit = 768 / height / UIParent:GetEffectiveScale()
     local side = ns.Strip2.side(db) * unit
     row:ClearAllPoints()
