@@ -79,6 +79,14 @@ against the target read secret (1,356) or nil (83). These can go into the strip 
 stays clear for nil and for secret; why a read is nil was not checked. Party units stay open until a run with a party member. Health missing drew and agrees with the
 game's frames in one frame; heals coming and absorbs drew with no refusal, their lengths not yet checked.
 
+Party members, from the sources (11 Dec 2026, on the owner's word to work without a live test;
+`docs/specs/685.md`, A5, "Answers from the sources"): in combat, dead, connected, spell range, the interaction
+distances and the threat state against the target are plain, as they are for the player; the maximum health is
+plain (a party member is player-controlled); health in hit points, `UnitInRange` and the cast stay secret; auras
+cannot be read by an add-on in combat, so a party member's debuffs are known out of combat only. The wiki gives
+these conditions; no live read of a party member confirms them yet. The rows of section 2 give the measured
+values only.
+
 After `plan/01` section 28: each candidate that paints right moves into the strip as squares or bars with a fixed
 place (a format change: `docs/STRIP.md` and the reader), and its row here says "Carried". A candidate that the client
 refuses stays "Not carried" with the error the probe kept.

@@ -510,6 +510,10 @@ With HelloLink 0.23.1.10's `Strip.lua` loaded and the reader built from the same
 state (`fast.party`). `docs/specs/685.md`, part A5, asks these questions; the known bits are the probe. Any character
 in a party of two or more will do. No key is pressed for the check: the reads only.
 
+On the owner's word of 11 Dec 2026 (no live test before the work goes on; facts from the internet), A5 now has
+answers from the sources (`docs/specs/685.md`, A5, "Answers from the sources"). These boxes stay open: the healer's
+first real fight in a party confirms them. Nothing waits for them.
+
 - [ ] Alone, out of combat: `"party"` with `"follow": 255` (after a load), `"roster": 0`, `"keys": 0` and one unit,
       `player`, with `known` 195, or 199 when `UnitThreatSituation` gives a number (the range bits 8, 16 and 32 are
       never known for the player).
@@ -533,6 +537,10 @@ in a party of two or more will do. No key is pressed for the check: the reads on
 With HelloCast 0.1.0 and HelloLink 0.23.1.11 installed (the game closed for the install: HelloCast is a new add-on
 folder) and the reader built from the same main on that Mac. A priest in a party of two or more, out of combat
 first. `docs/specs/685.md`, B4, asks these questions.
+
+On the owner's word of 11 Dec 2026, B4 now has answers from the sources (`docs/specs/685.md`, B4, "Answers from
+the sources"): CTRL is the Control key, ALT the Option key, Command is `META`; one press casts once; the template
+casts with `CastSpellByID(spell, unit)`. These boxes stay open for the first real use; nothing waits for them.
 
 - [ ] Before the first `/hcast on` of the load: `/hcast` prints off, generation 0 and no key; the party section's
       `keys` is 0 and the reader's state has no object 31 (absent, not null). Another character on the same account
