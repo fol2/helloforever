@@ -650,6 +650,12 @@ local v25 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
 check("... no choice stored: no pass", v25.saved and v25.probe == nil and v25.probeEnd == nil)
 ns.InitDB()
 check("... InitDB again: still no probe item written", ns.settings.scanProbe == nil)
+local said25 = {}
+print = function(...) said25[#said25 + 1] = table.concat({ ... }, " ") end
+SlashCmdList.HELLOFOREVER("scan probe")
+print = print20
+check("... `/hello scan probe` with no choice stored answers off", #said25 == 1
+  and said25[1]:find("scan probe = off", 1, true) ~= nil and ns.settings.scanProbe == nil)
 print = function() end
 SlashCmdList.HELLOFOREVER("scan probe off")
 print = print20
