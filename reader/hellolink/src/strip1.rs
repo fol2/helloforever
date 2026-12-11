@@ -630,8 +630,34 @@ fn round(x: f64) -> f64 {
 /// The first row found in the bitmap, or None. `hint` is the `grid` of an earlier read of
 /// the same place: it is tried first, which saves the search.
 pub fn read_row(bmp: &Bitmap, hint: Option<(f64, i64, f64)>) -> Option<Row> {
+    read(bmp, hint, Scaled::Tried)
+}
+
+/// Whether `read` tries a row as scaled up (docs/STRIP.md, section 1): not in a scaled read's own
+/// picture, so that one search starts no other.
+#[derive(Clone, Copy, PartialEq)]
+enum Scaled {
+    Tried,
+    Not,
+}
+
+fn read(bmp: &Bitmap, hint: Option<(f64, i64, f64)>, scaled_too: Scaled) -> Option<Row> {
+    let rescue = scaled_too == Scaled::Tried;
+    // a scaled row's hint read straight off the capture is taken only with a checked chunk (review
+    // of the redesign on #706); anything less goes through `scaled`
     if let Some((x0, top, w)) = hint
         && let Some(found) = row_at(bmp, x0, top, w)
+        && found.frame.is_some()
+        && (!scaled_side(w) || carried(&found) == Carried::Checked)
+    {
+        return Some(found);
+    }
+    // the hint of a scaled row (docs/STRIP.md, section 1): its own ratio and those around it, no
+    // search, when that gives a frame
+    if rescue
+        && let Some((_, top, w)) = hint
+        && scaled_side(w)
+        && let Some(found) = scaled(bmp, top, &[w])
         && found.frame.is_some()
     {
         return Some(found);
@@ -685,8 +711,15 @@ pub fn read_row(bmp: &Bitmap, hint: Option<(f64, i64, f64)>) -> Option<Row> {
             // Format 2 draws squares of exactly 1 pixel (docs/specs/213.md, decision 1): those
             // are tried, and row_at reads them only when the depth square says format 2 or 3.
             let one = (measured - 1.0).abs() < 0.1;
+            // what the reader refused before is tried as squares of 1 game pixel that the window
+            // server scaled up (docs/STRIP.md, section 1); every row read before reads as before
+            let rescued = || {
+                (rescue && SCALED.contains(&measured))
+                    .then(|| scaled(bmp, top, &ratios(measured)))
+                    .flatten()
+            };
             if measured < MIN_SQUARE - 0.25 && !one {
-                return Some(refused);
+                return rescued().or(Some(refused));
             }
             // First the grid that fits the edges along the whole row; then the widths and
             // origins around the measured one, nearest first.
@@ -718,15 +751,167 @@ pub fn read_row(bmp: &Bitmap, hint: Option<(f64, i64, f64)>) -> Option<Row> {
                 }
                 best = best.or(Some(found));
             }
-            if best.is_some() {
-                return best;
-            }
-            if measured < MIN_SQUARE {
-                return Some(refused);
+            if best.is_some() || measured < MIN_SQUARE {
+                return rescued().or(best).or(Some(refused));
             }
         }
     }
     None
+}
+
+/// Square sides, in capture pixels, of squares of 1 game pixel scaled up by the window server:
+/// on 11 Dec 2026 the mini's 3840 game pixels filled a window of 5120 (4/3). Under 1.1 the row
+/// reads as 1 pixel a square; from 2 on as squares of 2 pixels. Only a row that gave no frame
+/// otherwise is tried this way.
+const SCALED: std::ops::Range<f64> = 1.1..2.0;
+
+/// The ratios to try for a measured side: it first, then the near fractions with a small
+/// denominator (4/3 on the mini), nearest first, within 0.2. The finder's edges give the side to
+/// about a sixth of a pixel; `scaled` sharpens the first ratio that gives a frame.
+fn ratios(measured: f64) -> Vec<f64> {
+    let mut fractions: Vec<f64> = (2..=6u32)
+        .flat_map(|q| (q + 1..2 * q).map(move |p| f64::from(p) / f64::from(q)))
+        .filter(|r| SCALED.contains(r) && (r - measured).abs() < 0.2)
+        .collect();
+    fractions.sort_by(|a, b| (a - measured).abs().total_cmp(&(b - measured).abs()));
+    let mut out = vec![measured];
+    for r in fractions {
+        if out.iter().all(|o| (o - r).abs() > 1e-6) {
+            out.push(r);
+        }
+    }
+    out
+}
+
+/// The step of `scaled`'s sharpening. The game's width is any whole number, so a ratio need not
+/// be a small fraction (5120 / 3842): a ratio a little off still passes the fixed part's check
+/// but drops the chunk (review of #706).
+const FINE: f64 = 0.0005;
+
+/// The row of 1-pixel squares at line `top` of a scaled capture, for each ratio in turn, and
+/// around the first ratio that gives a frame the ratios `FINE` apart, 8 each way: the first frame
+/// whose chunk passed its check (`Carried::Checked`) is the read. Else the best read by
+/// `Carried`: a read with no chunk is given when no trial read a chunk cut by the picture's edge
+/// and the picture has room for a chunk after it (`room`); anything else is the row refused, with
+/// `PART` as its why and that read's bytes in `raw`. So no caller meets a part of a frame (the
+/// redesign note on #706).
+// ponytail: a frame with no chunk costs the 16 sharpening reads at every capture; a chunk in
+// every frame, or the ratio from the game's width, if that ever costs.
+fn scaled(bmp: &Bitmap, top: i64, ratios: &[f64]) -> Option<Row> {
+    let mut best: Option<Row> = None;
+    let mut sharpened = false;
+    for &ratio in ratios {
+        let Some(row) = scaled_at(bmp, top, ratio) else {
+            continue;
+        };
+        let around: Vec<f64> = if sharpened {
+            vec![]
+        } else {
+            sharpened = true;
+            (1..=8)
+                .flat_map(|k| [1.0, -1.0].map(|s| ratio + s * f64::from(k) * FINE))
+                .collect()
+        };
+        let reads =
+            std::iter::once(row).chain(around.into_iter().filter_map(|r| scaled_at(bmp, top, r)));
+        for row in reads {
+            if carried(&row) == Carried::Checked {
+                return Some(row);
+            }
+            if best.as_ref().is_none_or(|b| carried(&row) > carried(b)) {
+                best = Some(row);
+            }
+        }
+    }
+    best.map(|row| match carried(&row) {
+        Carried::NoChunk if room(bmp, &row) => row,
+        _ => Row {
+            frame: None,
+            why: Some(PART.into()),
+            ..row
+        },
+    })
+}
+
+/// Whether the picture has room after the frame for the longest chunk (6 + 255 + 2 bytes): a
+/// frame read with no chunk where it has not may have lost one at the picture's edge (review of
+/// the redesign, round 2).
+fn room(bmp: &Bitmap, row: &Row) -> bool {
+    let (Some((_, _, right, _)), Some(bits)) = (row.r#box, row.bits().filter(|&b| b > 0)) else {
+        return false;
+    };
+    let squares = (263 * 8usize).div_ceil(usize::from(bits));
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "pixel counts of one capture, far inside f64"
+    )]
+    let left = bmp.width as f64 - right as f64;
+    left >= squares as f64 * row.square
+}
+
+/// The why of a scaled row whose chunk no ratio tried read whole, though its fixed part passed:
+/// the ratio may be a little off, or the row cut by the picture's edge.
+const PART: &str = "a scaled row: the chunk was not read whole at any ratio tried";
+
+/// The lines from `top` of a scaled capture undone at one ratio (`Bitmap::unscaled`) and read
+/// as 1 pixel a square, with the row's place and side in the capture's pixels again.
+fn scaled_at(bmp: &Bitmap, top: i64, ratio: f64) -> Option<Row> {
+    let line = usize::try_from(top).ok()?;
+    let small = bmp.unscaled(ratio, line, 3);
+    let mut row = read(&small, None, Scaled::Not).filter(|r| r.frame.is_some())?;
+    // 1 game pixel a square: the side is the ratio
+    row.square = ratio;
+    row.grid = row.grid.map(|(x0, t, w)| (x0 * ratio, t + top, w * ratio));
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "pixel places of one capture"
+    )]
+    let wide = |x: i64| (x as f64 * ratio).round() as i64;
+    // the right and bottom edges scaled before the pixel `row_at` adds to each (review of #706)
+    row.r#box = row.r#box.map(|(l, t, r, b)| {
+        (
+            wide(l),
+            t + top,
+            wide(r - 1) + 1,
+            t + top + wide(b - 1 - t) + 1,
+        )
+    });
+    Some(row)
+}
+
+/// What a read carries, in `scaled`'s order. A format 3 frame whose chunk failed its check or was
+/// cut keeps its fixed part, so a ratio a little off can pass the frame check (review of #706). No
+/// chunk (`NoChunk`) is the marker 0, which a ratio a little off can also make of a chunk's id
+/// (review of the redesign). A chunk that passed its own check, or a frame of another format,
+/// whose check covers all of it, is `Checked`. A chunk that failed its check (`Failed`) is what a ratio a little off makes of most bytes, the
+/// marker 0 of a frame with no chunk among them: it ranks under no chunk. A chunk cut by the
+/// picture's edge (`Cut`) shows a chunk is there: it ranks over no chunk, so the trials disagree
+/// and the row is refused (review of the redesign, round 2).
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Carried {
+    Failed,
+    NoChunk,
+    Cut,
+    Checked,
+}
+
+fn carried(row: &Row) -> Carried {
+    if row.format != 3 {
+        return Carried::Checked;
+    }
+    match row.raw.as_deref().map(hellolink_format::three::unpack) {
+        Some(Ok((f, None))) if f.chunk.is_some() => Carried::Checked,
+        Some(Ok((_, None))) => Carried::NoChunk,
+        Some(Ok((_, Some("chunk cut short")))) => Carried::Cut,
+        _ => Carried::Failed,
+    }
+}
+
+/// A side that only a scaled read gives: the old search keeps no side under 2 pixels but 1
+/// (`read`'s widths).
+fn scaled_side(w: f64) -> bool {
+    SCALED.contains(&w) && w < MIN_SQUARE - 0.005
 }
 
 /// Where the colour changes along a line, from `start` on: the pixels whose red, green or

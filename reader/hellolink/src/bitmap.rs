@@ -192,6 +192,90 @@ impl Bitmap {
         }
     }
 
+    /// Lines `top` to `top + lines` of a capture that the window server scaled up `ratio` times
+    /// (1 to 2) with a bilinear filter, as the game drew them along x (docs/STRIP.md, section 1).
+    /// Measured on the mini on 11 Dec 2026: capture pixel `j` is `(1 - f) s[k] + f s[k + 1]` of
+    /// the game's pixels `s`, with `k + f = (j + 0.5) / ratio - 0.5`, edges clamped. Each game
+    /// pixel has a capture pixel that holds at least half of it: that pixel, less the share of
+    /// its neighbour, gives it; a few passes settle the neighbours. Along y nothing is undone:
+    /// line `top` must hold the row whole, as the top line does for a row at y 0.
+    // ponytail: x only; a row away from the window's top or left edge needs y and the phase too.
+    pub fn unscaled(&self, ratio: f64, top: usize, lines: usize) -> Bitmap {
+        let ratio = ratio.clamp(1.0, 2.0);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "pixel counts of one capture, far inside f64 and usize"
+        )]
+        let width = ((self.width as f64 / ratio) + 1e-9).floor() as usize;
+        let last = width.saturating_sub(1);
+        // capture pixel j: (the game pixel it starts in, the share of the next one)
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a pixel index of one capture"
+        )]
+        let part = |j: usize| {
+            let u = ((j as f64 + 0.5) / ratio - 0.5).max(0.0);
+            let k = (u.floor() as usize).min(last);
+            if k == last {
+                (k, 0.0)
+            } else {
+                (k, u - u.floor())
+            }
+        };
+        // for each game pixel: the capture pixel with its largest share, that share, and the
+        // neighbour with the rest
+        let plan: Vec<(usize, f64, usize, f64)> = (0..width)
+            .map(|k| {
+                let mut best = (0, 0.0, k, 0.0);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    clippy::cast_precision_loss,
+                    reason = "a pixel index of one capture"
+                )]
+                let near = ((k as f64 + 0.5) * ratio) as usize;
+                for j in near.saturating_sub(2)..(near + 2).min(self.width) {
+                    let (s, f) = part(j);
+                    let (share, other, rest) = if s == k {
+                        (1.0 - f, k + 1, f)
+                    } else if s + 1 == k {
+                        (f, s, 1.0 - f)
+                    } else {
+                        continue;
+                    };
+                    if share > best.1 {
+                        best = (j, share, other.min(last), rest);
+                    }
+                }
+                best
+            })
+            .collect();
+        let lines = lines.min(self.height.saturating_sub(top));
+        let mut rgb = Vec::with_capacity(width * lines);
+        for y in top..top + lines {
+            let line = &self.rgb[y * self.width..(y + 1) * self.width];
+            let mut s: Vec<[f64; 3]> = plan.iter().map(|p| line[p.0].map(f64::from)).collect();
+            for _ in 0..4 {
+                for (k, &(j, share, other, rest)) in plan.iter().enumerate() {
+                    let n = s[other];
+                    s[k] = [0, 1, 2]
+                        .map(|c| ((f64::from(line[j][c]) - rest * n[c]) / share).clamp(0.0, 255.0));
+                }
+            }
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a channel clamped to 0 to 255"
+            )]
+            rgb.extend(s.iter().map(|p| p.map(|c| c.round() as u8)));
+        }
+        Bitmap::of(width, lines, rgb)
+    }
+
     /// The colour digits (4 red + 2 green + blue, each on above half) of a line.
     pub fn digits(&self, y: usize) -> &[u8] {
         &self.digits[y * self.width..(y + 1) * self.width]
