@@ -572,8 +572,8 @@ HelloForeverDB.auctionVisits = {
 - `nSave` (0.23.6): the count `GetNumReplicateItems()` returned at the save. A count that grows from `n` to `nSave` or
   `nEnd` shows only that the list had more listings later, not which ones.
 - `probe`, `probeEnd` (0.23.6): only with a probe item: `settings.scanProbe` (`/hello scan probe ITEM|off`, an item
-  id; `off` stores `false`), or, when it is nil, the build's default `ns.PROBE_DEFAULT` (0.23.7: item 279938; never
-  written into the settings). One
+  id; `off` stores `false`). 0.23.7 only: when it was nil, the build's default item 279938 (`ns.PROBE_DEFAULT`,
+  never written into the settings); 0.23.8 removed the default, so nil makes no pass. One
   pass over the whole list: `probe`'s record is made at the save and its first frame is read the frame after;
   `probeEnd` starts at the close of a visit with a request (not at a reload or logout) and reads its first frame at
   once. Each pass reads as many listings a frame as the scan's read. Read only: no request, and the saved scan does

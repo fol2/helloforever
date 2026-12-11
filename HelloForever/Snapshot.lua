@@ -2091,10 +2091,8 @@ end
 -- for item 279938 showed a 2-unit lot that the saved scan, read at the list's first event, did not have. One pass over
 -- the whole list after the save (`probe`) and one at the close (`probeEnd`) keep that item's rows, so the visit says
 -- whether the lot came into the list later. Read only: no request, and the saved scan does not change.
--- 0.23.7: with no choice stored (nil), the probe runs on this build's default item, so an install alone starts it and
--- no key is typed on the character. The default is never written into the settings: a later build without it (nil)
--- ends the probe. `off` stores false.
-ns.PROBE_DEFAULT = 279938
+-- 0.23.7 ran the probe on a default item (279938) with no choice stored; that trial ended inconclusive (`plan/01`
+-- section 24), and 0.23.8 has no default: with no choice stored (nil) a visit makes no pass. `off` stores false.
 local AH_PROBE_ROWS = 20   -- rows kept a pass; `found` counts them all
 local probing              -- the pass under way: one at a time, a newer pass ends the older one (`cut`)
 local plainValue = ns.Plain
@@ -2149,7 +2147,6 @@ end
 -- save's frame). A close before that frame starts the close's pass, and the save's pass then ends with `cut` 0.
 local function startProbe(visit, key, later)
     local item = ns.settings and ns.settings.scanProbe
-    if item == nil then item = ns.PROBE_DEFAULT end
     if type(item) ~= "number" then return end
     local n = call(_G.C_AuctionHouse.GetNumReplicateItems)
     if type(n) ~= "number" then return end
