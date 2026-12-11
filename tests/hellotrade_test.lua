@@ -1510,6 +1510,21 @@ do   -- mail and sell on the strip
 end
 HelloLinkDB = nil
 
+-- 14b. Review of #704: the area's squares are HelloLink's drawn side (HelloLink_StripSide), which HelloLink fits
+-- to a game drawn smaller than its window; the reader reads the area with HelloLink's measured side.
+HelloLinkDB = { size2 = 1, y = 0 }
+HelloLink_StripSide = 3
+do
+  reset()
+  local r = frameNow()
+  check("HelloLink draws squares of 3 (saved size 1): the area's side is 3", r and r.side == 3, r and r.side)
+  HelloLink_StripSide = nil
+  HelloLinkDB.size2 = 2
+  r = frameNow()
+  check("no HelloLink_StripSide (an older HelloLink): the saved size, 2, as before", r and r.side == 2, r and r.side)
+end
+HelloLinkDB = nil
+
 -- 15. Review round 1 of #431: a repeat across a reload with what it paid; the UI scale and fewer squares;
 -- a merchant that closes while a sale settles.
 HelloLinkDB = { size2 = 2, y = 0 }
