@@ -50,6 +50,8 @@ The evidence that the window stream delivers something other than a screenshot s
 4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line has a number for `seq` (the frame was decoded); `"row": true` alone is not enough (a row of too small squares, or one that runs off the image, says it too, with `seq` null). Read `square` and `why`.
 5. Vary one thing at a time (#392: the height, 3 to 2658 pixels). Delete the files after.
 
+When the tool answers nothing from your shell (on 11 Dec 2026 on the mini, `list` gave no answer in 10 s, and `stream` said "The user declined TCCs"), let the running reader keep a frame of its own look: `touch "$HOME/Library/Caches/HelloLink/look-dump"`. At its next look at the game's window (or a display) the reader removes the trigger and writes that frame beside it as `look-<ms>-<width>x<height>.bmp`; its log says "a look's frame written". A look reads the top 64 lines first, then the whole window: each trigger keeps one frame, so touch it again for the next. Read the file with `hellolink rows` as in step 4, then delete it. With the row found, the reader makes no looks, so no frame is written.
+
 ### An object's health, as the reader judged it (#395)
 
 The reader's own judgement. Since #398: `hellolink health RECORD FROM TO` (Unix seconds; `--clock t` for a run with no `at`, by its own `t`) gives each object's reads and stale spans, cut at the span, the run's last capture and a new session, with the frames, seq missed, gaps and failed reads (`docs/specs/398.md`). By hand, as below:
