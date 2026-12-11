@@ -302,14 +302,13 @@ end
 -- of each visit with a request (Snapshot.lua, auctionVisits `probe` and `probeEnd`).
 local function scanProbe(arg)
     if arg == "off" then
-        ns.settings.scanProbe = false   -- 0.23.7: false, so that the build's default does not apply
+        ns.settings.scanProbe = false
         say("auction probe off.")
         return
     end
     local id = arg:match("^%d+$") and tonumber(arg)
     if not id or id < 1 then
         local cur = ns.settings.scanProbe
-        if cur == nil then cur = ns.PROBE_DEFAULT end
         say("scan probe = " .. tostring(cur or "off") .. " (use /hello scan probe <item id>|off)")
         return
     end

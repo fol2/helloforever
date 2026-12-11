@@ -457,6 +457,20 @@ question is settled.
 - The cause stays open. The trading session reads the next visits with a probe and says when a `price 279938` reply
   falls in the same slot.
 
+The end of the trial (the trading session's report, 11 Dec 2026):
+
+- Two slots on 10 Dec 2026 had a `price 279938` reply on the MacBook Pro: the 08:48 slot (reply at 08:52) and the
+  17:48 slot (reply at 17:54).
+- The trading session's read-only watch of the visits ran on the mini, the trading machine on 9 Dec 2026. Its log
+  ends at the 9 Dec 19:48 slot, so it never copied the MacBook Pro's visits.
+- The MacBook Pro's saved file keeps the last 8 visits. On 11 Dec 2026 they start at 10:18, so the visits of those
+  two slots are lost.
+- So no pass of 9 or 10 Dec 2026 was read in a slot with a `price 279938` reply. By the stopping rule, the trial
+  ends inconclusive. The cause of the missing 2-unit lot stays open.
+- HelloForever 0.23.8 removes the default item. With no stored choice, a visit makes no pass. A new trial needs a
+  stored item id or a new default, a watch on the trading machine, and an end date.
+- The boxes above stay unticked: no pass was read against a same-slot price.
+
 ## 25. Speed, pitch and breath on the strip (HelloLink 0.23.1.9 and the reader, `docs/STRIP.md` section 8)
 
 With HelloLink 0.23.1.9's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
