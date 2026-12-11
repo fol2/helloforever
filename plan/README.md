@@ -30,6 +30,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **11 Dec 2026, 12:23 and 12:24: HelloForever 0.23.8 on the mini and the MacBook Pro** (main 2fa79455, #700: the
+    probe's default item removed). Both games were closed, so each `.toc` went in with its `.lua` files.
+    - The mini: `install-hf-lua.sh mini` copied `Commands.lua`, `Core.lua` and `Snapshot.lua` at 12:23:11, each
+      SHA-256 read back equal; the `.toc` at 12:23:14. `installed-vs-main.sh`: every add-on and the reader GREEN.
+    - The MacBook Pro: the once-a-day swap of this lane (no reader change). `install-hf-lua.sh mbp` found it free
+      (`mbp-free.sh`) at 12:24:33 and copied the same three files at 12:24:36, each read back equal; the `.toc` at
+      12:24:50 (the game check found no game). `installed-vs-main.sh` on the MacBook Pro: every add-on and the reader
+      GREEN, exit 0. The trade-path mark was written, and the trading and analysis sessions were told.
+    - Live check: `plan/01` section 24, the check of 0.23.8, after the next visit with a scan on each Mac.
   - **10 Dec 2026, 18:27: reader c195cd47, HelloLink 0.23.1.13 and HelloCast 0.1.0 on the MacBook Pro** (main c195cd47,
     #695), its once-a-day swap after the 18:18 batch (the trading session: done 18:22:57, game closed).
     - The build: the companion asked at 18:23 ("MBP swap is go now"); `build-reader-mbp.sh` under the companion's
