@@ -83,8 +83,9 @@ Party members, from the sources (11 Dec 2026, on the owner's word to work withou
 `docs/specs/685.md`, A5, "Answers from the sources"). In combat, dead, connected, spell range and the interaction
 distances have no secret mark, so they are plain. The threat state against the target is "generally not secret"
 (the wiki). The maximum health is plain: a party member is player-controlled. Health in hit points and
-`UnitInRange` stay secret. The cast stays secret, but for a spell the client flags never secret. An add-on cannot
-read auras in combat, so a party member's debuffs are known out of combat only. These come from the marks and the
+`UnitInRange` stay secret. The cast stays secret, but for a spell the client flags never secret. The solo probe's
+aura reads failed in combat; a spell may be flagged never secret (the wiki), so that is not every aura. HelloLink
+makes no aura scan in combat, so the strip gives a party member's debuffs out of combat only. These come from the marks and the
 wiki; no live read of a party member confirms them yet. The rows of section 2 give the measured
 values only.
 

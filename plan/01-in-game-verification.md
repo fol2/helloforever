@@ -512,7 +512,9 @@ in a party of two or more will do. No key is pressed for the check: the reads on
 
 On the owner's word of 11 Dec 2026 (no live test before the work goes on; facts from the internet), A5 now has
 answers from the sources (`docs/specs/685.md`, A5, "Answers from the sources"). These boxes stay open: the healer's
-first real fight in a party confirms them. Nothing waits for them.
+first real fight in a party confirms them. Nothing waits for them. Limits of these boxes: a clear known bit can come from a nil, a
+secret or a failed read, so it does not say which; and `follow` 255 can come from an unreadable GUID as well as from
+the event's name.
 
 - [ ] Alone, out of combat: `"party"` with `"follow": 255` (after a load), `"roster": 0`, `"keys": 0` and one unit,
       `player`, with `known` 195, or 199 when `UnitThreatSituation` gives a number (the range bits 8, 16 and 32 are
@@ -539,9 +541,10 @@ folder) and the reader built from the same main on that Mac. A priest in a party
 first. `docs/specs/685.md`, B4, asks these questions.
 
 On the owner's word of 11 Dec 2026, B4 now has answers from the sources (`docs/specs/685.md`, B4, "Answers from
-the sources"): CTRL is the Control key, ALT the Option key, Command is `META`. One press makes one
-`CastSpellByID(spell, unit)` call. Whether the cast succeeds, in combat too, and which rank lands are for these
-boxes. They stay open for the first real use; nothing waits for them.
+the sources"): CTRL is the Control key, ALT the Option key, Command is `META`. One press makes at most one
+`CastSpellByID(spell, unit)` call (none for an empty party slot). Whether the cast succeeds, in combat too, and which rank lands are for these
+boxes. The manifest names the rank bound, not the rank cast: record the rank the game shows cast
+(the combat log) to check it. They stay open for the first real use; nothing waits for them.
 
 - [ ] Before the first `/hcast on` of the load: `/hcast` prints off, generation 0 and no key; the party section's
       `keys` is 0 and the reader's state has no object 31 (absent, not null). Another character on the same account
