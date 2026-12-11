@@ -80,11 +80,12 @@ stays clear for nil and for secret; why a read is nil was not checked. Party uni
 game's frames in one frame; heals coming and absorbs drew with no refusal, their lengths not yet checked.
 
 Party members, from the sources (11 Dec 2026, on the owner's word to work without a live test;
-`docs/specs/685.md`, A5, "Answers from the sources"): in combat, dead, connected, spell range, the interaction
-distances and the threat state against the target are plain, as they are for the player; the maximum health is
-plain (a party member is player-controlled); health in hit points, `UnitInRange` and the cast stay secret; auras
-cannot be read by an add-on in combat, so a party member's debuffs are known out of combat only. The wiki gives
-these conditions; no live read of a party member confirms them yet. The rows of section 2 give the measured
+`docs/specs/685.md`, A5, "Answers from the sources"). In combat, dead, connected, spell range and the interaction
+distances have no secret mark, so they are plain. The threat state against the target is "generally not secret"
+(the wiki). The maximum health is plain: a party member is player-controlled. Health in hit points and
+`UnitInRange` stay secret. The cast stays secret, but for a spell the client flags never secret. An add-on cannot
+read auras in combat, so a party member's debuffs are known out of combat only. These come from the marks and the
+wiki; no live read of a party member confirms them yet. The rows of section 2 give the measured
 values only.
 
 After `plan/01` section 28: each candidate that paints right moves into the strip as squares or bars with a fixed

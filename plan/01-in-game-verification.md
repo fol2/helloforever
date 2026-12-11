@@ -539,8 +539,9 @@ folder) and the reader built from the same main on that Mac. A priest in a party
 first. `docs/specs/685.md`, B4, asks these questions.
 
 On the owner's word of 11 Dec 2026, B4 now has answers from the sources (`docs/specs/685.md`, B4, "Answers from
-the sources"): CTRL is the Control key, ALT the Option key, Command is `META`; one press casts once; the template
-casts with `CastSpellByID(spell, unit)`. These boxes stay open for the first real use; nothing waits for them.
+the sources"): CTRL is the Control key, ALT the Option key, Command is `META`. One press makes one
+`CastSpellByID(spell, unit)` call. Whether the cast succeeds, in combat too, and which rank lands are for these
+boxes. They stay open for the first real use; nothing waits for them.
 
 - [ ] Before the first `/hcast on` of the load: `/hcast` prints off, generation 0 and no key; the party section's
       `keys` is 0 and the reader's state has no object 31 (absent, not null). Another character on the same account
