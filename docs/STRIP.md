@@ -30,7 +30,30 @@ pixels high and starts at the game's top-left corner by default; the player can 
    is the judge. The reference reader lines up the colour changes along the row.
 3. Refuse a row whose squares are under 2 pixels in your capture. Format 2
    (`docs/specs/213.md`) draws squares of exactly 1 pixel: read those only when the depth
-   square says format 2 (the digit 6 or 3).
+   square says format 2 (the digit 6 or 3). **Squares of 1 game pixel scaled up** (the reader, 11 Dec 2026): when
+   the window has more pixels than the game draws, the window server scales the game's picture up with a
+   bilinear filter. On the mini on 11 Dec 2026 the game drew 3840 pixels in a window of 5120 (a 4K display
+   set to look like 2560 x 1440), so each square came out 1.33 pixels, and capture pixel `j` was
+   `(1 - f) s[k] + f s[k + 1]` of the game's pixels `s`, with `k + f = (j + 0.5) / ratio - 0.5`, edges
+   clamped (the finder's first four pixels: `ff0200 60a000 039f60 2020ff`). For a finder whose squares
+   measure 1.1 to 2 pixels and whose row gave no frame read as before, the reference reader undoes that filter along the row's top line (each game
+   pixel from the capture pixel with its largest share, less its neighbour's share), tries the measured
+   ratio and the near fractions with a denominator up to 6, and reads 1 pixel a square. A format 3 frame
+   whose fixed part passes but whose chunk fails is not taken at once: a ratio a little off does that
+   (the game's width is any whole number, so 5120 / 3842 is a ratio too). Around the first ratio that
+   gives a frame, ratios 0.0005 apart, 8 each way, are tried too. The first frame whose chunk
+   passes its own check is the read. A frame with no chunk is given only when no ratio tried read a chunk
+   there (a ratio a little off can read a chunk's id as 0, "no chunk"; a chunk that fails at such a ratio
+   is what it makes of most bytes, and does not count) and when the picture has room after the frame for
+   the longest chunk, 263 bytes: next to the edge a chunk may have been cut away. A frame whose chunk failed at every
+   ratio tried is the row refused, with the why "a scaled row: the chunk was not read whole at any ratio
+   tried" and its bytes as read (the record's `bad`). A hint of a scaled side read straight off the
+   capture is taken only with a checked chunk. So no caller gets a part of a frame. The row's place and side come back in capture pixels. Limits: the row on the window's top
+   line from its left edge (the default place), one lane; a ratio whose fixed part no tried ratio (the measured side and
+   those fractions) reads, which is a ratio more than about 0.004 from each of them, and even some
+   nearer (5120 / 3844, 0.0014 from 4/3) (the MacBook Pro's earlier 4112 / 3456) is not read; at
+   1.25, 1.5 and 1.75 the finder's edges blend into digits of their own, so no finder is found there
+   yet. The trade area (`docs/specs/414-strip.md`) is not read in such a capture.
 4. Once found, capture only the row's rectangle. Look again when captures stop decoding.
 5. On macOS with ScreenCaptureKit (measured 13 Nov 2026):
    - One stream a display at a time. A second stream on a display stops the first one

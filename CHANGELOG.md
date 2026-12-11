@@ -2,6 +2,20 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-11 (squares of 1 pixel in a scaled-up capture)
+
+**Fixed** (`docs/STRIP.md` section 1, step 3). On 11 Dec 2026 at about 19:00 the mini's game drew at 3840 x 2160
+in a window of 5120 x 2880 pixels (a 4K display set to look like 2560 x 1440). macOS scales the game's picture
+up 4/3 with a bilinear filter, so each square of 1 pixel came out 1.33 pixels, and the reader refused the row
+("squares of about 1.3 pixels"). The reader now undoes that filter along the row and reads the squares of
+1 pixel: nothing in the game, the add-ons or the display changes. A capture of the mini's window at 19:50:56 (`screencapture -l`, one window) gave
+its frame's fixed part (session 21812, seq 45069, no refusal) and no chunk: no ratio tried around 4/3 read one, so
+whether that frame carried a chunk is not shown by this capture. Limits: the row at the window's top-left (the default place), one lane,
+ratios whose finder stays readable and that lie within about 0.004 of the measured side or of a fraction with a denominator up to 6 (4/3, 1.2, 5120 / 3842 and 5120 / 3843 tested, the last two with a chunk; 4112 / 3456 is not read); the trade area is not read in such a capture.
+
+Install: the reader on the mini (`reader-install`); the MacBook Pro at its daily swap (its capture is not
+scaled, so nothing changes there).
+
 ## HelloForever 0.23.8 — 2026-12-11 (the probe's default item removed)
 
 **Removed.** 0.23.7's default probe item (`ns.PROBE_DEFAULT`, 279938). Its trial ended inconclusive (`plan/01` section
