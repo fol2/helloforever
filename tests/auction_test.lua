@@ -71,7 +71,7 @@ HelloForeverDB = nil
 local ns = {}
 assert(loadfile("./HelloForever/Core.lua"))("HelloForever", ns)
 ns.InitDB()
-local probe0 = ns.settings.scanProbe   -- 0.23.7: InitDB writes no probe item (section 25)
+local probe0 = ns.settings.scanProbe   -- InitDB writes no probe item (section 25)
 ns.settings.scanProbe = false          -- sections 1 to 19 run with the probe off
 assert(loadfile("./HelloForever/Snapshot.lua"))("HelloForever", ns)
 local function fire(event, ...) ns.eventFrame.scripts.OnEvent(ns.eventFrame, event, ...) end
@@ -632,11 +632,11 @@ SlashCmdList.HELLOFOREVER("scan probe off")
 print = print20
 C_AuctionHouse.GetReplicateItemInfo, C_AuctionHouse.GetReplicateItemTimeLeft = get20, nil
 
--- 25. 0.23.7: with no choice stored, the probe runs on the build's default item (279938), so an install alone starts
--- it and no key is typed on the character. The default is never written into the settings, so a later build without
--- it ends the probe. `/hello scan probe off` stores off, and the default does not come back over it.
+-- 25. 0.23.8: the trial of 0.23.7's default item (279938) ended inconclusive (`plan/01` section 24), so the build has
+-- no default: with no choice stored, a visit makes no pass. A stored item id still runs the probe (section 20), and
+-- `/hello scan probe off` still stores off.
 check("InitDB writes no probe item into the settings", probe0 == nil)
-check("... the build's default probe item is 279938", ns.PROBE_DEFAULT == 279938)
+check("... the build has no default probe item", ns.PROBE_DEFAULT == nil)
 ns.settings.scanProbe = nil
 advance(1000)
 listings = { { 2589, 1, 100 }, { 279938, 2, 200 }, { 4306, 1, 99 } }
@@ -647,8 +647,7 @@ advance(1)
 fire("AUCTION_HOUSE_CLOSED")
 advance(1)
 local v25 = HelloForeverDB.auctionVisits[#HelloForeverDB.auctionVisits]
-check("... no choice stored: both passes on item 279938", v25.saved and v25.probe and v25.probe.item == 279938
-  and v25.probeEnd and v25.probeEnd.item == 279938)
+check("... no choice stored: no pass", v25.saved and v25.probe == nil and v25.probeEnd == nil)
 ns.InitDB()
 check("... InitDB again: still no probe item written", ns.settings.scanProbe == nil)
 print = function() end
