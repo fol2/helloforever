@@ -478,6 +478,16 @@ The check of 0.23.8 on each Mac, after its install:
 - [ ] One visit with `saved` and `closed`; after the slot's `/reload`, that visit in `auctionVisits` has no `probe`
       and no `probeEnd`.
 
+The boxes stay open until both Macs pass. Results:
+
+- The MacBook Pro passes all three, in the 12:48 slot on 11 Dec 2026 (0.23.8 installed at 12:24). The trading
+  session read the save written at 12:51:57 at the game's close and sent the keys. This lane read the same file and
+  the trading session's copy of its visits.
+  - The save has `sourceRevision` `"0.23.8"` (2 lines) and no `scanProbe` key.
+  - The visit opened at 12:48:01 has `saved`, `closed` and `nSave` 317,888, and no `probe` or `probeEnd`. The visit
+    opened at 12:50:32 (`skip` `"gate"`) has neither. The visits of 12:18 and earlier (0.23.7) still have both.
+- The mini: open. It needs a visit with a scan there.
+
 ## 25. Speed, pitch and breath on the strip (HelloLink 0.23.1.9 and the reader, `docs/STRIP.md` section 8)
 
 With HelloLink 0.23.1.9's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's
