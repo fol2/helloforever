@@ -79,6 +79,16 @@ against the target read secret (1,356) or nil (83). These can go into the strip 
 stays clear for nil and for secret; why a read is nil was not checked. Party units stay open until a run with a party member. Health missing drew and agrees with the
 game's frames in one frame; heals coming and absorbs drew with no refusal, their lengths not yet checked.
 
+Party members, from the sources (11 Dec 2026, on the owner's word to work without a live test;
+`docs/specs/685.md`, A5, "Answers from the sources"). In combat, dead, connected, spell range and the interaction
+distances have no secret mark, so they are plain. The threat state against the target is "generally not secret"
+(the wiki). The maximum health is plain: a party member is player-controlled. Health in hit points and
+`UnitInRange` stay secret. The cast stays secret, but for a spell the client flags never secret. The solo probe's
+aura reads failed in combat; a spell may be flagged never secret (the wiki), so that is not every aura. HelloLink
+makes no aura scan in combat, so the strip gives a party member's debuffs out of combat only. These come from the marks and the
+wiki; no live read of a party member confirms them yet. The rows of section 2 give the measured
+values only.
+
 After `plan/01` section 28: each candidate that paints right moves into the strip as squares or bars with a fixed
 place (a format change: `docs/STRIP.md` and the reader), and its row here says "Carried". A candidate that the client
 refuses stays "Not carried" with the error the probe kept.

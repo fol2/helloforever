@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-11: The healer's open questions are answered from sources, not a live test
+- Decision: The healer's open questions (`docs/specs/685.md`, A5 and B4) are answered from sources, with no live test first. The sources are the client's UI source, its API documentation and the web (the Warcraft Wiki, Blizzard's forums). The live boxes in `plan/01` sections 26 and 27 stay open. They are checked at the first real use. No work waits for them.
+- Why: Owner, 11 Dec 2026: "you should do the work without real test. you gather the information from the internet."
+- Scope: The healer's work in this repo: the party section, HelloCast and the secret values. An install still follows the install rules.
+
 ## 2026-12-08: Every ohmyrust lint at deny in all Rust
 - Decision: Every Rust workspace in this repository takes the lint set of github agnogad/ohmyrust (`assets/lints.toml` and `assets/clippy.toml`, MIT), every lint at deny, at once. CI runs `cargo clippy --all-targets --locked -- -D warnings` on each workspace on every pull request.
 - Why: Owner, 8 Dec 2026, 03:15: "Install this and apply to all rust scripts". Asked which way, the owner chose "every lint at deny, at once". Relayed by the app session.
