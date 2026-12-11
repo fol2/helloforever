@@ -976,6 +976,20 @@ pub fn look(
     one_frame: OneFrame,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Result<Found, String>, String> {
+    let cache = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Caches/HelloLink"));
+    look_with_dump(tool, colour, displays, one_frame, note, cache.as_deref())
+}
+
+/// `look`, with `dump` the folder of the LOOK_DUMP trigger (`look`: the capture tool's folder,
+/// `~/Library/Caches/HelloLink`; None: no frame is kept).
+pub fn look_with_dump(
+    tool: &Path,
+    colour: Colour,
+    displays: &[(i64, i64, i64)],
+    one_frame: OneFrame,
+    note: &mut dyn FnMut(Option<&Row>),
+    dump: Option<&Path>,
+) -> Result<Result<Found, String>, String> {
     if displays.is_empty() {
         return Ok(Err("no display (are the displays asleep?)".into()));
     }
@@ -986,6 +1000,9 @@ pub fn look(
                 continue;
             };
             let row = read_row(&frame, None);
+            if let Some(folder) = dump {
+                dump_looked(folder, frame); // the frame is not used after the read
+            }
             note(row.as_ref());
             if let Some(grid) = row.and_then(|r| r.grid) {
                 return Ok(Ok((index, width, grid)));
@@ -993,6 +1010,44 @@ pub fn look(
         }
     }
     Ok(Err("no row on any display".into()))
+}
+
+/// The trigger file that asks for one frame of a look (`look_with_dump`), in the capture tool's
+/// folder, `~/Library/Caches/HelloLink`.
+pub const LOOK_DUMP: &str = "look-dump";
+
+/// When `folder` holds the LOOK_DUMP trigger: removes it at once and writes `frame` beside it in
+/// a thread, as `look-<ms>-<width>x<height>.bmp` (written under a dot name, then renamed), so the
+/// look keeps its time (review of #707). One frame a trigger; with no trigger, one failed remove
+/// only. What the thread did goes to stderr, the reader's log; a failed log write is ignored. On
+/// 11 Dec 2026 the mini's reader saw no row in its own window stream while a screencapture of the
+/// window read: this keeps the stream's own frame for a read offline.
+fn dump_looked(folder: &Path, frame: Bitmap) {
+    if fs::remove_file(folder.join(LOOK_DUMP)).is_err() {
+        return; // no trigger: the usual case
+    }
+    let folder = folder.to_path_buf();
+    // no thread: this frame is not kept, with no log line, since a write to a full stderr pipe
+    // could hold the look (review of #707, rounds 2 and 3); the look goes on
+    let _ = thread::Builder::new().spawn(move || {
+        let said = match write_dump(&folder, &frame) {
+            Ok(path) => format!("a look's frame written: {}", path.display()),
+            Err(e) => format!("a look's frame not written: {e}"),
+        };
+        let _ = writeln!(io::stderr(), "{said}");
+    });
+}
+
+fn write_dump(folder: &Path, frame: &Bitmap) -> Result<PathBuf, String> {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let name = format!("look-{ms}-{}x{}.bmp", frame.width, frame.height);
+    let (part, path) = (folder.join(format!(".{name}")), folder.join(name));
+    let failed = |e: io::Error| format!("{}: {e}", path.display());
+    fs::write(&part, frame.to_bmp()?).map_err(failed)?;
+    fs::rename(&part, &path).map_err(failed)?;
+    Ok(path)
 }
 
 /// Takes a capture command and gives its first frame, as `one_frame`.
