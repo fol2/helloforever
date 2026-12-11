@@ -19,8 +19,19 @@ only looks. Nothing here presses a key, casts or moves.
 
 ## 1. Find the row
 
-Squares are `S` physical pixels on a side: 2 by default, 3 or 4 by setting. The row is `S`
+Squares are `S` physical pixels on a side: 1 to 4 by setting (`/hlink strip size`). The row is `S`
 pixels high and starts at the game's top-left corner by default; the player can move it.
+
+**A game drawn smaller than its window** (HelloLink 0.23.1.14). A capture of the window then has more pixels than
+the game draws: on 11 Dec 2026, 3840 x 2160 in a window whose backing is 5120 x 2880, so a square of 1 pixel came out
+1.33 pixels and was refused (step 3). With the window maximised (`gxMaximize` 1), at every layout the addon reads
+the client's default game window size for the game's monitor (`C_VideoOptions.GetDefaultGameWindowSize(gxMonitor)`)
+and takes the ratio of its width to the physical width. At a ratio of 1.005 or more, `S` is at least the first
+side, 1 to 4, whose captured size `S x ratio` is within 0.05 of a whole number and never under 2 pixels, or else the
+first of at least 2. A larger `S` set by the player stays. With no default size (no call, a failed call, another
+shape), a window not maximised, or a ratio under 1.005, `S` is the setting, as before. That the default size is the
+window's backing width is not checked live yet (`plan/01` section 30). HelloTrade's area (`docs/specs/414-strip.md`)
+uses the same `S`: HelloLink gives it as the global `HelloLink_StripSide`.
 
 1. Look for the **finder**: eight squares whose colours are the digits `4 2 1 7 0 6 3 5`
    (red, green, blue, white, black, yellow, cyan, magenta). A digit is

@@ -768,9 +768,31 @@ do
         ring.seq[ring.at] = seq
     end
 
-    -- The square's side in pixels, 1 to 4 (`size2`: `size` was format 1's, never under 2).
+    -- The square's side in pixels, 1 to 4 (`size2`: `size` was format 1's, never under 2), never under
+    -- `S2.fitMin`: the least side a capture of the game's window can read (`S2.fitSide`, set by the layout).
+    S2.fitMin = 1
     function S2.side(db)
-        return db.size2 or 1
+        return math.max(db.size2 or 1, S2.fitMin)
+    end
+
+    -- The least side, 1 to 4, for a game drawn at `physical` pixels wide in a window of `native` pixels (the
+    -- client's default game window size). A capture of the window has `native / physical` pixels for each of the
+    -- game's: 1 pixel a square is read only at a ratio of about 1, so at any larger ratio the side is the first
+    -- whose captured size is within 0.05 of a whole number and never under 2 pixels (the reader refuses less;
+    -- 1.049 and 1.96 did not decode, review of #704), else the first of at least 2. Live on 11 Dec 2026: 3840 in
+    -- 5120 made 1.33 pixels, refused; side 3 makes 4. No native size: 1, as before.
+    function S2.fitSide(physical, native)
+        if type(physical) ~= "number" or type(native) ~= "number" or physical <= 0 then return 1 end
+        local ratio = native / physical
+        if ratio < 1.005 then return 1 end
+        for s = 1, 4 do
+            local px = s * ratio
+            if px >= 2 - 1e-9 and math.abs(px - math.floor(px + 0.5)) < 0.05 then return s end
+        end
+        for s = 1, 4 do
+            if s * ratio >= 2 then return s end
+        end
+        return 4
     end
 
     -- The chunks' length changed (size, place, depth): every object gets a new version, so that a
@@ -3982,9 +4004,27 @@ local function frameStart()
     return PALETTE_AT + ns.Strip2.span() + 2 + 3 * #ns.Strip2.MORE   -- `more` and its triples
 end
 
+-- The client's default game window size, in pixels, for the game's monitor (`gxMonitor`), or nil: no such call,
+-- a failed call or a shape not as documented (C_VideoOptions.GetDefaultGameWindowSize gives a vector2). Only for a
+-- maximised window (`gxMaximize` 1), which fills the monitor: a smaller window's size is not known, and the
+-- monitor's would over-size the squares (review of #704). That the default size is the window's backing width,
+-- as on the mini (5120), is not checked live yet (plan/01 section 30).
+local function nativeWidth()
+    if not (_G.GetCVar and _G.GetCVar("gxMaximize") == "1") then return nil end
+    local video = _G.C_VideoOptions
+    if type(video) ~= "table" or type(video.GetDefaultGameWindowSize) ~= "function" then return nil end
+    local monitor = tonumber(_G.GetCVar and _G.GetCVar("gxMonitor")) or 0
+    local ok, size = pcall(video.GetDefaultGameWindowSize, monitor)
+    if not ok or type(size) ~= "table" or type(size.x) ~= "number" then return nil end
+    return size.x
+end
+
 -- Sizes in physical pixels (measured exact on 12 Nov 2026), and what fits the game's width.
 local function layout()
     local width, height = _G.GetPhysicalScreenSize()
+    ns.Strip2.fitMin = ns.Strip2.fitSide(width, nativeWidth())
+    -- the side drawn, for HelloTrade's area: the reader reads that area with this row's measured side
+    _G.HelloLink_StripSide = ns.Strip2.side(db)
     unit = 768 / height / UIParent:GetEffectiveScale()
     local side = ns.Strip2.side(db) * unit
     row:ClearAllPoints()
@@ -4642,6 +4682,9 @@ function ns.StripCommand(rest)
         return ns.say("9 bits a square needs the ramp: type /hlink strip ramp on first.")
     end
     if word == "lanes" and (a == "2" or a == "3" or a == "4") and ns.Strip2.side(db) ~= 1 then
+        if ns.Strip2.fitMin > 1 then
+            return ns.say(("more than one lane needs squares of 1 pixel, but the game is drawn smaller than its window, so squares are at least %d pixels here (docs/STRIP.md, section 1)."):format(ns.Strip2.fitMin))
+        end
         return ns.say("more than one lane needs squares of 1 pixel: type /hlink strip size 1 first.")
     end
     if not ns.StripSet(word, a, b) then
@@ -4649,7 +4692,7 @@ function ns.StripCommand(rest)
     end
     ns.say(("strip %s at (%d, %d), %d pixels a square, depth %s (now %d), ramp %s, top %d bits, lanes %d, a chunk stays %.2f s, session %d."):format(
         db.on and "on" or "off", db.x, db.y, ns.Strip2.side(db), tostring(db.depth), depth, db.ramp and "on" or "off",
-        db.bits, db.lanes, db.dwell / 100, session))
+        db.bits, ns.Strip2.lanes(), db.dwell / 100, session))
     -- the row's place, size and lanes leave no byte for a chunk: no object reaches a reader
     if db.on and chunkLen == 0 then
         ns.say("the row has no room for a chunk here, so no object reaches a reader: move it left (/hlink strip at) or, at 1 pixel, add lanes (/hlink strip lanes 4).")

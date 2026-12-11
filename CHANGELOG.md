@@ -2,6 +2,25 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.14 and HelloTrade 0.4.40 — 2026-12-11 (the strip's squares fit a game drawn smaller than its window)
+
+**Fixed** (`docs/STRIP.md` section 1). On 11 Dec 2026 at about 19:00 the mini's game went to 3840 x 2160 in a
+maximised window whose backing is 5120 x 2880 pixels. Each square of 1 pixel came out 1.33 pixels in the capture,
+and the reader refused the row ("squares of about 1.3 pixels").
+
+- With the window maximised (`gxMaximize` 1), HelloLink reads the client's default game window size for the game's
+  monitor (`C_VideoOptions.GetDefaultGameWindowSize`, `gxMonitor`) at every layout (a load, `DISPLAY_SIZE_CHANGED`,
+  `UI_SCALE_CHANGED`). At a ratio to the game's width of 1.005 or more, the square's side is at least the first,
+  1 to 4, whose captured size is within 0.05 of a whole number and never under 2 pixels, else the first of at
+  least 2: 3 at 3840 in 5120 (4 pixels). A larger size set by `/hlink strip size` stays. With no default size, a
+  window not maximised or a ratio under 1.005, nothing changes.
+- HelloLink gives its drawn side as `HelloLink_StripSide`; HelloTrade's area takes it (else the saved size, as
+  before), because the reader reads that area with HelloLink's measured side.
+- `/hlink strip` reports the lanes drawn, and says why more lanes are refused at a fitted size.
+
+Not checked in the game yet: `plan/01` section 30 (the default size on the mini is assumed to be 5120, the window's
+backing width). Install both with the game closed (`.toc` changes).
+
 ## HelloForever 0.23.8 — 2026-12-11 (the probe's default item removed)
 
 **Removed.** 0.23.7's default probe item (`ns.PROBE_DEFAULT`, 279938). Its trial ended inconclusive (`plan/01` section

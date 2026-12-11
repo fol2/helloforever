@@ -430,7 +430,9 @@ local function step()
     end
     local bits, squares = settings()
     local link = type(HelloLinkDB) == "table" and HelloLinkDB or {}
-    local side = min(4, max(1, floor(tonumber(link.size2) or 1)))
+    -- HelloLink's drawn side (0.23.1.14: fitted to a game drawn smaller than its window), else its saved size:
+    -- the reader reads this area with HelloLink's measured side
+    local side = min(4, max(1, floor(tonumber(_G.HelloLink_StripSide) or tonumber(link.size2) or 1)))
     local y = max(0, floor(tonumber(link.y) or 0)) + 8
     local width, height = GetPhysicalScreenSize()
     local per = floor(width / side)

@@ -678,3 +678,19 @@ readings `mob` was 2 151 times, 1 73 times, 0 36 times, 255 twice.
   which it was is open.
 - Not done: the party rows (no party possible), Growl or Feign Death timed, how soon the section follows the game
   (no recording), and a frame too long for its row.
+
+## 30. The strip's squares fit a game drawn smaller than its window (HelloLink 0.23.1.14, HelloTrade 0.4.40, `docs/STRIP.md` section 1)
+
+Why: on 11 Dec 2026 at about 19:00 the mini's game drew at 3840 x 2160 in a maximised window whose backing is
+5120 x 2880 pixels. Squares of 1 pixel came out 1.33 pixels, and the reader refused the row. The addon now takes
+the ratio of the client's default game window size to the game's width, for a maximised window only. The owner
+asked for no live test first (11 Dec 2026), so these boxes are for the first use on the mini.
+
+- [ ] The API's answer: in the game, `/dump C_VideoOptions.GetDefaultGameWindowSize(tonumber(GetCVar("gxMonitor")))`
+  and `/dump GetPhysicalScreenSize()`, `/dump GetCVar("gxMaximize")`. Expected on the mini: 5120, 3840 and "1".
+  If the default size is 3840 (the render size), the ratio is 1 and nothing changes: the reader stays blind.
+- [ ] The side: `/hlink strip` reports "3 pixels a square" with `size2` 1 saved.
+- [ ] The reader reads: `condition` `live` in its record, and frames decode (no "squares of about 1.3 pixels").
+- [ ] HelloTrade's area at the same side: with `/ht mode on`, the reader reads the trade area (the `side` field 3).
+- [ ] The manual fall-back, if the first box fails: `/hlink strip size 3` (saved; it stays at any window).
+- [ ] A window not maximised: squares stay at the saved size (expected; the window's size is not known to an addon).

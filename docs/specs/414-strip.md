@@ -148,7 +148,8 @@ references (the 9-bit ramp, or the 6-bit drawn palette), the same check; a reade
 
 **The place.** HelloTrade draws the area at x 0, y = the strip's row y + 8 pixels (8 on the MacBook Pro; on the mini 8,
 two lines lower than the measured 6), in squares of the strip's own side (`/hlink strip size`: 2 pixels on the MacBook
-Pro, 1 on the mini; both read clean). Square `k` (from 0) of a frame is at x + (k mod `per line`) × side, y +
+Pro, 1 on the mini; both read clean; from HelloTrade 0.4.40 the side HelloLink draws, `HelloLink_StripSide`, which
+HelloLink fits to a game drawn smaller than its window, `docs/STRIP.md` section 1). Square `k` (from 0) of a frame is at x + (k mod `per line`) × side, y +
 floor(k / `per line`) × side, where `per line` = floor((window width − x) / side): every line starts at x. The place is
 fixed (no command moves it): the reader's first capture then always holds the finder, the depth square, the references
 and the header up to `lines` (38 squares at 9 bits, 83 at 6 bits), all on the first line of any window over 166 pixels
