@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-11: Code review uses codex with gpt-6.3-astra at medium effort
+- Decision: The independent review runs codex with the model gpt-6.3-astra and reasoning effort medium, for every repo: `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`. It needs codex-cli 0.177 or later (0.172.0 refused the model). It replaces the entry of 18 Nov 2026 (gpt-6.2-sol, xhigh).
+- Why: Owner, 11 Dec 2026, relayed by the companion's app session: "codex reviewer permanently switch to astra 6.3 medium", "update codex", "then use 6.3", "remember to update ai-sdlc and code reviewer req for all".
+- Scope: Every review of this repo from the merge of this entry on. The review script of this lane's ops skill uses the same command.
+
 ## 2026-12-11: The healer's open questions are answered from sources, not a live test
 - Decision: The healer's open questions (`docs/specs/685.md`, A5 and B4) are answered from sources, with no live test first. The sources are the client's UI source, its API documentation and the web (the Warcraft Wiki, Blizzard's forums). The live boxes in `plan/01` sections 26 and 27 stay open. They are checked at the first real use. No work waits for them.
 - Why: Owner, 11 Dec 2026: "you should do the work without real test. you gather the information from the internet."

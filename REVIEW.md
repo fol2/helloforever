@@ -4,7 +4,7 @@ What the independent reviewer checks on every PR. The reviewer reads this file f
 
 ## Reviewer
 
-- Primary: codex (OpenAI), model gpt-6.2-sol at reasoning effort xhigh (owner decision, 18 Nov 2026): `codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`; read-only: no file edits, no state-changing git commands, no network writes.
+- Primary: codex (OpenAI), model gpt-6.3-astra at reasoning effort medium (owner decision, 11 Dec 2026; codex-cli 0.177 or later): `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`; read-only: no file edits, no state-changing git commands, no network writes.
 - Fall-backs when the primary's quota is spent, in order: grok, cursor.
 - Last resort: a Claude subagent in a fresh context. The PR says so, and the task type cannot merge above level 2 on that review.
 
