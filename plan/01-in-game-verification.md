@@ -471,6 +471,13 @@ The end of the trial (the trading session's report, 11 Dec 2026):
   stored item id or a new default, a watch on the trading machine, and an end date.
 - The boxes above stay unticked: no pass was read against a same-slot price.
 
+The check of 0.23.8 on each Mac, after its install:
+
+- [ ] The game loaded 0.23.8: the saved `sourceRevision` reads `"0.23.8"`.
+- [ ] `settings.scanProbe` is absent from the account's `HelloForeverDB.settings` (read in the saved file).
+- [ ] One visit with `saved` and `closed`; after the slot's `/reload`, that visit in `auctionVisits` has no `probe`
+      and no `probeEnd`.
+
 ## 25. Speed, pitch and breath on the strip (HelloLink 0.23.1.9 and the reader, `docs/STRIP.md` section 8)
 
 With HelloLink 0.23.1.9's `Strip.lua` loaded and the reader built from the same main on that Mac, on the reader's

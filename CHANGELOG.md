@@ -5,8 +5,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 ## HelloForever 0.23.8 — 2026-12-11 (the probe's default item removed)
 
 **Removed.** 0.23.7's default probe item (`ns.PROBE_DEFAULT`, 279938). Its trial ended inconclusive (`plan/01` section
-24): two slots on 10 Dec 2026 had a `price 279938` reply, but the watch that copied the visits ran on the other Mac,
-and the trading Mac's saved visits no longer hold them. With no choice stored (`settings.scanProbe` nil), a visit now
+24): two slots on 10 Dec 2026 had a `price 279938` reply on the MacBook Pro. The watch of the visits ran on the mini,
+so it did not copy those two visits, and the MacBook Pro's saved visits no longer hold them. With no choice stored (`settings.scanProbe` nil), a visit now
 makes no pass. A stored item id still runs the probe, and `/hello scan probe off` still stores `false`.
 
 Install: the `.lua` files at the trading Mac's daily swap; the `.toc` version line at the game's next close.
