@@ -40,7 +40,7 @@ buy	3	money	3	-	2+1	none	none	none	none	none	n	y	6	Quote total above the purse; 
 buy	3	failed	8	-	1	may-	none	may+	none	none	y	n	8; 14.4	COMMODITY_PRICE_UNAVAILABLE before a quote; a reader that may have missed a quote treats it as maybe bought.
 buy	3	noanswer	7	-	1	may-	none	may+	none	none	y	n	8	No quote in 10 s; a reader that may have missed a quote (3 frames) treats it as maybe bought.
 buy	3	cancelled	12	-	1	none	none	none	none	none	n	y	8	cancel or mode off in the quote wait; CancelCommoditiesPurchase called.
-buy	3	ok	1	-	2?+1	may-	none	may+	none	none	y	n	6; 8; 15.16	A purchase (units over 0: maybe bought, units and total the quote's) or upto with 0 units (nothing sent).
+buy	3	ok	1	-	2?+1	may-	none	may+	none	none	y	n	6; 8; 15.16	A purchase (units over 0; total the purse's fall, else the quote's after PAID_WAIT) or upto with 0 units (nothing sent).
 buy	3	failed	8	-	2+1	may-	none	may+	none	none	y	n	7; O1	COMMODITY_PURCHASE_FAILED after the confirm; it names no request, so maybe bought (O1 not proven live).
 buy	3	noanswer	7	-	2+1	may-	none	may+	none	none	y	n	6; 8	No answer in 10 s after the confirm (request 3): maybe bought; read money and bags first.
 bid	-	bad	10	-	1	none	none	none	none	none	n	y	6	Not two numbers; or a buyout below 1, or not that auction's exact buyout in the last search results.
