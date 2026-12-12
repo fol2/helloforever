@@ -137,7 +137,8 @@ as claims only.
 - A bar: `StatusBar:SetMinMaxValues` and `SetValue` accept a secret argument from an add-on (AllowedWhenTainted). The
   paint probe drew the missing health against a fixed full bar and it agreed with the game's frames in one frame
   (section 2). A bar's resolution is its length in pixels.
-- Text: `AbbreviateNumbers` accepts a secret argument (AllowedWhenTainted; it gives a secret string), and
+- Text: `AbbreviateNumbers` accepts a secret argument (AllowedWhenTainted; its string return has no SecretReturns
+  mark, so whether that string is secret is not known: probe), and
   `FontString:SetText` and `SetFormattedText` accept one (AllowedWhenTainted; the text becomes secret). `SetFont` takes
   a plain font path. So an add-on can write the number in a font of its own whose digits are block patterns, at a
   fixed place, and the reader reads the blocks as it reads squares. Not tried: whether the client draws such glyphs
@@ -161,7 +162,13 @@ as claims only.
   sublayer, showFacing)` lets the client draw a unit's pin, with its facing, on a map frame. Which units the client
   draws (the group only, or a target, or a nameplate): not known; probe.
 - A nameplate's screen position is refused in combat (`GetCenter`: "Can't measure restricted regions", `plan/05`).
-- Herbs and other objects: no function in the documentation gives an object's place. The minimap draws tracked herbs
-  and minerals (`C_Minimap.SetTracking`, `GetViewRadius`). A reader could find their marks on the minimap's pixels,
-  as a bearing and a distance from the player: a reading of the client's own picture, not a strip value.
+- The nearest object or creature of a kind (`UnitDocumentation.lua`): `ClosestGameObjectPosition(gameObjectID)` and
+  `ClosestUnitPosition(creatureID)` each return `xPos`, `yPos` and `distance` of the nearest one with that id. Both are
+  SecretReturns and MayReturnNothing; their arguments are AllowedWhenUntainted. So an add-on gets secret numbers (or
+  nothing) for a herb's or a creature's id, and could draw them as bars (section 4.2). Not known: the units of `xPos`
+  and `yPos`, the range, whether an add-on's call returns anything, whether it works in combat. Probe: one herb id and
+  one creature id near the character, drawn as bars.
+- The minimap draws tracked herbs and minerals (`C_Minimap.SetTracking`, `GetViewRadius`). A reader could find their
+  marks on the minimap's pixels, as a bearing and a distance from the player: a reading of the client's own picture,
+  not a strip value.
 - The soft interact target (one object) is on the strip already (the soft section).
