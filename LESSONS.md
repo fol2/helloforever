@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Prove a capture fix on the reader's own stream frame, and check the capture service before the code
+- Cause: on 11 and 12 Dec 2026 the mini's strip was blind after its display became 4K. #706 (the scaled read) was proved on a `screencapture` of the window, never on a frame of the reader's own stream, and the live reader stayed blind. #709 then raised the start's look to 15 s from a guess about time. The cause was macOS's capture service: replayd, up since 10 Dec, before the display change of 12 Dec 10:30, gave every capture 0 frames (`screenframeCount=0`, `invalid remoteQueue`). The reader said "no row in the game's window yet" for a look with no frame, so the logs pointed at the row. A restart of replayd at 14:13:36 (the owner's yes) made the strip live at once with #706's read.
+- Fix: #707 (the look-dump), #709, this PR (a look with no frame says so; the replayd procedure in `tools/diagnostics/README.md`)
+- Done right: before a code fix for a blind capture, read replayd's own log (`screenframeCount`) and its start time against any display change. Prove a capture fix on a frame the reader's own stream gave (the look-dump), not a screenshot. Give each failure its own `waiting` reason.
+- Seen: 1× (2026-12-12)
+
 ### Merge an add-on first, install it on the trading Mac after; never put unmerged code under live trades
 - Cause: on 9 Dec 2026 #672 (HelloTrade 0.4.39) merged at 07:37:32 (London time, UTC in December) and went to the mini at 07:37:48. The MacBook Pro, the trading machine, kept 0.4.38 under the once-a-day rule. The trading session's slot check then compared each installed add-on with main's head, so at 07:42:02 it read "installed 0.4.38, main 0.4.39" and refused the 07:48 slot. The install on the MacBook Pro at 07:56:54 came before the 08:18 slot. The trading session named the cause as its check's reference (main's head), not the merge. Its fix makes the check trust the install that its features gate proved, by a fingerprint of the installed files. While that fingerprint still matches, a main ahead of the MacBook Pro gives only a notice.
 - Fix: #672's install on the MacBook Pro (07:56:54, every file equal to 3b7864d's); the trading session's slot check change; this entry (#673, corrected in this PR)

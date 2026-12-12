@@ -810,16 +810,18 @@ window first, the row is found by a look at the window, and then read by the win
    `(<why>)` when the list has no window (#651). Not listed for 60 s since the game start (a
    minimised or hidden window): the search above, the displays too.
 2. The window listed: one look at it (the row first, #651, the redesign of 9 Dec 2026). The look
-   takes the listed size and lists the window no more: one frame of the window's top 64 lines,
-   then one of the whole window, as `look` reads a display, all in `capture::ONE_FRAME_WAIT`
-   (15 s; until 12 Dec 2026 `LOOK_AGAIN_WAIT`, 3 s, in which the mini's 4K window gave no frame:
-   under load a stream's first frame takes up to about 10 s, #103). While the looks see no row, they come back to back: the listing, a game check, the look,
+   takes the listed size and lists the window no more: one frame of the window's top 64 lines;
+   one look in ten (`WHOLE_WINDOW_EVERY`) then reads the whole window too, for a row the player moved
+   down (the owner, 12 Dec 2026: a 4K window is 59 MB a frame). All in `capture::ONE_FRAME_WAIT`
+   (15 s since #709; before, `LOOK_AGAIN_WAIT`, 3 s. Under load a stream's first frame takes up to
+   about 10 s, #103. The mini's looks of 12 Dec 2026 got no frame from a stuck replayd, not from
+   the 3 s). While the looks see no row, they come back to back: the listing, a game check, the look,
    a game check, and the next listing. A look that gave a frame with no row is a miss: its frame
    paces it, and the next listing comes at once. A look that gave no frame (a capture error,
    Ctrl-C, no frame in its wait) is a failure: the next listing comes after `STREAM_PAUSES[0]`
    (2 s), a fixed pause with no growth, so that a capture that fails at once does not loop the
    looks as fast as processes start. The pause can delay the start: a failed look can miss a row
-   that already shows, and the row can appear during the pause (review of #666). A look with no row says `waiting` with `no row in the game's window yet`
+   that already shows, and the row can appear during the pause (review of #666). A look with no row says `waiting` with `no row in the game's window yet`; a look with no frame says `the game's window gives no frame (...)` (12 Dec 2026: macOS's capture service, replayd, gave every capture 0 frames on the mini for hours; restart it as in `tools/diagnostics/README.md`)
    when that `why` is new, and again after 60 s, as each `waiting` is said. Before each capture
    after a wait (the listing, or the capture before it), the look asks whether the game runs, and
    it takes its time left after that check. No process starts after Ctrl-C (a capture, a listing,
@@ -868,8 +870,8 @@ started after a look saw the row is not interrupted. The live check that settles
 
 The cost of the looks, from the code (not measured). Each command that the reader runs starts 2
 processes: the command and a keeper of its process group (`sleep`). A loop with a miss runs one
-listing, a game check, the capture of the top 64 lines, a game check, the capture of the whole
-window, and a game check. A game check is `pgrep`, then `lsof` for each process named as the game
+listing, a game check, the capture of the top 64 lines, and a game check; one look in ten also
+captures the whole window, with one more game check (12 Dec 2026). A game check is `pgrep`, then `lsof` for each process named as the game
 (one, as a rule). So a miss starts up to 18 processes (9 commands, 3 of them the capture tool),
 and more for the signals that stop a capture. A capture that gives no frame waits for what is left
 of the look's 15 s (`ONE_FRAME_WAIT`); a capture that fails ends the look at once, and the pause of 2 s follows. So a miss

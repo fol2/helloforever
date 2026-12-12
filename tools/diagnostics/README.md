@@ -50,7 +50,15 @@ The evidence that the window stream delivers something other than a screenshot s
 4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line has a number for `seq` (the frame was decoded); `"row": true` alone is not enough (a row of too small squares, or one that runs off the image, says it too, with `seq` null). Read `square` and `why`.
 5. Vary one thing at a time (#392: the height, 3 to 2658 pixels). Delete the files after.
 
-When the tool answers nothing from your shell (on 11 Dec 2026 on the mini, `list` gave no answer in 10 s, and `stream` said "The user declined TCCs"), let the running reader keep a frame of its own look: `touch "$HOME/Library/Caches/HelloLink/look-dump"`. At its next look at the game's window (or a display) the reader removes the trigger and writes that frame beside it as `look-<ms>-<width>x<height>.bmp`; its log says "a look's frame written". A look reads the top 64 lines first, then the whole window: each trigger keeps one frame, so touch it again for the next. Read the file with `hellolink rows` as in step 4, then delete it. With the row found, the reader makes no looks, so no frame is written.
+When the tool answers nothing from your shell (on 11 Dec 2026 on the mini, `list` gave no answer in 10 s, and `stream` said "The user declined TCCs"), let the running reader keep a frame of its own look: `touch "$HOME/Library/Caches/HelloLink/look-dump"`. At its next look at the game's window (or a display) the reader removes the trigger and writes that frame beside it as `look-<ms>-<width>x<height>.bmp`; its log says "a look's frame written". A look of a game start reads the top 64 lines; one look in ten reads the whole window too (12 Dec 2026). Each trigger keeps one frame, so touch it again for the next. Read the file with `hellolink rows` as in step 4, then delete it. With the row found, the reader makes no looks, so no frame is written.
+
+### The window gives no frame at all (macOS's capture service)
+
+The reader says `the game's window gives no frame (...)`, or the look-dump trigger above stays unused while the game is in the world. On 12 Dec 2026 on the mini this was macOS's capture service: replayd (up since 10 Dec, before a change of the displays) gave every capture 0 frames.
+
+1. Read its own words, read-only: `log show --last 2m --style compact --predicate 'process == "replayd" AND (eventMessage CONTAINS "Health" OR eventMessage CONTAINS "invalid remoteQueue")'`. `screenframeCount=0` for each session, with many `Cannot Enqueue on an invalid remoteQueue`, is this case. Note replayd's start: `ps -o pid=,lstart= -p $(pgrep -x replayd)`.
+2. With the owner's yes (every screen capture on that Mac stops for about a second): `kill <replayd pid>`. launchd starts it again at the next capture; `launchctl kickstart` is refused under System Integrity Protection.
+3. The reader's next look reads the row: `/state` goes `live`.
 
 ### An object's health, as the reader judged it (#395)
 
