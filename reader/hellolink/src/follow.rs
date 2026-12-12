@@ -1735,7 +1735,7 @@ impl Reader<'_> {
         let counted = self.start.decided.is_none();
         self.start.all_looks += 1;
         // the top 64 lines, and the whole window at each WHOLE_WINDOW_EVERY-th look
-        let whole = self.start.all_looks % WHOLE_WINDOW_EVERY == 0;
+        let whole = self.start.all_looks.is_multiple_of(WHOLE_WINDOW_EVERY);
         let before = self.now();
         let (mut seen, mut framed) = (None, false);
         let found = self.noting(|world, note| {
