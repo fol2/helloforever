@@ -92,3 +92,76 @@ values only.
 After `plan/01` section 28: each candidate that paints right moves into the strip as squares or bars with a fixed
 place (a format change: `docs/STRIP.md` and the reader), and its row here says "Carried". A candidate that the client
 refuses stays "Not carried" with the error the probe kept.
+
+## 4. Ways found in the client's source (12 Dec 2026)
+
+The owner asked for every way a reader could get these values, written down before any is built: buffs and debuffs,
+casts (other units' too), every health number, the creatures near the character, their actions, and objects to
+interact with (a herb). Nothing here is built or measured yet: each line is what the source says, and each way needs
+a probe before the strip carries it. What a person sees does not matter: only what the reader can measure.
+
+Source: the forever-branch UI source mirror `Ketho/wow-ui-source-forever`, commit e52e9b1 (5 Dec 2026), the same as
+section 1: `Interface/AddOns/Blizzard_APIDocumentationGenerated` (the marks) and `Interface/AddOns/Blizzard_AuraContainer`
+(the aura container's code). Other add-ons' own claims (CurseForge pages for Forever, game version 1.60.1) are named
+as claims only.
+
+### 4.1 Buffs and debuffs: the client's aura container
+
+- `AuraContainer` and `AuraButton` are intrinsic frame types (`Blizzard_AuraContainer.xml`, `Blizzard_AuraButton.xml`).
+  The client's own code fills them from `C_UnitAuras`; an add-on makes one, gives it a unit and filters, and the client
+  draws the auras. Add-ons for Forever say the container keeps updating in combat (Forever Unit Frames, X-Perl
+  UnitFrames Forever). Measured here: an add-on's own `GetUnitAuraInstanceIDs` fails in combat (section 2). Whether
+  a container that HelloLink makes runs untainted in combat: not measured.
+- A custom aura button (`Blizzard_CustomAuraButton.lua`) takes the add-on's own regions:
+  `SetDurationBar(statusBar, options)` (the time left, as a bar), `SetApplicationBar(statusBar, options)` (the stack
+  count, as a bar), `AddDispelTypeTexture(texture, options)` (a colour by dispel type), `SetDurationCooldown`,
+  `SetIcon`, and text regions (`SetDurationText`, `SetApplicationCount`, `SetDispelTypeText`). The bars and the colour
+  are what the reader can measure; a button shown or hidden says whether the aura is there.
+- Which aura goes to which button: an aura group's `candidateFilters` (`AuraContainerUtil.DoesAuraPassCandidateFilters`).
+  - `includeSpellIDs` and `excludeSpellIDs` (one spell, so one place on the screen, says which aura it is) are applied
+    only where `AuraContainerUtil.CanApplyIdentityCandidateFilters` allows: a spell flagged never secret
+    (`C_Secrets.GetSpellAuraSecrecy`), a buff on the player, a group member or their pets, a buff on a friendly unit,
+    a debuff on a hostile unit. Not allowed: a debuff on a friendly unit (the player's own and the party's) and a buff
+    on a hostile unit; there a filter with `includeSpellIDs` rejects every aura.
+  - Allowed on any unit: `includeDispelTypes` and `excludeDispelTypes` (Magic, Curse, Disease, Poison), `isBossAura`,
+    `isBossOrRoleAura`, `isRoleAura`, `isPriorityAura`, `isFromPlayerOrPlayerPet`, `isStealable`, `canApplyAura`,
+    `processedAuraType`, `maxDuration`.
+- So a reader could get, without the add-on knowing: one place per wanted spell (a buff on the group, a debuff on the
+  target), each with its time left and stacks as bars; and for the group's debuffs, one place per dispel type, with
+  the time left. Probe first: a container made by HelloLink, in combat, on the target and on the player.
+
+### 4.2 Health numbers
+
+- `UnitHealth`: SecretReturns. `UnitHealthMax`: SecretWhenUnitHealthMaxRestricted. `UnitHealthPercent`: SecretReturns,
+  SecretWhenCurveSecret.
+- A bar: `StatusBar:SetMinMaxValues` and `SetValue` accept a secret argument from an add-on (AllowedWhenTainted). The
+  paint probe drew the missing health against a fixed full bar and it agreed with the game's frames in one frame
+  (section 2). A bar's resolution is its length in pixels.
+- Text: `AbbreviateNumbers` accepts a secret argument (AllowedWhenTainted; it gives a secret string), and
+  `FontString:SetText` and `SetFormattedText` accept one (AllowedWhenTainted; the text becomes secret). `SetFont` takes
+  a plain font path. So an add-on can write the number in a font of its own whose digits are block patterns, at a
+  fixed place, and the reader reads the blocks as it reads squares. Not tried: whether the client draws such glyphs
+  sharp enough at 1 pixel, and whether a secret text blocks anything else (SecretArgumentsAddAspect).
+
+### 4.3 Casts, other units' too
+
+- `UnitCastingInfo`: SecretWhenUnitSpellCastRestricted. `UnitCastingDuration`: SecretReturns, MayReturnNothing.
+  `UnitChannelDuration`: MayReturnNothing.
+- `StatusBar:SetTimerDuration` is marked AllowedWhenUntainted, but the paint probe gave it the duration object in combat
+  with no draw failure counted (section 2; the bar's run not checked). A timer bar is measurable.
+- The creatures near the character: each hostile nameplate has a unit token (`nameplate1` and on), which these calls
+  take. So a bar per plate for its cast and its health. Add-ons for Forever show cast bars on nameplates (Kix Plates,
+  Shadowed Unit Frames Redux: claims).
+
+### 4.4 Positions, facing, objects
+
+- `UnitPosition`: only its secret arguments are restricted. Measured here: the player's z was 0 (`plan/05`, 15 Nov
+  2026). Other units: not measured.
+- `UnitPositionFrame` (`FrameAPIUnitPositionFrameDocumentation.lua`): `AddUnit(unit, asset, width, height, r, g, b, a,
+  sublayer, showFacing)` lets the client draw a unit's pin, with its facing, on a map frame. Which units the client
+  draws (the group only, or a target, or a nameplate): not known; probe.
+- A nameplate's screen position is refused in combat (`GetCenter`: "Can't measure restricted regions", `plan/05`).
+- Herbs and other objects: no function in the documentation gives an object's place. The minimap draws tracked herbs
+  and minerals (`C_Minimap.SetTracking`, `GetViewRadius`). A reader could find their marks on the minimap's pixels,
+  as a bearing and a distance from the player: a reading of the client's own picture, not a strip value.
+- The soft interact target (one object) is on the strip already (the soft section).
