@@ -30,6 +30,19 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **12 Dec 2026, 16:29:22: reader 30025ec on the mini** (main 30025ec7, #710: a start's looks read the window's top
+    64 lines, the whole window once in ten; a look with no frame says so; the capture tool's `fail()` cannot abort).
+    Built on the MacBook Pro under `mbp-run.sh` (15:26:58), copied to the mini. The companion's app closed at 16:29:15
+    for this and its own install, and reopened at 16:30:25; the owner's game (pid 63548) stayed in the world.
+    `install-reader.sh mini 30025ec... --prebuilt`; the earlier install is `reader-previous-39` (0697026). The reader
+    (launch 16:30:12) listed the window at 10.53 s; its first look (one, with a frame, 1.17 s) saw the row; the first
+    decided state at 11.78 s, then states about every 0.1 s (the reader's own log). No crash report of the tool since
+    14:09:23. The MacBook Pro keeps reader c195cd47 until its once-a-day swap.
+  - **12 Dec 2026, 14:09:25: reader 0697026 on the mini** (#709, the start's look waits 15 s; #706, squares of 1 pixel
+    in a scaled-up capture; #707, the look-dump). It stayed blind until 14:13:36: macOS's capture service, replayd (up
+    since 10 Dec 22:06, before the display change of 12 Dec), gave every capture 0 frames (`screenframeCount=0`). With
+    the owner's yes, `kill` of replayd's process (launchd started a new one); the strip read `live` at 14:13:44, seq
+    10542 to 11349 in about 90 s. The procedure: `tools/diagnostics/README.md`, "The window gives no frame at all".
   - **11 Dec 2026, 12:23 and 12:24: HelloForever 0.23.8 on the mini and the MacBook Pro** (main 2fa79455, #700: the
     probe's default item removed). Both games were closed, so each `.toc` went in with its `.lua` files.
     - The mini: `install-hf-lua.sh mini` copied `Commands.lua`, `Core.lua` and `Snapshot.lua` at 12:23:11, each
