@@ -2124,7 +2124,9 @@ impl Reader<'_> {
                     // counted until the window gives a frame: a window found whose stream then
                     // fails waits longer too (review of #477)
                     self.window_fails = self.window_fails.saturating_add(1);
-                    match self.noting(|world, note| (world.window_look)(tool, None, true, note))?? {
+                    match self
+                        .noting(|world, note| (world.window_look)(tool, None, true, note))??
+                    {
                         // the process checked just before the look (review of #666)
                         Some(found) => seen_window = Some((found, self.game)),
                         None => (*place, self.place_of) = (Some(rectangle), game),
