@@ -928,8 +928,9 @@ fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
 #[test]
 fn a_look_at_a_window_listed_before_lists_it_no_more_and_ends_within_its_wait() {
     // #651, the redesign: the looks of a game start come back to back, each after the reader's own
-    // listing of the window; the look takes that size and starts no second listing (CPU)
-    use hellolink::capture::{LOOK_AGAIN_WAIT, STOP_WAIT, look_at_window};
+    // listing of the window; the look takes that size and starts no second listing (CPU). Its
+    // frames share ONE_FRAME_WAIT (12 Dec 2026: LOOK_AGAIN_WAIT gave the mini's 4K window no frame)
+    use hellolink::capture::{ONE_FRAME_WAIT, STOP_WAIT, look_at_window};
     let dir = folder("look-listed-no-frame");
     let tool = dir.join("tool");
     let listed = dir.join("listed");
@@ -949,12 +950,43 @@ fn a_look_at_a_window_listed_before_lists_it_no_more_and_ends_within_its_wait() 
         &mut |_| {},
     );
     let took = began.elapsed().as_secs_f64();
-    let bound = LOOK_AGAIN_WAIT + STOP_WAIT + 1.0;
+    let bound = ONE_FRAME_WAIT + STOP_WAIT + 1.0;
+    // Err too: READER_LEFT is one flag for this test process, and another test (a listing that
+    // leaves a child, `window_tool`'s "escape") may set it during these 15 s (CI, #709)
     assert!(
-        matches!(got, Ok(None)) && took < bound,
+        !matches!(got, Ok(Some(_))) && took < bound,
         "a window with no frame gives no place within {bound} s (took {took:.1} s: {got:?})"
     );
     assert!(!listed.exists(), "the look did not list the window again");
+}
+
+#[test]
+fn a_look_at_a_listed_window_waits_for_a_slow_first_frame() {
+    // 12 Dec 2026: on the mini's 4K display each look of a game start started the window's
+    // stream and stopped it within LOOK_AGAIN_WAIT (3 s) with no frame, and the reader waited
+    // with "no row in the game's window yet". Under load a stream's first frame takes up to about
+    // 10 s (#103). Here it takes 4 s: the look still reads the row in it.
+    use hellolink::capture::look_at_window;
+    let dir = folder("look-listed-slow-frame");
+    let tool = dir.join("tool");
+    let frame = frame_file(&dir);
+    executable(
+        &tool,
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = --window ]; then\n  case \"$3\" in list) printf '0 2560 4\\n'; exit 0 ;; stream) sleep 4; exec cat '{frame}' ;; esac\nfi\nexit 1\n"
+        ),
+    );
+    let got = look_at_window(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        Some((2560, 4)),
+        &mut || true,
+        &mut |_| {},
+    );
+    assert!(
+        matches!(got, Ok(Some((-1, 2560, _)))),
+        "the row is found in the window's slow first frame ({got:?})"
+    );
 }
 
 #[test]

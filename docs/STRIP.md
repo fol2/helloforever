@@ -811,8 +811,9 @@ window first, the row is found by a look at the window, and then read by the win
    minimised or hidden window): the search above, the displays too.
 2. The window listed: one look at it (the row first, #651, the redesign of 9 Dec 2026). The look
    takes the listed size and lists the window no more: one frame of the window's top 64 lines,
-   then one of the whole window, as `look` reads a display, all in `capture::LOOK_AGAIN_WAIT`
-   (3 s). While the looks see no row, they come back to back: the listing, a game check, the look,
+   then one of the whole window, as `look` reads a display, all in `capture::ONE_FRAME_WAIT`
+   (15 s; until 12 Dec 2026 `LOOK_AGAIN_WAIT`, 3 s, in which the mini's 4K window gave no frame:
+   under load a stream's first frame takes up to about 10 s, #103). While the looks see no row, they come back to back: the listing, a game check, the look,
    a game check, and the next listing. A look that gave a frame with no row is a miss: its frame
    paces it, and the next listing comes at once. A look that gave no frame (a capture error,
    Ctrl-C, no frame in its wait) is a failure: the next listing comes after `STREAM_PAUSES[0]`
@@ -871,8 +872,8 @@ listing, a game check, the capture of the top 64 lines, a game check, the captur
 window, and a game check. A game check is `pgrep`, then `lsof` for each process named as the game
 (one, as a rule). So a miss starts up to 18 processes (9 commands, 3 of them the capture tool),
 and more for the signals that stop a capture. A capture that gives no frame waits for what is left
-of the 3 s; a capture that fails ends the look at once, and the pause of 2 s follows. So a miss
-takes as long as its captures and checks, up to about 3 s for the captures, and a failed look
+of the look's 15 s (`ONE_FRAME_WAIT`); a capture that fails ends the look at once, and the pause of 2 s follows. So a miss
+takes as long as its captures and checks, up to about 15 s for the captures, and a failed look
 comes at most once in 2 s. The CPU of a look is an estimate: the process starts, `replayd`'s set-up of
 each capture, and the reader's read of one whole frame (a 2560 x 1440 window is 14.7 MB of
 pixels). The live check measures a part of it (`docs/plans/651.md`).
