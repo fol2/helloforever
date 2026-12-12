@@ -24,6 +24,7 @@ local WAIT, WEDGE, TAIL = 10, 20, 2                     -- s: an answer, the cha
 local MAIL_TICK, MAIL_PENDING, MAIL_MONEY, MAIL_SETTLE, MAIL_KEPT = 0.4, 10, 60, 5, 600 -- s
 local MAIL_TAKE_MAX = 75     -- s: 0.4.37, a take's effect at the latest (an Accept dialog's 60, a pending 10, a settle 5)
 local MAIL_INBOX_WAIT = 15   -- s: 0.4.27, no inbox update and an empty inbox: the latest wait (414 section 15.18)
+local PAID_WAIT = 10   -- s: 0.4.40, a buy's purse fall after its success event, then the quote's total (414 section 6)
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
@@ -503,6 +504,24 @@ local function finish(result, m)
     resultAt = GetTime()
     if c.verb == "mail" then S.mailSeq = 0 end
     report(c.seq, result, m)
+end
+
+-- 0.4.40, section 6: a commodity buy that succeeded ends `ok` with the copper it took, read as the purse's fall since its
+-- confirm. The server can take less than its quote (live 12 Dec 2026: quoted 9300, the purse fell 8500), and the purse
+-- may fall after the success event, so the result waits for a fall: at the event, at each PLAYER_MONEY, at most PAID_WAIT s.
+-- With no fall by then it ends with the quote's total, and the log says so. The quote message keeps the quote's total.
+-- ponytail: any fall in that wait counts as the buy's (nothing else spends while a buy runs: commands are serial)
+local function paid(c, late)
+    local fall = c.purse - GetMoney()
+    if fall > 0 then return finish("ok", { units = c.qty, total = fall }) end
+    if late then
+        log("buy %d: no purse fall in %d s: ok with the quote's total %d (not measured)", c.seq, PAID_WAIT, c.total)
+        return finish("ok", { units = c.qty, total = c.total })
+    end
+    if not c.succeeded then
+        c.succeeded = true
+        C_Timer.After(PAID_WAIT, function() if cmd == c then paid(c, true) end end)
+    end
 end
 
 -- No answer in 10 s (section 8, fourth column).
@@ -1938,7 +1957,7 @@ ON = {
                 C_AuctionHouse.CancelCommoditiesPurchase()
                 return finish("money", { unit = unit, total = total })
             end
-            c.phase, c.total = "money", total
+            c.phase, c.total, c.purse = "money", total, GetMoney()
             c.req = send("confirm")
             C_AuctionHouse.ConfirmCommoditiesPurchase(c.id, c.qty)
             return log("confirm %d x%d for %d", c.id, c.qty, total)
@@ -1956,7 +1975,7 @@ ON = {
         raw("COMMODITY_PRICE_UNAVAILABLE")
     end,
     COMMODITY_PURCHASE_SUCCEEDED = function()
-        if answered("confirm") then return finish("ok", { units = cmd.qty, total = cmd.total }) end
+        if answered("confirm") then return paid(cmd) end
         raw("COMMODITY_PURCHASE_SUCCEEDED")
     end,
     COMMODITY_PURCHASE_FAILED = function()
@@ -2027,7 +2046,10 @@ ON = {
         end
         if cmd and cmd.verb == "send" and cmd.sent then sendProof(cmd) end   -- 15.19: a time to read, nothing more
     end,
-    PLAYER_MONEY = function() if cmd and cmd.verb == "send" and cmd.sent then sendProof(cmd) end end,   -- 15.19, as above
+    PLAYER_MONEY = function()
+        if cmd and cmd.verb == "send" and cmd.sent then sendProof(cmd) end   -- 15.19, as above
+        if cmd and cmd.verb == "buy" and cmd.succeeded then paid(cmd) end   -- section 6: the purse's fall (0.4.40)
+    end,
     GOSSIP_SHOW = function() S.gossip = true end,   -- 15.19: `vendor` needs it open
     GOSSIP_CLOSED = function() S.gossip = false end,   -- the vendor's select closes it: a running `vendor` goes on
     -- 15.19: they name no mail: information only
