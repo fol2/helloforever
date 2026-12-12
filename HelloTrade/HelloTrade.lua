@@ -511,7 +511,7 @@ end
 -- may fall after the success event, so the result waits for a fall: at the event, at each PLAYER_MONEY, at most PAID_WAIT s.
 -- With no fall by then it ends with the quote's total, and the log says so. The quote message keeps the quote's total.
 -- ponytail: any fall in that wait counts as the buy's (nothing else spends while a buy runs: commands are serial)
-local function paid(c, late)
+local function settlePaid(c, late)
     local fall = c.purse - GetMoney()
     if fall > 0 then return finish("ok", { units = c.qty, total = fall }) end
     if late then
@@ -520,7 +520,7 @@ local function paid(c, late)
     end
     if not c.succeeded then
         c.succeeded = true
-        C_Timer.After(PAID_WAIT, function() if cmd == c then paid(c, true) end end)
+        C_Timer.After(PAID_WAIT, function() if cmd == c then settlePaid(c, true) end end)
     end
 end
 
@@ -1975,7 +1975,7 @@ ON = {
         raw("COMMODITY_PRICE_UNAVAILABLE")
     end,
     COMMODITY_PURCHASE_SUCCEEDED = function()
-        if answered("confirm") then return paid(cmd) end
+        if answered("confirm") then return settlePaid(cmd) end
         raw("COMMODITY_PURCHASE_SUCCEEDED")
     end,
     COMMODITY_PURCHASE_FAILED = function()
@@ -2048,7 +2048,7 @@ ON = {
     end,
     PLAYER_MONEY = function()
         if cmd and cmd.verb == "send" and cmd.sent then sendProof(cmd) end   -- 15.19, as above
-        if cmd and cmd.verb == "buy" and cmd.succeeded then paid(cmd) end   -- section 6: the purse's fall (0.4.40)
+        if cmd and cmd.verb == "buy" and cmd.succeeded then settlePaid(cmd) end   -- section 6: the purse's fall (0.4.40)
     end,
     GOSSIP_SHOW = function() S.gossip = true end,   -- 15.19: `vendor` needs it open
     GOSSIP_CLOSED = function() S.gossip = false end,   -- the vendor's select closes it: a running `vendor` goes on
