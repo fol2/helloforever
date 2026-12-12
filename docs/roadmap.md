@@ -67,6 +67,7 @@ priority 3 whenever the game is free for it.
 | 19 | Sharing the assistant: a release with HelloLink and the slots' installer, a guide for a new player, a reader for Windows | the goal | the owner's word that it is good (`docs/north-star.md`: "如果佢真係好好"); the counts of `docs/specs/115.md`, section 9, as evidence |
 | 20 | HelloAim code: only what the trial shows is missing | 4 | line 10 |
 | 21 | The nightly lessons audit, the agent-setup evals, the weekly metrics | all | a self-hosted runner with the agent CLI and a token (`docs/code-standards.md`) |
+| 23 | Scaled squares at 1.25, 1.5 and 1.75 (and a few ratios between those the reader tries): the finder blends into its neighbours, so no row is found (`docs/STRIP.md` section 1, Limits). Plan B, larger squares from the add-on, was tried in #704 and #705 and closed: the owner kept squares of 1 pixel (11 Dec 2026). Another way, not proved: undo the filter at each trial ratio first, then look for the finder | 1 | a Mac whose game really draws at one of those ratios; the owner said on 12 Dec 2026 to keep it in the backlog until then |
 
 ## What waits for the owner
 
