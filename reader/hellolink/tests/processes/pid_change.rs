@@ -62,7 +62,7 @@ fn world(clock: &Rc<Cell<f64>>, restarted: &Rc<Cell<bool>>) -> World {
         }),
         capture_tool: Box::new(|_| Ok(PathBuf::from("tool"))),
         locate: Box::new(|_, _| Err(Halt::Stop)),
-        window_look: Box::new(|_, _, _| Ok(None)),
+        window_look: Box::new(|_, _, _, _| Ok(None)),
         stream: Box::new(|_, _| Box::new(NoProcess(std::iter::once(Err(Halt::Stop))))),
         screencapture: Box::new(|_| Err(Halt::Stop)),
         out: Box::new(Buf::default()),
@@ -97,7 +97,7 @@ fn a_display_place_given_back_at_a_new_process_is_searched_again() {
         Ok(Ok(found(1)))
     });
     let r = restarted.clone();
-    w.window_look = Box::new(move |_, _, _| {
+    w.window_look = Box::new(move |_, _, _, _| {
         r.set(true);
         Ok(None)
     });

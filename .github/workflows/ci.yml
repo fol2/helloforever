@@ -113,6 +113,16 @@ jobs:
           code=$?
           cat "$RUNNER_TEMP/err"
           [ "$code" = 1 ] && grep -q '^usage:' "$RUNNER_TEMP/err"
+      - name: The built tool exits 1, not an abort, when nothing reads its error output
+        # 11 and 12 Dec 2026: four crash reports (SIGABRT) on the mini, each when the reader was
+        # stopped: fail() wrote to a closed stderr pipe with FileHandle, which raises
+        run: |
+          set +e
+          /usr/bin/perl -e 'pipe(R, W) or die; close R; open(STDERR, ">&W") or die; exec @ARGV' \
+            "$RUNNER_TEMP/strip_capture" --shots stream 0 0 0 10 4 60
+          code=$?
+          echo "exit $code"
+          [ "$code" = 1 ]
       - name: The capture tool's rules on macOS
         run: |
           swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o "$RUNNER_TEMP/strip_rules"
