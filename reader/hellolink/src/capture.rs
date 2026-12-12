@@ -1137,8 +1137,9 @@ pub fn locate_in(
 }
 
 /// Seconds the whole of one look at the game's window may take (#395, review of #396): the list and
-/// the frames share it, so the display's gap stays short when the window gives no frame. It is
-/// also the only bound of a look of a game start, which comes back to back with the next (#651).
+/// the frames share it, so the display's gap stays short when the window gives no frame. A look of
+/// a game start (#651) has no display's gap: its frames share ONE_FRAME_WAIT (12 Dec 2026, the
+/// mini's 4K window: each look stopped its stream in 3 s with no frame).
 pub const LOOK_AGAIN_WAIT: f64 = 3.0;
 
 /// One look at the game's window only: the place when one frame of the window shows the row, else
@@ -1158,7 +1159,13 @@ pub fn look_at_window(
     if colour != Colour::Srgb {
         return Ok(None);
     }
-    let end = Instant::now() + Duration::from_secs_f64(LOOK_AGAIN_WAIT);
+    // a look of a game start (`listed`) leaves no display's gap: its frames get ONE_FRAME_WAIT, as
+    // other captures (12 Dec 2026: the mini's 4K window gave no frame in LOOK_AGAIN_WAIT)
+    let wait = match listed {
+        Some(_) => ONE_FRAME_WAIT,
+        None => LOOK_AGAIN_WAIT,
+    };
+    let end = Instant::now() + Duration::from_secs_f64(wait);
     let left = move || end.saturating_duration_since(Instant::now()).as_secs_f64();
     let window = match listed {
         Some((width, height)) => vec![(GAME_WINDOW_INDEX, width, height)],
