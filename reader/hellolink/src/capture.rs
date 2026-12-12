@@ -994,7 +994,9 @@ pub fn look_with_dump(
         return Ok(Err("no display (are the displays asleep?)".into()));
     }
     for &(index, width, height) in displays {
-        for lines in [64, height] {
+        // a height of 64 (a game start's look of the top lines, follow.rs) is one frame, not two
+        let frames = if height == 64 { 1 } else { 2 };
+        for lines in [64, height].into_iter().take(frames) {
             let command = colour.stream(tool, &[index, 0, 0, width, lines, 30, 1]);
             let Some(frame) = one_frame(&command)? else {
                 continue;

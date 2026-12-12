@@ -990,6 +990,31 @@ fn a_look_at_a_listed_window_waits_for_a_slow_first_frame() {
 }
 
 #[test]
+fn a_look_given_64_lines_reads_one_frame() {
+    // the owner, 12 Dec 2026: a game start's look reads the top 64 lines (follow.rs gives it a
+    // height of 64), one frame, not the same 64 lines twice
+    use hellolink::capture::look_at_window;
+    let dir = folder("look-64-lines");
+    let (tool, log) = window_tool(&dir, "blank");
+    let got = look_at_window(
+        &tool,
+        hellolink::capture::Colour::Srgb,
+        Some((2560, 64)),
+        &mut || true,
+        &mut |_| {},
+    );
+    let calls = fs::read_to_string(&log).unwrap();
+    let streams: Vec<&str> = calls
+        .lines()
+        .filter(|l| l.starts_with("--window Wow stream"))
+        .collect();
+    assert!(
+        matches!(got, Ok(None)) && streams.len() == 1 && streams[0].contains(" 2560 64 "),
+        "one capture of the top 64 lines ({got:?}: {calls})"
+    );
+}
+
+#[test]
 fn a_look_at_the_window_asks_for_the_game_before_each_capture_after_a_wait() {
     // review of #665, P1 2 (LESSONS.md: the game checked again after any wait before a capture):
     // the top 64 lines show no row, and the game ends meanwhile: no capture of the whole window.

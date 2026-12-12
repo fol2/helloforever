@@ -322,7 +322,7 @@ pub type LocateFn = Box<dyn FnMut(&Path, Note) -> Result<Result<Found, String>, 
 pub type StreamFn = Box<dyn FnMut(&[String], f64) -> Frames>;
 pub type TurnFn = Box<dyn FnMut(Note) -> Result<Option<Bitmap>, Halt>>;
 pub type WindowLookFn =
-    Box<dyn FnMut(&Path, Option<(i64, i64)>, Note) -> Result<Option<Found>, Halt>>;
+    Box<dyn FnMut(&Path, Option<(i64, i64)>, bool, Note) -> Result<Option<Found>, Halt>>;
 /// The game window's width now, from the capture tool (None: no window in the list). Err: Ctrl-C;
 /// a listing that left a pipe's reader thread (review of #665); or any other failed listing, a
 /// time-out or the tool's own error, with its reason (#651: said while the reader waits).
@@ -340,7 +340,8 @@ pub struct World {
     pub locate: LocateFn,
     /// One look at the game's window only (#395): the place when it shows the row. With the
     /// window's size from the reader's listing just before (a game start, #651), it lists the
-    /// window no more; with None, it lists it first.
+    /// window no more; with None, it lists it first. `whole`: the whole window after its top 64
+    /// lines; else the top 64 lines only (the owner, 12 Dec 2026: a 4K window is 59 MB a frame).
     pub window_look: WindowLookFn,
     /// A stream of the command's frames, with an idle turn every so many seconds.
     pub stream: StreamFn,
@@ -421,11 +422,13 @@ impl World {
                     })
                 })
             },
-            window_look: Box::new(move |tool, listed, note| {
+            window_look: Box::new(move |tool, listed, whole, note| {
                 if interrupted() {
                     return Err(Halt::Stop); // no look is started after Ctrl-C (review of #665)
                 }
                 let mut game = || capture::game_runs_for(look_program.as_deref()) == Ok(true);
+                // the top only: the look is given a height of at most 64 (one frame at 64)
+                let listed = listed.map(|(w, h)| if whole { (w, h) } else { (w, h.min(64)) });
                 capture::look_at_window(tool, colour, listed, &mut game, note).map_err(|e| {
                     match interrupted() {
                         true => Halt::Stop,
@@ -504,6 +507,16 @@ const FIRST_FRAME_WAIT: f64 = 5.0;
 /// The `waiting` reason while the looks at the listed game's window see no row (#651): the game
 /// may still load.
 const NO_ROW_YET: &str = "no row in the game's window yet";
+
+/// The `waiting` reason while the looks at the listed game's window get no frame at all (12 Dec
+/// 2026: on the mini macOS's capture service gave every capture 0 frames for hours, and the reader
+/// said NO_ROW_YET).
+const NO_FRAME_YET: &str = "the game's window gives no frame (a capture error, or macOS's capture \
+                            service, replayd, gives none: tools/diagnostics/README.md)";
+
+/// One look in this many of a game start also reads the whole window, for a row that the player
+/// moved down; the others read the top 64 lines (the owner, 12 Dec 2026: a 4K window is 59 MB).
+const WHOLE_WINDOW_EVERY: usize = 10;
 
 /// Seconds of a game start with no listing of its window before the displays are read (#651): a
 /// minimised or hidden window. Until then the listing is asked at each game check.
@@ -631,6 +644,9 @@ struct Start {
     /// The first frame of a stream fed to the Watcher (D): the stream's own start is measured
     /// apart from C, which a look can give first.
     fed: Option<f64>,
+    /// Every look at the game's window of this start, counted or not: each WHOLE_WINDOW_EVERY-th
+    /// reads the whole window.
+    all_looks: usize,
 }
 
 /// What a look at the game's window gave (#651, review of #665).
@@ -1680,7 +1696,11 @@ impl Reader<'_> {
             }
             let now = self.now();
             let events = self.idle_only(now);
-            self.no_row(NO_ROW_YET, events, now)?;
+            let why = match looked {
+                Looked::NoFrame => NO_FRAME_YET,
+                _ => NO_ROW_YET,
+            };
+            self.no_row(why, events, now)?;
             if looked == Looked::NoFrame {
                 (self.world.sleep)(STREAM_PAUSES[0] as f64)?;
             }
@@ -1713,10 +1733,13 @@ impl Reader<'_> {
         size: (i64, i64),
     ) -> Result<(Looked, Option<Row>), Halt> {
         let counted = self.start.decided.is_none();
+        self.start.all_looks += 1;
+        // the top 64 lines, and the whole window at each WHOLE_WINDOW_EVERY-th look
+        let whole = self.start.all_looks.is_multiple_of(WHOLE_WINDOW_EVERY);
         let before = self.now();
         let (mut seen, mut framed) = (None, false);
         let found = self.noting(|world, note| {
-            (world.window_look)(tool, Some(size), &mut |row: Option<&Row>| {
+            (world.window_look)(tool, Some(size), whole, &mut |row: Option<&Row>| {
                 framed = true; // `note` gets each frame of the look
                 if let Some(row) = row.filter(|r| r.grid.is_some()) {
                     seen = Some(row.clone());
@@ -2101,7 +2124,9 @@ impl Reader<'_> {
                     // counted until the window gives a frame: a window found whose stream then
                     // fails waits longer too (review of #477)
                     self.window_fails = self.window_fails.saturating_add(1);
-                    match self.noting(|world, note| (world.window_look)(tool, None, note))?? {
+                    match self
+                        .noting(|world, note| (world.window_look)(tool, None, true, note))??
+                    {
                         // the process checked just before the look (review of #666)
                         Some(found) => seen_window = Some((found, self.game)),
                         None => (*place, self.place_of) = (Some(rectangle), game),

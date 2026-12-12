@@ -850,8 +850,10 @@ final class ShotsControl: @unchecked Sendable { // its state is guarded by `m`
 
 #if canImport(ScreenCaptureKit) && !STRIP_RULES_TEST
 
+/// `say` the message, then exit: a write to a closed pipe fails quietly (FileHandle's raised an
+/// exception and aborted the tool: four crash reports on 11 and 12 Dec 2026, each at a reader's stop).
 func fail(_ message: String, _ code: Int32 = 1) -> Never {
-    FileHandle.standardError.write((message + "\n").data(using: .utf8)!)
+    say(message)
     exit(code)
 }
 
@@ -1008,7 +1010,7 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
         if let space = space {
             let carried = CVBufferCopyAttachment(buffer, kCVImageBufferCGColorSpaceKey, nil)
             guard let carried = carried, CFEqual(carried, space) else {
-                FileHandle.standardError.write("the frame is not in the display's colour space\n".data(using: .utf8)!)
+                say("the frame is not in the display's colour space")
                 return finish(2)
             }
         }

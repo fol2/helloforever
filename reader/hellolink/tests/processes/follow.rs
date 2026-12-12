@@ -122,7 +122,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         }),
         capture_tool: Box::new(|_| Ok(PathBuf::from("tool"))),
         locate: Box::new(|_, _| Err(Halt::Stop)),
-        window_look: Box::new(|_, _, _| Ok(None)),
+        window_look: Box::new(|_, _, _, _| Ok(None)),
         stream: Box::new(|_, _| Box::new(NoProcess(std::iter::once(Err(Halt::Stop))))),
         screencapture: Box::new(|_| Err(Halt::Stop)),
         out: Box::new(out.clone()),
@@ -737,7 +737,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
     let window_looks = Rc::new(RefCell::new(vec![]));
     let (c, wl, f) = (clock.clone(), window_looks.clone(), frame_for_window);
     // a look from a display lists the window itself (#395): no size is given
-    w.window_look = Box::new(move |_, listed, _| {
+    w.window_look = Box::new(move |_, listed, _, _| {
         assert!(listed.is_none(), "a look from a display lists the window");
         wl.borrow_mut().push(c.get());
         Ok(match stream_of {
@@ -2038,6 +2038,8 @@ struct Rig {
     /// game start gets the reader's listing; a look from a display, #395, gets none), the game's
     /// process then, and what the look gave.
     window_looks: WindowLooks,
+    /// Each window look's `whole`, in the order of `window_looks`.
+    wholes: Rc<RefCell<Vec<bool>>>,
     /// The line of the row in the game's window at a time on the clock, for a look at the window
     /// (#651; None: no row, as while the game loads). Each look with no row takes LOOK_TAKES s on
     /// the clock; a look that sees the row, SEEN_TAKES s.
@@ -2133,6 +2135,7 @@ impl Rig {
             looks: Rc::default(),
             told: Rc::default(),
             window_looks: Rc::default(),
+            wholes: Rc::default(),
             window_row: RefCell::new(Rc::new(|_: f64| Some(0))),
             look_fails: RefCell::new(Rc::new(|_: f64| false)),
             search_takes: Cell::new(0.0),
@@ -2231,6 +2234,7 @@ impl Rig {
         // as `window_row` says, or gives no frame at once as `look_fails` says; with none (a look
         // from a display, #395), it lists the window itself: no frame while it is not listed
         let (window_looks, c7) = (self.window_looks.clone(), Arc::clone(&self.hands.clock));
+        let wholes = self.wholes.clone();
         let (window_row, look_fails) = (
             self.window_row.borrow().clone(),
             self.look_fails.borrow().clone(),
@@ -2242,11 +2246,12 @@ impl Rig {
         let hands = self.hands.clone();
         let (size, from) = (self.size.clone(), self.listed_from.get());
         let restart_in_display_look = self.restart_in_display_look.get();
-        w.window_look = Box::new(move |_, listed, note| {
+        w.window_look = Box::new(move |_, listed, whole, note| {
             let now = *c7.lock().unwrap();
             if now > 600.0 || window_looks.borrow().len() >= MOST_LOOKS {
                 return Err(Halt::Stop);
             }
+            wholes.borrow_mut().push(whole);
             let pid = hands.pid(now);
             let lists = listed.or_else(|| (now >= from).then(|| size.get()));
             let Some((width, _)) = lists.filter(|_| !look_fails(now)) else {
@@ -5512,6 +5517,59 @@ fn a_look_with_no_frame_pauses_2_s_and_a_look_with_a_frame_does_not() {
     assert!(
         starts.len() == 1 && a_seeing_look_before_each_window_start(&rig),
         "one stream, just after the look that saw the row ({starts:?})"
+    );
+}
+
+#[test]
+fn a_look_with_no_frame_says_so_not_no_row() {
+    // 12 Dec 2026, the mini: macOS's capture service (replayd, up since 10 Dec) gave every
+    // capture 0 frames, and the reader said "no row in the game's window yet" for hours, as if
+    // the game showed no row. A look with no frame says that the window gives no frame; a look
+    // with a frame and no row still says "no row".
+    let rig = Rig::new();
+    *rig.look_fails.borrow_mut() = Rc::new(|t: f64| t < 5.0);
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 7.0).then_some(0),
+        10.0,
+        |_, _, _| {},
+    );
+    let whys = whys(&rig.out.events());
+    let no_frame = "the game's window gives no frame (a capture error, or macOS's capture \
+                    service, replayd, gives none: tools/diagnostics/README.md)";
+    assert!(
+        whys.iter().any(|w| w == no_frame)
+            && whys.iter().any(|w| w == "no row in the game's window yet"),
+        "failed looks say no frame, missed looks say no row ({whys:?})"
+    );
+}
+
+#[test]
+fn the_looks_of_a_start_read_the_whole_window_once_in_ten() {
+    // the owner, 12 Dec 2026: capture the top, not the whole picture. A look of a game start reads
+    // the window's top 64 lines; one look in ten also reads the whole window, for a row that the
+    // player moved down (docs/STRIP.md). On the mini's 4K window a whole frame is 59 MB.
+    let rig = Rig::new();
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 10.0).then_some(0),
+        12.0,
+        |_, _, _| {},
+    );
+    let wholes = rig.wholes.borrow().clone();
+    let want: Vec<bool> = (0..wholes.len()).map(|i| i % 10 == 9).collect();
+    assert!(
+        wholes.len() >= 10 && wholes == want,
+        "the top 64 lines, and the whole window at each tenth look ({wholes:?})"
+    );
+    assert!(
+        rig.window_looks
+            .borrow()
+            .iter()
+            .all(|&(_, listed, _, _)| listed == Some((1280, 200))),
+        "each look still gets the reader's listing of the window, its real size"
     );
 }
 
