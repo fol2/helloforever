@@ -325,17 +325,20 @@ end
 -- (LESSONS, #266). RAID_KB is format 2's 14.1 KB in the raid (section 5, rule 4, measured): format 3
 -- asks for about 9.6 KB here and asked for 13.2 KB on CI in that run, 6 % under it.
 local SQUARES, CURVES, MEMORY_KB = 759, 180, 11.2            -- the test play: format 2's measures
-local RAID_SQUARES, RAID_CURVES, RAID_KB = 1025, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
+local RAID_SQUARES, RAID_CURVES, RAID_KB = 1035, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
 -- the action ring of #406 (a press every 0.5 s: 920 to 994 squares a second, measured 1 Dec 2026; docs/specs/406.md, section 6);
 -- KB: 14.1 and the same presses (CI's Lua 5.1 gave 14.3 KB with them, 1 Dec 2026; LuaJIT here 10.4 to 10.6).
 -- From #489 the squares checked against RAID_SQUARES are the mean of three runs of the raid's play at three start
 -- times: format 2's 944 was one run, two runs differ by about 3 % after the warm-up (below), and one run is a sample
 -- of the carousel's phase, not of the work; a mean over phases measures the work.
--- RAID_SQUARES 1020 until #489 (#743): the mean of the three phases was 1008 on main (1016, 1016, 991; CI run
--- 49151052207, probe PR #744) and 1022 with #743 (1035, 1004, 1026; CI run 49150616389), a measured cost of +14 a
--- second for #743 as a whole. The part is not attributed: a run without object 34 alone gave 1013 against 991 with
--- it (CI run 49150107012), inside the spread of about 30 between single runs. 1025 is main's mean plus that cost
--- (1008 + 14 = 1022), rounded up to the next 5 (docs/specs/406.md, section 6).
+-- RAID_SQUARES 1020 until #489 (#743). The three phases take the same inputs: the test's own random sequence reset to
+-- where the first run began, and the same bag change after each warm-up. Their mean was 1018 on main (1016, 1035,
+-- 1005; CI run 49154847925, probe PR #745) and 1032 with #743 (1035, 1022, 1039; CI run 49154790158), a measured
+-- cost of +14 a second for #743 as a whole. 1035 is main's mean plus that cost (1018 + 14 = 1032), rounded up to the
+-- next 5 (docs/specs/406.md, section 6). The part is not attributed: a run without object 34 alone gave 1013 against
+-- 991 with it (CI run 49150107012), inside the spread of about 30 between single runs. An earlier measure, whose
+-- extra phases had other inputs, gave 1008 on main (CI run 49151052207, #744) and 1022 with #743 (CI run
+-- 49150616389), the same +14, and a bar of 1025 (review of #743 after its approval).
 -- Each run's counts start after a warm-up of 20 s. After 5 s the carousel still sends what the run
 -- before left it (new versions of large objects, the refresh round's place), and the squares of
 -- two runs of the same play differed by up to 9 % (a raid: 887, 966, 1037); after 20 s they differ
