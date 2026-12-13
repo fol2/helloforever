@@ -2,6 +2,24 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.20 and the reader — 2026-12-13 (object 34: the sheet; the pet in object 26)
+
+**Added** (#489 step 2; `docs/specs/489.md`; `docs/STRIP.md` section 6, objects 26 and 34). Object 34 `sheet`, compact
+JSON: the player's five stats, melee and ranged attack power, the six chances (in hundredths of a per cent) and armour,
+and the pet's level, stats, attack power and armour while `UnitExists("pet")` is plainly true. Each value is the
+getter's own return, rounded; one getter is one value. A failing, missing or not finite getter is `null`. A secret one
+is `null` and its path goes into `secret`, so a reader can tell "the client hides it" from "no such value". `at` and
+`ms` are the read's time; the version's key leaves them out, so a re-read with the same values makes no new version.
+The sheet is marked 1 s after a stats event of the player or the pet (`UNIT_STATS`, `UNIT_ATTACK_POWER`,
+`UNIT_RANGED_ATTACK_POWER`, `UNIT_RESISTANCES`), or after `UNIT_PET` for a plain `"player"` only (`UNIT_PET` marks
+object 23 for any unit), at most 2 s after the first event not yet marked, and
+is not built again while its newest version has not gone whole once. Object 34 is always there, so the head kept before
+a chunk is 3 bytes longer (234). Object 26 is in shape revision 2 (object format 4, deflated 5): each aura has a sixth
+place, `points` (a list of tenths, or null), and a third list, `pet`, is there only with a pet. A secret `points` table
+or value makes the whole object secret (format 253). The reader's `OBJECT_IDS` is 33, so the stale count is
+`3 × 33 × 12 × dwell`, 118.8 s at the default (it was 115.2 s). Install the reader before the add-on: an older reader
+cannot read object format 4 for object 26. Not checked in the game yet (`plan/01` section 35).
+
 ## HelloLink 0.23.1.19 and the reader — 2026-12-13 (the aura area's cells in /state)
 
 **Changed** (HelloLink, `docs/specs/719.md` sections 3 and 5). A re-layout in combat (a window size or UI scale

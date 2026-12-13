@@ -12,8 +12,9 @@ use crate::decode;
 pub const FORMAT: u8 = 2;
 /// The object format byte of a binary object deflated (one that passes what a version may send).
 pub const DEFLATED: u8 = 3;
-/// The object format bytes of object 24 in shape revision 2 (HelloLink 2.8.0: g and the pet's threat at
-/// the end of each unit), plain and deflated. Formats 2 and 3 keep revision 1 for every object.
+/// The object format bytes of shape revision 2, plain and deflated: object 24 (HelloLink 2.8.0: g and the
+/// pet's threat at the end of each unit) and object 26 (#489: each aura's points, the pet's list).
+/// Formats 2 and 3 keep revision 1 for every object.
 pub const FORMAT_REV2: u8 = 4;
 pub const DEFLATED_REV2: u8 = 5;
 /// The object format bytes of object 24 in shape revision 3 (#401: each nameplate's six range answers,
@@ -35,14 +36,34 @@ fn opt(s: Shape) -> Shape {
     Opt(Box::new(s))
 }
 
-/// The shape of object `oid` in revision `rev` (1: object formats 2 and 3; 2: formats 4 and 5, object
-/// 24 only), or None when it has none.
+/// The shape of object `oid` in revision `rev` (1: object formats 2 and 3; 2: formats 4 and 5, objects
+/// 24 and 26; 3: formats 6 and 7, object 24 only), or None when it has none.
 pub fn shape_rev(oid: u8, rev: u8) -> Option<Shape> {
     match rev {
         1 => shape(oid),
         2 | 3 if oid == 24 => Some(units(rev)),
+        2 if oid == 26 => Some(auras(2)),
         _ => None,
     }
+}
+
+/// Object 26, `auras`: {"player": [aura, ...], "target": [...]}; an aura is [spell, stacks, duration,
+/// expires, source], source a unit token or null. Revision 2 (#489, docs/specs/489.md section 6) adds
+/// each aura's `points` (a list of tenths, or null) and a third list, "pet", there only with a pet.
+fn auras(rev: u8) -> Shape {
+    let mut aura = vec![Ref('S'), Int, Tenths, Tenths, opt(Text)];
+    let mut lists = vec!["player", "target"];
+    if rev >= 2 {
+        aura.push(opt(List(Box::new(Tenths))));
+        lists.push("pet");
+    }
+    let aura = Tuple(aura);
+    Record(
+        lists
+            .into_iter()
+            .map(|name| (name.into(), List(Box::new(aura.clone()))))
+            .collect(),
+    )
 }
 
 /// Object 24, `units`: each unit that exists by its token, then "nameplates" (and in revision 3 "range"); a unit is [who, level,
@@ -203,13 +224,7 @@ pub fn shape(oid: u8) -> Option<Shape> {
         24 => Some(units(1)),
         // auras: {"player": [aura, ...], "target": [...]}; an aura is
         // [spell, stacks, duration, expires, source], source a unit token or null
-        26 => {
-            let aura = Tuple(vec![Ref('S'), Int, Tenths, Tenths, Opt(Box::new(Text))]);
-            Some(Record(vec![
-                ("player".into(), List(Box::new(aura.clone()))),
-                ("target".into(), List(Box::new(aura))),
-            ]))
-        }
+        26 => Some(auras(1)),
         // cooldowns: {"slots": [[slot, what, active, onGCD, start, duration], ...]}; each slot packed:
         // one byte of bits (slot zero, what present, active, onGCD, start present and zero, duration
         // present and zero), then the slot, what, start and duration that are there and not zero
