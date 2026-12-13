@@ -84,12 +84,13 @@ local function bookByName()
             local item = plainOf("table", call("C_SpellBook.GetSpellBookItemInfo", i, bank))
             if not item then return nil end
             local id, kind = item.spellID, item.itemType
-            if K.kind(id) == "number" and K.kind(kind) == "number" and kind == SPELL then
-                local name = spellName(id)
-                if name then
-                    byName[name] = byName[name] or {}
-                    byName[name][#byName[name] + 1] = id
-                end
+            if K.kind(kind) ~= "number" then return nil end
+            if kind == SPELL then
+                -- any spell not read whole fails the whole book: a rank missed must not drop from a cell's ids
+                local name = K.kind(id) == "number" and spellName(id)
+                if not name then return nil end
+                byName[name] = byName[name] or {}
+                byName[name][#byName[name] + 1] = id
             end
         end
     end
@@ -304,11 +305,14 @@ end
 -- failed; the layout and the marker stay. A book still not readable changes nothing; a refused filter names the cell.
 local function setIds()
     local byName = bookByName()
-    if not byName then return end
     local changed = false
     for i, row in ipairs(myRows() or {}) do
         local cell = cells[i]
-        local ids = row.spell and cell and cell.button and not cell.failed and idsOf(byName, row)
+        local live = row.spell and cell and cell.button and not cell.failed
+        local ids = live and idsOf(byName, row)
+        if live and not ids and not cell.idsFailed then   -- not read: the filter stays, the cell is named
+            cell.idsFailed, changed = "ids: the spellbook could not be read", true
+        end
         if ids and (cell.idsFailed or concat(ids, ",") ~= concat(cell.ids, ",")) then
             local c = containers[row.unit]
             local ok, e = pcall(c.SetAuraSlotCandidateFilters, c, "cell" .. i, { includeSpellIDs = idSet(ids) })

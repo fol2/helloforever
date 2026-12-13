@@ -390,6 +390,25 @@ fire(events, "SPELLS_CHANGED")
 text = A.manifestText({ key = false })
 check(find(text, '"state":"set"') and find(text, '"name":"Serpent Sting","ids":[1978,'), "the book readable later: set, with ids")
 
+-- One rank's name not readable: the whole book counts as not read; the cell keeps its filter and is named failed
+-- until a read succeeds (a rank must never drop from its ids).
+local sting2 = containerOf("target")
+local setsBefore = #sting2.filtersSet
+local realName = _G.C_Spell.GetSpellName
+_G.C_Spell.GetSpellName = function(id) if id == 13549 then return nil end return NAMES[id] end
+book[#book + 1] = 1131   -- a book change, so that the cells are read again
+NAMES[1131] = "Hunter's Mark"
+fire(events, "SPELLS_CHANGED")
+text = A.manifestText({ key = false })
+check(#sting2.filtersSet == setsBefore and find(text, '"state":"partial"')
+    and find(text, '"ids":[1978,13549,13550,13551],"bar":"time","failed":"ids: the spellbook could not be read"'),
+    "a rank's name not readable: no filter changed, the old ids kept, the cell named, partial")
+_G.C_Spell.GetSpellName = realName
+fire(events, "SPELLS_CHANGED")
+text = A.manifestText({ key = false })
+check(find(text, '"state":"set"') and not find(text, "failed")
+    and find(text, '"name":"Hunter\'s Mark","ids":[1130,1131,14323]'), "the name readable again: the new ids set, set again")
+
 class, refuseKey = "PRIEST", "cell4"   -- cell 4: the Curse cell
 ns, events = load()
 A = ns.AuraArea
