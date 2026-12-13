@@ -839,3 +839,35 @@ installed (the game closed for the add-on: a `.toc` change). Any reader: object 
 - [ ] Without Syndicator (disabled, `/reload`): no object 33 in the directory.
 
 Result: not run yet.
+
+## 35. The sheet (object 34) and the pet in object 26 (#489 step 2)
+
+`docs/specs/489.md`. With the code PR's HelloLink and a reader that knows object 26's revision 2 (the reader first,
+then the add-on; the game closed for the add-on: a `.toc` change). The owner's hunter with its pet, by the owner's
+play: no `/reload` is a step. Read `/state` (`objects."34"`, `objects."26"`) beside the game, or after the session
+`hellolink replay` over the reader's `--record` file, the lines with `"id": 34` and `"id": 26`. These answer the
+open questions of #489 (its redesign comment of 3 Dec 2026).
+
+- [ ] At login, out of combat, the pet out: object 34 has `player` and `pet`, `secret` `[]`. Record whether each
+      `stat` holds four values with the second equal to the first plus the third plus the fourth, for the player and
+      for the pet. Record whether `armor`'s second is the effective armour of the character sheet.
+- [ ] What each attack power field means (`ap`, `rap`, and the pet's `ap`; the order base, pos, neg is the wiki's,
+      not confirmed). Compare each with the character sheet's attack power and its tooltip (base, plus and minus).
+      Then take a buff whose tooltip names melee attack power only, and one whose tooltip names ranged attack
+      power only: record which of the three values moves in `ap` and in `rap`. A debuff that lowers attack power, if
+      one comes, should move the third. Record whether the pet's pos and neg are ever not 0 (a buff on the pet).
+- [ ] Take a buff (or Camp Benefits, 1229741): a new version of object 34 within about 2 s (later while its last
+      version waits to be sent), with a later `at`; its `pos` values change. Object 26 shows the buff with `points`:
+      record the values, `[]`, `null`, or "format 253, cause unknown" out of combat. A 253 has more than one cause (a
+      failed getter, a whole secret aura, a secret `spellId`, `name`, `expirationTime` or `points`), and the add-on
+      keeps none (`HelloLink/Strip.lua` 493-497, 1089-1091). No read today names `points` alone (`HelloLink/Probe.lua`
+      does not read it), so a 253 leaves the question open; name `points` secret only from a later read that names it.
+- [ ] Dismiss the pet: object 34's `pet` is `null`; object 26 has no `pet`. Call it again: both come back.
+- [ ] In a fight: record the `secret` list of each version made in combat (which getters are secret), and that object
+      26 is format 253 (`secret` true in `/state`) with the pet's last auras kept from before the fight.
+- [ ] Over the session: the versions of object 34 a minute in the record, out of combat and in combat. After the
+      session's own logout, the counts of `UNIT_STATS`, `UNIT_ATTACK_POWER`, `UNIT_RANGED_ATTACK_POWER`,
+      `UNIT_RESISTANCES`, `UNIT_PET` and `UNIT_AURA` by unit in `HelloLinkDB.eventsSessions` (read only).
+- [ ] Post the results on #489; update `docs/SECRETS.md`'s stats row from them.
+
+Result: not run yet.
