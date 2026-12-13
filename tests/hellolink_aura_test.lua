@@ -17,7 +17,13 @@ local function secretOf() return setmetatable({}, { __tostring = boom, __index =
     __mul = boom, __div = boom }) end
 local SSHOWN, SVALUE = secretOf(), secretOf()
 local secrets = { [SSHOWN] = true, [SVALUE] = true }
-_G.issecretvalue = function(v) return secrets[v] == true end
+local asked = {}   -- value -> times issecretvalue was asked about it (the guard before any test of a read)
+_G.issecretvalue = function(v)
+    asked[v] = (asked[v] or 0) + 1
+    return secrets[v] == true
+end
+-- The client's timer direction for a bar (SimpleStatusBarConstantsDocumentation.lua).
+_G.Enum = { StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 } }
 local realRawequal, secretCompares = rawequal, 0
 _G.rawequal = function(a, b)
     if secrets[a] or secrets[b] then secretCompares = secretCompares + 1 end
@@ -31,6 +37,7 @@ _G.UIParent = { GetEffectiveScale = function() return 1 end }
 local made = { containers = {}, buttons = {}, bars = {}, texts = {} }
 local noContainer = false     -- the client has no CustomAuraContainerTemplate
 local refuseIcon = false      -- SetIcon raises
+local refuseBars = false      -- CreateFrame("StatusBar") raises
 local shownValue = true       -- what a button's IsShown gives (true, false, or a secret)
 local deniedInCombat = false  -- IsShown raises (tainted access denied)
 local function base(kind, parent)
@@ -56,6 +63,7 @@ local function base(kind, parent)
     function f:SetStatusBarColor() end
     function f:SetScript(name, fn) self[name] = fn end
     function f:RegisterEvent(e) self.events[e] = true end
+    function f:UnregisterEvent(e) self.events[e] = nil end
     function f:Show() self.shown = true end
     function f:Hide() self.shown = false end
     function f:GetValue() return SVALUE end
@@ -88,6 +96,7 @@ _G.CreateFrame = function(kind, _, parent, template)
         made.containers[#made.containers + 1] = c
         return c
     end
+    if kind == "StatusBar" and refuseBars then error("StatusBar refused") end
     local f = base(kind, parent)
     if kind == "StatusBar" then made.bars[#made.bars + 1] = f end
     if kind == "Frame" and not made.clip then made.clip = f end
@@ -132,6 +141,11 @@ for _, b in ipairs(made.buttons) do
     end
 end
 check(whole == 4, "four buttons, each with its icon and two bars as its own children (" .. whole .. ")")
+local falling = 0
+for _, b in ipairs(made.buttons) do
+    if b.durationOptions and b.durationOptions.direction == 1 then falling = falling + 1 end
+end
+check(falling == 4, "each duration bar shows the time left (RemainingTime), not the time gone (" .. falling .. ")")
 check(#made.buttons[1].points > 0 and made.buttons[1].w == 32, "a button is placed and sized")
 
 -- The target changes: the target's container is refreshed (the container does not follow it itself).
@@ -150,10 +164,14 @@ shownValue = false
 tick()
 check(r["shown player spell, out"].empty == 1, "a hidden button is counted hidden")
 inCombat, shownValue = true, SSHOWN
+local askedBefore = asked[SSHOWN] or 0
 tick()
+-- A secret is a table here, so a test of its truth would count it shown: drawn 0 proves the guard held.
 check(r["shown target any, in"] and r["shown target any, in"].reads.secret == 1
     and r["shown target any, in"].drawn == 0 and r["shown target any, in"].empty == 0,
     "a secret shown is counted as secret, neither shown nor hidden")
+check((asked[SSHOWN] or 0) - askedBefore == 4, "each of the four reads asked issecretvalue before any test of it ("
+    .. ((asked[SSHOWN] or 0) - askedBefore) .. ")")
 deniedInCombat = true
 tick()
 check(r["shown target any, in"].failed == 1 and r["shown target any, in"].error:find("denied", 1, true),
@@ -166,6 +184,11 @@ check(r["setup target any, icon, out"] and r["setup target any, icon, out"].ok =
 
 check(ns.ProbeAura("off"):find("off", 1, true) ~= nil and not made.clip.shown and made.clip.OnUpdate == nil,
     "off hides the window and stops the updates")
+check(not made.clip.events.PLAYER_TARGET_CHANGED, "off stops listening for target changes, so the counts stay")
+ns.ProbeAura("on")
+check(made.clip.events.PLAYER_TARGET_CHANGED and made.clip.OnUpdate ~= nil and #made.containers == 2,
+    "on again listens and updates again, with the same containers")
+ns.ProbeAura("off")
 
 -- No spell id: only the any slots. A refused icon: counted, the bars still set.
 made = { containers = {}, buttons = {}, bars = {}, texts = {} }
@@ -178,6 +201,23 @@ check(#made.buttons == 2 and made.containers[1].slots.spell == nil, "no id: only
 r = HelloLinkDB.auraProbe.results
 check(r["setup target any, icon, out"] and r["setup target any, icon, out"].failed == 1, "a refused icon is counted")
 check(made.buttons[1].durationBar and made.buttons[1].stackBar, "after a refused icon the bars are still set")
+
+-- Refused bars: each counted, the probe goes on (both buttons, the updates still run).
+made = { containers = {}, buttons = {}, bars = {}, texts = {} }
+refuseIcon, refuseBars = false, true
+local ns4 = {}
+assert(loadfile("HelloLink/Paint.lua"))("HelloLink", ns4)
+assert(loadfile("HelloLink/Aura.lua"))("HelloLink", ns4)
+local okOn = pcall(ns4.ProbeAura, "on")
+r = HelloLinkDB.auraProbe.results
+check(okOn and #made.buttons == 2, "refused bars do not stop the probe: both buttons are made")
+check(r["setup player any, duration bar, out"] and r["setup player any, duration bar, out"].failed == 1
+    and r["setup player any, stack bar, out"] and r["setup player any, stack bar, out"].failed == 1,
+    "each refused bar is counted")
+local okTick = pcall(made.clip.OnUpdate, made.clip, 0.25)
+check(okTick and r["shown player any, out"] and r["shown player any, out"].drawn == 1,
+    "the updates run with no duration bar")
+refuseBars = false
 
 -- A client with no custom container: the reply names it; nothing else is built.
 made = { containers = {}, buttons = {}, bars = {}, texts = {} }
