@@ -314,6 +314,7 @@ SlashCmdList["HELLOLINK"] = function(msg)
         return say("sent to the strip as the question.")
     end
     if cmd == "strip" and ns.StripCommand then return ns.StripCommand(rest:lower()) end
+    if cmd == "auras" and ns.AuraArea then return say(ns.AuraArea.command(rest)) end
     if cmd == "settings" then return openWindow() end
     if cmd == "hide" then
         if depthFrame then depthFrame:Hide() end
@@ -334,5 +335,5 @@ SlashCmdList["HELLOLINK"] = function(msg)
         return say(ns.ProbeAura((rest:lower():gsub("^aura%s*", ""))))
     end
     if cmd == "probe" then return say("use /hlink probe depth <levels> [pixels] [lines] [floor], /hlink probe lanes, /hlink probe api, /hlink probe paint on|off, /hlink probe where on [object id]|off, or /hlink probe aura on [target spell id] [player spell id]|off") end
-    say("use /hlink send <text>, /hlink strip ..., /hlink settings, /hlink probe depth <levels> [pixels], or /hlink alone for the next slot")
+    say("use /hlink send <text>, /hlink strip ..., /hlink auras on|off, /hlink settings, /hlink probe depth <levels> [pixels], or /hlink alone for the next slot")
 end

@@ -774,3 +774,26 @@ earlier run that the owner started in combat (its `at` 01:28:51, saved at 01:31:
 
 Next: the aura section for the reader, made out of combat at login, at fixed places beside the strip (roadmap).
 Still open: the bar's direction and scale, the stack bar with a stacking aura, a slot with a spell id.
+
+## 32. The aura area beside the strip (HelloLink 0.23.1.16, `docs/specs/719.md`)
+
+The add-on half of #719. The reader does not read the cells yet; these steps measure what the reader's read needs.
+
+1. Install HelloLink 0.23.1.16 with the game closed. Log in out of combat. Expect: below the row (12 pixels below its
+   top on the mini, 22 on the MacBook Pro) a black row of cells, with the marker (white, grey, then 8 squares) at its
+   left. Capture the game's window by its id and check the marker reads layout 1.
+2. Read object 32 in the reader's `/state` `objects`: its `state` is `set`, its `cells` list the 10 hunter cells, and
+   its `layout` equals the marker's number.
+3. Put Serpent Sting on a target and let it run out, capturing the window by its id about every 3 s. Expect: cells 1
+   and 7 grey with a white fill while the sting is on, black after. Record the fill's length against the time since
+   the cast, to settle the bar's direction and scale (the probe saw it grow while it asked for the time left).
+4. Measure, on the same captures, the grey and the white levels against the strip finder's white and black squares.
+   Do it on the mini and, at its daily swap, on the MacBook Pro. These are the levels for `docs/specs/719.md`
+   section 7 (`grey`).
+5. In combat, type `/hlink strip at 0 4`. Expect: the reply says it is held; the row and the cells do not move. After
+   combat both move; the area is hidden for about 0.2 s and comes back with the next marker number.
+6. `/reload` in combat. Expect: object 32's `state` is `waiting` and no cell is drawn; at the end of combat the area
+   is made and the state is `set`.
+7. `/hlink auras off`: the area hides and object 32 says `off`; `/hlink auras on` brings it back with a new layout.
+
+Result: not run yet.

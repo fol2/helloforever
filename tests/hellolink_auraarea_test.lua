@@ -145,7 +145,7 @@ local ns, events = load()
 local A = ns.AuraArea
 check(type(A) == "table" and type(A.place) == "function" and type(A.manifestText) == "function", "AuraArea.lua gives ns.AuraArea")
 local g = A.geometry(1, 3840, 0)
-check(g.top == 12 and g.perRow == 37, "the mini: top 12, 37 cells a row")
+check(g.top == 12 and g.perRow == 36, "the mini: top 12, 36 cells a row (37 would need 3,844 pixels)")
 g = A.geometry(2, 1920, 0)
 check(g.top == 22 and g.perRow == 9, "the MacBook Pro: top 22, 9 cells a row")
 check(A.geometry(2, 1920, 200).perRow == 8, "the row at x 200 on the MacBook Pro: 8 cells a row")
@@ -208,7 +208,7 @@ check(first.w == 100 and first.h == 2 and first.points[#first.points][4] == 0 an
     "cell 0: 100 by 2 pixels, on the area's second row")
 check(markerNumber(area) == 1, "the marker: white, grey, then layout 1")
 local text, key = A.manifestText({ key = false })
-check(find(text, '"generation":1,"layout":1,"state":"set","side":1,"width":3840,"row":[0,0],"top":12,"cell":[100,2,4],"perRow":37'),
+check(find(text, '"generation":1,"layout":1,"state":"set","side":1,"width":3840,"row":[0,0],"top":12,"cell":[100,2,4],"perRow":36'),
     "the manifest: its head (" .. tostring(text) .. ")")
 check(find(text, '{"unit":"target","filter":"HARMFUL|PLAYER","bar":"stacks","max":5}'), "the manifest: the stacks cell")
 check(find(text, '{"unit":"player","filter":"HARMFUL","dispel":"Magic","bar":"time"}'), "the manifest: a dispel cell")
@@ -227,7 +227,7 @@ check(not area.shown and #timers == 1, "a new place: hidden at once, a step 0.2 
 runTimers()
 check(area.shown and markerNumber(area) == 2, "the step: shown with layout 2")
 text = A.manifestText({ key = key })
-check(find(text, '"layout":2') and find(text, '"row":[200,0]') and find(text, '"perRow":36'), "the manifest: the new layout")
+check(find(text, '"layout":2') and find(text, '"row":[200,0]') and find(text, '"perRow":35'), "the manifest: the new layout")
 
 A.place(0, 0, 1, 3840, 1)
 A.place(10, 0, 1, 3840, 1)
@@ -275,7 +275,8 @@ text = A.manifestText({ key = k6 })
 check(find(text, '"generation":') and find(text, '"layout":6') and find(text, '13549,13550') and markerNumber(area) == 6,
     "ids alone: a new generation, the same layout and marker")
 inCombat = true
-book[#book + 1] = 999
+NAMES[14323] = "Hunter's Mark"
+book[#book + 1] = 14323   -- Hunter's Mark rank 2
 local count = #target.filtersSet
 fire(events, "SPELLS_CHANGED")
 check(#target.filtersSet == count, "a spell change in combat: held")

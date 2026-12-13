@@ -134,10 +134,14 @@ do
         -- HelloCast's manifest (31, #685) is looked for at each decision, as 29 (not while its own new send goes): a
         -- reader presses no key until it holds the manifest of byte 3's generation. The text function's key is the
         -- manifest table, so a look that finds the same table builds nothing.
-        local o31 = ids >= 31 and objects[31]
-        if o31 and not (sending and sending.new and sending.id == 31 and sending.index < #sending.chunks) then
-            o31.dirty = true
-            refresh(31, now)
+        -- The aura area's manifest (32, #719) the same way: a reader reads no cell until it holds the manifest of
+        -- the marker's layout.
+        for id = 31, math.min(ids, 32) do
+            local o = objects[id]
+            if o and not (sending and sending.new and sending.id == id and sending.index < #sending.chunks) then
+                o.dirty = true
+                refresh(id, now)
+            end
         end
         local o2 = ids >= 2 and objects[2]
         if o2 and o2.soon and not (sending and sending.new and sending.id == 2 and sending.index < #sending.chunks) then
@@ -264,8 +268,8 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 31      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
-                     -- 30: none yet, #449's; 31: HelloCast's manifest, #685)
+    S2.IDS = 32      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+                     -- 30: none yet, #449's; 31: HelloCast's manifest, #685; 32: the aura area's manifest, #719)
     S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 and 31 have their own looks (#481, #685)
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
@@ -2741,8 +2745,16 @@ do
     -- (the update then lays the row out again: shorter chunks)
     ns.Strip2.castHead = function()
         local S2 = ns.Strip2
-        if S2.HEAD3 ~= S2.HEAD3_BASE or not set(rawget(_G, "HelloCast")) then return false end
-        S2.HEAD3 = S2.HEAD3_BASE + 3
+        if S2.castHeaded or not set(rawget(_G, "HelloCast")) then return false end
+        S2.castHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
+        return true
+    end
+    -- HEAD3 takes object 32's 3 directory bytes once the aura area has its first manifest (docs/specs/719.md,
+    -- section 6), as object 31's: true at that change
+    ns.Strip2.auraHead = function()
+        local S2 = ns.Strip2
+        if S2.auraHeaded or not (ns.AuraArea and ns.AuraArea.made()) then return false end
+        S2.auraHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
         return true
     end
     -- a frame put up: HelloCast learns its byte 3 (0 when it has no party section), for its hold (B3)
@@ -4000,6 +4012,8 @@ local function layout()
     chunkLen = max(0, min(ns.Strip2.CHUNK, floor(capacity * ns.Strip2.bits() / 8) - ns.Strip2.HEAD3))
     ns.Strip2.rechunked(objects, chunkLen)
     sending = nil
+    -- the aura area follows the row (docs/specs/719.md, section 5): a new place hides it in this same call
+    if ns.AuraArea then ns.AuraArea.place(db.x, db.y, ns.Strip2.side(db), width, unit) end
 end
 
 -- Everything on the row but the level squares and the frame: finder, depth, session, palette.
@@ -4286,6 +4300,7 @@ local function onUpdate(_, elapsed)
     end
     if now >= S2.nextFrame or lastBody == nil then
         if S2.castHead() then layout() end   -- HelloCast's first set: object 31's 3 bytes in HEAD3, shorter chunks
+        if S2.auraHead() then layout() end   -- the aura area's first manifest: object 32's 3 bytes, the same way
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -4448,6 +4463,12 @@ local EVENTS = {
     end,
     UNIT_AURA = function(who) ns.Strip2.partyAura(who) end,
     PLAYER_REGEN_DISABLED = function() ns.Strip2.partyCombat() end,
+    -- a strip move held in the fight (docs/specs/719.md, section 5): applied now, the aura area with it
+    PLAYER_REGEN_ENABLED = function()
+        local h = ns.Strip2.held
+        ns.Strip2.held, ns.Strip2.heldNow = nil, nil
+        if h then ns.StripSet(h[1], h[2], h[3]) end
+    end,
     AUTOFOLLOW_BEGIN = function(name) ns.Strip2.followBegin(name) end,
     AUTOFOLLOW_END = function() ns.Strip2.followEnd() end,
     UI_SCALE_CHANGED = function() if row then repaint() end end,
@@ -4549,6 +4570,11 @@ local function start()
         -- 30: none yet (docs/specs/449.md). 31: HelloCast's manifest (#685). `key` false: "no change" until HelloCast's
         -- first set, so without it object 31 is never built and the frames are as before it (no directory entry, no chunks)
         [31] = { text = function(o) return ns.Strip2.castText(o) end, every = 0, dirty = true, key = false },
+        -- 32: the aura area's manifest (docs/specs/719.md, section 6); absent (key false) until its first manifest
+        [32] = { text = function(o)
+            if not ns.AuraArea then return "null", false end
+            return ns.AuraArea.manifestText(o)
+        end, every = 0, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")
@@ -4587,6 +4613,13 @@ end
 -- words are none of its settings (the settings window calls it too).
 function ns.StripSet(word, a, b)
     if not db then return false end
+    -- the row's place or side in a fight, with the aura area on: held to the end of combat, as the area can move
+    -- only then (docs/specs/719.md, section 5); the last one asked wins
+    local move = word == "at" and tonumber(a) and tonumber(b) or word == "size" and (a == "1" or a == "2" or a == "3" or a == "4")
+    if move and inCombat() and ns.AuraArea and ns.AuraArea.on() then
+        ns.Strip2.held, ns.Strip2.heldNow = { word, a, b }, true
+        return true
+    end
     if word == "on" or word == "off" then
         local was = db.on
         db.on = word == "on"
@@ -4644,8 +4677,13 @@ function ns.StripCommand(rest)
     if word == "lanes" and (a == "2" or a == "3" or a == "4") and ns.Strip2.side(db) ~= 1 then
         return ns.say("more than one lane needs squares of 1 pixel: type /hlink strip size 1 first.")
     end
+    ns.Strip2.heldNow = nil
     if not ns.StripSet(word, a, b) then
         return ns.say("use /hlink strip on | off | at <x> <y> | size <1|2|3|4> | depth <auto|2|4> | dwell <5-100> | ramp <on|off> | bits <6|9> | lanes <1-4> (9 bits need the ramp; lanes need size 1)")
+    end
+    if ns.Strip2.heldNow then
+        ns.Strip2.heldNow = nil
+        return ns.say(("strip %s held to the end of combat: the aura area moves with the row then."):format(word))
     end
     ns.say(("strip %s at (%d, %d), %d pixels a square, depth %s (now %d), ramp %s, top %d bits, lanes %d, a chunk stays %.2f s, session %d."):format(
         db.on and "on" or "off", db.x, db.y, ns.Strip2.side(db), tostring(db.depth), depth, db.ramp and "on" or "off",
