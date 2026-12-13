@@ -185,6 +185,8 @@ struct Present {
     scan: Option<Arc<Scan>>,
     /// The complete owned lists, newest first (docs/specs/414-strip.md, section 8).
     owned: Vec<Arc<OwnedList>>,
+    /// The aura block (docs/specs/719.md, section 7); null while no manifest is held.
+    auras: Value,
     /// Object 29 (#481): the last whole merchant read, its session, and when it came (a new `read`).
     merchant: Option<(Value, Value, Instant)>,
     listeners: Vec<Listener>,
@@ -308,6 +310,11 @@ impl Present {
                 "merchant".into(),
                 json!({"session": session, "read": read["read"], "npc": read["npc"]}),
             );
+        }
+        // the aura block (docs/specs/719.md, section 7): absent with no manifest, so /state is as
+        // it was
+        if self.auras.is_object() {
+            out.insert("auras".into(), self.auras.clone());
         }
         // format 2: the keyframe's age now, not at the state's event
         if let (Some(key), Some(age)) = (self.state.get("keyAge").and_then(Value::as_f64), age) {
@@ -455,6 +462,12 @@ impl Api {
         p.trade = trade;
         p.scan = scan;
         p.owned = owned;
+    }
+
+    /// Takes the aura block after each capture that read the row while a manifest is held
+    /// (docs/specs/719.md, section 7); `null`: no manifest now, and `/state` has no `auras`.
+    pub fn tell_auras(&self, auras: Value) {
+        lock(&self.present).auras = auras;
     }
 
     /// Takes one event of the reader. Never waits: a client that is QUEUE events behind is
@@ -630,6 +643,9 @@ fn state_body(objects: &[(String, Value)], p: &Map<String, Value>) -> String {
     }
     if let Some(merchant) = p.get("merchant") {
         key_age += &format!(", \"merchant\": {}", dumps(merchant));
+    }
+    if let Some(auras) = p.get("auras") {
+        key_age += &format!(", \"auras\": {}", dumps(auras));
     }
     format!(
         "{{\"state\": {}, \"levels\": {}, \"objects\": {{{}}}, \"condition\": {}, \"age\": {}{}}}\n",

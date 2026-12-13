@@ -3,6 +3,7 @@
 //! the look, the stream, `screencapture`, the output) goes through a `World`, so that the
 //! tests can give their own.
 
+use crate::auras::{self, Manifest};
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
     self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
@@ -334,6 +335,8 @@ pub type TradeFn = Box<dyn FnMut(Value, Option<Arc<Scan>>, Vec<Arc<OwnedList>>)>
 pub struct World {
     /// Seconds, monotonic.
     pub now: Box<dyn FnMut() -> f64>,
+    /// The system's clock in Unix seconds, which may jump: an aura block's `at`.
+    pub unix: Box<dyn FnMut() -> f64>,
     pub sleep: Box<dyn FnMut(f64) -> Result<(), Halt>>,
     pub capture_tool: ToolFn,
     /// Looks at every display: Ok(Err(why)) when none shows the row.
@@ -362,6 +365,9 @@ pub struct World {
     /// Gets the trade block of `/state` and the last complete scan after each good trade frame
     /// (docs/plans/414-T2.md, step 6).
     pub trade: TradeFn,
+    /// Gets the aura block of `/state` after each capture that read the row while object 32 is
+    /// held (docs/specs/719.md, section 7); `null` when the manifest is dropped (a UI load).
+    pub auras: Box<dyn FnMut(Value)>,
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
     /// asked before a stream of a remembered place in the window. None: no window in the list;
     /// Failed: the listing failed, with its reason: any failure, a time-out or the tool's own
@@ -392,6 +398,7 @@ impl World {
         let mut fallback = Screencapture::real();
         World {
             now: Box::new(move || start.elapsed().as_secs_f64()),
+            unix: Box::new(unix_now),
             sleep: Box::new(|s| {
                 // a tenth of a second at a time: Ctrl-C ends the sleep
                 let end = Instant::now() + Duration::from_secs_f64(s);
@@ -458,6 +465,7 @@ impl World {
             game: Box::new(move || capture::game_process_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
             trade: Box::new(|_, _, _| {}),
+            auras: Box::new(|_| {}),
             // no listing is started after Ctrl-C; a failed listing gives its reason, which the
             // reader says while it waits (#651); with a pipe's reader thread left, it ends the
             // watch, as a capture does (review of #665)
@@ -589,6 +597,25 @@ impl Seek {
         self.shown[3..] == [self.size.0, self.size.1]
     }
 }
+
+/// Where a decoded row came from (docs/specs/719.md, section 7): a capture at hand, or a look's
+/// row, with `Got::at`, unchanged.
+enum RowFrom<'a> {
+    Frame(&'a Bitmap),
+    Look(f64),
+}
+
+/// A look's row and its Unix time: the Unix clock read first, at the row's receipt, before its
+/// note (a record's write) or any check, and kept with the row (redesign note 2 on #732). No
+/// later step reads a clock for it (review of #732 at cf3fc3c: a jump of the system clock after
+/// the receipt does not move it).
+struct Got {
+    row: Row,
+    at: f64,
+}
+
+/// The Unix clock, as `noting` lends it.
+type Clock<'a> = &'a mut dyn FnMut() -> f64;
 
 /// What a frame of the window's own stream is for (#651).
 enum Seen {
@@ -785,6 +812,17 @@ fn scaled_ratio(side: f64) -> f64 {
     }
 }
 
+/// The aura area's view of a capture of the window `rect`: the window's top-left corner in the
+/// capture, its width and the row's grid. `auras::Seen`: follow has a `Seen` of its own (a
+/// stream's frame).
+fn aura_seen(rect: [i64; 5], width: i64, grid: (f64, i64, f64)) -> auras::Seen {
+    auras::Seen {
+        origin: (-rect[1] as f64, -rect[2] as f64),
+        width,
+        grid,
+    }
+}
+
 /// The smallest rectangle that holds both, in whole points; the display is `a`'s.
 fn union(a: [i64; 5], b: [i64; 5]) -> [i64; 5] {
     let (left, top) = (a[1].min(b[1]), a[2].min(b[2]));
@@ -955,6 +993,10 @@ struct Reader<'a> {
     /// The band the trade area needs, larger than the stream's: the stream is left for it.
     resize: Option<[i64; 5]>,
     trade: TradeState,
+    /// Object 32, the aura area's manifest, as it last came whole (docs/specs/719.md, section 6),
+    /// and the session of the last state: a state of another session drops the manifest.
+    auras: Option<Manifest>,
+    aura_session: Value,
     /// Looks at the window since its last frame (#475): the next look waits 10 s x 2^n, at most
     /// WINDOW_AGAIN; a frame from the window sets it to 0.
     window_fails: i32,
@@ -1348,14 +1390,44 @@ impl Reader<'_> {
             let seq = row.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
             self.start.strip = Some((self.frame_time(bmp, now), seq));
         }
-        if let Some(grid) = row
+        let grid = row
             .as_ref()
             .filter(|r| r.frame.is_some())
-            .and_then(|r| r.grid)
-        {
+            .and_then(|r| r.grid);
+        if let Some(grid) = grid {
             self.trade_area(bmp, grid)?;
         }
-        Ok(self.watcher.feed_row(row, now))
+        let events = self.fed_row(RowFrom::Frame(bmp), row, now);
+        if let Some(grid) = grid {
+            self.aura_band(grid);
+        }
+        Ok(events)
+    }
+
+    /// The Watcher's events for a row, and the aura area of its frame (docs/specs/719.md,
+    /// section 7). The frame's session and object 32 are taken first, then its cells are read,
+    /// so a frame is read by the manifest that it brings. Every path that feeds a decoded row
+    /// comes here. A look's row has no capture at hand: a held manifest then gives every cell
+    /// unknown, at the time the look got the row (not after the checks that follow the look).
+    fn fed_row(&mut self, from: RowFrom<'_>, row: Option<Row>, now: f64) -> Vec<Event> {
+        let grid = row
+            .as_ref()
+            .filter(|r| r.frame.is_some())
+            .and_then(|r| r.grid);
+        let events = self.watcher.feed_row(row, now);
+        for event in &events {
+            self.take_manifest(event);
+        }
+        match (from, grid) {
+            (RowFrom::Frame(bmp), Some(grid)) => self.aura_area(bmp, grid, now),
+            (RowFrom::Look(at), Some(_)) => {
+                if let Some(manifest) = &self.auras {
+                    (self.world.auras)(auras::without_frame(manifest, at));
+                }
+            }
+            _ => {}
+        }
+        events
     }
 
     /// The trade area under a row that decoded, in a stream of the game's window
@@ -1395,25 +1467,113 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Object 32, the aura area's manifest (docs/specs/719.md, sections 6 and 7): a new version
+    /// replaces the one held, whole; a version that is not a whole manifest drops it, as does
+    /// a whole new version that does not unpack (`bad-object`). A state of another session (a
+    /// UI load) drops it too. With none held, `/state` has no `auras` until a whole manifest
+    /// comes.
+    fn take_manifest(&mut self, event: &Value) {
+        if event["kind"] == "state" && event["session"] != self.aura_session {
+            self.aura_session = event["session"].clone();
+            self.drop_manifest();
+        }
+        if event["id"] != 32 {
+            return;
+        }
+        if event["kind"] == "object" {
+            match event["text"].as_str().and_then(Manifest::parse) {
+                Some(manifest) => self.auras = Some(manifest),
+                None => self.drop_manifest(),
+            }
+        } else if event["kind"] == "bad-object" {
+            self.drop_manifest();
+        }
+    }
+
+    /// No manifest held: `/state` loses its `auras`.
+    fn drop_manifest(&mut self) {
+        if self.auras.take().is_some() {
+            (self.world.auras)(Value::Null);
+        }
+    }
+
+    /// The aura area under a row that decoded, while a manifest is held (docs/specs/719.md,
+    /// section 7): its cells into the state, which is handed on, at the frame's capture time. A
+    /// display's stream reads no cell. The cells are a few short lines of the capture, and the
+    /// finder a small crop: a frame of a search costs little more.
+    fn aura_area(&mut self, bmp: &Bitmap, grid: (f64, i64, f64), now: f64) {
+        if self.auras.is_none() {
+            return;
+        }
+        let at = self.capture_at(bmp, now);
+        let Some(manifest) = &self.auras else {
+            return;
+        };
+        let cells = match self.view {
+            Some((rect, width)) => auras::read(bmp, manifest, &aura_seen(rect, width, grid)),
+            None => auras::unread(manifest),
+        };
+        (self.world.auras)(auras::block(manifest, cells, at));
+    }
+
+    /// In a stream of the game's window, the band that the aura area needs, when the stream's is
+    /// smaller and the manifest fits the capture (a manifest that does not fit gives no
+    /// height). It grows from x 0 to the window's width, down to the area's bottom; it never
+    /// shrinks, as the trade area's (whose band may be asked already).
+    fn aura_band(&mut self, grid: (f64, i64, f64)) {
+        let (Some(manifest), Some((rect, width))) = (&self.auras, self.view) else {
+            return;
+        };
+        if !auras::fits(manifest, &aura_seen(rect, width, grid)) {
+            return;
+        }
+        let area = [rect[0], 0, 0, width, auras::band_bottom(manifest, grid.2)];
+        let band = clamp(union(self.resize.unwrap_or(rect), area), self.clamp);
+        if band != rect {
+            self.resize = Some(band);
+        }
+    }
+
+    /// A frame's capture time in Unix seconds: its `frame_time` (its sample's display time, else
+    /// the time it was received, `now`), moved back from the time now by its age.
+    fn capture_at(&mut self, bmp: &Bitmap, now: f64) -> f64 {
+        let taken = self.started + self.frame_time(bmp, now);
+        self.received_at(taken)
+    }
+
+    /// A time on the reader's clock (`now`) in Unix seconds, moved back from the time now by its
+    /// age.
+    fn received_at(&mut self, at: f64) -> f64 {
+        let age = (self.now() - at).max(0.0);
+        (self.world.unix)() - age
+    }
+
     /// The events of time alone, without `relocate`.
     fn idle_only(&mut self, now: f64) -> Vec<Event> {
         no_relocate(self.watcher.idle(now))
     }
 
-    /// A note for the record, from a look or the fall-back: the row and the time now.
-    fn noting<T>(&mut self, act: impl FnOnce(&mut World, Note) -> T) -> Result<T, Halt> {
+    /// A note for the record, from a look or the fall-back: the row and the time now. `act` also
+    /// gets the Unix clock, for a row's Unix time at its receipt (`look_for_row`).
+    fn noting<T>(&mut self, act: impl FnOnce(&mut World, Note, Clock) -> T) -> Result<T, Halt> {
         let mut broken = None;
         let record = &mut self.record;
         let world = &mut *self.world;
         let mut now = std::mem::replace(&mut world.now, Box::new(|| 0.0));
-        let done = act(world, &mut |row| {
-            if let Some(record) = record.as_mut()
-                && let Err(e) = record.note(row, now())
-            {
-                broken.get_or_insert(e);
-            }
-        });
+        let mut unix = std::mem::replace(&mut world.unix, Box::new(|| 0.0));
+        let done = act(
+            world,
+            &mut |row| {
+                if let Some(record) = record.as_mut()
+                    && let Err(e) = record.note(row, now())
+                {
+                    broken.get_or_insert(e);
+                }
+            },
+            &mut *unix,
+        );
         world.now = now;
+        world.unix = unix;
         match broken {
             Some(e) => Err(fatal(e)),
             None => Ok(done),
@@ -1436,7 +1596,7 @@ impl Reader<'_> {
             if self.waited_for_game()? {
                 continue;
             }
-            let frame = match self.noting(|world, note| (world.screencapture)(note))? {
+            let frame = match self.noting(|world, note, _| (world.screencapture)(note))? {
                 Ok(frame) => frame,
                 // a turn that did not end within its limit: said, and counted as no image
                 Err(Halt::Failed(why)) if (self.world.reader_left)() => {
@@ -1490,7 +1650,10 @@ impl Reader<'_> {
                     Some((found, of)) => (Ok(found), of),
                     None => {
                         let of = self.game;
-                        (self.noting(|world, note| (world.locate)(tool, note))??, of)
+                        (
+                            self.noting(|world, note, _| (world.locate)(tool, note))??,
+                            of,
+                        )
                     }
                 };
                 let (display, width, (x0, top, side)) = match found {
@@ -1703,9 +1866,9 @@ impl Reader<'_> {
             if looked == Looked::Row {
                 // the look's row, when its frame decoded, is the state at once: the stream's
                 // start, its first frame and the row's band take seconds (the mini, 9 Dec 2026)
-                if let Some(row) = seen.filter(|r| r.frame.is_some()) {
+                if let Some(got) = seen.filter(|g| g.row.frame.is_some()) {
                     let now = self.now();
-                    let events = self.watcher.feed_row(Some(row), now);
+                    let events = self.fed_row(RowFrom::Look(got.at), Some(got.row), now);
                     self.handle(no_relocate(events))?;
                     // telling the state can wait (the output, the slot file's lock): no stream
                     // for a game that ended meanwhile (#348, #438; review of #669)
@@ -1750,23 +1913,29 @@ impl Reader<'_> {
     /// One look at the game's window, listed at `size` just before (#651): what it gave. The look
     /// is counted for the start's looks note, a failed one apart. The look that sees the row
     /// gives the start note's strip time and seq: the reader's clock when the look ends, and the
-    /// seq of its frame (the first of this start, unless a stream showed the strip before).
+    /// seq of its frame (the first of this start, unless a stream showed the strip before). The
+    /// row comes as a `Got`, with the clock read at its receipt.
     fn look_for_row(
         &mut self,
         tool: &Path,
         size: (i64, i64),
-    ) -> Result<(Looked, Option<Row>), Halt> {
+    ) -> Result<(Looked, Option<Got>), Halt> {
         let counted = self.start.decided.is_none();
         self.start.all_looks += 1;
         // the top 64 lines, and the whole window at each WHOLE_WINDOW_EVERY-th look
         let whole = self.start.all_looks.is_multiple_of(WHOLE_WINDOW_EVERY);
         let before = self.now();
         let (mut seen, mut framed) = (None, false);
-        let found = self.noting(|world, note| {
+        let found = self.noting(|world, note, clock| {
             (world.window_look)(tool, Some(size), whole, &mut |row: Option<&Row>| {
+                // the Unix clock first, at the row's receipt: before its note (a record's write)
+                let at = clock();
                 framed = true; // `note` gets each frame of the look
                 if let Some(row) = row.filter(|r| r.grid.is_some()) {
-                    seen = Some(row.clone());
+                    seen = Some(Got {
+                        row: row.clone(),
+                        at,
+                    });
                 }
                 note(row);
             })
@@ -1786,7 +1955,10 @@ impl Reader<'_> {
         }
         if !self.start.said && self.start.strip.is_none() {
             let at = self.now() - self.started;
-            let seq = seen.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
+            let seq = seen
+                .as_ref()
+                .and_then(|g| g.row.frame.as_ref())
+                .map(|f| f.seq);
             self.start.strip = Some((at, seq));
         }
         Ok((Looked::Row, seen))
@@ -1911,7 +2083,7 @@ impl Reader<'_> {
         // a frame of the whole window whose row decoded is fed: the state stays fresh while the
         // row's band is asked and switched, and gives the first state when the look's did not
         if row.as_ref().is_some_and(|r| r.frame.is_some()) {
-            let events = self.watcher.feed_row(row, now);
+            let events = self.fed_row(RowFrom::Frame(&bmp), row, now);
             self.fed()?;
             self.handle(no_relocate(events))?;
         }
@@ -2149,7 +2321,7 @@ impl Reader<'_> {
                     // fails waits longer too (review of #477)
                     self.window_fails = self.window_fails.saturating_add(1);
                     match self
-                        .noting(|world, note| (world.window_look)(tool, None, true, note))??
+                        .noting(|world, note, _| (world.window_look)(tool, None, true, note))??
                     {
                         // the process checked just before the look (review of #666)
                         Some(found) => seen_window = Some((found, self.game)),
@@ -2712,6 +2884,8 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         band: None,
         resize: None,
         trade: TradeState::default(),
+        auras: None,
+        aura_session: Value::Null,
         window_fails: 0,
         tool: Tool::default(),
         started_size: None,

@@ -280,6 +280,7 @@ hides = area.hides
 A.place(0, 0, 1, 2560, 1)
 text = A.manifestText({ key = before })
 check(find(text, '"state":"stale"') and area.hides == hides and #timers == 0, "a window change in combat: stale, nothing moved")
+check(area.shown and markerNumber(area) == 0, "a window change in combat: the marker shows layout 0 (no layout) at once")
 inCombat = false
 fire(events, "PLAYER_REGEN_ENABLED")
 runTimers()
@@ -419,6 +420,23 @@ check(#made.buttons == 5 and containerOf("pet") == nil, "a priest: no class cell
 check(find(text, '"state":"partial"') and find(text, '"dispel":"Curse","bar":"time","failed":"slot: '),
     "a refused slot: partial, the cell names its failed step")
 check(find(A.command("maybe"), "/hlink auras on"), "an unknown word: the usage")
+
+----------------------------------------------------------------------
+-- Layout 0 is no layout (section 3): the numbers skip 0 mod 256
+----------------------------------------------------------------------
+class, refuseKey = "HUNTER", nil
+ns, events = load()
+A = ns.AuraArea
+for i = 1, 255 do
+    A.place(i % 2, 0, 1, 3840, 1)
+    runTimers()
+end
+area = areaFrame(events)
+check(markerNumber(area) == 255 and find(A.manifestText({ key = false }), '"layout":255,'), "layout 255")
+A.place(5, 0, 1, 3840, 1)
+runTimers()
+check(markerNumber(area) == 1 and find(A.manifestText({ key = false }), '"layout":257,'),
+    "after 255 comes 257: no layout is 0 mod 256")
 
 print(("%d checks, %d failed"):format(checks, fails))
 if fails > 0 then os.exit(1) end
