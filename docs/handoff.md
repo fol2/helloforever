@@ -14,7 +14,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 
 ## Rules that govern the work now
 
-- The owner's grant of 13 Dec 2026: `docs/owner-decisions.md`, its newest entry.
+- The owner's grant of 13 Dec 2026: `docs/owner-decisions.md`, "2026-12-13: Every lane may do every task that helps the goal, without asking the owner".
 - The add-on merge and install order on the trading Mac: `LESSONS.md`, the entry "Merge an add-on first, install it on the trading Mac after".
 - Builds and the suite beside a live reader: `docs/code-standards.md`, hard rule 13 and rule 9.
 - Review rounds and the merge: `REVIEW.md`; the commands: `docs/code-standards.md`, Commands.
@@ -33,7 +33,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **The aura area** (RA4, PK1): `docs/specs/719.md`. The add-on half is installed (above). Section 9 orders step 1, the live measure (`plan/01` section 32), before step 2, the reader. A lane decision of 13 Dec 2026, under the owner's grant: step 2's code is built first on captured frames, with the direction and the levels as constants that the measure sets later. Step 2's live check and step 3 wait for the measure. Step 2's PR records this in `docs/plans/719.md`.
 - **The plain fight values** (RA2): `docs/SECRETS.md` section 3. Already on the strip: the threat section (id 14) and the party section (id 13), `docs/STRIP.md` section 8. The threat section is built only with the party section. Open: the values a solo player and pet lack, and the threat against the target.
 - **#489 and #449** (RA3): their issues. After RA2.
-- **#475** (RA5): `docs/STRIP.md` section 10, `trade.why`: on the window's stream it stays `null` when no frame comes or the area does not decode.
+- **#475** (RA5): closed on 13 Dec 2026. Its last open point (can a scaled window stream read the trade area) is met by #725, proved live on the mini (the issue's closing comment).
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
 - **#651's follow-ups** (RA7): `docs/plans/651.md`, Outcome, Open.
 - **The capture service restart** (RA8): `docs/handoff-history.md`, Open items, the mini's window stream (9 Dec 2026); the procedure in `tools/diagnostics/README.md`.
@@ -47,8 +47,8 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 ## Next steps
 
 1. RA2 and RA4: built by this lane's builders, CI only (hard rule 13), each by its own PR.
-2. Then: RA3 after RA2; RA5, RA6, RA7, RA9.
-3. Done on 13 Dec 2026: RA1 (above); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
+2. Then: RA3 after RA2; RA6, RA7, RA9.
+3. Done on 13 Dec 2026: RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 
 ## How the new session starts
 
@@ -60,4 +60,4 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 
 ## Contacts
 
-`docs/handoff-history.md`, Contacts. Only the companion lead session messages the owner (`docs/owner-decisions.md`, newest entry).
+`docs/handoff-history.md`, Contacts. Only the companion lead session messages the owner (`docs/owner-decisions.md`, the entry of 2026-12-13).
