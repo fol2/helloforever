@@ -790,6 +790,17 @@ fn scaled_ratio(side: f64) -> f64 {
     }
 }
 
+/// The aura area's view of a capture of the window `rect`: the window's top-left corner in the
+/// capture, its width and the row's grid. `auras::Seen`: follow has a `Seen` of its own (a
+/// stream's frame).
+fn aura_seen(rect: [i64; 5], width: i64, grid: (f64, i64, f64)) -> auras::Seen {
+    auras::Seen {
+        origin: (-rect[1] as f64, -rect[2] as f64),
+        width,
+        grid,
+    }
+}
+
 /// The smallest rectangle that holds both, in whole points; the display is `a`'s.
 fn union(a: [i64; 5], b: [i64; 5]) -> [i64; 5] {
     let (left, top) = (a[1].min(b[1]), a[2].min(b[2]));
@@ -1265,7 +1276,6 @@ impl Reader<'_> {
         }
         for event in &events {
             (self.world.tell)(event);
-            self.take_manifest(event);
             if let Some(line) = self.plates.as_mut().and_then(|p| p.take(event, now)) {
                 self.plates_done(&line);
             }
@@ -1358,15 +1368,46 @@ impl Reader<'_> {
             let seq = row.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
             self.start.strip = Some((self.frame_time(bmp, now), seq));
         }
-        if let Some(grid) = row
+        let grid = row
             .as_ref()
             .filter(|r| r.frame.is_some())
-            .and_then(|r| r.grid)
-        {
+            .and_then(|r| r.grid);
+        if let Some(grid) = grid {
             self.trade_area(bmp, grid)?;
-            self.aura_area(bmp, grid);
         }
-        Ok(self.watcher.feed_row(row, now))
+        let events = self.fed_row(Some(bmp), row, now);
+        if let Some(grid) = grid {
+            self.aura_band(grid);
+        }
+        Ok(events)
+    }
+
+    /// The Watcher's events for a row, and the aura area of its frame (docs/specs/719.md,
+    /// section 7). The frame's session and object 32 are taken first, then its cells are read,
+    /// so a frame is read by the manifest that it brings. Every path that feeds a decoded row
+    /// comes here. `bmp` is None where the frame is not at hand (a look's row): a new manifest
+    /// then gives its cells unknown.
+    fn fed_row(&mut self, bmp: Option<&Bitmap>, row: Option<Row>, now: f64) -> Vec<Event> {
+        let grid = row
+            .as_ref()
+            .filter(|r| r.frame.is_some())
+            .and_then(|r| r.grid);
+        let events = self.watcher.feed_row(row, now);
+        let mut new = false;
+        for event in &events {
+            new |= self.take_manifest(event);
+        }
+        match (bmp, grid) {
+            (Some(bmp), Some(grid)) => self.aura_area(bmp, grid, now),
+            _ if new => {
+                if let Some(manifest) = &self.auras {
+                    let cells = auras::unread(manifest);
+                    (self.world.auras)(auras::block(manifest, cells, unix_now()));
+                }
+            }
+            _ => {}
+        }
+        events
     }
 
     /// The trade area under a row that decoded, in a stream of the game's window
@@ -1408,8 +1449,9 @@ impl Reader<'_> {
 
     /// Object 32, the aura area's manifest (docs/specs/719.md, section 6): a whole one replaces the
     /// one held, and anything else leaves it. A state of another session (a UI load) drops it,
-    /// and `/state` loses its `auras` until the new session's manifest comes.
-    fn take_manifest(&mut self, event: &Value) {
+    /// and `/state` loses its `auras` until the new session's manifest comes. True when a new
+    /// manifest is held.
+    fn take_manifest(&mut self, event: &Value) -> bool {
         if event["kind"] == "state" && event["session"] != self.aura_session {
             self.aura_session = event["session"].clone();
             if self.auras.take().is_some() {
@@ -1421,38 +1463,54 @@ impl Reader<'_> {
             && let Some(manifest) = event["text"].as_str().and_then(Manifest::parse)
         {
             self.auras = Some(manifest);
+            return true;
         }
+        false
     }
 
     /// The aura area under a row that decoded, while a manifest is held (docs/specs/719.md,
-    /// section 7): its cells into the state, which is handed on; and, in a stream of the game's
-    /// window, the band it needs when the stream's is smaller. A display's stream reads no cell.
-    fn aura_area(&mut self, bmp: &Bitmap, grid: (f64, i64, f64)) {
+    /// section 7): its cells into the state, which is handed on, at the frame's capture time. A
+    /// display's stream reads no cell. The cells are a few short lines of the capture, and the
+    /// finder a small crop: a frame of a search costs little more.
+    fn aura_area(&mut self, bmp: &Bitmap, grid: (f64, i64, f64), now: f64) {
+        if self.auras.is_none() {
+            return;
+        }
+        let at = self.capture_at(bmp, now);
         let Some(manifest) = &self.auras else {
             return;
         };
         let cells = match self.view {
-            Some((rect, width)) => {
-                // `auras::Seen`: follow has a `Seen` of its own (a stream's frame)
-                let seen = auras::Seen {
-                    origin: (-rect[1] as f64, -rect[2] as f64),
-                    width,
-                    grid,
-                };
-                auras::read(bmp, manifest, &seen)
-            }
+            Some((rect, width)) => auras::read(bmp, manifest, &aura_seen(rect, width, grid)),
             None => auras::unread(manifest),
         };
-        (self.world.auras)(auras::block(manifest, cells, unix_now()));
-        // the band grows from x 0 to the window's width, down to the area's bottom; it never
-        // shrinks, as the trade area's (whose band may be asked already)
-        if let Some((rect, width)) = self.view {
-            let area = [rect[0], 0, 0, width, auras::band_bottom(manifest, grid.2)];
-            let band = clamp(union(self.resize.unwrap_or(rect), area), self.clamp);
-            if band != rect {
-                self.resize = Some(band);
-            }
+        (self.world.auras)(auras::block(manifest, cells, at));
+    }
+
+    /// In a stream of the game's window, the band that the aura area needs, when the stream's is
+    /// smaller and the manifest fits the capture (a manifest that does not fit gives no
+    /// height). It grows from x 0 to the window's width, down to the area's bottom; it never
+    /// shrinks, as the trade area's (whose band may be asked already).
+    fn aura_band(&mut self, grid: (f64, i64, f64)) {
+        let (Some(manifest), Some((rect, width))) = (&self.auras, self.view) else {
+            return;
+        };
+        if !auras::fits(manifest, &aura_seen(rect, width, grid)) {
+            return;
         }
+        let area = [rect[0], 0, 0, width, auras::band_bottom(manifest, grid.2)];
+        let band = clamp(union(self.resize.unwrap_or(rect), area), self.clamp);
+        if band != rect {
+            self.resize = Some(band);
+        }
+    }
+
+    /// A frame's capture time in Unix seconds: its `frame_time` (its sample's display time, else
+    /// the time it was received, `now`), moved back from the time now by its age.
+    fn capture_at(&mut self, bmp: &Bitmap, now: f64) -> f64 {
+        let taken = self.started + self.frame_time(bmp, now);
+        let age = (self.now() - taken).max(0.0);
+        unix_now() - age
     }
 
     /// The events of time alone, without `relocate`.
@@ -1765,7 +1823,7 @@ impl Reader<'_> {
                 // start, its first frame and the row's band take seconds (the mini, 9 Dec 2026)
                 if let Some(row) = seen.filter(|r| r.frame.is_some()) {
                     let now = self.now();
-                    let events = self.watcher.feed_row(Some(row), now);
+                    let events = self.fed_row(None, Some(row), now);
                     self.handle(no_relocate(events))?;
                     // telling the state can wait (the output, the slot file's lock): no stream
                     // for a game that ended meanwhile (#348, #438; review of #669)
@@ -1971,7 +2029,7 @@ impl Reader<'_> {
         // a frame of the whole window whose row decoded is fed: the state stays fresh while the
         // row's band is asked and switched, and gives the first state when the look's did not
         if row.as_ref().is_some_and(|r| r.frame.is_some()) {
-            let events = self.watcher.feed_row(row, now);
+            let events = self.fed_row(Some(&bmp), row, now);
             self.fed()?;
             self.handle(no_relocate(events))?;
         }

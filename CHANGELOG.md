@@ -8,8 +8,9 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 aura area's manifest, HelloLink 0.23.1.16), `/state` has `auras`: the manifest's `generation`, the capture's time,
 and one entry for each cell, in order: `{"there": true, "fill": 0.42}` (a time cell), `{"there": true, "stacks": 2}`,
 `{"there": false}` (no aura), or `{"there": null}` (not known). A cell is read only when the manifest is `set` or
-`partial`, the capture fits it (the window's width, the row's side and place) and the marker in the same capture
-names its layout. The band of the game's window grows to hold the area. The levels are normalised to the finder's
+`partial`, the capture fits it (the window's width, exact for whole pixels; the row's side and place) and the marker
+in the same capture names its layout. A frame is read by the manifest it brings. The band of the game's window
+grows to hold the area. The levels are normalised to the finder's
 black and white in the same capture; the bar background's level is the spec's 0.5 until the live measure
 (`plan/01` section 32), which also sets what `fill` means for a time cell. No manifest (an older HelloLink): no
 `auras`, and `/state` is as before.

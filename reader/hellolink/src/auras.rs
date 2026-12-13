@@ -3,6 +3,7 @@
 //! clock: values in, values out.
 
 use crate::bitmap::Bitmap;
+use crate::strip1::FINE;
 use serde_json::{Value, json};
 
 /// The levels that the plan's first live step measures (docs/specs/719.md, section 9, step 1;
@@ -29,11 +30,17 @@ const MARK_GREY: f64 = 0.25;
 const MARK: u32 = 10;
 /// The finder's white must be this far above its black (of 255) for a level to mean anything.
 const CONTRAST: f64 = 64.0;
-/// How far the window's width in game pixels, by the row's measured side, may be from the
-/// manifest's, as a share of it. A scaled row's side is sharpened in steps of 0.0005, 8 each
-/// way (`strip1`, `FINE`): up to 0.3 % at 4/3, so 3840 can come out 3828 to 3852. A re-layout
-/// is still caught: HelloLink draws a new marker at each one (section 5).
-const WIDTH_SLACK: f64 = 0.004;
+/// How far a scaled row's measured side (capture pixels a game pixel) may be from the manifest's
+/// ratio, the window's width over its `width`: two steps of the scaled read's sharpening
+/// (`strip1::FINE`). Only a ratio that close passes the chunk's check, so the side is known that
+/// well. At 4/3 that is 2.9 game pixels of 3840: a window resized by 3 pixels or more reads no
+/// cell. A row of whole pixels needs the exact width.
+// ponytail: from the sharpening's step, not measured; plan/01 section 32, step 10, reads the
+// live side. Widen it there if a window of the manifest's width reads no cell.
+const SIDE_SLACK: f64 = 2.0 * FINE;
+/// A measured side this close to a whole number is a row of whole pixels (the old read's sides
+/// are 1 or from 1.995 on; a scaled read's are under 1.99).
+const WHOLE: f64 = 0.01;
 
 /// Object 32 as a whole manifest (section 6); the reader takes the geometry from here.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,22 +195,33 @@ pub fn band_bottom(m: &Manifest, row_side: f64) -> i64 {
     lines + 1
 }
 
-/// Capture pixels a game pixel, when the capture fits the manifest: the window's width in game
-/// pixels is its `width` (within `WIDTH_SLACK` by the row's measured side, then exact), the
-/// row's side rounded is its `side`, and the row's top-left corner is within half a game pixel
-/// of its `row`.
+/// Whether a placed manifest fits the capture (`fit`): only then does the band grow for it.
+pub fn fits(m: &Manifest, seen: &Seen) -> bool {
+    m.placed && fit(m, seen).is_some()
+}
+
+/// Capture pixels a game pixel, when the capture fits the manifest: the window is `width` game
+/// pixels wide (exactly for a row of whole pixels; for a scaled row, the ratio within
+/// `SIDE_SLACK` of the row's measured side), the row's side rounded is its `side`, and the
+/// row's top-left corner is within half a game pixel of its `row`.
 /// None: it does not fit (a moved row, a new side or width, before the new manifest comes).
 fn fit(m: &Manifest, seen: &Seen) -> Option<f64> {
     let (x0, top, side) = seen.grid;
     let measured = side / m.side;
     let window = seen.width as f64;
-    if measured <= 0.0
-        || !measured.is_finite()
-        || (window / measured - m.width).abs() > (m.width * WIDTH_SLACK).max(0.5)
-    {
+    if measured <= 0.0 || !measured.is_finite() {
         return None;
     }
     let ratio = window / m.width;
+    let whole = measured.round();
+    let width = if whole >= 1.0 && (measured - whole).abs() < WHOLE {
+        window == m.width * whole
+    } else {
+        (ratio - measured).abs() <= SIDE_SLACK
+    };
+    if !width {
+        return None;
+    }
     // within half a game pixel: a row's left edge can be read half a pixel either side
     let near = |capture: f64, game: f64| (capture / ratio - game).abs() <= 0.5;
     let fits = (side / ratio).round() == m.side
