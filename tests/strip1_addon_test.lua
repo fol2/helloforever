@@ -6000,13 +6000,14 @@ do
   check("...and readable again when it answers",
     has(watch(20), obj('{"source": "Syndicator", "bank": [[2318, 3]], "mail": [[2318, 1]]}')))
   -- A secret id is a number, so only the secret check can refuse it (a table would be refused by a type check as
-  -- well); `asked` counts the guard's answers, so the check also proves the guard was asked.
+  -- well); `asked` counts the guard's answers, so the check also proves the guard was asked. The id is one that no
+  -- other value of the strip has (with 77, the red run on the code without object 33 counted 2 answers).
   local realSecret, asked = issecretvalue, 0
   issecretvalue = function(v)
-    if v == 77 then asked = asked + 1 return true end
+    if v == 987654 then asked = asked + 1 return true end
     return realSecret(v)
   end
-  record.mail = { { itemID = 77, itemCount = 1 } }
+  record.mail = { { itemID = 987654, itemCount = 1 } }
   if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
   local okSecret, secretSent = pcall(watch, 20)
   issecretvalue = realSecret

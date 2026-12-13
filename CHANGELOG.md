@@ -2,6 +2,20 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.18 — 2026-12-13 (object 33: Syndicator's bank and mail)
+
+**Added** (RA16, #735; `docs/specs/735.md`; `docs/STRIP.md` section 6, object 33). The first feed of the add-on
+data bus: object 33 `stores`, the current character's bank and mail as the add-on Syndicator last saw them, also
+while the bank and the mailbox are closed. Each list is `[item id, count]`, summed by id and sorted. HelloLink reads
+only Syndicator's public interface (`Syndicator.API.GetCurrentCharacter`, `GetByCharacterFullName`), every table
+with `rawget`, each call through `pcall`, and never calls a Syndicator function that changes data. It asks once to be
+told of `BagCacheUpdate` and `MailCacheUpdate`, and builds the object again only for the current character. A failed
+call, a secret value or a part not in its shape gives format 255; too large gives 254. Without Syndicator the object
+is absent, so the strip is as before (as objects 31 and 32). A new feed from another add-on is one more object from
+id 33 on: one text function and one row of the object table. The stale count is now `3 × 32 × 12 × dwell`. The
+reader passes object 33 to `/state` as any JSON object (no reader change). Not checked in the game yet (`plan/01`
+section 34).
+
 ## HelloLink 0.23.1.17 and the reader — 2026-12-13 (the fight section, strip id 15)
 
 **Added** (RA2; `docs/STRIP.md` section 8, "The fight section"; `docs/SECRETS.md` section 3). The fight values that
