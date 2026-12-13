@@ -1966,7 +1966,9 @@ ON = {
     -- 15.19: a `vendor` ends `ok` once the merchant shows (its gate: no merchant open before its select)
     MERCHANT_SHOW = function()
         S.merchant = true
-        if cmd and cmd.verb == "vendor" then finish("ok") end
+        local v = cmd and cmd.verb == "vendor" and cmd.seq   -- 0.4.44: each show's own time in the log (plan/06 L35)
+        if v then log("merchant show: vendor %d", v) else log("merchant show: no vendor running") end
+        if v then finish("ok") end
     end,
     MERCHANT_CLOSED = function()
         S.merchant = false

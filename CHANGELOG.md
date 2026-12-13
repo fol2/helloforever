@@ -2,6 +2,10 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.44 — 2026-12-13 (a log line at each merchant show)
+
+**Changed** (`docs/specs/414.md` section 15.19). Each `MERCHANT_SHOW` writes one line to `HelloTradeDB.log`: "merchant show: vendor SEQ" while a `vendor` runs, else "merchant show: no vendor running". On 13 Dec 2026 `vendor` seq 11400 ended why 25 (no merchant within 3 s) and the log could not show whether the merchant came later. No message, result or strip change.
+
 ## HelloTrade 0.4.43 and the reader — 2026-12-13 (the trade strip's gossip byte, format 3)
 
 **Added** (`docs/specs/414-strip.md` section 8, "The gossip byte"; agreed with the trading session). HelloTrade draws
