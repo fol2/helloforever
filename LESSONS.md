@@ -18,6 +18,12 @@ Entry format (newest first):
 
 ## Entries
 
+### Prove a process check matches the live process before you trust its silence
+- Cause: on 13 Dec 2026 this lane checked that the game was closed with `pgrep -x "World of Warcra"` before and after two add-on installs on the mini (02:27:40, 02:36:50), and recorded "no game process". That pattern never matches: the process is "World of Warcraft" (`pgrep -x` lists the short name but matches the whole one). The check was found at 10:50, when it showed nothing beside a running game (pid 58996). macOS's log points to a closed game at both installs, inferred, not proved: the game's `appDeath` at 02:21:29, no line from it from 02:22 to 02:37, a new process at 02:38:22. The 00:13:56 install's record has the same kind of check; whether its pattern matched is not known.
+- Fix: #724 (both records corrected: what the log shows, and the closed game as an inference)
+- Done right: use the ops scripts' own check (`lib.sh`: `pgrep "^World of Warcra"`) or `pgrep -x "World of Warcraft"`. Before a new check gates an act, run it once beside the process it looks for and see it match. If the check cannot run or does not match a process it should see, stop the install.
+- Seen: 1× (2026-12-13)
+
 ### Prove a capture fix on the reader's own stream frame, and check the capture service before the code
 - Cause: on 11 and 12 Dec 2026 the mini's strip was blind after its display became 4K. #706 (the scaled read) was proved on a `screencapture` of the window, never on a frame of the reader's own stream, and the live reader stayed blind. #709 then raised the start's look to 15 s from a guess about time. The cause was macOS's capture service: replayd, up since 10 Dec, before the display change of 12 Dec 10:30, gave every capture 0 frames (`screenframeCount=0`, `invalid remoteQueue`). The reader said "no row in the game's window yet" for a look with no frame, so the logs pointed at the row. A restart of replayd at 14:13:36 (the owner's yes) made the strip live at once with #706's read.
 - Fix: #707 (the look-dump), #709, this PR (a look with no frame says so; the replayd procedure in `tools/diagnostics/README.md`)
