@@ -42,7 +42,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     swap). The app closed at 11:31:33 for the swap;
     `install-reader.sh mini 10f752b5... --prebuilt` at 11:31:42; the earlier install is `reader-previous-40`
     (30025ec). At 11:32:20 `state.sh mini`: VERSION 10f752b5, reader pid 69756, `waiting` (the game closed). The live
-    check: `/state` has `trade` at the next slot with the house open; not run yet. The MacBook Pro: off, not changed.
+    check passed: the companion reports `market.stripStored` at 11:48:49 (lag 617 ms) on the first scan of the 11:48
+    client (a fresh client on the scaled display; a probe slot); at 11:51:35 `state.sh mini` read `trade` in `/state`
+    (last seq 10490, `res` ok, 110 s old). The MacBook Pro: off, not changed.
   - **13 Dec 2026, 02:36:50: HelloLink 0.23.1.16 on the mini** (main cff26612, #721: the aura area beside the strip
     and strip object 32; HelloTrade and the reader unchanged). The companion's go at 02:36: the game closed and the
     mini's slots paused while the owner moves the mini to account B. The game's state: the check at 02:36:49 and after the install used a pattern that
