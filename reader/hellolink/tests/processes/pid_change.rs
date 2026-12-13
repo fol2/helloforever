@@ -52,6 +52,7 @@ fn world(clock: &Rc<Cell<f64>>, restarted: &Rc<Cell<bool>>) -> World {
     let (c1, c2, r) = (clock.clone(), clock.clone(), restarted.clone());
     World {
         now: Box::new(move || c1.get()),
+        unix: Box::new(|| 0.0), // no aura block here: never read for one
         sleep: Box::new(move |s| {
             c2.set(c2.get() + s);
             if c2.get() > 600.0 {
@@ -72,6 +73,7 @@ fn world(clock: &Rc<Cell<f64>>, restarted: &Rc<Cell<bool>>) -> World {
         game: Box::new(move || Ok(Some(1 + u32::from(r.get())))),
         frames: Arc::new(Orders::default()),
         trade: Box::new(|_, _, _| {}),
+        auras: Box::new(|_| {}),
         window_size: Box::new(|_| Ok(Some((1280, 200)))),
         find: false,
     }

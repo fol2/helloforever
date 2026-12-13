@@ -2370,6 +2370,193 @@
         ]
       },
       "payload": "00000000000080010143E405EB284601044D41474501066E6F726D616C010C0103706574010600000188E205010215010100000000EA48E21200"
+    },
+    {
+      "name": "object 26, shape revision 2 (object format 4, #489): vector 1's aura with `points` null (the aura has no such field), no pet",
+      "id": 26,
+      "format": 4,
+      "fields": [
+        [
+          "presence: player and target (no pet)",
+          "03"
+        ],
+        [
+          "player: 1 aura",
+          "01"
+        ],
+        [
+          "spell id 14320 (LEB128)",
+          "F06F"
+        ],
+        [
+          "spell hash 26398 (0x671E, little-endian)",
+          "1E67"
+        ],
+        [
+          "stacks 2 (zigzag 4)",
+          "04"
+        ],
+        [
+          "duration 1800.0 (tenths 18000, zigzag 36000)",
+          "A09902"
+        ],
+        [
+          "expires 174300.5 (tenths 1743005, zigzag 3486010)",
+          "BAE2D401"
+        ],
+        [
+          "source present",
+          "01"
+        ],
+        [
+          "source \"player\" (6 bytes)",
+          "06706C61796572"
+        ],
+        [
+          "points null",
+          "00"
+        ],
+        [
+          "target: 0 auras",
+          "00"
+        ]
+      ],
+      "json": {
+        "player": [
+          [
+            "S:14320:26398",
+            2,
+            1800.0,
+            174300.5,
+            "player",
+            null
+          ]
+        ],
+        "target": []
+      },
+      "payload": "0301F06F1E6704A09902BAE2D4010106706C617965720000"
+    },
+    {
+      "name": "object 26, shape revision 2 (object format 4, #489): a pet (presence bit 2); Camp Benefits on the player with `points` [10, 5], Mend Pet on the pet with `points` [] (an empty table), nothing on the target",
+      "id": 26,
+      "format": 4,
+      "fields": [
+        [
+          "presence: player, target and pet",
+          "07"
+        ],
+        [
+          "player: 1 aura",
+          "01"
+        ],
+        [
+          "spell id 1229741 (LEB128)",
+          "AD874B"
+        ],
+        [
+          "spell hash 54735 of \"Camp Benefits\" (0xD5CF, little-endian)",
+          "CFD5"
+        ],
+        [
+          "stacks 0",
+          "00"
+        ],
+        [
+          "duration 3600.0 (tenths 36000, zigzag 72000)",
+          "C0B204"
+        ],
+        [
+          "expires 175000.0 (tenths 1750000, zigzag 3500000)",
+          "E0CFD501"
+        ],
+        [
+          "source present",
+          "01"
+        ],
+        [
+          "source \"player\" (6 bytes)",
+          "06706C61796572"
+        ],
+        [
+          "points present, 2 values",
+          "0102"
+        ],
+        [
+          "10.0 (tenths 100, zigzag 200)",
+          "C801"
+        ],
+        [
+          "5.0 (tenths 50, zigzag 100)",
+          "64"
+        ],
+        [
+          "target: 0 auras",
+          "00"
+        ],
+        [
+          "pet: 1 aura",
+          "01"
+        ],
+        [
+          "spell id 136 (LEB128)",
+          "8801"
+        ],
+        [
+          "spell hash 53101 of \"Mend Pet\" (0xCF6D, little-endian)",
+          "6DCF"
+        ],
+        [
+          "stacks 0",
+          "00"
+        ],
+        [
+          "duration 15.0 (tenths 150, zigzag 300)",
+          "AC02"
+        ],
+        [
+          "expires 174320.0 (tenths 1743200, zigzag 3486400)",
+          "C0E5D401"
+        ],
+        [
+          "source present",
+          "01"
+        ],
+        [
+          "source \"player\" (6 bytes)",
+          "06706C61796572"
+        ],
+        [
+          "points present, 0 values",
+          "0100"
+        ]
+      ],
+      "json": {
+        "player": [
+          [
+            "S:1229741:54735",
+            0,
+            3600.0,
+            175000.0,
+            "player",
+            [
+              10.0,
+              5.0
+            ]
+          ]
+        ],
+        "target": [],
+        "pet": [
+          [
+            "S:136:53101",
+            0,
+            15.0,
+            174320.0,
+            "player",
+            []
+          ]
+        ]
+      },
+      "payload": "0701AD874BCFD500C0B204E0CFD5010106706C617965720102C80164000188016DCF00AC02C0E5D4010106706C617965720100"
     }
   ]
 }

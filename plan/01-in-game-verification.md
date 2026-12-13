@@ -800,6 +800,18 @@ The add-on half of #719. The reader does not read the cells yet; these steps mea
    the trade area, at its old or its new place.
 9. In combat, `/hlink auras off`, then `/hlink strip at 0 10`. Expect: the area stays shown until the end of combat and
    the move is held (the reply says so); after combat the area is hidden and the row moves.
+10. The reader's half (`docs/plans/719.md`, step 2; a reader with `reader/hellolink/src/auras.rs`). First set
+   `level::GREY` and `level::WHITE` there from step 4. During step 3, read `/state`'s `auras` beside each capture.
+   Expect: cells 1 and 7 `there: true` while the sting is on, `false` after; each time cell's `fill` within 0.03 of
+   the bar measured by hand on the same capture; during the 0.2 s of step 5's re-layout every cell `there: null`.
+11. HelloLink 0.23.1.19: in combat, change the window's width by a few pixels. Record the reader's own frames
+   frame by frame from a second before the resize to a second after it (a frames order with `every` 1, `docs/STRIP.md`
+   section 10, `docs/specs/409.md`; not a screenshot), and for each frame write its size, the marker's number and
+   `/state`'s `auras`.
+   Expect: the first frame of the new size, and every one after it, shows the marker's squares 2 to 9 all grey
+   (layout 0), and every cell is `there: null`, before object 32 says `stale`; at the end of combat a new layout (never
+   0 mod 256) and cells again. A frame that decodes with the old marker and the new geometry is a P1: open a follow-up
+   (void the marker before the first frame of the new size, or have the reader refuse such a frame).
 
 Result: not run yet.
 

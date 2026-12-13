@@ -6,6 +6,44 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 **Changed** (`docs/specs/414.md` section 15.19; plan/06 L35). Each `vendor` log line names, for each gossip option, its `overrideIconID`, `flags`, `status` and `orderIndex` as well as its icon, id and name. A `vendor` refused for no vendor option (why 31) writes one line with the count of options read, 0 included. The match is unchanged: the first option whose `icon` is 132060, proved live on this client on 13 Dec 2026 (L35). No message, result or strip change.
 
+## HelloLink 0.23.1.20 and the reader — 2026-12-13 (object 34: the sheet; the pet in object 26)
+
+**Added** (#489 step 2; `docs/specs/489.md`; `docs/STRIP.md` section 6, objects 26 and 34). Object 34 `sheet`, compact
+JSON: the player's five stats, melee and ranged attack power, the six chances (in hundredths of a per cent) and armour,
+and the pet's level, stats, attack power and armour while `UnitExists("pet")` is plainly true. Each value is the
+getter's own return, rounded; one getter is one value. A failing, missing or not finite getter is `null`. A secret one
+is `null` and its path goes into `secret`, so a reader can tell "the client hides it" from "no such value". `at` and
+`ms` are the read's time; the version's key leaves them out, so a re-read with the same values makes no new version.
+The sheet is marked 1 s after a stats event of the player or the pet (`UNIT_STATS`, `UNIT_ATTACK_POWER`,
+`UNIT_RANGED_ATTACK_POWER`, `UNIT_RESISTANCES`), or after `UNIT_PET` for a plain `"player"` only (`UNIT_PET` marks
+object 23 for any unit), at most 2 s after the first event not yet marked, and
+is not built again while its newest version has not gone whole once. Object 34 is always there, so the head kept before
+a chunk is 3 bytes longer (234). Object 26 is in shape revision 2 (object format 4, deflated 5): each aura has a sixth
+place, `points` (a list of tenths, or null), and a third list, `pet`, is there only with a pet. A secret `points` table
+or value makes the whole object secret (format 253). The reader's `OBJECT_IDS` is 33, so the stale count is
+`3 × 33 × 12 × dwell`, 118.8 s at the default (it was 115.2 s). Install the reader before the add-on: an older reader
+cannot read object format 4 for object 26. Not checked in the game yet (`plan/01` section 35).
+
+## HelloLink 0.23.1.19 and the reader — 2026-12-13 (the aura area's cells in /state)
+
+**Changed** (HelloLink, `docs/specs/719.md` sections 3 and 5). A re-layout in combat (a window size or UI scale
+change), where nothing can move, now shows layout 0 on the aura area's marker at once: its 8 layout squares go grey.
+`layout` numbers skip every multiple of 256, so layout 0 matches no manifest. The marker is the only guard against a
+stale layout.
+
+**Added** (the reader; `docs/specs/719.md`, part 2 of 2; `docs/plans/719.md`). While the reader holds object 32 (the
+aura area's manifest, HelloLink 0.23.1.16 on), `/state` has `auras`: the manifest's `generation`, the capture's time,
+and one entry for each cell, in order: `{"there": true, "fill": 0.42}` (a time cell), `{"there": true, "stacks": 2}`,
+`{"there": false}` (no aura), or `{"there": null}` (not known). A cell is read only when the manifest is `set` or
+`partial`, the cells can be placed (the row's side and place; the window's width exactly for whole pixels) and the
+marker in the same capture names its layout, never 0. A frame is read by the manifest it brings; a look's row with no
+capture gives every cell `there: null`, at the time the look got it. An object 32 that is not a whole manifest (a `failed` that is not text among them), or a
+whole new version that does not unpack, drops the held one (no `auras` until a whole one comes). The band of the game's window
+grows to hold the area. The levels are normalised to the finder's
+black and white in the same capture; the bar background's level is the spec's 0.5 until the live measure
+(`plan/01` section 32), which also sets what `fill` means for a time cell. No manifest (an older HelloLink): no
+`auras`, and `/state` is as before.
+
 ## HelloLink 0.23.1.18 — 2026-12-13 (object 33: Syndicator's bank and mail)
 
 **Added** (RA16, #735; `docs/specs/735.md`; `docs/STRIP.md` section 6, object 33). The first feed of the add-on

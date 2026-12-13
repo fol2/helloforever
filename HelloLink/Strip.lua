@@ -143,9 +143,10 @@ do
                 refresh(id, now)
             end
         end
-        -- the other add-ons' feeds (33 on, #735): marked by their add-on's own callback and by the safety net, and
-        -- built at the next decision when marked, not while their own new send goes (as 31 above). `every` and `gap`
-        -- bound the reads; a mark held back by them stays until it is built.
+        -- 33 on: the feeds and the sheet. The other add-ons' feeds (#735) are marked by their add-on's own callback and
+        -- by the safety net, the sheet (34, #489) by its stats events and the safety net; each is built at the next
+        -- decision when marked, not while its own new send goes (as 31 above). `every` and `gap` bound the reads, and
+        -- the sheet waits until its newest version has gone whole (`waitSent`); a mark held back stays until it is built.
         for id = S2.FEEDS, ids do
             local o = objects[id]
             if o and o.dirty and not (sending and sending.new and sending.id == id and sending.index < #sending.chunks) then
@@ -277,11 +278,26 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 33      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+    S2.IDS = 34      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
                      -- 30: none yet, #449's; 31: HelloCast's manifest, #685; 32: the aura area's manifest, #719;
-                     -- 33: Syndicator's bank and mail, #735)
+                     -- 33: Syndicator's bank and mail, #735; 34: the sheet, #489)
     S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29, 31 and 32 have their own looks (#481, #685, #719)
-    S2.FEEDS = 33    -- the first of the other add-ons' feeds (#735): each built at the next decision when marked
+    S2.FEEDS = 33    -- the first of the other add-ons' feeds (#735): each built at the next decision when marked; the
+                     -- sheet (34) the same way
+    -- Object 34's marks (docs/specs/489.md section 4): a stats event of the player or the pet sets the mark to 1 s
+    -- after it, never later than 2 s after the first event not yet marked. `sheetMark` (each update) marks it then.
+    function S2.sheetEvent(unit, now)
+        unit = S2.reads.plain(unit)
+        if unit ~= "player" and unit ~= "pet" then return end
+        S2.sheetFirst = S2.sheetFirst or now
+        S2.sheetDue = min(now + 1, S2.sheetFirst + 2)
+    end
+    function S2.sheetMark(now, mark)
+        if S2.sheetDue and now >= S2.sheetDue then
+            S2.sheetDue, S2.sheetFirst = nil, nil
+            mark(34)
+        end
+    end
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
 
@@ -446,9 +462,9 @@ do
         return "{" .. table.concat(list, ", ") .. "}"
     end
 
-    -- Object 26: the player's and the target's auras, helpful first. The client refuses the read
+    -- Object 26: the player's, the target's and the pet's auras, helpful first. The client refuses the read
     -- in combat (an error, seen 20 Nov 2026), and a secret aura is refused too: format 253.
-    local AURA_UNITS, AURA_FILTERS = { "player", "target" }, { "HELPFUL", "HARMFUL" }
+    local AURA_UNITS, AURA_FILTERS = { "player", "target", "pet" }, { "HELPFUL", "HARMFUL" }
 
     ----------------------------------------------------------------------
     -- Format 3's objects in binary (object format 2; docs/specs/232.md, part E). The shapes are
@@ -490,14 +506,51 @@ do
     S2.bin = { uvar = uvar, svar = svar, tenths = tenths, tenthsOf = tenthsOf, text = text, ref = refB }
 
     -- Object 26 in binary, its reads kept in place a build (#175).
-    local A = { id = {}, hash = {}, stacks = {}, dur = {}, exp = {}, src = {} }
+    local A = { id = {}, hash = {}, stacks = {}, dur = {}, exp = {}, src = {}, pn = {}, pv = {} }
+    -- An aura's `points` (shape revision 2, #489, docs/specs/489.md section 6) as the k-th aura's: A.pn[k] its count of
+    -- values, each in A.pv[k]; -1 for null (no table, or a value that is not a finite number). False when the table or
+    -- a value in it is secret: the whole object is then format 253. Each value is asked about before anything else.
+    -- The one rule for `points` (docs/specs/489.md section 6; the redesign note on #743): one pass of pairs asks
+    -- every value whether it is secret (any, or a secret table: false, the whole object 253), counts the keys (n)
+    -- and notes whether each is a whole number of at least 1, and the highest (top). The table is a list only if
+    -- every key is such a number and top == n: its keys are then exactly 1 to n. Else null, with no loop to top.
+    -- A list whose values are all finite numbers is encoded whole (`{}` gives []); any other value: null. No cap.
+    local function pointsOf(r, p, k)
+        if r.secret(p) then return false end
+        A.pn[k] = -1
+        if type(p) ~= "table" then return true end
+        local keys, top, whole = 0, 0, true
+        for key, v in pairs(p) do
+            if r.secret(v) then return false end
+            keys = keys + 1
+            if type(key) == "number" and key >= 1 and key == floor(key) then
+                if key > top then top = key end
+            else
+                whole = false
+            end
+        end
+        if not whole or top ~= keys then return true end
+        local list = A.pv[k] or {}
+        A.pv[k] = list
+        for i = 1, keys do
+            local v = p[i]
+            if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return true end
+            list[i] = v
+        end
+        A.pn[k] = keys
+        return true
+    end
     function S2.aurasBin(b)
         local r, now = S2.reads, _G.GetTime and _G.GetTime() or 0
         local get = r.lookup("C_UnitAuras.GetAuraDataByIndex")
         if type(get) ~= "function" then return nil end
-        b[1] = 3                                     -- presence: player and target
+        -- the pet's list only while UnitExists("pet") is plain true (shape revision 2: presence bit 2)
+        local okPet, pet = r.read("UnitExists", "pet")
+        local units = (okPet and pet == true) and 3 or 2
+        b[1] = units == 3 and 7 or 3                 -- presence: player and target, and the pet
         local at = 1
-        for _, unit in ipairs(AURA_UNITS) do
+        for u = 1, units do
+            local unit = AURA_UNITS[u]
             local count = 0
             for _, filter in ipairs(AURA_FILTERS) do
                 for i = 1, 40 do
@@ -506,6 +559,9 @@ do
                     if r.secret(a) then return S2.SECRET end
                     if type(a) ~= "table" then break end
                     if r.secret(a.spellId) or r.secret(a.name) or r.secret(a.expirationTime) then return S2.SECRET end
+                    -- points before the aura can be skipped (a name "" gives no reference): a secret one makes the
+                    -- whole object secret all the same (review of #743); the slot is the next aura's
+                    if not pointsOf(r, a.points, count + 1) then return S2.SECRET end
                     local id, hash = S2.refParts(r, "S", a.spellId, a.name, now)
                     if id then
                         count = count + 1
@@ -530,6 +586,14 @@ do
                 else
                     at = at + 1
                     b[at] = 0
+                end
+                if A.pn[k] < 0 then
+                    at = at + 1
+                    b[at] = 0
+                else
+                    b[at + 1] = 1
+                    at = uvar(b, at + 1, A.pn[k])
+                    for j = 1, A.pn[k] do at = tenths(b, at, A.pv[k][j]) end
                 end
             end
         end
@@ -824,12 +888,12 @@ do
     S2.SLOW_FPS, S2.slow, S2.rateAt = 20, false, 0
     -- `fps` is that read for the rate section (id 7, HelloLink 0.23.1.5): floored, at most 255; nil when not known
     S2.fps = nil
-    -- The head before a chunk at most: the frame head, the fast section, a directory of objects 1 to 29 (each
-    -- version that may be there from the load), the event ring at its longest, the fixed check, the chunk's head and its
-    -- check. Object 31 (HelloCast's manifest, #685) adds its 3 bytes only once it exists in this load (S2.castHead):
-    -- without HelloCast the chunks are as long as before it (review of #689). Object 32 (the aura area's manifest,
-    -- #719) the same way, once the area has its first manifest (S2.auraHead).
-    S2.HEAD3_BASE = 8 + 2 + 67 + 2 + 3 * 29 + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
+    -- The head before a chunk at most: the frame head, the fast section, a directory of objects 1 to 29 and 34 (each
+    -- version that may be there from the load; the sheet, #489, is never absent), the event ring at its longest, the
+    -- fixed check, the chunk's head and its check. Object 31 (HelloCast's manifest, #685) adds its 3 bytes only once it
+    -- exists in this load (S2.castHead): without HelloCast the chunks are as long as before it (review of #689). Object
+    -- 32 (the aura area's manifest, #719) the same way, once the area has its first manifest (S2.auraHead).
+    S2.HEAD3_BASE = 8 + 2 + 67 + 2 + 3 * 30 + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
     S2.HEAD3 = S2.HEAD3_BASE
     -- The soft section (0.23.1.6) is not in it either: a frame too long for its row leaves it out after the rate section
     -- Nor are the speed, pitch and breath sections (0.23.1.9) and the party section (0.23.1.10): trimmed the same way
@@ -1049,7 +1113,7 @@ do
     function S2.refreshBin(o, now, check, limit, deflate)
         local ok, len, keyLen = pcall(o.bin, binBuf, keyBuf)
         local old, bytes = o.obj
-        -- the object format: 2, deflated 3; an object with a later shape revision names its own (24: 6, 7)
+        -- the object format: 2, deflated 3; an object with a later shape revision names its own (24: 6, 7; 26: 4, 5)
         local plain = o.binFormat or 2
         if ok and type(len) == "number" then
             -- a writer that gives a key (the bags' and the gear's: the bytes without the ammunition's
@@ -2057,8 +2121,11 @@ local function refresh(id, now)
     local o = objects[id]
     if not o then return nil end
     -- `gap`, when an object has one, is the least time between two reads, whether or not the
-    -- read changed anything (objects 21 and 22: their reads are not cheap).
-    if o.dirty and (not o.changedAt or now - o.changedAt >= o.every) and (not o.gap or not o.readAt or now - o.readAt >= o.gap) then
+    -- read changed anything (objects 21 and 22: their reads are not cheap). `waitSent` (34, the sheet): not built again
+    -- while its newest version has not gone whole once, so that no version is replaced before it is sent; the mark
+    -- stays (docs/specs/489.md section 4).
+    if o.dirty and not (o.waitSent and o.obj and o.sent ~= o.version)
+        and (not o.changedAt or now - o.changedAt >= o.every) and (not o.gap or not o.readAt or now - o.readAt >= o.gap) then
         o.dirty, o.readAt = false, now
         -- format 3: an object with a binary form is built in it (object format 2, #232); when its
         -- bytes pass what one version may send, they go deflated (object format 3, #251)
@@ -3889,6 +3956,89 @@ do
     end
 end
 
+-- Object 34: the sheet (#489 step 2, docs/specs/489.md sections 2 and 3), compact JSON. The player's UnitStat 1 to 5
+-- (each its first four returns), UnitAttackPower and UnitRangedAttackPower (three each), the six chances in hundredths
+-- of a per cent and UnitArmor (two); the pet's level, UnitStat, UnitAttackPower and UnitArmor while UnitExists("pet")
+-- is plain true. One getter is one value: missing, failing, or with a return that is not a finite number, it is null;
+-- with a secret return it is null and its path goes into `secret`. Each return is asked about before anything else
+-- reads it. `at` and `ms` are the read's time; the key is the text without them, so a re-read with the same values
+-- makes no new version. In ns.Strip2, not main-chunk locals: that chunk is at Lua's 200 locals.
+do
+    local secrets, parts = {}, {}
+    local CHANCES = { { "crit", "GetCritChance" }, { "rcrit", "GetRangedCritChance" }, { "hit", "GetHitModifier" },
+        { "dodge", "GetDodgeChance" }, { "parry", "GetParryChance" }, { "block", "GetBlockChance" } }
+
+    local function isSecret(v)
+        local f = _G.issecretvalue
+        return type(f) == "function" and f(v) and true or false
+    end
+
+    -- The first `count` returns of a call (`ok, ...` as pcall gives them) as JSON, each times `scale`, rounded to the
+    -- nearest whole number: one number, or a list when count > 1.
+    local function returns(path, count, scale, ok, ...)
+        if not ok then return "null" end
+        for i = 1, count do
+            if isSecret((select(i, ...))) then
+                secrets[#secrets + 1] = '"' .. path .. '"'
+                return "null"
+            end
+        end
+        for i = 1, count do
+            local v = select(i, ...)
+            if type(v) ~= "number" or v ~= v then return "null" end
+            v = floor(v * scale + 0.5)
+            if not finite(v) then return "null" end
+            parts[i] = ("%d"):format(v)
+        end
+        if count == 1 then return parts[1] end
+        return "[" .. concat(parts, ",", 1, count) .. "]"
+    end
+    local function value(path, count, scale, name, ...)
+        local fn = lookup(name)
+        if type(fn) ~= "function" then return "null" end
+        return returns(path, count, scale, pcall(fn, ...))
+    end
+    local function stats(unit)
+        local s = {}
+        for i = 1, 5 do s[i] = value(unit .. ".stat." .. i, 4, 1, "UnitStat", unit, i) end
+        return "[" .. concat(s, ",") .. "]"
+    end
+
+    -- the text without `at` and `ms`; every value read in the order of the text, so `secret` is in that order too
+    local function body()
+        for i = #secrets, 1, -1 do secrets[i] = nil end
+        local p = {}
+        p[1] = '"player":{"stat":' .. stats("player")
+        p[2] = ',"ap":' .. value("player.ap", 3, 1, "UnitAttackPower", "player")
+        p[3] = ',"rap":' .. value("player.rap", 3, 1, "UnitRangedAttackPower", "player")
+        for _, c in ipairs(CHANCES) do p[#p + 1] = ',"' .. c[1] .. '":' .. value("player." .. c[1], 1, 100, c[2]) end
+        p[#p + 1] = ',"armor":' .. value("player.armor", 2, 1, "UnitArmor", "player") .. '},"pet":'
+        local fn, ok, exists = lookup("UnitExists"), false, nil
+        if type(fn) == "function" then ok, exists = pcall(fn, "pet") end
+        if ok and isSecret(exists) then
+            secrets[#secrets + 1] = '"pet"'
+            p[#p + 1] = "null"
+        elseif ok and exists == true then
+            p[#p + 1] = '{"level":' .. value("pet.level", 1, 1, "UnitLevel", "pet")
+            p[#p + 1] = ',"stat":' .. stats("pet")
+            p[#p + 1] = ',"ap":' .. value("pet.ap", 3, 1, "UnitAttackPower", "pet")
+            p[#p + 1] = ',"armor":' .. value("pet.armor", 2, 1, "UnitArmor", "pet") .. "}"
+        else
+            p[#p + 1] = "null"
+        end
+        return '"secret":[' .. concat(secrets, ",") .. "]," .. concat(p)
+    end
+
+    -- the text and its key
+    ns.Strip2.sheetText = function()
+        local key = body()
+        local t, g = num(get("time")), num(get("GetTime"))
+        local at = t and finite(t) and ("%d"):format(floor(t)) or "null"
+        local ms = g and g >= 0 and g < 2 ^ 40 and ("%.0f"):format(floor(g * 1000)) or "null"
+        return '{"at":' .. at .. ',"ms":' .. ms .. "," .. key .. "}", key
+    end
+end
+
 -- Object 23: the pet's experience, [current, needed], or "null" without a pet (HasPetUI). The
 -- pet's happiness is not sent: this client has no GetPetHappiness (seen 18 Nov 2026).
 local function petText()
@@ -4448,7 +4598,7 @@ local function onUpdate(_, elapsed)
         for id = 2, IDS do
             if id ~= 19 then mark(id) end   -- the completed quests: only at login and a turn-in
         end
-        for id = ns.Strip2.FEEDS, ns.Strip2.IDS do mark(id) end   -- the other add-ons' feeds (#735)
+        for id = ns.Strip2.FEEDS, ns.Strip2.IDS do mark(id) end   -- 33 on: the feeds and the sheet (#735, #489)
     end
     sinceGuide = sinceGuide + elapsed
     ns.Strip2.marks(elapsed, mark)   -- objects 24 to 27
@@ -4472,6 +4622,7 @@ local function onUpdate(_, elapsed)
         mark(11)                 -- and the guide's list is in the guide addon's memory
     end
     local S2 = ns.Strip2
+    S2.sheetMark(now, mark)   -- the sheet's debounce (34, #489): its mark when due
     -- one clock (docs/specs/232.md, section 6); a stop of the game sends again
     if elapsed > 0.25 then S2.stall(objects, S2.IDS, now, elapsed) end
     -- the back-off (section 4 B): the game's frame rate, read once a second
@@ -4585,7 +4736,16 @@ local EVENTS = {
     PLAYER_ALIVE = function() mark(20) end,
     PLAYER_UNGHOST = function() mark(20) end,
     UPDATE_FACTION = function() mark(21) end,
-    UNIT_PET = function() mark(23) end,
+    -- the sheet (34) too, for unit player only (docs/specs/489.md section 4): the player's pet changed
+    UNIT_PET = function(who)
+        mark(23)
+        if ns.Strip2.reads.plain(who) == "player" then ns.Strip2.sheetEvent(who, clock()) end
+    end,
+    -- the sheet (34, #489): each for unit player or pet; marked 1 s after, at most 2 s after the first (S2.sheetEvent)
+    UNIT_STATS = function(who) ns.Strip2.sheetEvent(who, clock()) end,
+    UNIT_ATTACK_POWER = function(who) ns.Strip2.sheetEvent(who, clock()) end,
+    UNIT_RANGED_ATTACK_POWER = function(who) ns.Strip2.sheetEvent(who, clock()) end,
+    UNIT_RESISTANCES = function(who) ns.Strip2.sheetEvent(who, clock()) end,
     UNIT_PET_EXPERIENCE = function() mark(23) end,
     PET_UI_UPDATE = function() mark(23) end,
     SKILL_LINES_CHANGED = function() mark(6) end,
@@ -4747,7 +4907,8 @@ local function start()
         -- objects 24 to 27 (docs/specs/213.md, section 7)
         [24] = { bin = function(b, k) return ns.Strip2.unitsBin(b, k) end, binFormat = 6, every = 0.5, dirty = true },
         [25] = { text = function() return ns.Strip2.namesText() end, every = 5, dirty = true },
-        [26] = { bin = function(b) return ns.Strip2.aurasBin(b) end, every = 1, dirty = true },
+        -- 26 in shape revision 2 (#489): the pet's list and each aura's points, object format 4 (5 deflated)
+        [26] = { bin = function(b) return ns.Strip2.aurasBin(b) end, binFormat = 4, every = 1, dirty = true },
         [27] = { bin = function(b) return ns.Strip2.cooldownsBin(b) end, every = 1, dirty = true },
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
         [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
@@ -4762,6 +4923,9 @@ local function start()
         end, every = 0, dirty = true, key = false },
         -- 33: Syndicator's bank and mail (docs/specs/735.md), the first feed (S2.FEEDS); absent (key false) without Syndicator
         [33] = { text = function() return ns.Strip2.storesText() end, every = 2, gap = 2, dirty = true, key = false },
+        -- 34: the sheet (docs/specs/489.md), present from the load; built at the next decision when marked (as 33), not
+        -- again while its newest version has not gone whole (`waitSent`)
+        [34] = { text = function() return ns.Strip2.sheetText() end, every = 1, dirty = true, waitSent = true },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

@@ -592,6 +592,27 @@ fn the_band_route_gives_the_last_strip_frame_as_received() {
     );
 }
 
+// --- the aura block (docs/specs/719.md, section 7) ---
+
+#[test]
+fn the_aura_block_in_state() {
+    let rs = Api::start(0, wait()).unwrap();
+    assert!(
+        present(rs.port).get("auras").is_none(),
+        "no aura block before a manifest: /state is as it was"
+    );
+    let block = json!({"generation": 3, "at": 12.5,
+                       "cells": [{"there": true, "fill": 0.42}, {"there": true, "stacks": 2},
+                                 {"there": false}, {"there": null}]});
+    rs.tell_auras(block.clone());
+    assert_eq!(present(rs.port)["auras"], block, "the block in /state");
+    rs.tell_auras(Value::Null);
+    assert!(
+        present(rs.port).get("auras").is_none(),
+        "no manifest now (a UI load): no aura block"
+    );
+}
+
 // --- the trade block (docs/plans/414-T2.md, step 6) and /trade/scan (step 7) ---
 
 #[test]
@@ -907,6 +928,21 @@ fn object_33_reaches_state() {
         present(rs.port)["objects"]["33"],
         json!({"format": 255, "text": null, "stale": false}),
         "an object 33 the add-on cannot read is given as such, never the last bank"
+    );
+}
+
+// --- object 34 (#489 step 2): the sheet, a JSON object as any other ---
+
+#[test]
+fn object_34_reaches_state() {
+    let rs = Api::start(0, wait()).unwrap();
+    rs.tell(&json!({"kind": "state", "seq": 5, "session": 4}));
+    let text = r#"{"at":1796300000,"ms":81234567,"secret":["pet.ap"],"player":{"stat":[[21,26,5,0],null,[60,75,15,0],[40,44,4,0],[45,50,5,0]],"ap":[300,40,-5],"rap":[400,30,0],"crit":1250,"rcrit":1421,"hit":300,"dodge":512,"parry":0,"block":0,"armor":[900,1000]},"pet":{"level":40,"stat":[null,null,null,null,null],"ap":null,"armor":[1200,1300]}}"#;
+    rs.tell(&json!({"kind": "object", "id": 34, "format": 1, "text": text}));
+    assert_eq!(
+        present(rs.port)["objects"]["34"],
+        json!({"format": 1, "text": text, "stale": false}),
+        "/state has object 34's text as it came, its nulls and its secret list kept"
     );
 }
 

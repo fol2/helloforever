@@ -14,8 +14,8 @@ const SESSION_AT: usize = 21;
 const PALETTE_AT: usize = 27;
 pub const MAX_CHUNKS: u8 = 12;
 pub const MAX_CHUNK: usize = 255;
-/// The objects the addon sends in turn (docs/STRIP.md, section 6): ids 1 to 29, 31, 32 and 33.
-pub const OBJECT_IDS: u32 = 32;
+/// The objects the addon sends in turn (docs/STRIP.md, section 6): ids 1 to 29 and 31 to 34.
+pub const OBJECT_IDS: u32 = 33;
 /// Pixels a square in the capture, below which a reader refuses the row.
 const MIN_SQUARE: f64 = 2.0;
 /// Two colours less than this apart (the largest channel difference) count as too close.
@@ -300,9 +300,10 @@ pub fn unpack_object(obj: &[u8]) -> Result<(u8, Option<String>), String> {
 }
 
 /// `unpack_object` for object `oid`, which also reads format 3's binary objects (object format 2,
-/// docs/specs/232.md part E) as the JSON text format 2 sends for them; object formats 4 and 5 (object 24
-/// in shape revision 2, HelloLink 2.8.0) as the same with its longer units; formats 6 and 7 (object 24 in
-/// shape revision 3, #401) with each nameplate's range answers and the record's `range`.
+/// docs/specs/232.md part E) as the JSON text format 2 sends for them; object formats 4 and 5 (shape
+/// revision 2: object 24 with its longer units, HelloLink 2.8.0; object 26 with each aura's points and the
+/// pet's list, #489); formats 6 and 7 (object 24 in shape revision 3, #401) with each nameplate's range
+/// answers and the record's `range`.
 pub fn unpack_object_of(oid: u8, obj: &[u8]) -> Result<(u8, Option<String>), String> {
     use hellolink_format::objects::{
         DEFLATED, DEFLATED_REV2, DEFLATED_REV3, FORMAT, FORMAT_REV2, FORMAT_REV3, to_json,

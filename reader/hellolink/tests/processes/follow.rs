@@ -110,12 +110,21 @@ fn found(display: i64, image: &Bitmap) -> Found {
 
 type Clock = Rc<Cell<f64>>;
 
+/// The system's clock in Unix seconds.
+fn system_unix() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+}
+
 /// A world on the test's clock: sleeps move it; no capture tool part is there until the test
-/// gives it (each ends the watch).
+/// gives it (each ends the watch). Its Unix clock is the system's.
 fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
     let (c1, c2) = (clock.clone(), clock.clone());
     World {
         now: Box::new(move || c1.get()),
+        unix: Box::new(system_unix),
         sleep: Box::new(move |s| {
             c2.set(c2.get() + s);
             Ok(())
@@ -132,6 +141,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         game: Box::new(|| Ok(Some(1))),
         frames: Arc::new(Orders::default()),
         trade: Box::new(|_, _, _| {}),
+        auras: Box::new(|_| {}),
         window_size: Box::new(|_| Ok(None)),
         find: false, // the search by `locate`, as these tests were written (#651)
     }
@@ -2068,7 +2078,20 @@ struct Rig {
     check_takes: Cell<f64>,
     /// The game ends while the first state is told (review of #669: no stream after it).
     gone_at_state: Cell<bool>,
+    /// The picture whose row a look that sees the row gives (None: `display_image(LOOK_SEQ)`;
+    /// docs/specs/719.md: a row with object 32).
+    look_image: RefCell<Option<Bitmap>>,
+    /// Each aura block handed on, with the Unix time it was handed on (docs/specs/719.md).
+    auras: Rc<RefCell<Vec<(f64, Value)>>>,
+    /// Seconds a look that sees the row takes on the clock after it gave the row to its note
+    /// (a record's write and the look's own end; redesign note 2 on #732).
+    look_after_note: Cell<f64>,
+    /// Seconds the system clock jumps once a look has given its row (review of #732 at cf3fc3c).
+    unix_jump: Cell<f64>,
 }
+
+/// The Rig's Unix clock at the test's time 0.
+const RIG_UNIX: f64 = 1_800_000_000.0;
 
 /// What a look at the game's window gave (#651).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2146,6 +2169,10 @@ impl Rig {
             look_undecoded: Cell::new(false),
             check_takes: Cell::new(0.0),
             gone_at_state: Cell::new(false),
+            look_image: RefCell::new(None),
+            auras: Rc::default(),
+            look_after_note: Cell::new(0.0),
+            unix_jump: Cell::new(0.0),
         }
     }
 
@@ -2239,13 +2266,27 @@ impl Rig {
             self.window_row.borrow().clone(),
             self.look_fails.borrow().clone(),
         );
-        let mut seen = read_row(&display_image(LOOK_SEQ), None).unwrap();
+        let mut seen = match self.look_image.borrow().as_ref() {
+            Some(image) => read_row(image, None).unwrap(),
+            None => read_row(&display_image(LOOK_SEQ), None).unwrap(),
+        };
+        // the Unix clock: the test's clock from RIG_UNIX, and the system clock's jump once the
+        // look has given its row
+        let (jump, jumped) = (self.unix_jump.get(), Rc::new(Cell::new(0.0)));
+        let unix = {
+            let (c8, jumped) = (Arc::clone(&self.hands.clock), jumped.clone());
+            move || RIG_UNIX + *c8.lock().unwrap() + jumped.get()
+        };
+        w.unix = Box::new(unix.clone());
+        let auras = self.auras.clone();
+        w.auras = Box::new(move |block| auras.borrow_mut().push((unix(), block)));
         if self.look_undecoded.get() {
             seen.frame = None;
         }
         let hands = self.hands.clone();
         let (size, from) = (self.size.clone(), self.listed_from.get());
         let restart_in_display_look = self.restart_in_display_look.get();
+        let after_note = self.look_after_note.get();
         w.window_look = Box::new(move |_, listed, whole, note| {
             let now = *c7.lock().unwrap();
             if now > 600.0 || window_looks.borrow().len() >= MOST_LOOKS {
@@ -2282,6 +2323,9 @@ impl Rig {
             match row {
                 Some(_) => {
                     note(Some(&seen));
+                    // the look's steps after the row came (a record's write, the rest)
+                    *c7.lock().unwrap() += after_note;
+                    jumped.set(jump);
                     Ok(Some((GAME_WINDOW_INDEX, width, seen.grid.unwrap())))
                 }
                 None => {
@@ -3669,6 +3713,282 @@ fn kept_place(place: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(place).unwrap()).unwrap()
 }
 
+// --- the aura area (docs/specs/719.md, section 7) ---
+
+/// Object 32 for a window 1920 wide, squares of 2 pixels, the row at (0, 0): two cells.
+const AURAS: &str = r#"{"generation":3,"layout":2,"state":"set","side":2,"width":1920,"row":[0,0],"top":22,"cell":[100,2,4],"perRow":9,"cells":[{"unit":"target","filter":"HARMFUL|PLAYER","bar":"time"},{"unit":"player","filter":"HARMFUL","dispel":"Magic","bar":"time"}]}"#;
+
+/// The text of an object 32 that `aura_image_of` packs with a wrong check: it does not unpack.
+const UNPACKS_NOT: &str = "unpacks not";
+
+/// The colours of a format 3 row, at 6 bits (as tests/strip3.rs `row_squares`): finder, black
+/// level triples, the depth digit 5, the layout square 0 (one lane), the session, the palette,
+/// `more` 0, then the frame (docs/specs/232.md, section 6).
+fn row_colours3(session: u16, frame: &[u8]) -> Vec<[f64; 3]> {
+    use hellolink::strip1::{FINDER, bytes_to_squares};
+    let digit = |d: u8| [d >> 2 & 1, d >> 1 & 1, d & 1].map(f64::from);
+    let colour = |i: u8| [i / 16, i / 4 % 4, i % 4].map(|c| f64::from(c) / 3.0);
+    let mut digits = FINDER.to_vec();
+    digits.extend([0; 12]);
+    digits.extend([5, 0]);
+    let [hi, lo] = session.to_be_bytes();
+    digits.extend(&bytes_to_squares(&[0, hi, lo], 3)[2..]);
+    let mut out: Vec<[f64; 3]> = digits.into_iter().map(digit).collect();
+    out.extend((0..64).map(colour));
+    out.extend([0, 0].map(digit));
+    out.extend(bytes_to_squares(frame, 6).into_iter().map(colour));
+    out
+}
+
+/// Object 32 of each frame: its text and its version (a new version is a new manifest).
+type Manifests = Rc<dyn Fn(u32) -> (String, u16)>;
+
+/// `AURAS` in every frame, version 1.
+fn auras_only() -> Manifests {
+    Rc::new(|_: u32| (AURAS.to_string(), 1))
+}
+
+/// `aura_image_of` with `AURAS`, version 1.
+fn aura_image(seq: u32, width: usize, height: usize) -> Bitmap {
+    aura_image_of(seq, width, height, AURAS, 1)
+}
+
+/// A capture of the game's window from its top-left corner, `width` x `height` (the stream's
+/// crop): the row of seq `seq` with object 32 (`text`, version `version`) in one chunk, and under
+/// it the aura area: the marker of layout 2 at y 22, cell 0 at (0, 34) a bar 0.42 full, cell 1 at
+/// (208, 34) black.
+fn aura_image_of(seq: u32, width: usize, height: usize, text: &str, version: u16) -> Bitmap {
+    use hellolink::strip1::{Chunk, Packing, pack_fast, pack_frame, pack_object};
+    let mut chunk = Chunk {
+        oid: 32,
+        version,
+        index: 0,
+        count: 1,
+        data: pack_object(Some(text), Packing::Deflate),
+    };
+    let colours = if text == UNPACKS_NOT {
+        // a whole object whose check is wrong: it does not unpack. A format 3 frame, as HelloLink
+        // sends: only format 3 says so (`bad-object`; format 1 drops it unsaid)
+        use hellolink_format::three::{self, DIRECTORY, FAST};
+        *chunk.data.last_mut().unwrap() ^= 0xFF;
+        let [hi, lo] = version.to_be_bytes();
+        let c = three::Chunk {
+            oid: 32,
+            version,
+            index: 0,
+            count: 1,
+            data: &chunk.data,
+        };
+        let sections: [(u8, &[u8]); 2] = [(FAST, &[0u8; 67]), (DIRECTORY, &[32, hi, lo])];
+        let frame = three::pack(4711, 10, u16::try_from(seq).unwrap(), &sections, Some(&c));
+        row_colours3(4711, &frame.unwrap())
+    } else {
+        let frame = pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap();
+        row_colours(4711, 4, LEVELS, &frame)
+    };
+    let mut cells: String = colours
+        .iter()
+        .enumerate()
+        .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
+        .collect();
+    // the marker: white, grey, then 2 in 8 squares (only the next to last white), 2 x 4 each
+    for k in 0..10 {
+        let v = if k == 0 || k == 8 { 1.0 } else { 0.5 };
+        cells += &format!("{} 22 2 4 {v} {v} {v}\n", k * 2);
+    }
+    // cell 0: grey, white over its first 84 of 200 pixels; cell 1: black
+    cells += "0 34 200 4 0.5 0.5 0.5\n0 34 84 4 1 1 1\n208 34 200 4 0 0 0\n";
+    Bitmap::new(&render(&cells, 1.0, 0, 0, width, height).unwrap()).unwrap()
+}
+
+/// An aura block handed on: the number of the stream it came in (1 the first), the seq of the
+/// frame read last, and the block.
+type Told = (usize, u32, Value);
+
+/// `watch --json --remember PLACE` from a band of `lines` lines, `aura_image_of` frames of each
+/// stream's own crop with object 32 from `manifests`, 5 a stream; the end of stream `streams`
+/// ends the watch (an earlier stream that ends fails). Gives each stream's command and each aura
+/// block handed on.
+fn aura_run(
+    name: &str,
+    lines: i64,
+    streams: usize,
+    manifests: Manifests,
+) -> (Vec<Vec<String>>, Vec<Told>) {
+    let dir = folder(name);
+    let place = dir.join("place.json");
+    fs::write(
+        &place,
+        format!(r#"{{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": {lines}}}"#),
+    )
+    .unwrap();
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.sleep = sleep_until(&clock, 60.0);
+    let image = aura_image(1, 1920, 120);
+    w.locate = Box::new(move |_, _| {
+        Ok(Ok((
+            -1,
+            1920,
+            read_row(&image, None).unwrap().grid.unwrap(),
+        )))
+    });
+    let started = Rc::new(RefCell::new(vec![]));
+    let told = Rc::new(RefCell::new(vec![]));
+    let seq = Rc::new(Cell::new(0));
+    let (t, st, s) = (told.clone(), started.clone(), seq.clone());
+    w.auras = Box::new(move |block| t.borrow_mut().push((st.borrow().len(), s.get(), block)));
+    let (st, c) = (started.clone(), clock.clone());
+    w.stream = Box::new(move |command, _| {
+        st.borrow_mut().push(command.to_vec());
+        // the window's crop: [tool, --window, Wow, stream, index, left, top, width, lines, fps]
+        let size = |i: usize| command[i].parse::<usize>().unwrap();
+        let (width, height) = (size(7), size(8).min(120));
+        let (which, c, seq, m) = (st.borrow().len(), c.clone(), seq.clone(), manifests.clone());
+        lazily(move |n| {
+            c.set(c.get() + 0.1);
+            Some(match n {
+                n if n < 5 => {
+                    seq.set(seq.get() + 1);
+                    let (text, version) = m(seq.get());
+                    let image = aura_image_of(seq.get(), width, height, &text, version);
+                    Ok(Some(image))
+                }
+                _ if which >= streams => Err(Halt::Stop),
+                _ => Err(Halt::Failed("gone".into())),
+            })
+        })
+    });
+    let mut a = args(&["--json"]);
+    a.remember = Some(place);
+    let _ = follow(&a, &mut w);
+    (started.take(), told.take())
+}
+
+/// Every cell of an aura block unknown.
+fn aura_unknown(b: &Value) -> bool {
+    b["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|c| c["there"].is_null())
+}
+
+/// The cells of `aura_image_of` read: cell 0 a bar 0.42 full, cell 1 not there.
+fn aura_read(b: &Value) -> bool {
+    let cells = b["cells"].as_array().unwrap();
+    b["at"].is_f64()
+        && cells.len() == 2
+        && cells[0]["there"] == true
+        && (cells[0]["fill"].as_f64().unwrap() - 0.42).abs() <= 0.03
+        && cells[1] == json!({"there": false})
+}
+
+#[test]
+fn a_window_stream_reads_the_aura_area_once_its_manifest_comes_and_grows_to_its_band() {
+    let (streams, told) = aura_run("aura-band", 6, 2, auras_only());
+    // object 32 comes in the first frame: the trade area's band (18 lines) and the aura area's,
+    // (22 + 2 rows x 6 x 2) + 1 = 47 lines, 48 in whole points, in one resize
+    let lines: Vec<&str> = streams.iter().map(|s| s[8].as_str()).collect();
+    assert_eq!(lines, ["6", "48"], "{streams:?}");
+    assert!(
+        told.first()
+            .is_some_and(|(stream, seq, b)| *stream == 1 && *seq == 1 && aura_unknown(b)),
+        "the frame that brings object 32 gives its block; the 6-line band holds no cell: {told:?}"
+    );
+    let read: Vec<&Value> = told
+        .iter()
+        .filter(|(stream, _, _)| *stream == 2)
+        .map(|(_, _, b)| b)
+        .collect();
+    assert!(
+        !read.is_empty(),
+        "the area's band streamed: blocks handed on"
+    );
+    for b in read {
+        assert!(b["generation"] == 3 && aura_read(b), "the cells read: {b}");
+    }
+}
+
+#[test]
+fn an_object_32_that_is_not_a_whole_manifest_drops_the_held_one() {
+    // section 7: a new version of object 32 replaces the held manifest whole; one that is not a
+    // whole manifest leaves none held, so `/state` has no `auras` until a whole one comes: a bar
+    // that is neither `time` nor `stacks`, a `failed` that is not text (review of #732), and a
+    // whole new version that does not unpack (`bad-object`, review of #732)
+    let cases = [
+        ("bar", r#""bar":"fill""#),
+        ("null", r#""bar":"time","failed":null"#),
+        ("false", r#""bar":"time","failed":false"#),
+        ("unpack", ""),
+    ];
+    for (name, bar) in cases {
+        let bad = match bar {
+            "" => UNPACKS_NOT.to_string(),
+            bar => AURAS.replacen(r#""bar":"time""#, bar, 1),
+        };
+        assert_ne!(bad, AURAS);
+        let manifests: Manifests = Rc::new(move |seq: u32| match seq {
+            1 | 2 => (AURAS.to_string(), 1),
+            _ => (bad.clone(), 2),
+        });
+        let (_, told) = aura_run(&format!("aura-bad-{name}"), 48, 1, manifests);
+        assert!(
+            told.iter()
+                .any(|(_, seq, b)| *seq == 2 && b["generation"] == 3 && aura_read(b)),
+            "{name}: the whole manifest reads ({told:?})"
+        );
+        let after: Vec<&Value> = told
+            .iter()
+            .filter(|(_, seq, _)| *seq >= 3)
+            .map(|(_, _, b)| b)
+            .collect();
+        assert_eq!(after, [&Value::Null], "{name}: dropped at seq 3: {told:?}");
+    }
+}
+
+#[test]
+fn a_frame_that_brings_a_new_manifest_reads_by_it_at_once() {
+    // section 6: the frame that brings `stale`, `off` or a new generation gives no reading of
+    // the old manifest, also when no frame comes after it
+    let new = |state: &str, generation: u64| {
+        let generation = format!(r#""generation":{generation}"#);
+        AURAS
+            .replace(r#""state":"set""#, &format!(r#""state":"{state}""#))
+            .replace(r#""generation":3"#, &generation)
+    };
+    let cases = [("stale", 3), ("off", 3), ("set", 4)];
+    for (state, generation) in cases {
+        let text = new(state, generation);
+        // seq 1 and 2 bring `AURAS`; seq 3 on the new manifest, version 2
+        let manifests: Manifests = Rc::new(move |seq: u32| match seq {
+            1 | 2 => (AURAS.to_string(), 1),
+            _ => (text.clone(), 2),
+        });
+        let (streams, told) = aura_run(&format!("aura-{state}-{generation}"), 48, 1, manifests);
+        assert_eq!(streams.len(), 1, "the band holds the area: no resize");
+        let at = |seq: u32| -> Vec<&Value> {
+            told.iter()
+                .filter(|(_, s, _)| *s == seq)
+                .map(|(_, _, b)| b)
+                .collect()
+        };
+        assert!(
+            !at(2).is_empty() && at(2).iter().all(|b| b["generation"] == 3 && aura_read(b)),
+            "{state} {generation}: the frame before reads by the old manifest ({told:?})"
+        );
+        let turn = at(3);
+        assert!(!turn.is_empty(), "{state} {generation}: seq 3's block");
+        for b in turn {
+            let right = match state {
+                "set" => b["generation"] == 4 && aura_read(b),
+                _ => b["generation"] == 3 && aura_unknown(b),
+            };
+            assert!(right, "{state} {generation}: seq 3 by its manifest: {b}");
+        }
+    }
+}
+
 #[test]
 fn a_window_stream_reads_the_trade_area_and_grows_once_to_its_band() {
     let (r, place) = traded(
@@ -4722,6 +5042,39 @@ fn the_look_that_sees_the_row_gives_the_first_state_at_once() {
         d.len() == 1 && d[0].is_some_and(|d| (d - b).abs() < 0.01),
         "D is the stream's first frame fed: its whole window's frame with the row, at {b} ({d:?}; \
          {err})"
+    );
+}
+
+#[test]
+fn a_look_s_row_gives_its_aura_block_at_the_time_the_look_got_it() {
+    // review of #732's redesign: the look's row has no capture at hand, so its aura block has
+    // every cell unknown. The look's steps after the row came (a record's write: 0.5 s here)
+    // and the game check after the look (up to 2 s: 1 s here) take time, and the block's `at`
+    // is still the clock when the row came (redesign note 2 on #732). The system clock jumps
+    // 100 s after the row came: `at` is the Unix time at the row's receipt, taken before the
+    // jump (review of #732 at cf3fc3c)
+    let rig = Rig::new();
+    rig.check_takes.set(1.0);
+    rig.look_after_note.set(0.5);
+    rig.unix_jump.set(100.0);
+    *rig.look_image.borrow_mut() = Some(aura_image(LOOK_SEQ, 1920, 120));
+    let _ = find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 2.0).then_some(0),
+        30.0,
+        |_, _, _| {},
+    );
+    let auras = rig.auras.borrow();
+    let (told, block) = auras.first().expect("the look's row gives an aura block");
+    assert!(
+        block["generation"] == 3 && aura_unknown(block),
+        "no capture at hand: every cell unknown ({block})"
+    );
+    let age = told - block["at"].as_f64().unwrap();
+    assert!(
+        (age - 101.5).abs() < 0.05,
+        "the steps after the row came and the jump (101.5 s): {age} ({block})"
     );
 }
 

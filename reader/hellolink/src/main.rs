@@ -200,6 +200,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 let told = Arc::clone(&api);
                 world.trade =
                     Box::new(move |trade, scan, owned| told.tell_trade(trade, scan, owned));
+                let told = Arc::clone(&api);
+                world.auras = Box::new(move |auras| told.tell_auras(auras));
                 Some(api)
             }
         };
