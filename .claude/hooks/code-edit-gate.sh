@@ -15,14 +15,25 @@ cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
 deny=0
 code() { [[ ${(Q)1} == *.(rs|lua|swift) ]] }
 subs() {   # subs <word>: walks each $( ), <( ) and >( ) inside the word (a target, an assignment, quotes)
-    local s=$1 inner
-    local -i p q depth
+    # A substitution starts only outside single quotes (<( and >( outside double quotes too); its
+    # parentheses count only outside the quotes inside it.
+    local s=$1 inner c
+    local -i p q depth sq dq isq idq
     for (( p = 1; p < $#s; p++ )); do
-        [[ $s[p] == [\$\<\>] && $s[p+1] == '(' ]] || continue
-        depth=0
+        c=$s[p]
+        if [[ $c == "'" ]] && (( ! dq )); then (( sq = ! sq )); continue; fi
+        if [[ $c == '"' ]] && (( ! sq )); then (( dq = ! dq )); continue; fi
+        (( sq )) && continue
+        [[ $s[p+1] == '(' ]] || continue
+        [[ $c == '$' ]] || { [[ $c == [\<\>] ]] && (( ! dq )); } || continue
+        depth=0 isq=0 idq=0
         for (( q = p + 1; q <= $#s; q++ )); do
-            [[ $s[q] == '(' ]] && (( depth++ ))
-            [[ $s[q] == ')' ]] && (( --depth == 0 )) && break
+            c=$s[q]
+            if [[ $c == "'" ]] && (( ! idq )); then (( isq = ! isq )); continue; fi
+            if [[ $c == '"' ]] && (( ! isq )); then (( idq = ! idq )); continue; fi
+            (( isq || idq )) && continue
+            [[ $c == '(' ]] && (( depth++ ))
+            [[ $c == ')' ]] && (( --depth == 0 )) && break
         done
         inner=$s[p+2,q-1]
         walk "$inner"
