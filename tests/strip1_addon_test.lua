@@ -4540,6 +4540,18 @@ do
       drawnAt[seq], lastDrawn = { clock = time() % 65536, x = x, y = y }, seq
       return realNote(db, seq, session)
     end
+    -- the frame already up when the record starts (the strip's own ring holds its seq), with the clock and place it
+    -- was drawn with (no tick since, the place before the walk's stub): a build at the walk's first decision names
+    -- it (#489: the sheet moved the carousel's phase onto that decision)
+    do
+      local ring = HelloLinkDB and HelloLinkDB.frames
+      local seq = ring and ring.seq and ring.seq[ring.at]
+      if seq then
+        local px, py = realPos():GetXY()
+        drawnAt[seq] = { clock = realTime() % 65536, x = math.floor(px * 65535 + 0.5), y = math.floor(py * 65535 + 0.5) }
+        lastDrawn = seq
+      end
+    end
     ns.Strip2.unitsBin = function(b, k)
       if lastDrawn then builtOn[lastDrawn] = true end
       return realUnits(b, k)
