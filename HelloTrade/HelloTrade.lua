@@ -1752,9 +1752,12 @@ local VERBS = {
         if not S.gossip then return "closed" end
         if cmd then return "busy" end
         if S.merchant then return "ok" end
+        local n = 0   -- the options read (0.4.42: the line of a why 31 names it; on 13 Dec 2026 a why 31 came 3.6 s after
+        -- the interact key, one ok after 4.96 s: whether the gossip showed before its options is not measured, L35)
         local ok, id = pcall(function()   -- each option to the log (plan/06 L35's probe), then the first vendor one
             local found
             for i, o in ipairs(C_GossipInfo.GetOptions()) do
+                n = i
                 local t = o.name
                 t = (type(t) ~= "string" or issecretvalue(t)) and "(not readable)"
                     or (t:find("[^%w%s%p]") or t:find("|", 1, true)) and ("(%d bytes)"):format(#t) or t
@@ -1769,7 +1772,10 @@ local VERBS = {
             log("vendor %d: a read raised: %s", seq, tostring(id))
             return "failed"
         end
-        if not id then return refuse(seq, 0, 0, 31) end
+        if not id then
+            log("vendor %d: %d options, none with the vendor icon: refused, why 31", seq, n)
+            return refuse(seq, 0, 0, 31)
+        end
         local c = { seq = seq, verb = "vendor", phase = "vendor", errs = true }
         cmd = c
         C_Timer.After(VENDOR_WAIT, function()

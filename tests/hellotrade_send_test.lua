@@ -379,7 +379,13 @@ fire("GOSSIP_SHOW")
 options = { option(11, 132053) }
 s = ht("vendor")
 check("vendor: no option with the vendor icon: refused, why 31; nothing selected", res(s) == "refused"
-  and refusedWhy(s) == 31 and #calls == 0)
+  and refusedWhy(s) == 31 and #calls == 0
+  and logHas(("vendor %d: 1 options, none with the vendor icon: refused, why 31"):format(s)))
+options = {}
+s = ht("vendor")
+check("vendor: a gossip with no options yet: refused, why 31, and the line says 0 options", res(s) == "refused"
+  and refusedWhy(s) == 31 and #calls == 0
+  and logHas(("vendor %d: 0 options, none with the vendor icon: refused, why 31"):format(s)))
 options = { option(12, 132060) }
 s = ht("vendor")
 advance(2.9)
