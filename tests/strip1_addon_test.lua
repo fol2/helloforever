@@ -2814,6 +2814,30 @@ do
     for k, v in pairs(key) do alone[k] = v end
     check("format 3: a threat section only with the party section",
       frameHex(0x1234, alone, objs):find("0e0d", 1, true) == nil, frameHex(0x1234, alone, objs))
+    -- the fight section (id 15, HelloLink 0.23.1.17): flags (1 the pet dead, 2 the target in interact distance 4),
+    -- known, then the state against the target for the player and the pet, right after the threat section and only
+    -- with it
+    do
+      local fightAt = "0f0402030103"
+      local fightHex
+      for _, h in ipairs(hexes) do if h:find(fightAt, 1, true) then fightHex = h end end
+      local fightParty = { follow = 1, roster = 4, keys = 7, units = 3, flags = { 0, 92 }, known = { 199, 255 },
+        auras = { 136, 129 } }
+      local withFight = { party = fightParty, threatSection = withParty.threatSection,
+        fightSection = { flags = 2, known = 3, units = { 1, 3 } } }
+      for k, v in pairs(key) do withFight[k] = v end
+      check("format 3: the vector with the party, threat and fight sections, byte for byte",
+        fightHex ~= nil and frameHex(0x1234, withFight, objs) == fightHex, frameHex(0x1234, withFight, objs))
+      -- no threat section: no fight section either
+      local noThreat = { party = fightParty, fightSection = withFight.fightSection }
+      for k, v in pairs(key) do noThreat[k] = v end
+      check("format 3: a fight section only with the threat section",
+        frameHex(0x1234, noThreat, objs):find("0f04", 1, true) == nil, frameHex(0x1234, noThreat, objs))
+      -- a row too short for the frame: the party, threat and fight sections go out together
+      local short = frameHex(0x1234, withFight, objs, nil, nil, #fightHex / 2 - 1)
+      check("format 3: a row too short leaves the party, threat and fight sections out together",
+        not short:find("0d0a", 1, true) and not short:find("0e0d", 1, true) and not short:find("0f04", 1, true), short)
+    end
     withParty.threatSection = nil
     -- the player alone: 7 bytes; a party of five: 19
     party.units = 1
@@ -5497,6 +5521,73 @@ do
     check("threat: a secret state and a secret per cent that are valid numbers are not known (255)",
       t and t:find('{"pct": 41, "state": 255, "unit": "player"}', 1, true)
         and t:find('{"pct": 255, "state": 254, "unit": "pet"}', 1, true), t)
+    -- The fight section (id 15, HelloLink 0.23.1.17), read back by the reader as the `fight` group: flags and known
+    -- (1 the pet dead: UnitIsDeadOrGhost("pet"); 2 the target in interact distance 4: CheckInteractDistance("target",
+    -- 4)), then the player's and the pet's state against the target, UnitThreatSituation(unit, "target"): 254 nil, 255
+    -- not known
+    do
+      local function fight()
+        local _, _, line = party()
+        return line:match('"fight": (%b{})')
+      end
+      local function want(flags, known, player, pet)
+        return ('{"flags": %d, "known": %d, "pet": %d, "player": %d}'):format(flags, known, pet, player)
+      end
+      local AGAINST = { player = 1, pet = 3 }
+      UnitThreatSituation = function(u, other) if other == "target" then return AGAINST[u] end return THREAT[u] end
+      FOLLOW.target, DEAD.pet = true, nil
+      local g = fight()
+      check("fight: the pet alive, the target in distance 4, the states against the target", g == want(2, 3, 1, 3), g)
+      DEAD.pet, FOLLOW.target, AGAINST.player = true, false, nil
+      g = fight()
+      check("fight: the pet dead, the target out of distance 4, the player's state nil (254)", g == want(1, 3, 254, 3), g)
+      -- not known: a secret answer, a failing call, another value; a nil from CheckInteractDistance is not known too
+      local deadKept = UnitIsDeadOrGhost
+      UnitIsDeadOrGhost = function(u) if u == "pet" then error("no") end return deadKept(u) end
+      FOLLOW.target, AGAINST.player, AGAINST.pet = SECRET, SECRET, 7
+      g = fight()
+      check("fight: secret, failing and other answers are not known (known 0, state 255)", g == want(0, 0, 255, 255), g)
+      UnitIsDeadOrGhost, FOLLOW.target = deadKept, nil
+      g = fight()
+      check("fight: a nil interact answer is not known", g and g:match('"known": (%d+)') == "1", g)
+      -- a secret that is a valid state (1): only issecretvalue tells it, so the value must be asked before it is used
+      local plainSecret = issecretvalue
+      issecretvalue = function(v) return v == SECRET or v == 1 end
+      AGAINST.player, AGAINST.pet = 1, 3
+      g = fight()
+      issecretvalue = plainSecret
+      check("fight: a secret state that is a valid number is not known (255)", g and g:match('"player": (%d+)') == "255", g)
+      -- a secret boolean, which a path without the guard would take as an answer: the mock sets `secretNext` and gives a
+      -- plain true, so only issecretvalue (asked right after the call, in read()) tells it; `secretAsked` counts the
+      -- answers it gave, so each check also proves the guard was asked. One boolean at a time, the other plain.
+      local secretNext, secretAsked, secretPet, secretTarget = false, 0, false, false
+      issecretvalue = function(v)
+        if secretNext then secretNext, secretAsked = false, secretAsked + 1 return true end
+        return plainSecret(v)
+      end
+      local cidKept = CheckInteractDistance
+      UnitIsDeadOrGhost = function(u)
+        if u == "pet" and secretPet then secretNext = true return true end
+        return deadKept(u)
+      end
+      CheckInteractDistance = function(u, i)
+        if u == "target" and i == 4 and secretTarget then secretNext = true return true end
+        return cidKept(u, i)
+      end
+      FOLLOW.target, DEAD.pet = true, nil
+      secretPet = true
+      local asked = secretAsked
+      g = fight()
+      check("fight: a secret true for the pet dead is not known; the target's plain answer kept",
+        g == want(2, 2, 1, 3) and secretAsked > asked, g)
+      secretPet, secretTarget = false, true
+      asked = secretAsked
+      g = fight()
+      check("fight: a secret true for the target's interact distance is not known; the pet's plain answer kept",
+        g == want(0, 1, 1, 3) and secretAsked > asked, g)
+      issecretvalue, UnitIsDeadOrGhost, CheckInteractDistance = plainSecret, deadKept, cidKept
+      FOLLOW.target, DEAD.pet = nil, nil
+    end
     UnitExists, UnitIsUnit, UnitDetailedThreatSituation, UnitThreatSituation = exists, keptIsUnit, keptDetail, keptState
     TGT = nil
   end

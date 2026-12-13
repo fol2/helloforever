@@ -231,6 +231,12 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
                 if id == THREAT && frame.sections().nth(k - 1).map(|(i, _)| i) != Some(PARTY) {
                     return Err("a threat section not right after the party section".into());
                 }
+                if id == FIGHT && bytes.len() != 4 {
+                    return Err("a fight section not of 4 bytes".into());
+                }
+                if id == FIGHT && frame.sections().nth(k - 1).map(|(i, _)| i) != Some(THREAT) {
+                    return Err("a fight section not right after the threat section".into());
+                }
             }
         }
         at += 2 + bytes.len();
@@ -440,6 +446,32 @@ pub fn threat(bytes: &[u8]) -> Threat {
     Threat {
         mob: bytes[0],
         units,
+    }
+}
+
+/// The fight section's id (HelloLink 0.23.1.17, RA2): 4 bytes, built only with the threat section, right after it.
+/// Flags and known (1 the pet dead, `UnitIsDeadOrGhost("pet")`; 2 the target in the client's interact distance 4,
+/// `CheckInteractDistance("target", 4)`; a flags bit means nothing when its known bit is 0), then
+/// `UnitThreatSituation(unit, "target")` for each of `FIGHT_UNITS` (0 to 3; 254 nil; 255 not known).
+pub const FIGHT: u8 = 15;
+
+/// The units of the fight section's states against the target, in order.
+pub const FIGHT_UNITS: [&str; 2] = ["player", "pet"];
+
+/// The fight section: flags, the known bits, and the threat state against the target for each of `FIGHT_UNITS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fight {
+    pub flags: u8,
+    pub known: u8,
+    pub against: [u8; 2],
+}
+
+/// The fight section's parts (`unpack` refuses one not of 4 bytes).
+pub fn fight(bytes: &[u8]) -> Fight {
+    Fight {
+        flags: bytes[0],
+        known: bytes[1],
+        against: [bytes[2], bytes[3]],
     }
 }
 
