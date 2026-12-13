@@ -11,7 +11,8 @@ getter's own return, rounded; one getter is one value. A failing, missing or not
 is `null` and its path goes into `secret`, so a reader can tell "the client hides it" from "no such value". `at` and
 `ms` are the read's time; the version's key leaves them out, so a re-read with the same values makes no new version.
 The sheet is marked 1 s after a stats event of the player or the pet (`UNIT_STATS`, `UNIT_ATTACK_POWER`,
-`UNIT_RANGED_ATTACK_POWER`, `UNIT_RESISTANCES`, and `UNIT_PET`), at most 2 s after the first event not yet marked, and
+`UNIT_RANGED_ATTACK_POWER`, `UNIT_RESISTANCES`), or after `UNIT_PET` for a plain `"player"` only (`UNIT_PET` marks
+object 23 for any unit), at most 2 s after the first event not yet marked, and
 is not built again while its newest version has not gone whole once. Object 34 is always there, so the head kept before
 a chunk is 3 bytes longer (234). Object 26 is in shape revision 2 (object format 4, deflated 5): each aura has a sixth
 place, `points` (a list of tenths, or null), and a third list, `pet`, is there only with a pet. A secret `points` table

@@ -468,6 +468,7 @@ do
   end
   UnitHealthPercent = function(u, a, curve) calls = calls + 1 return realPercent(raid[u] and "player" or u, a, curve) end
   -- the run reads the 40th member and the 12th nameplate, and sends object 24 whole, deflated binary
+  local raidSeed = seed   -- the test's own random sequence at the run's start: the phase runs below start from it too
   local raidKb, raidMs, raidPaints, raidSlow = measure(400 * FPS, function()
     calls, reads, sent, bags, rangeAsks = 0, {}, {}, {}, {}
     startBags = objsRef and objsRef[4] and objsRef[4].version
@@ -510,12 +511,15 @@ do
   check(("in a raid of 40 with changing range answers, a bags version of a change made in it still goes whole (%d, #401)"):format(bagsWhole),
     bagsWhole > 0)
   -- #489: the raid's squares are the mean over three phases of the carousel: the run above (base 400) and the same
-  -- play twice more, each with its own warm-up and the same seed (bases 460 and 510). They run only after every check
-  -- of the first run, whose records (reads, sent, bags, range asks) they would otherwise add to (review of #743). The
-  -- KB and the curves keep the first run.
+  -- play twice more, each with its own warm-up, the same inputs as the first: the test's own random sequence reset to
+  -- where the first run began, and the same bag change after the warm-up (bases 460 and 510). They run only after
+  -- every check of the first run, whose records (reads, sent, bags, range asks) they would otherwise add to (review of
+  -- #743). The KB and the curves keep the first run.
   local function raidSquaresAt(base)
-    math.randomseed(489)
-    local _, _, squares = measure(base)
+    seed = raidSeed
+    local kept
+    local _, _, squares = measure(base, function() kept, BAG[16] = BAG[16], { itemID = 54321, stackCount = 77 } end)
+    BAG[16] = kept
     return squares
   end
   local raidPhases = { raidPaints, raidSquaresAt(460 * FPS), raidSquaresAt(510 * FPS) }

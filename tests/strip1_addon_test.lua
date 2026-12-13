@@ -6236,33 +6236,49 @@ do
     -- (issecretvalue, asked right after the call) can tell it. `secretAsked` counts the guard's answers.
     local secretOf, secretNext, secretAsked = {}, false, 0
     local realIsSecret = issecretvalue
-    -- `secretOf[getter]` may be a number k (review of #743, hard rule 7): then only the k-th issecretvalue call after
-    -- that getter's call says secret, so a guard that asks about the first return only misses it.
+    -- `secretOf[getter]` may be a number k (review of #743, hard rule 7): then that getter's k-th return is a value of
+    -- its own (900000 + k), the only value the guard says is secret: a guard that asks about another return, or about
+    -- one return k times, never sees it (round 1 of the review on 50d1bfd9).
+    local standIn, guardGot   -- the stand-in now out, and the last one the guard was given
     issecretvalue = function(v)
-      if secretNext then
-        if secretNext == true or secretNext <= 1 then secretNext, secretAsked = false, secretAsked + 1 return true end
-        secretNext = secretNext - 1
-      end
+      if standIn ~= nil and v == standIn then standIn, secretAsked, guardGot = nil, secretAsked + 1, v return true end
+      if secretNext then secretNext, secretAsked = false, secretAsked + 1 return true end
       return realIsSecret(v)
     end
-    local function asked(name) if secretOf[name] then secretNext = secretOf[name] end end
+    local function asked(name) if secretOf[name] == true then secretNext = true end end
+    -- a getter's returns, through the double's secrets: `true` for the first return, k for the k-th's stand-in
+    local function out(name, ...)
+      local k = secretOf[name]
+      if type(k) ~= "number" then asked(name) return ... end
+      local t, count = { ... }, select("#", ...)
+      standIn = 900000 + k
+      t[k] = standIn
+      return unpack(t, 1, count)
+    end
     local kept = {}
     for _, k in ipairs({ "UnitStat", "UnitAttackPower", "UnitRangedAttackPower", "UnitArmor", "UnitLevel", "UnitExists",
       "GetCritChance", "GetRangedCritChance", "GetHitModifier", "GetDodgeChance", "GetParryChance", "GetBlockChance",
       "GetTime" }) do kept[k] = _G[k] end
     local petHere = true
     UnitStat = function(u, i)
-      asked("UnitStat " .. u .. " " .. i)
       local s = STAT[u] and STAT[u][i]
-      if s then return s[1], s[2], s[3], s[4] end
+      if s then return out("UnitStat " .. u .. " " .. i, s[1], s[2], s[3], s[4]) end
+      return out("UnitStat " .. u .. " " .. i)
     end
-    UnitAttackPower = function(u) asked("UnitAttackPower " .. u) local a = AP[u] if a then return a[1], a[2], a[3] end end
-    local function rap(u) asked("UnitRangedAttackPower " .. u) if u == "player" then return 400, 30, 0 end end
+    UnitAttackPower = function(u)
+      local a = AP[u]
+      if a then return out("UnitAttackPower " .. u, a[1], a[2], a[3]) end
+      return out("UnitAttackPower " .. u)
+    end
+    local function rap(u)
+      if u == "player" then return out("UnitRangedAttackPower player", 400, 30, 0) end
+      return out("UnitRangedAttackPower " .. u)
+    end
     UnitRangedAttackPower = rap
     UnitArmor = function(u)
-      asked("UnitArmor " .. u)
-      if u == "player" then return 900, 1000, 1000, 100, 0 end
-      if u == "pet" then return 1200, 1300 end
+      if u == "player" then return out("UnitArmor player", 900, 1000, 1000, 100, 0) end
+      if u == "pet" then return out("UnitArmor pet", 1200, 1300) end
+      return out("UnitArmor " .. u)
     end
     UnitLevel = function(u) if u == "pet" then asked("UnitLevel pet") return 40 end return kept.UnitLevel(u) end
     local function exists(u) if u == "pet" then asked("UnitExists pet") return petHere end return kept.UnitExists(u) end
@@ -6276,7 +6292,7 @@ do
     local function want(secret, player, pet)
       return ('{"at":1794516378,"ms":%d,"secret":[%s],%s,%s}'):format(math.floor(now * 1000), secret, player, pet)
     end
-    local function sheet() local t = S2.sheetText() secretNext = false return t end
+    local function sheet() local t = S2.sheetText() secretNext, standIn = false, nil return t end
 
     local got = sheet()
     check("object 34: each getter in its place, each number rounded, the chances in hundredths of a per cent, the pet's "
@@ -6338,19 +6354,19 @@ do
     for _, g in ipairs(groups) do
       for k = 1, g[2] do
         places = places + 1
-        secretOf = { [g[1]] = k }
+        secretOf, guardGot = { [g[1]] = k }, nil
         before = secretAsked
         got = sheet()
         local player, pet = PLAYER, PET
         if g[3] == "player" then player = g[5](player) else pet = g[5](pet) end
-        if got ~= want('"' .. g[4] .. '"', player, pet) or secretAsked - before ~= 1 then
+        if got ~= want('"' .. g[4] .. '"', player, pet) or secretAsked - before ~= 1 or guardGot ~= 900000 + k then
           missed[#missed + 1] = g[1] .. " return " .. k
         end
       end
     end
     secretOf = {}
     check(("object 34: a secret k-th return alone, of each getter of more than one value (%d places), makes its group "
-      .. "null with its path in secret, the guard asked once (missed: %s)"):format(places,
+      .. "null with its path in secret, the guard asked once and given that return's own value (missed: %s)"):format(places,
       #missed > 0 and table.concat(missed, ", ") or "none"), #missed == 0)
     -- the largest: all 22 getters secret, with a pet; `ms` of 8 digits as the spec's example (spec section 5)
     for i = 1, 5 do secretOf["UnitStat player " .. i], secretOf["UnitStat pet " .. i] = true, true end
@@ -6449,20 +6465,27 @@ do
       #t == 1 and tonumber(t[1]) >= 0.95 and tonumber(t[1]) <= 1.25)
     -- review of #743: UNIT_PET marks the sheet for unit player only (spec section 4), and a secret unit marks
     -- nothing: the secret "player" is one only the guard (plain, asked first) tells from a plain one
+    -- each call of Strip2.sheetEvent is counted: UNIT_PET must refuse a unit other than a plain "player" itself,
+    -- before sheetEvent (whose own guard would hide a missing one; round 1 of the review on 50d1bfd9)
+    local realSheetEvent, sheetEvents = S2.sheetEvent, 0
+    S2.sheetEvent = function(...) sheetEvents = sheetEvents + 1 return realSheetEvent(...) end
     local function marksNothing(event, unit, secret)
-      local n, a = #builds, secretAsked
+      local n, a, e = #builds, secretAsked, sheetEvents
       secretNext = secret or false
       events.OnEvent(events, event, unit)
       secretNext = false
       for _ = 1, 20 do tick(0.1) end
-      return #builds == n, secretAsked - a
+      return #builds == n, secretAsked - a, sheetEvents - e
     end
-    local none, guard = marksNothing("UNIT_PET", "pet")
-    check("object 34: UNIT_PET for the pet marks nothing", none)
-    none, guard = marksNothing("UNIT_PET", "player", true)
-    check("object 34: UNIT_PET for a secret unit marks nothing, the guard asked (" .. guard .. "x)", none and guard == 1)
+    local none, guard, called = marksNothing("UNIT_PET", "pet")
+    check("object 34: UNIT_PET for the pet marks nothing and does not reach sheetEvent (" .. called .. "x)",
+      none and called == 0)
+    none, guard, called = marksNothing("UNIT_PET", "player", true)
+    check("object 34: UNIT_PET for a secret unit marks nothing, the guard asked (" .. guard .. "x), sheetEvent not "
+      .. "reached (" .. called .. "x)", none and guard == 1 and called == 0)
     none, guard = marksNothing("UNIT_STATS", "player", true)
     check("object 34: UNIT_STATS for a secret unit marks nothing, the guard asked (" .. guard .. "x)", none and guard == 1)
+    S2.sheetEvent = realSheetEvent
 
     -- A busy send (spec section 4): while the bags (12 chunks of 20 bytes) go, two changes of the sheet about 1 s
     -- apart. The first is built 1 s after its event and waits for its turn; the second's mark comes while the first has
