@@ -746,3 +746,31 @@ to put on the mob. Record the game window by its id (one window), not the displa
 Pass for the reader (`docs/SECRETS.md` section 4.1): in combat, the client fills a slot and moves its green bar.
 Then a reader can measure an aura's presence and time left from the window, and the strip can carry auras that the
 add-on cannot read itself.
+
+**Result, 13 Dec 2026, the mini (HelloLink 0.23.1.15, a hunter in Western Plaguelands): pass for the reader.** From
+`HelloLinkDB.auraProbe` (the run from 01:37:11, its `at`; the file written at 01:46:53, its modification time), an
+earlier run that the owner started in combat (its `at` 01:28:51, saved at 01:31:56), and captures of the game window
+(window 65999) at 01:29:19, 01:38:36, 01:41:52, 01:41:58 and 01:42:04:
+
+- Setup in combat (the earlier run): the containers and both slots were made. Each later setup step failed at its first call
+  on the button, with "Attempt to access forbidden object from code tainted by an AddOn": the place step at `SetSize`
+  (its `SetPoint` did not run), the icon step at `CreateTexture`, and each bar step (the bar's own creation or its
+  `Set...Bar`; the error does not say which).
+  The window showed only the two labels (capture at 01:29:19).
+- Setup out of combat (the run from 01:37:11): every setup step ran with no error (containers, slots, place, icon, duration bar, stack
+  bar). The stack bar was made and given to the button; it was not seen to move (no stacking aura). At 01:38:36, out of combat, the player row showed a buff's icon (one with no time left shown under it in the
+  game's buff bar) and two empty bars.
+- In combat, with the owner's sting on the target: at 01:41:52 the target row showed the sting's icon and a green bar
+  about one fifth long; at 01:41:58 the same bar about three quarters long; at 01:42:04 the row was empty (the mob dead
+  or the sting ended; not seen which). So in combat the client fills a slot and moves its bar. HelloLink never sets the bar's value; its calls in
+  that time were the target refreshes (`UpdateAllAuras`) and the read attempts, all logged below.
+- The bar grew between the two captures (about 22 % to about 76 % of its length, 6 s apart), where the probe asked
+  for the time left (`Enum.StatusBarTimerDirection.RemainingTime`). Not measured: whether its length is in proportion
+  to the time gone, and why it grew (the enum missing on this client, or the option not taken). A hypothesis to
+  check: the time left is one minus the bar's fraction of the aura's whole duration (a fraction, not seconds).
+- The add-on's own reads: out of combat each button's `IsShown` and each duration bar's `GetValue` gave a secret
+  (1747 each); in combat each was refused with the forbidden-object error (987 each). The target refresh ran 18 times
+  out of combat and 16 in combat, with no error.
+
+Next: the aura section for the reader, made out of combat at login, at fixed places beside the strip (roadmap).
+Still open: the bar's direction and scale, the stack bar with a stacking aura, a slot with a spell id.
