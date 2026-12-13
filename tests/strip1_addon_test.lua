@@ -4554,13 +4554,15 @@ do
     -- `frames` frames walked, replayed; the facts of the last object 24 in them (jq), as one line. The
     -- frame drawn before the walk is replayed too: a build at the walk's first decision names it (review
     -- of #482: a longer test before this one moved the carousel's phase there)
-    local phase = 0
+    local phase, walked = 0, ""
     local function walk(frames)
       phase = phase + 1
       local paths = { dump() }
       for _ = 1, frames do step = step + 1; tick(0.1); paths[#paths + 1] = dump() end
       local path = ("%s/range401_%d.jsonl"):format(DIR, phase)
-      local f = assert(io.open(path, "w")); f:write((replay(read(paths, 0.1)))); f:close()
+      local rows = read(paths, 0.1)
+      walked = sentChunks(rows)   -- for a failure's message (#489)
+      local f = assert(io.open(path, "w")); f:write((replay(rows))); f:close()
       return sh(("jq -s -c '. as $all | ($all | to_entries | map(select(.value.kind == \"object\" and .value.id == 24)) | last) as $o "
         .. "| if $o == null then \"none\" else ($o.value.text | fromjson) as $u | $u.range as $r "
         .. "| ($all | map(select(.kind == \"state\" and .seq == $r[3])) | first) as $b "
@@ -4571,10 +4573,12 @@ do
         .. "and $c.fast.position.x != $r[5][1]), r: $r} end' %s"):format(path)):gsub("\n", "")
     end
     local function obj24() local t = {} for i, v in ipairs(objs[24].obj) do t[i] = v end return table.concat(t, ",") end
-    -- 60 frames: with the sheet (34, #489) in every send, the first build of the test's plate can wait past 40
-    local first = walk(60)
+    local first = walk(40)
+    local builds = 0
+    for _ in pairs(builtOn) do builds = builds + 1 end
     check("#401, the real carousel: range's seq, clock and me are of one frame that went up, and the frame that "
-      .. "completed the object is later and elsewhere (" .. first .. ")",
+      .. "completed the object is later and elsewhere (" .. first .. "; builds of 24 in the walk: " .. builds
+      .. "; chunks sent: " .. walked .. ")",
       first:find('"answers":[false,true,true,true,true,true]', 1, true) and first:find('"build":true', 1, true)
         and first:find('"clock":true', 1, true) and first:find('"seen":true', 1, true) and first:find('"later":true', 1, true) and anchored(first))
     local v0, p0 = objs[24].version, obj24()

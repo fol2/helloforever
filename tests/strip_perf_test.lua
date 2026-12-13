@@ -325,9 +325,7 @@ end
 -- (LESSONS, #266). RAID_KB is format 2's 14.1 KB in the raid (section 5, rule 4, measured): format 3
 -- asks for about 9.6 KB here and asked for 13.2 KB on CI in that run, 6 % under it.
 local SQUARES, CURVES, MEMORY_KB = 759, 180, 11.2            -- the test play: format 2's measures
--- RAID_SQUARES was 1020 until #489: the sheet (object 34) is always there, 3 directory bytes in every frame and its
--- chunks in every send of all objects; CI gave 1035 (run 49148496843, 13 Dec 2026), inside the 3 % two runs differ by.
-local RAID_SQUARES, RAID_CURVES, RAID_KB = 1040, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
+local RAID_SQUARES, RAID_CURVES, RAID_KB = 1020, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
 -- the action ring of #406 (a press every 0.5 s: 920 to 994 squares a second, measured 1 Dec 2026; docs/specs/406.md, section 6);
 -- KB: 14.1 and the same presses (CI's Lua 5.1 gave 14.3 KB with them, 1 Dec 2026; LuaJIT here 10.4 to 10.6)
 -- Each run's counts start after a warm-up of 20 s. After 5 s the carousel still sends what the run
@@ -470,6 +468,21 @@ do
   end)
   BAG[16] = keptSlot
   local raidCalls = calls / SECONDS
+  -- #489: the sheet's (object 34's) own cost in the raid, measured: the same play twice more, each with its warm-up
+  -- and the same seed, once with the sheet left out of the strip's objects (no directory entry, no chunk) and once
+  -- with it
+  local function raidSquaresWith(sheet, base)
+    math.randomseed(489)
+    local o34 = objsRef and objsRef[34]
+    if not sheet and objsRef then objsRef[34] = nil end
+    local _, _, squares = measure(base)
+    if objsRef then objsRef[34] = o34 end
+    return squares
+  end
+  local sheetOff = raidSquaresWith(false, 460 * FPS)
+  local sheetOn = raidSquaresWith(true, 510 * FPS)
+  print(("a raid of 40, the sheet's cost (#489): %.0f squares a second without object 34, %.0f with it (%+.0f)")
+    :format(sheetOff, sheetOn, sheetOn - sheetOff))
   local formats, whole, refused = {}, false, false
   for _, v in pairs(sent) do
     formats[#formats + 1] = v.format .. ":" .. v.n .. "/" .. v.count
@@ -528,7 +541,7 @@ do
     return nil
   end }
   UnitExists = function(u) return party[u] or realExists(u) end
-  local calm, calmMs, calmPaints = measure(460 * FPS)
+  local calm, calmMs, calmPaints = measure(560 * FPS)   -- 460 until #489's two runs of the raid (460, 510)
   -- the section alone, 600 frames with the collector stopped: no table a frame (a table is 32 bytes or more)
   local st = {}
   for _ = 1, 10 do ns.Strip2.partyNow(st) end
