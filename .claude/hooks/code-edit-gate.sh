@@ -25,13 +25,16 @@ for (( i = 1; i <= $#words; i++ )); do
     case $w in
         ('|'|'||'|'&&'|';'|'&'|'|&'|';;') flush; continue ;;
     esac
-    if [[ $w == ([0-9]|)('>'|'>>'|'>|'|'>&'|'&>'|'&>>') ]]; then   # output redirect: its target
+    # Redirects by their characters, in any order (zsh splits Bash's `&>>` as `>>&`, `2>&1` as `2>&` `1`).
+    if [[ $w == [0-9\&\|\>]## && $w == *\>* ]]; then   # output redirect: its target
         code "$words[i+1]" && deny=1
         (( i++ )); continue
     fi
-    if [[ $w == ([0-9]|)('<'|'<<'|'<<-'|'<<<'|'<&') ]]; then (( i++ )); continue; fi   # input
+    if [[ $w == [0-9\&\<-]## && $w == *\<* ]]; then (( i++ )); continue; fi   # input: skip its source
     if [[ -z $prog ]]; then
-        [[ $w == [A-Za-z_][A-Za-z0-9_]#=* || $w == (command|env|nohup|time) ]] && continue
+        # Words that start a command, or prefix one: the program is the first other word.
+        [[ $w == [A-Za-z_][A-Za-z0-9_]#=* ]] && continue
+        [[ $w == (if|then|else|elif|fi|while|until|do|done|for|in|case|esac|select|function|time|\!|\{|\}|\(|\)|\[\[|\]\]|command|env|nohup) ]] && continue
         prog=${${(Q)w}:t}
         [[ $prog == tee ]] && inplace=1
         continue
