@@ -5785,7 +5785,7 @@ do
   ns.AuraArea = {
     place = function(x, y, side, width, unit) places[#places + 1] = { x, y, side, width, unit } end,
     made = function() return made end,
-    on = function() return on end,
+    holdsMoves = function() return on end,
     manifestText = function(o)
       if not made then return "null", false end
       if o.key == MANIFEST then return nil, MANIFEST end
@@ -5814,11 +5814,15 @@ do
     and p[1] == 5 and p[3] == 1, ns.StripState().size)
   events.OnEvent(events, "PLAYER_REGEN_ENABLED")
   check("a second end of combat applies nothing more", #places == count + 1, #places)
-  on = false
   InCombatLockdown = function() return true end
+  ns.StripSet("at", "7", "2")
+  on = false   -- the area hidden in the fight: moves are no longer held
   ns.StripSet("at", "9", "1")
-  check("in a fight with the area off: a move at once", ns.StripState().x == 9, ns.StripState().x)
+  check("in a fight with the area no longer shown: a move at once", ns.StripState().x == 9, ns.StripState().x)
   InCombatLockdown = function() return false end
+  events.OnEvent(events, "PLAYER_REGEN_ENABLED")
+  check("a move made at once drops the held one: the end of combat puts back no older place", ns.StripState().x == 9,
+    ns.StripState().x)
   ns.StripSet("at", "0", "0")
   ns.AuraArea = nil
 end

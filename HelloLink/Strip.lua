@@ -270,7 +270,7 @@ do
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
     S2.IDS = 32      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
                      -- 30: none yet, #449's; 31: HelloCast's manifest, #685; 32: the aura area's manifest, #719)
-    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29 and 31 have their own looks (#481, #685)
+    S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29, 31 and 32 have their own looks (#481, #685, #719)
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
 
@@ -816,7 +816,8 @@ do
     -- The head before a chunk at most: the frame head, the fast section, a directory of objects 1 to 29 (each
     -- version that may be there from the load), the event ring at its longest, the fixed check, the chunk's head and its
     -- check. Object 31 (HelloCast's manifest, #685) adds its 3 bytes only once it exists in this load (S2.castHead):
-    -- without HelloCast the chunks are as long as before it (review of #689).
+    -- without HelloCast the chunks are as long as before it (review of #689). Object 32 (the aura area's manifest,
+    -- #719) the same way, once the area has its first manifest (S2.auraHead).
     S2.HEAD3_BASE = 8 + 2 + 67 + 2 + 3 * 29 + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
     S2.HEAD3 = S2.HEAD3_BASE
     -- The soft section (0.23.1.6) is not in it either: a frame too long for its row leaves it out after the rate section
@@ -4613,13 +4614,15 @@ end
 -- words are none of its settings (the settings window calls it too).
 function ns.StripSet(word, a, b)
     if not db then return false end
-    -- the row's place or side in a fight, with the aura area on: held to the end of combat, as the area can move
-    -- only then (docs/specs/719.md, section 5); the last one asked wins
+    -- the row's place or side in a fight, with the aura area on or still shown: held to the end of combat, as the
+    -- area can move only then (docs/specs/719.md, section 5); the last one asked wins. A move made at once drops
+    -- any held one, so that the end of combat never puts back an older place.
     local move = word == "at" and tonumber(a) and tonumber(b) or word == "size" and (a == "1" or a == "2" or a == "3" or a == "4")
-    if move and inCombat() and ns.AuraArea and ns.AuraArea.on() then
+    if move and inCombat() and ns.AuraArea and ns.AuraArea.holdsMoves() then
         ns.Strip2.held, ns.Strip2.heldNow = { word, a, b }, true
         return true
     end
+    if move then ns.Strip2.held = nil end
     if word == "on" or word == "off" then
         local was = db.on
         db.on = word == "on"

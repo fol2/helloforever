@@ -43,6 +43,7 @@ end
 -- Widgets that record what they were given.
 local made
 local refuseKey = nil   -- AddAuraSlot raises for this slot key
+local refuseFilters = false   -- SetAuraSlotCandidateFilters raises
 local function reset() made = { frames = {}, containers = {}, buttons = {}, bars = {}, textures = {} } end
 reset()
 local function base(kind, parent)
@@ -79,15 +80,35 @@ _G.CreateFrame = function(kind, _, parent, template)
         c.slots, c.refreshed, c.filtersSet = {}, 0, {}
         function c:SetUnit(u) self.unit = u end
         function c:UpdateAllAuras() self.refreshed = self.refreshed + 1 end
-        function c:SetAuraSlotCandidateFilters(key, cf) self.filtersSet[#self.filtersSet + 1] = { key = key, cf = cf } end
+        -- the client refreshes the container itself after a new slot and new filters (Blizzard_CustomAuraContainer.lua)
+        function c:SetAuraSlotCandidateFilters(key, cf)
+            if refuseFilters then error("filters refused") end
+            self.filtersSet[#self.filtersSet + 1] = { key = key, cf = cf }
+            self:UpdateAllAuras()
+        end
         function c:AddAuraSlot(key, filterString, options)
             if key == refuseKey then error("slot refused") end
             local b = base("AuraButton", self)
             b.key, b.filterString, b.options = key, filterString, options
-            function b:SetDurationBar(bar, opt) self.durationBar, self.durationOptions = bar, opt end
-            function b:SetApplicationBar(bar, opt) self.stackBar, self.stackOptions = bar, opt end
+            -- every setup call on a slot's button is refused in combat (plan/01 section 31)
+            for _, name in ipairs({ "SetSize", "SetPoint", "ClearAllPoints" }) do
+                local f = b[name]
+                b[name] = function(...)
+                    if inCombat then error("Attempt to access forbidden object from code tainted by an AddOn") end
+                    return f(...)
+                end
+            end
+            function b:SetDurationBar(bar, opt)
+                if inCombat then error("forbidden") end
+                self.durationBar, self.durationOptions = bar, opt
+            end
+            function b:SetApplicationBar(bar, opt)
+                if inCombat then error("forbidden") end
+                self.stackBar, self.stackOptions = bar, opt
+            end
             self.slots[key] = b
             made.buttons[#made.buttons + 1] = b
+            self:UpdateAllAuras()
             return b
         end
         made.containers[#made.containers + 1] = c
@@ -186,6 +207,8 @@ check(sting and sting.options.candidateFilters.includeSpellIDs[13549] == true
     and sting.options.candidateFilters.includeSpellIDs[1130] == nil, "Serpent Sting's cell: every rank in the book, no other spell")
 check(slotsWith(player, "HELPFUL|PLAYER") == 1 and slotsWith(pet, "HELPFUL|PLAYER") == 1,
     "Rapid Fire on the player and Mend Pet on the pet: your own casts only")
+check(sting and sting.filterString == "HARMFUL|PLAYER",
+    "another hunter's Serpent Sting is not admitted to its cell: the client takes only your casts (PLAYER)")
 local timeBars, stackBars, children = 0, 0, 0
 for _, b in ipairs(made.buttons) do
     if b.durationBar then
@@ -285,11 +308,36 @@ fire(events, "PLAYER_REGEN_ENABLED")
 runTimers()
 check(#target.filtersSet == count + 1, "the end of combat: the held ids set")
 
+local targetBefore, petBefore = target.refreshed, pet.refreshed
 fire(events, "PLAYER_TARGET_CHANGED")
-check(target.refreshed == 1, "a target change: the target's container updated")
+check(target.refreshed == targetBefore + 1, "a target change: the target's container updated")
 fire(events, "UNIT_PET", "player")
 fire(events, "UNIT_PET", "party1")
-check(pet.refreshed == 1, "the player's pet changed: the pet's container updated")
+check(pet.refreshed == petBefore + 1, "the player's pet changed: the pet's container updated")
+
+-- A refused filter names its cell; the next readable book sets it.
+refuseFilters = true
+book[#book + 1] = 13551
+NAMES[13551] = "Serpent Sting"
+fire(events, "SPELLS_CHANGED")
+text = A.manifestText({ key = false })
+check(find(text, '"state":"partial"') and find(text, '"failed":"ids: ') and find(text, 'filters refused"'),
+    "a refused filter: partial, its cell named")
+refuseFilters = false
+fire(events, "SPELLS_CHANGED")
+text = A.manifestText({ key = false })
+check(find(text, '"state":"set"') and find(text, '13550,13551') and not find(text, "failed"), "filters taken later: set again")
+
+-- An off in a fight: the area stays shown until the end of combat, so the strip still holds its moves.
+check(A.holdsMoves(), "on: the strip holds a move in a fight")
+inCombat = true
+A.command("off")
+check(area.shown and A.holdsMoves(), "off in a fight: the area still shown, the strip still holds its moves")
+inCombat = false
+fire(events, "PLAYER_REGEN_ENABLED")
+check(not area.shown and not A.holdsMoves(), "the end of combat: hidden, the strip moves at once again")
+A.command("on")
+runTimers()
 
 A.place(50, 0, 1, 3840, 1)
 check(find(A.command("off"), "off"), "off: the reply")
@@ -298,7 +346,7 @@ check(not area.shown, "off cancels the pending step: the area stays hidden")
 check(find(A.manifestText({ key = false }), '"state":"off"') and _G.HelloLinkDB.auraArea.off == true, "off: saved, the manifest says off")
 A.command("on")
 runTimers()
-check(area.shown and markerNumber(area) == 7 and find(A.manifestText({ key = false }), '"state":"set"'), "on: a re-layout")
+check(area.shown and markerNumber(area) == 8 and find(A.manifestText({ key = false }), '"state":"set"'), "on: a re-layout")
 
 ----------------------------------------------------------------------
 -- A UI load in combat, another class, a refused slot
@@ -314,6 +362,33 @@ inCombat = false
 fire(events, "PLAYER_REGEN_ENABLED")
 runTimers()
 check(#made.containers == 3 and find(A.manifestText({ key = false }), '"state":"set"'), "the end of combat: made")
+
+-- A class that cannot be read yet when the first step runs: tried again at PLAYER_ENTERING_WORLD.
+class = nil
+ns, events = load()
+A = ns.AuraArea
+A.place(0, 0, 1, 3840, 1)
+runTimers()
+check(#made.containers == 0 and not A.made(), "no class yet: nothing made, no manifest")
+class = "HUNTER"
+fire(events, "PLAYER_ENTERING_WORLD")
+runTimers()
+check(#made.containers == 3 and find(A.manifestText({ key = false }), '"state":"set"'), "entering the world: made")
+
+-- A spellbook that cannot be read at the setup: its spell cells named, read again later.
+local realLines = _G.C_SpellBook.GetNumSpellBookSkillLines
+_G.C_SpellBook.GetNumSpellBookSkillLines = function() return nil end
+ns, events = load()
+A = ns.AuraArea
+A.place(0, 0, 1, 3840, 1)
+runTimers()
+text = A.manifestText({ key = false })
+check(find(text, '"state":"partial"') and find(text, '"ids":[],"bar":"time","failed":"ids: the spellbook could not be read"'),
+    "a book not readable: partial, the spell cells named, not 'not known'")
+_G.C_SpellBook.GetNumSpellBookSkillLines = realLines
+fire(events, "SPELLS_CHANGED")
+text = A.manifestText({ key = false })
+check(find(text, '"state":"set"') and find(text, '"name":"Serpent Sting","ids":[1978,'), "the book readable later: set, with ids")
 
 class, refuseKey = "PRIEST", "cell4"   -- cell 4: the Curse cell
 ns, events = load()

@@ -795,5 +795,10 @@ The add-on half of #719. The reader does not read the cells yet; these steps mea
 6. `/reload` in combat. Expect: object 32's `state` is `waiting` and no cell is drawn; at the end of combat the area
    is made and the state is `set`.
 7. `/hlink auras off`: the area hides and object 32 says `off`; `/hlink auras on` brings it back with a new layout.
+8. With the trade area shown (HelloTrade on), move the row down (`/hlink strip at 0 10`) and up (`/hlink strip at 0 0`),
+   out of combat, capturing the window by its id after each. Expect: no capture shows a cell or the marker on a line of
+   the trade area, at its old or its new place.
+9. In combat, `/hlink auras off`, then `/hlink strip at 0 10`. Expect: the area stays shown until the end of combat and
+   the move is held (the reply says so); after combat the area is hidden and the row moves.
 
 Result: not run yet.

@@ -96,11 +96,13 @@ local function bookByName()
     return byName
 end
 
--- A spell row's ids: every rank of its name in the book, in order; an empty list for a spell not known.
+-- A spell row's ids: every rank of its name in the book, in order; an empty list for a spell not known; nil when
+-- the book or the spell's name cannot be read (not the same as not known).
 local function idsOf(byName, row)
     local name = spellName(row.spell)
+    if not (byName and name) then return nil end
     local list = {}
-    for _, id in ipairs(name and byName[name] or {}) do list[#list + 1] = id end
+    for _, id in ipairs(byName[name] or {}) do list[#list + 1] = id end
     table.sort(list)
     return list
 end
@@ -130,7 +132,8 @@ local function cellJson(row, cell)
     end
     parts[#parts + 1] = '"bar":' .. jsonString(row.bar)
     if row.max then parts[#parts + 1] = '"max":' .. row.max end
-    if cell and cell.failed then parts[#parts + 1] = '"failed":' .. jsonString(cell.failed) end
+    local failed = cell and (cell.failed or cell.idsFailed)
+    if failed then parts[#parts + 1] = '"failed":' .. jsonString(failed) end
     return "{" .. concat(parts, ",") .. "}"
 end
 
@@ -152,7 +155,10 @@ function A.manifestText(o)
     return manifest.text, manifest
 end
 function A.made() return manifest ~= nil end
-function A.on() return not store().off end
+-- Strip.lua holds a move of the row in a fight while this is true: the area is on, or still shown (an off in a
+-- fight hides it only at the end of combat).
+local displayed = false
+function A.holdsMoves() return displayed or not store().off end
 
 ----------------------------------------------------------------------
 -- Setup and layout, out of combat only (section 5)
@@ -185,9 +191,13 @@ local function build()
     area:SetFrameLevel(8990)
     area:Hide()
     for k = 1, A.MARK do marks[k] = area:CreateTexture(nil, "ARTWORK") end
-    local byName = bookByName() or {}
+    local byName = bookByName()
     for i, row in ipairs(myRows() or {}) do
-        local cell = { ids = row.spell and idsOf(byName, row) or nil }
+        local cell = {}
+        if row.spell then
+            cell.ids = idsOf(byName, row)
+            if not cell.ids then cell.ids, cell.idsFailed = {}, "ids: the spellbook could not be read" end
+        end
         cells[i] = cell
         cell.backdrop = area:CreateTexture(nil, "BACKGROUND")
         cell.backdrop:SetColorTexture(0, 0, 0, 1)
@@ -240,10 +250,11 @@ local function layOut(p)
         end)
     end
     area:Show()
+    displayed = true
 end
 
 local function anyFailed()
-    for _, cell in ipairs(cells) do if cell.failed then return true end end
+    for _, cell in ipairs(cells) do if cell.failed or cell.idsFailed then return true end end
     return false
 end
 
@@ -272,6 +283,7 @@ relayout = function()
         return
     end
     if area then area:Hide() end
+    displayed = false
     if store().off then
         if state ~= "off" then newManifest("off") end
         return
@@ -288,24 +300,28 @@ function A.place(x, y, side, width, unit)
     relayout()
 end
 
--- Ids again (a rank learned): only the spell cells whose ids changed; the layout and the marker stay.
+-- Ids again (a rank learned, or a book that could not be read before): only the spell cells whose ids changed or
+-- failed; the layout and the marker stay. A book still not readable changes nothing; a refused filter names the cell.
 local function setIds()
     local byName = bookByName()
     if not byName then return end
     local changed = false
     for i, row in ipairs(myRows() or {}) do
         local cell = cells[i]
-        if row.spell and cell and cell.button and not cell.failed then
-            local ids = idsOf(byName, row)
-            if concat(ids, ",") ~= concat(cell.ids, ",") then
-                local c = containers[row.unit]
-                if pcall(c.SetAuraSlotCandidateFilters, c, "cell" .. i, { includeSpellIDs = idSet(ids) }) then
-                    cell.ids, changed = ids, true
-                end
+        local ids = row.spell and cell and cell.button and not cell.failed and idsOf(byName, row)
+        if ids and (cell.idsFailed or concat(ids, ",") ~= concat(cell.ids, ",")) then
+            local c = containers[row.unit]
+            local ok, e = pcall(c.SetAuraSlotCandidateFilters, c, "cell" .. i, { includeSpellIDs = idSet(ids) })
+            if ok then
+                cell.ids, cell.idsFailed = ids, nil
+            else
+                cell.idsFailed = "ids: " .. K.errtext(e)
             end
+            changed = true
         end
     end
-    if changed then newManifest(state) end
+    if not changed then return end
+    if state == "set" or state == "partial" then newManifest(anyFailed() and "partial" or "set") else newManifest(state) end
 end
 
 local function refresh(unit)
@@ -314,11 +330,19 @@ local function refresh(unit)
 end
 
 local events = _G.CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_PET", "SPELLS_CHANGED" }) do
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_PET",
+    "SPELLS_CHANGED" }) do
     pcall(events.RegisterEvent, events, e)
 end
 events:SetScript("OnEvent", function(_, event, who)
-    if event == "PLAYER_REGEN_ENABLED" then
+    if event == "PLAYER_ENTERING_WORLD" then
+        -- the setup's own time (section 5): a step that ran too early (no class yet) is tried again; in a fight it
+        -- waits for the end of combat. Ids that could not be read are read again.
+        if want and not built then relayout() end
+        if built then
+            if combat() then pendingIds = true else setIds() end
+        end
+    elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingIds then pendingIds = false setIds() end
         if pendingLayout then pendingLayout = false relayout() end
     elseif event == "PLAYER_TARGET_CHANGED" then
