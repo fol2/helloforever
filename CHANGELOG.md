@@ -2,6 +2,37 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.18 — 2026-12-13 (object 33: Syndicator's bank and mail)
+
+**Added** (RA16, #735; `docs/specs/735.md`; `docs/STRIP.md` section 6, object 33). The first feed of the add-on
+data bus: object 33 `stores`, the current character's bank and mail as the add-on Syndicator last saw them, also
+while the bank and the mailbox are closed. Each list is `[item id, count]`, summed by id and sorted. HelloLink reads
+only Syndicator's public interface (`Syndicator.API.GetCurrentCharacter`, `GetByCharacterFullName`), every table
+with `rawget`, each call through `pcall`, and never calls a Syndicator function that changes data. It asks once to be
+told of `BagCacheUpdate` and `MailCacheUpdate`, and builds the object again only for the current character. A failed
+call, a secret value or a part not in its shape gives format 255; too large gives 254. Without Syndicator the object
+is absent, so the strip is as before (as objects 31 and 32). A new feed from another add-on is one more object from
+id 33 on: one text function and one row of the object table. The stale count is now `3 × 32 × 12 × dwell`, 115.2 s at the default: the
+reader's `OBJECT_IDS` is 32 (it was 23, 82.8 s). The reader passes object 33 to `/state` as any JSON object. Only
+`{}` is an empty slot; a slot with fields but no item id gives format 255. An event whose registration failed is
+tried again at the next build. Not checked in the game yet (`plan/01`
+section 34).
+
+## HelloTrade 0.4.41 — 2026-12-13 (each listing row and each bid in the log)
+
+**Added** (414 section 6, `bid`; section 15.1, "Each listing in the log"; plan/06 L38 and L51). On 5 Dec 2026 a `bid`
+on a row with `quantity` 2 cost the row's buyout and one unit came by mail. Whether the auction stayed listed is not
+known: the trading session's later search report left out the rows with `quantity` above 1. The strip already carried
+every row, but the saved log held none of them. Now a listing search writes one log line for each row it reports
+(auction id, quantity, buyout, every quantity). Every end of a `bid` writes exactly one line: its auction, buyout,
+result, the purse at the call (read before `PlaceBid`; `none` when it was refused before the call) and the purse at the
+end. A field never read is `none`, never a made-up value. The search, bid and search-again part of a batch can then be
+read from the saved log. The mail part cannot: the `mail taken` and `invoice` messages go only to the strip and to
+`/state`'s messages (the last 64), and the log holds only the mail command's own take lines. The strip's messages do
+not change.
+
+**Install.** `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## HelloLink 0.23.1.17 and the reader — 2026-12-13 (the fight section, strip id 15)
 
 **Added** (RA2; `docs/STRIP.md` section 8, "The fight section"; `docs/SECRETS.md` section 3). The fight values that

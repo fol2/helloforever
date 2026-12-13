@@ -270,13 +270,17 @@ fn what_time_makes_old() {
             &[65.0, 68.5, 72.0, 75.5, 79.0, 82.5],
             "after three rounds of eighteen to twenty-two objects (64.8 to 79.2 s) it is not yet stale: there are twenty-three (0.8.0)",
         ),
+        (
+            &[83.0, 90.0, 100.0, 111.5, 115.0],
+            "after three rounds of twenty-three to thirty-one objects (82.8 to 111.6 s) it is not yet stale: there are thirty-two (#735)",
+        ),
     ] {
         assert!(stale_objects(&idles(&mut w, times)).is_empty(), "{name}");
     }
     assert_eq!(
-        stale_objects(&idles(&mut w, &[83.0, 83.5])),
+        stale_objects(&idles(&mut w, &[115.5, 116.0])),
         [&json!({"kind": "stale-object", "id": 3})],
-        "an object not seen whole for three largest rounds (82.8 s at a dwell of 0.1 s) is called stale, once"
+        "an object not seen whole for three largest rounds (115.2 s at a dwell of 0.1 s) is called stale, once"
     );
     let again = w.feed(
         &shot(Shot {
@@ -284,7 +288,7 @@ fn what_time_makes_old() {
             chunk: Some(single()),
             ..Shot::default()
         }),
-        84.0,
+        117.0,
     );
     let object_kinds = |events: &[Event]| -> Vec<String> {
         kinds(events)
@@ -295,7 +299,7 @@ fn what_time_makes_old() {
     };
     assert!(
         object_kinds(&again) == ["fresh-object"]
-            && object_kinds(&w.idle(168.0)) == ["stale-object"],
+            && object_kinds(&w.idle(233.0)) == ["stale-object"],
         "seen whole again in the same version, it is called fresh, and can go stale again"
     );
 
@@ -309,13 +313,13 @@ fn what_time_makes_old() {
         0.0,
     );
     assert!(
-        stale_objects(&idles(&mut w, &[43.5, 165.4])).is_empty(),
-        "at a dwell of 0.2 s the time doubles: not stale after 165.4 s ..."
+        stale_objects(&idles(&mut w, &[43.5, 230.2])).is_empty(),
+        "at a dwell of 0.2 s the time doubles: not stale after 230.2 s ..."
     );
     assert_eq!(
-        stale_objects(&w.idle(165.8)),
+        stale_objects(&w.idle(230.6)),
         [&json!({"kind": "stale-object", "id": 3})],
-        "... and stale after 165.6 s (3 x 23 x 12 x 0.2 s)"
+        "... and stale after 230.4 s (3 x 32 x 12 x 0.2 s)"
     );
 
     let mut w = Watcher::default();
@@ -326,7 +330,7 @@ fn what_time_makes_old() {
         }),
         0.0,
     );
-    let stale_now = w.idle(83.0); // past 82.8 s: the object is stale now
+    let stale_now = w.idle(116.0); // past 115.2 s: the object is stale now
     let mut wrong = single();
     *wrong.data.last_mut().unwrap() ^= 1; // the same version, but its object check fails
     let other = Chunk {
@@ -342,9 +346,9 @@ fn what_time_makes_old() {
             chunk: Some(other),
             ..Shot::default()
         }),
-        84.0,
+        117.0,
     );
-    for (s, t) in [(3, 84.2), (4, 84.4)] {
+    for (s, t) in [(3, 117.2), (4, 117.4)] {
         events.extend(w.feed(
             &shot(Shot {
                 seq: s,

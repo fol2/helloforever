@@ -178,7 +178,7 @@ local function rec(s) calls[#calls + 1] = s end
 local function key(id, level, suffix)
   return { itemID = id, itemLevel = level or 0, itemSuffix = suffix or 0, battlePetSpeciesID = 0 }
 end
-local found = {}   -- the search results: { auctionID, buyoutAmount }
+local found = {}   -- the search results: { auctionID, buyoutAmount, quantity (1 when left out) }
 -- the client's commodity results (`buy ... upto`, 414 section 6): tiers[id] = { { unitPrice, quantity[, numOwnerItems] }, ... };
 -- false: the client holds no results for that item (HasSearchResults false); no entry: results with no rows
 local tiers = {}
@@ -251,10 +251,15 @@ C_AuctionHouse = api("C_AuctionHouse", {
   RefreshItemSearchResults = function(k) rec("refresh " .. k.itemID) end,
   GetItemSearchResultInfo = function(k, i)
     local r = found[i]
-    return r and { itemKey = k, owners = {}, totalNumberOfOwners = 1, timeLeft = 2, auctionID = r[1], quantity = 1,
+    return r and { itemKey = k, owners = {}, totalNumberOfOwners = 1, timeLeft = 2, auctionID = r[1], quantity = r[3] or 1,
       containsOwnerItem = false, containsAccountItem = false, containsSocketedItem = false, buyoutAmount = r[2] }
   end,
-  PlaceBid = function(auction, amount) rec("bid " .. auction .. " " .. amount) end,
+  -- ah.bidSpend: the purse falls by that much inside the call (a test's own step, not a client fact: when the client
+  -- takes a buyout is not measured; it proves that a read "at the call" comes before the call, 0.4.41)
+  PlaceBid = function(auction, amount)
+    rec("bid " .. auction .. " " .. amount)
+    money = money - (ah.bidSpend or 0)
+  end,
   PostCommodity = function(loc, duration, qty, unit)
     ah.unit = unit   -- the raw argument, before any formatting
     rec(("post %d:%d %d %d %.0f"):format(loc.bagID, loc.slotIndex, duration, qty, unit))
