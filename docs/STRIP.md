@@ -528,7 +528,8 @@ A frame with no threat section has no fight section.
   Party units are left out: no live read of them yet, and the party section's aggro bit gives their state on any mob.
 
 The section with its id and length is 6 bytes, 8 squares at 6 bits: the bytes after it keep their squares, so the
-squares painted a second stay inside rule 4 of `docs/specs/232.md` (a first build of 10 bytes went over its bars).
+squares painted a second stay inside rule 4 of `docs/specs/232.md` (`tests/strip_perf_test.lua` on CI, 13 Dec 2026; a first
+build of 10 bytes went over its bars: 770 of 759 squares a second in the play, 1025 of 1020 in the raid of 40).
 
 Carried elsewhere, and so not here (RA2's gap analysis): the target's target as a unit (the threat section's `mob`;
 the target flags 2 and 1), the per cent on the target (the threat section), the player dead (fast group 5, 64; the

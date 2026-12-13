@@ -46,7 +46,9 @@
 -- right after the directory.
 -- 281092846 until HelloLink 0.23.1.13: the threat section (id 14), 15 bytes, is in every frame right after the party
 -- section (the stub's target and threat answers as they are).
-local PICTURE = "887900294"   -- with a press every 0.5 s (#406)
+-- 887900294 until HelloLink 0.23.1.17: the fight section (id 15), 6 bytes, is in every frame right after the threat
+-- section (RA2; the stub's pet, target and threat answers as they are).
+local PICTURE = "563596756"   -- with a press every 0.5 s (#406)
 local BUDGET_KB = 20          -- a second of play; before #175 the strip asked for 133 (LuaJIT, no JIT), 449 (Lua 5.5)
 local FPS, SECONDS = 60, 30
 
