@@ -351,7 +351,7 @@ check("... 12 wide pieces fit the 128-byte message reserve", #(E.message({ n = 1
   copper = 2 ^ 40, postage = 360, items = { 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000,
   2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000 } }) or string.rep("x", 999)) <= 128)
 
--- 10. vendor: the gossip option with the vendor icon, then the merchant within 3 s.
+-- 10. vendor: the gossip option with the vendor icon, then the merchant within 8 s (3 s before 0.4.44).
 fresh()
 check("vendor with no gossip open: closed", res(ht("vendor")) == "closed")
 fire("GOSSIP_SHOW")

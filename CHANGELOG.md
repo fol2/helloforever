@@ -2,9 +2,9 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
-## HelloTrade 0.4.44 — 2026-12-13 (a log line at each merchant show)
+## HelloTrade 0.4.44 — 2026-12-13 (the merchant bound 8 s; a log line at each merchant show)
 
-**Changed** (`docs/specs/414.md` section 15.19). Each `MERCHANT_SHOW` writes one line to `HelloTradeDB.log`: "merchant show: vendor SEQ" while a `vendor` runs, else "merchant show: no vendor running". On 13 Dec 2026 `vendor` seq 11400 ended why 25 (no merchant within 3 s) and the log could not show whether the merchant came later. No message, result or strip change.
+**Changed** (`docs/specs/414.md` section 15.19; `docs/specs/414-contract.md` why 25). A `vendor` now waits up to 8 s for the merchant after its select (was 3 s), the companion's own wait for the merchant flag: a show between 3 and 8 s ends `ok`, not why 25. Each `MERCHANT_SHOW` writes one line to `HelloTradeDB.log`: "merchant show: vendor SEQ" while a `vendor` runs, else "merchant show: no vendor running". On 13 Dec 2026 `vendor` seq 11400 ended why 25 (no merchant within 3 s) and the log could not show whether the merchant came later. No message, result or strip change.
 
 ## HelloTrade 0.4.43 and the reader — 2026-12-13 (the trade strip's gossip byte, format 3)
 

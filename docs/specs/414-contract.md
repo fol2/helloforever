@@ -101,7 +101,7 @@ and 3 with different meanings.
 | 22 | 11 | The place (bag slot or empty slot) filled during the pickup | bag, empty |
 | 23 | 11 | The client raised | bag, empty, send (failed before `SendMail`, noanswer inside it), vendor |
 | 24 | 11 | The put-down did not take | bag, empty, send |
-| 25 | 11 | The end did not see the move or the proof (bag, empty: the move; send: no proof, noanswer; vendor: no merchant in 3 s) | bag, empty, send, vendor |
+| 25 | 11 | The end did not see the move or the proof (bag, empty: the move; send: no proof, noanswer; vendor: no merchant in 8 s, 3 s before 0.4.44) | bag, empty, send, vendor |
 | 26 | 11 | The client asks to bind the bag | bag |
 | 27 | 11 | Gear-form search of a commodity | search |
 | 28 | 7 | No unlocked piece of that key | send |
