@@ -110,12 +110,21 @@ fn found(display: i64, image: &Bitmap) -> Found {
 
 type Clock = Rc<Cell<f64>>;
 
+/// The system's clock in Unix seconds.
+fn system_unix() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+}
+
 /// A world on the test's clock: sleeps move it; no capture tool part is there until the test
-/// gives it (each ends the watch).
+/// gives it (each ends the watch). Its Unix clock is the system's.
 fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
     let (c1, c2) = (clock.clone(), clock.clone());
     World {
         now: Box::new(move || c1.get()),
+        unix: Box::new(system_unix),
         sleep: Box::new(move |s| {
             c2.set(c2.get() + s);
             Ok(())
@@ -2077,7 +2086,12 @@ struct Rig {
     /// Seconds a look that sees the row takes on the clock after it gave the row to its note
     /// (a record's write and the look's own end; redesign note 2 on #732).
     look_after_note: Cell<f64>,
+    /// Seconds the system clock jumps once a look has given its row (review of #732 at cf3fc3c).
+    unix_jump: Cell<f64>,
 }
+
+/// The Rig's Unix clock at the test's time 0.
+const RIG_UNIX: f64 = 1_800_000_000.0;
 
 /// What a look at the game's window gave (#651).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2158,6 +2172,7 @@ impl Rig {
             look_image: RefCell::new(None),
             auras: Rc::default(),
             look_after_note: Cell::new(0.0),
+            unix_jump: Cell::new(0.0),
         }
     }
 
@@ -2255,14 +2270,16 @@ impl Rig {
             Some(image) => read_row(image, None).unwrap(),
             None => read_row(&display_image(LOOK_SEQ), None).unwrap(),
         };
+        // the Unix clock: the test's clock from RIG_UNIX, and the system clock's jump once the
+        // look has given its row
+        let (jump, jumped) = (self.unix_jump.get(), Rc::new(Cell::new(0.0)));
+        let unix = {
+            let (c8, jumped) = (Arc::clone(&self.hands.clock), jumped.clone());
+            move || RIG_UNIX + *c8.lock().unwrap() + jumped.get()
+        };
+        w.unix = Box::new(unix.clone());
         let auras = self.auras.clone();
-        w.auras = Box::new(move |block| {
-            let unix = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs_f64();
-            auras.borrow_mut().push((unix, block));
-        });
+        w.auras = Box::new(move |block| auras.borrow_mut().push((unix(), block)));
         if self.look_undecoded.get() {
             seen.frame = None;
         }
@@ -2308,6 +2325,7 @@ impl Rig {
                     note(Some(&seen));
                     // the look's steps after the row came (a record's write, the rest)
                     *c7.lock().unwrap() += after_note;
+                    jumped.set(jump);
                     Ok(Some((GAME_WINDOW_INDEX, width, seen.grid.unwrap())))
                 }
                 None => {
@@ -4998,10 +5016,13 @@ fn a_look_s_row_gives_its_aura_block_at_the_time_the_look_got_it() {
     // review of #732's redesign: the look's row has no capture at hand, so its aura block has
     // every cell unknown. The look's steps after the row came (a record's write: 0.5 s here)
     // and the game check after the look (up to 2 s: 1 s here) take time, and the block's `at`
-    // is still the clock when the row came (redesign note 2 on #732)
+    // is still the clock when the row came (redesign note 2 on #732). The system clock jumps
+    // 100 s after the row came: `at` is the Unix time at the row's receipt, taken before the
+    // jump (review of #732 at cf3fc3c)
     let rig = Rig::new();
     rig.check_takes.set(1.0);
     rig.look_after_note.set(0.5);
+    rig.unix_jump.set(100.0);
     *rig.look_image.borrow_mut() = Some(aura_image(LOOK_SEQ, 1920, 120));
     let _ = find_run(
         &rig,
@@ -5018,8 +5039,8 @@ fn a_look_s_row_gives_its_aura_block_at_the_time_the_look_got_it() {
     );
     let age = told - block["at"].as_f64().unwrap();
     assert!(
-        (age - 1.5).abs() < 0.05,
-        "as old as the steps after the row came (1.5 s): {age} ({block})"
+        (age - 101.5).abs() < 0.05,
+        "the steps after the row came and the jump (101.5 s): {age} ({block})"
     );
 }
 
