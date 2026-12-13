@@ -30,6 +30,16 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **13 Dec 2026, 11:31:42: reader 10f752b5 on the mini** (main 10f752b5, #725: the trade area read in a capture
+    scaled up 4/3, the mini's 4K display set to look like 2560 x 1440; the first band 16 lines). Why: on 13 Dec, client
+    58996, the row read (square 1.3333) but `/state` had no `trade` key, so the 10:18 scan and the 10:48 slot had no
+    trade data. On the companion's "build go (mini)" (the 11:18 slot ended at 11:23:36, the game closed):
+    `build-reader-mini.sh` built it at background priority, done at 11:31:11. Its stop-at-UNTIL check did not run
+    (the script ran under zsh; it is `#!/bin/sh`); the build ended inside the window. The game check before it was
+    `pgrep -x "World of Warcraft"`: no process at 11:23:50 and 11:31:42. The app closed at 11:31:33 for the swap;
+    `install-reader.sh mini 10f752b5... --prebuilt` at 11:31:42; the earlier install is `reader-previous-40`
+    (30025ec). At 11:32:20 `state.sh mini`: VERSION 10f752b5, reader pid 69756, `waiting` (the game closed). The live
+    check: `/state` has `trade` at the next slot with the house open; not run yet. The MacBook Pro: off, not changed.
   - **13 Dec 2026, 02:36:50: HelloLink 0.23.1.16 on the mini** (main cff26612, #721: the aura area beside the strip
     and strip object 32; HelloTrade and the reader unchanged). The companion's go at 02:36: the game closed and the
     mini's slots paused while the owner moves the mini to account B. The game's state: the check at 02:36:49 and after the install used a pattern that
