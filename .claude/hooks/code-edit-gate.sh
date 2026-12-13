@@ -14,6 +14,21 @@ cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
 [[ -n $cmd ]] || exit 0
 deny=0
 code() { [[ ${(Q)1} == *.(rs|lua|swift) ]] }
+subs() {   # subs <word>: walks each $( ), <( ) and >( ) inside the word (a target, an assignment, quotes)
+    local s=$1 inner
+    local -i p q depth
+    for (( p = 1; p < $#s; p++ )); do
+        [[ $s[p] == [\$\<\>] && $s[p+1] == '(' ]] || continue
+        depth=0
+        for (( q = p + 1; q <= $#s; q++ )); do
+            [[ $s[q] == '(' ]] && (( depth++ ))
+            [[ $s[q] == ')' ]] && (( --depth == 0 )) && break
+        done
+        inner=$s[p+2,q-1]
+        walk "$inner"
+        p=$q
+    done
+}
 walk() {   # walk <text>: sets deny=1 when the text writes a code file
     local -a words files
     local w prog= inplace=0 prefix=0 cond=0 f
@@ -26,16 +41,17 @@ walk() {   # walk <text>: sets deny=1 when the text writes a code file
             prog= inplace=0 prefix=0 files=()
             continue
         fi
-        [[ $w == (\$|\<|\>)\(*\) ]] && walk "${${w#?\(}%\)}"   # a substitution: its own commands
+        [[ $w == *[\$\<\>]\(* ]] && subs "$w"   # substitutions: their own commands
         if [[ $w == '[[' ]]; then cond=1; continue; fi
         if [[ $w == ']]' ]]; then cond=0; continue; fi
         # Redirects by their characters, in any order (zsh splits Bash's `&>>` as `>>&`, `2>&1` as
         # `2>&` `1`); inside [[ ]] a `>` compares strings.
         if (( ! cond )) && [[ $w == [0-9\&\|\>]## && $w == *\>* ]]; then   # output: its target
             code "$words[i+1]" && deny=1
+            subs "$words[i+1]"
             (( i++ )); continue
         fi
-        if (( ! cond )) && [[ $w == [0-9\&\<-]## && $w == *\<* ]]; then (( i++ )); continue; fi
+        if (( ! cond )) && [[ $w == [0-9\&\<-]## && $w == *\<* ]]; then subs "$words[i+1]"; (( i++ )); continue; fi
         if [[ -z $prog ]]; then   # the program is the first word that does not start or prefix one
             [[ $w == [A-Za-z_][A-Za-z0-9_]#=* ]] && continue
             [[ $w == (if|then|else|elif|fi|while|until|do|done|for|in|case|esac|select|function|\!|\[\[|\]\]) ]] && continue
