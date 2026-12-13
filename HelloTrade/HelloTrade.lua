@@ -2083,7 +2083,7 @@ ON = {
         if cmd and cmd.verb == "send" and cmd.sent then sendProof(cmd) end   -- 15.19, as above
         if cmd and cmd.verb == "buy" and cmd.succeeded then settlePaid(cmd) end   -- section 6: the purse's fall (0.4.40)
     end,
-    GOSSIP_SHOW = function() S.gossip = true end,   -- 15.19: `vendor` needs it open
+    GOSSIP_SHOW = function() S.gossip = true end,   -- 15.19: `vendor` needs it open; the strip's gossip byte (0.4.43)
     GOSSIP_CLOSED = function() S.gossip = false end,   -- the vendor's select closes it: a running `vendor` goes on
     -- 15.19: they name no mail: information only
     MAIL_SEND_SUCCESS = function() log("MAIL_SEND_SUCCESS (names no mail)") end,

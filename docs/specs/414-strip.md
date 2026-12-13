@@ -197,7 +197,7 @@ every byte but the last.
 
 | Bytes | Field | Meaning |
 |---|---|---|
-| 1 | format | 1, or 2 (the owned list beside the scan: "The owned list", below). Refuse another. |
+| 1 | format | 1, or 2 (the owned list beside the scan: "The owned list", below), or 3 (format 2 and the gossip byte: "The gossip byte", below). Refuse another. |
 | 2 | session | One more at every UI load. A new one: drop the partial scan and the message numbers seen. |
 | 2 | seq | One more, wrapping, at every new frame. |
 | 1 | side | The square's side in pixels (1 to 4). |
@@ -417,6 +417,36 @@ the release that sends the owned list on.
   and the scan's targets as before. A missed chunk comes back in the list's next round (at most 3 rounds every second
   frame, then one in ten frames); longer lists and missed chunks are measured and reported. At smaller areas both are measured and
   reported, not held to these (at 1,000 squares and 6 bits the measured scan alone needs about 222 chunks, about 22 s).
+
+**The gossip byte** (HelloTrade 0.4.43; agreed with the trading session, 13 Dec 2026). The app needs to see when a
+gossip window is open and whether its options are there yet (414 section 15.19, `vendor`). HelloTrade draws **format
+3** frames: format 2's frame with one byte more at the end of the header, `gossip`, after `list chunks` (so the fixed
+header is 39 bytes: 38, then the message count; the first 9 bytes are where they were). Every other field, the chunk
+with its stream byte, and both checks are as in format 2. Only format 3 has the byte; formats 1 and 2 have none.
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 1 | gossip | 0: no gossip window open. 1 + n: a gossip window is open and `C_GossipInfo.GetOptions()` lists n options now (n at most 254, so the byte is at most 255). |
+
+- HelloTrade knows the window from `GOSSIP_SHOW` and `GOSSIP_CLOSED` (`S.gossip`, which `vendor` uses too). While the
+  window is open, it reads `GetOptions()` again at each frame it draws (each 0.1 s), so options that come after
+  `GOSSIP_SHOW` show in the next frame. While the window is closed, it never reads them. A read that raises, or that
+  gives no table, counts as n = 0 (the read goes through `pcall`, as `vendor`'s does).
+- Every format 3 frame has the byte: trader mode, the tail and the scan's transfer with mode off. While the area is
+  hidden nothing is drawn, so an open gossip window then shows nowhere.
+- A chunk holds 8 bytes less than in format 1 (format 2's 7 and this byte): 4,289 bytes at 9 bits and 4,000 squares;
+  519 at 6 bits and 1,000 squares.
+- The strip's check sums modulo 255, so it cannot tell a byte of 0 from one of 255 (true of every byte of a frame).
+- **The reader** reads formats 1, 2 and 3: an older HelloTrade draws format 2 during an install or after a rollback.
+  `/state`'s `trade` block gets one key, `gossip`: `null` before a frame, for a frame of format 1 or 2 (no byte), and
+  for a byte of 0; else `{"options": n}`. Every other key of `trade` has the name, type and value it has for the same
+  frame in format 2, except `header.format`, which gives the frame's format (3). The header's flags are unchanged.
+- **Order of release**: the reader that reads format 3 first, then HelloTrade 0.4.43. A reader that reads formats 1 and
+  2 only refuses every format 3 frame whole, so its whole `trade` block stops until it is updated.
+- **Vectors**: `tests/vectors/trade/format3/`: frames with gossip 0, 1, 4 and 255 and no chunk, and a scan chunk with
+  gossip 2; each names the `/state` value a reader shows (`state gossip`). The encoder's test
+  (`tests/hellotrade_gossip_test.lua`) and the reader's tests (`reader/hellolink-format/tests/trade_format3.rs`,
+  `reader/hellolink/tests/trade_reader.rs`) load them.
 
 **The shared vectors.** Task 2 creates `tests/vectors/trade/` (the encoder's PR, #431): frames of this section, field
 by field, with what a reader must do with each (accept, drop the chunk, refuse the frame). The encoder's tests and the
