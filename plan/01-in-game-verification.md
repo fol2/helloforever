@@ -756,7 +756,7 @@ earlier run that the owner started in combat (its `at` 01:28:51, saved at 01:31:
   refused ("Attempt to access forbidden object from code tainted by an AddOn"): its size, place, icon and both bars.
   The window showed only the two labels (capture at 01:29:19).
 - Setup out of combat (the run from 01:37:11): every step ran (containers, slots, place, icon, duration bar, stack
-  bar). At 01:33, out of combat, the player row showed a buff's icon (one with no time left shown under it in the
+  bar). At 01:38:36, out of combat, the player row showed a buff's icon (one with no time left shown under it in the
   game's buff bar) and two empty bars.
 - In combat, with the owner's sting on the target: at 01:41:52 the target row showed the sting's icon and a green bar
   about one fifth long; at 01:41:58 the same bar about three quarters long; at 01:42:04 the row was empty (the mob dead
