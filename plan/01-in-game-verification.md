@@ -678,3 +678,24 @@ readings `mob` was 2 151 times, 1 73 times, 0 36 times, 255 twice.
   which it was is open.
 - Not done: the party rows (no party possible), Growl or Feign Death timed, how soon the section follows the game
   (no recording), and a frame too long for its row.
+
+## 30. The where probe: the client's map pins and nearest positions (HelloLink 0.23.1.14, `/hlink probe where`)
+
+HelloLink 0.23.1.14 installed with the game closed (`Where.lua` is a new file in the `.toc`). Any class, the open
+world, a few hostile mobs near the character. Record the game window by its id (one window), not the display.
+
+- [ ] `/hlink probe where on`, with no target: the window at the top right, a white pin at its centre (the player).
+  A Lua error at `on` or at an update is a fail; record its text. "No UnitPositionFrame" in the reply: record it.
+- [ ] Walk and turn: the white pin stays at the centre and its facing turns with the character.
+- [ ] Target a hostile mob 10 to 30 yards away, out of combat: a yellow pin, and red pins for the nameplates shown.
+  Their offsets from the centre match the mobs' places around the character (16 x zoom of the zone map). Record
+  which kinds get a pin: player, target, nameplates.
+- [ ] The nearest creature row names the target's creature id; its three texts show x, y and distance, or `-`.
+- [ ] Pull the mob (in combat): do the yellow and red pins stay and move with the mobs? Does the row still answer?
+- [ ] `/hlink probe where on <id>` with a herb or a mineral's object id near the character: the nearest object row.
+- [ ] `/hlink probe where off`, `/reload`, then read `HelloLinkDB.whereProbe.results`: for each call and state
+  (`in`, `out`), `ok`, `failed` with its first error, `reads` (number, secret, nil), `drawn` and `empty`.
+
+Pass for the direction (the owner's way 2, 13 Dec 2026): red pins for hostile nameplates in combat, at their places.
+Then the strip can carry them (the reader finds the pins in the window). A fail leaves the spawn estimate as the
+fall-back (way 3).

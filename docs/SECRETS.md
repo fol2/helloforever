@@ -160,14 +160,14 @@ as claims only.
   2026). Other units: not measured.
 - `UnitPositionFrame` (`FrameAPIUnitPositionFrameDocumentation.lua`): `AddUnit(unit, asset, width, height, r, g, b, a,
   sublayer, showFacing)` lets the client draw a unit's pin, with its facing, on a map frame. Which units the client
-  draws (the group only, or a target, or a nameplate): not known; probe.
+  draws (the group only, or a target, or a nameplate): not known; `/hlink probe where` asks (`plan/01` section 30).
 - A nameplate's screen position is refused in combat (`GetCenter`: "Can't measure restricted regions", `plan/05`).
 - The nearest object or creature of a kind (`UnitDocumentation.lua`): `ClosestGameObjectPosition(gameObjectID)` and
   `ClosestUnitPosition(creatureID)` each return `xPos`, `yPos` and `distance` of the nearest one with that id. Both are
   SecretReturns and MayReturnNothing; their arguments are AllowedWhenUntainted. So an add-on gets secret numbers (or
   nothing) for a herb's or a creature's id, and could draw them as bars (section 4.2). Not known: the units of `xPos`
   and `yPos`, the range, whether an add-on's call returns anything, whether it works in combat. Probe: one herb id and
-  one creature id near the character, drawn as bars.
+  one creature id near the character: `/hlink probe where` (HelloLink 0.23.1.14, `plan/01` section 30).
 - The minimap draws tracked herbs and minerals (`C_Minimap.SetTracking`, `GetViewRadius`). A reader could find their
   marks on the minimap's pixels, as a bearing and a distance from the player: a reading of the client's own picture,
   not a strip value.
