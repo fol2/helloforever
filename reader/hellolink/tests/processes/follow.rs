@@ -3721,6 +3721,25 @@ const AURAS: &str = r#"{"generation":3,"layout":2,"state":"set","side":2,"width"
 /// The text of an object 32 that `aura_image_of` packs with a wrong check: it does not unpack.
 const UNPACKS_NOT: &str = "unpacks not";
 
+/// The colours of a format 3 row, at 6 bits (as tests/strip3.rs `row_squares`): finder, black
+/// level triples, the depth digit 5, the layout square 0 (one lane), the session, the palette,
+/// `more` 0, then the frame (docs/specs/232.md, section 6).
+fn row_colours3(session: u16, frame: &[u8]) -> Vec<[f64; 3]> {
+    use hellolink::strip1::{FINDER, bytes_to_squares};
+    let digit = |d: u8| [d >> 2 & 1, d >> 1 & 1, d & 1].map(f64::from);
+    let colour = |i: u8| [i / 16, i / 4 % 4, i % 4].map(|c| f64::from(c) / 3.0);
+    let mut digits = FINDER.to_vec();
+    digits.extend([0; 12]);
+    digits.extend([5, 0]);
+    let [hi, lo] = session.to_be_bytes();
+    digits.extend(&bytes_to_squares(&[0, hi, lo], 3)[2..]);
+    let mut out: Vec<[f64; 3]> = digits.into_iter().map(digit).collect();
+    out.extend((0..64).map(colour));
+    out.extend([0, 0].map(digit));
+    out.extend(bytes_to_squares(frame, 6).into_iter().map(colour));
+    out
+}
+
 /// Object 32 of each frame: its text and its version (a new version is a new manifest).
 type Manifests = Rc<dyn Fn(u32) -> (String, u16)>;
 
@@ -3747,7 +3766,7 @@ fn aura_image_of(seq: u32, width: usize, height: usize, text: &str, version: u16
         count: 1,
         data: pack_object(Some(text), Packing::Deflate),
     };
-    let frame = if text == UNPACKS_NOT {
+    let colours = if text == UNPACKS_NOT {
         // a whole object whose check is wrong: it does not unpack. A format 3 frame, as HelloLink
         // sends: only format 3 says so (`bad-object`; format 1 drops it unsaid)
         use hellolink_format::three::{self, DIRECTORY, FAST};
@@ -3761,11 +3780,13 @@ fn aura_image_of(seq: u32, width: usize, height: usize, text: &str, version: u16
             data: &chunk.data,
         };
         let sections: [(u8, &[u8]); 2] = [(FAST, &[0u8; 67]), (DIRECTORY, &[32, hi, lo])];
-        three::pack(4711, 10, u16::try_from(seq).unwrap(), &sections, Some(&c)).unwrap()
+        let frame = three::pack(4711, 10, u16::try_from(seq).unwrap(), &sections, Some(&c));
+        row_colours3(4711, &frame.unwrap())
     } else {
-        pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap()
+        let frame = pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap();
+        row_colours(4711, 4, LEVELS, &frame)
     };
-    let mut cells: String = row_colours(4711, 4, LEVELS, &frame)
+    let mut cells: String = colours
         .iter()
         .enumerate()
         .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
