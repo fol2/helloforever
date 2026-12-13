@@ -592,6 +592,27 @@ fn the_band_route_gives_the_last_strip_frame_as_received() {
     );
 }
 
+// --- the aura block (docs/specs/719.md, section 7) ---
+
+#[test]
+fn the_aura_block_in_state() {
+    let rs = Api::start(0, wait()).unwrap();
+    assert!(
+        present(rs.port).get("auras").is_none(),
+        "no aura block before a manifest: /state is as it was"
+    );
+    let block = json!({"generation": 3, "at": 12.5,
+                       "cells": [{"there": true, "fill": 0.42}, {"there": true, "stacks": 2},
+                                 {"there": false}, {"there": null}]});
+    rs.tell_auras(block.clone());
+    assert_eq!(present(rs.port)["auras"], block, "the block in /state");
+    rs.tell_auras(Value::Null);
+    assert!(
+        present(rs.port).get("auras").is_none(),
+        "no manifest now (a UI load): no aura block"
+    );
+}
+
 // --- the trade block (docs/plans/414-T2.md, step 6) and /trade/scan (step 7) ---
 
 #[test]

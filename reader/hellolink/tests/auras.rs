@@ -1,0 +1,488 @@
+//! The aura area beside the strip (docs/specs/719.md, section 7; section 9, step 2): object 32's
+//! manifest and the cells read from captured frames built here. On whole pixels: the MacBook Pro,
+//! squares of 2 pixels in a window 1920 wide. Scaled: the mini, 3840 game pixels in a window of
+//! 5120, the picture scaled up 4/3 both ways with a bilinear filter (as tests/trade_scaled.rs). The
+//! levels are the spec's (`auras::level`) until `plan/01` section 32 measures them.
+#![expect(
+    clippy::unwrap_used,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a test program: a failed unwrap in a helper is the test's failure, and each cast makes a small test value, never below 0"
+)]
+
+use hellolink::auras::{self, Manifest, Seen};
+use hellolink::bitmap::Bitmap;
+use hellolink::strip1::FINDER;
+use serde_json::{Value, json};
+
+const WHITE: [u8; 3] = [255, 255, 255];
+/// The bar background, 0.5 as the client draws it: 128 of 255.
+const GREY: [u8; 3] = [128, 128, 128];
+const BLACK: [u8; 3] = [0, 0, 0];
+
+/// The row's place and its window, in game pixels; the area's geometry as HelloLink makes it
+/// (section 3, `HelloLink/AuraArea.lua`).
+#[derive(Clone, Copy)]
+struct Place {
+    side: usize,
+    width: usize,
+    x: usize,
+    y: usize,
+}
+
+impl Place {
+    fn top(self) -> usize {
+        8 + 4000usize.div_ceil(self.width / self.side) * self.side + 2 * self.side
+    }
+
+    fn per_row(self) -> usize {
+        (((self.width - self.x) / self.side + 4) / 104).max(1)
+    }
+
+    /// Cell `i`'s top-left corner.
+    fn cell(self, i: usize) -> (usize, usize) {
+        (
+            self.x + i % self.per_row() * 104 * self.side,
+            self.y + self.top() + (1 + i / self.per_row()) * 6 * self.side,
+        )
+    }
+}
+
+/// The MacBook Pro: squares of 2 pixels, a window 1920 wide, the row at (0, 0).
+const MBP: Place = Place {
+    side: 2,
+    width: 1920,
+    x: 0,
+    y: 0,
+};
+
+/// The mini: squares of 1 game pixel, 3840 game pixels, the row at (0, 0).
+const MINI: Place = Place {
+    side: 1,
+    width: 3840,
+    x: 0,
+    y: 0,
+};
+
+/// Cells 1, 2, 3 and 7 of the first version (section 4): a time cell, a stacks cell, a dispel
+/// cell, and a class cell whose setup failed.
+fn cells() -> Vec<Value> {
+    vec![
+        json!({"unit": "target", "filter": "HARMFUL|PLAYER", "bar": "time"}),
+        json!({"unit": "target", "filter": "HARMFUL|PLAYER", "bar": "stacks", "max": 5}),
+        json!({"unit": "player", "filter": "HARMFUL", "dispel": "Magic", "bar": "time"}),
+        json!({"unit": "target", "filter": "HARMFUL|PLAYER", "name": "Serpent Sting", "ids": [1978],
+               "bar": "time", "failed": "place: SetSize refused"}),
+    ]
+}
+
+/// Object 32's text for the place (section 6).
+fn text(p: Place, generation: u64, layout: u64, state: &str) -> String {
+    json!({"generation": generation, "layout": layout, "state": state, "side": p.side,
+           "width": p.width, "row": [p.x, p.y], "top": p.top(), "cell": [100, 2, 4],
+           "perRow": p.per_row(), "cells": cells()})
+    .to_string()
+}
+
+fn manifest(p: Place, generation: u64, layout: u64, state: &str) -> Manifest {
+    Manifest::parse(&text(p, generation, layout, state)).unwrap()
+}
+
+/// The game's picture, in game pixels.
+struct Game {
+    width: usize,
+    height: usize,
+    px: Vec<[u8; 3]>,
+}
+
+impl Game {
+    /// The game's scene: colours that are neither the area's nor the finder's.
+    fn new(width: usize, height: usize) -> Game {
+        let scene = [
+            [40, 90, 30],
+            [200, 180, 150],
+            [10, 10, 60],
+            [120, 60, 20],
+            [230, 230, 240],
+        ];
+        let px = (0..width * height)
+            .map(|i| scene[(i % width + 3 * (i / width)) % scene.len()])
+            .collect();
+        Game { width, height, px }
+    }
+
+    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: [u8; 3]) {
+        for yy in y..(y + h).min(self.height) {
+            for xx in x..(x + w).min(self.width) {
+                self.px[yy * self.width + xx] = c;
+            }
+        }
+    }
+
+    /// The row's finder at the place: its eight squares (the rest of the row is not read here).
+    fn row(&mut self, p: Place) {
+        for (k, d) in FINDER.iter().enumerate() {
+            let on = |b: u8| if d >> b & 1 == 1 { 255 } else { 0 };
+            self.rect(p.x + k * p.side, p.y, p.side, p.side, [on(2), on(1), on(0)]);
+        }
+    }
+
+    /// The marker of `layout` (section 3): white, grey, then the layout mod 256 in 8 squares,
+    /// the highest bit first (white 1, grey 0).
+    fn marker(&mut self, p: Place, layout: u64) {
+        let n = layout % 256;
+        for k in 0..10usize {
+            let white = k == 0 || k > 1 && n >> (9 - k) & 1 == 1;
+            let c = if white { WHITE } else { GREY };
+            self.rect(p.x + k * p.side, p.y + p.top(), p.side, 2 * p.side, c);
+        }
+    }
+
+    /// Cell `i`: black (None), or the bar: grey, with white over its first `fill` share.
+    fn cell(&mut self, p: Place, i: usize, fill: Option<f64>) {
+        let (x, y) = p.cell(i);
+        let (l, h) = (100 * p.side, 2 * p.side);
+        self.rect(x, y, l, h, BLACK);
+        if let Some(f) = fill {
+            self.rect(x, y, l, h, GREY);
+            self.rect(x, y, (f * l as f64).round() as usize, h, WHITE);
+        }
+    }
+
+    /// Every pixel through `bend`: a display that moves the levels.
+    fn bent(mut self, bend: fn([u8; 3]) -> [u8; 3]) -> Game {
+        for c in &mut self.px {
+            *c = bend(*c);
+        }
+        self
+    }
+
+    /// The window's capture at 1 pixel a game pixel.
+    fn whole(&self) -> Bitmap {
+        let raw: Vec<u8> = self
+            .px
+            .iter()
+            .flat_map(|c| [c[2], c[1], c[0], 255])
+            .collect();
+        Bitmap::from_bgra(self.width, self.height, &raw).unwrap()
+    }
+
+    /// The window's capture scaled up 4/3 both ways.
+    fn scaled(&self) -> Bitmap {
+        scale(
+            &self.px,
+            self.width,
+            self.height,
+            self.width * 4 / 3,
+            self.height * 4 / 3,
+        )
+    }
+}
+
+/// The window server's scaling as measured on the mini: bilinear, pixel centres, edges clamped
+/// (tests/scaled.rs, both ways).
+fn scale(src: &[[u8; 3]], w: usize, h: usize, sw: usize, sh: usize) -> Bitmap {
+    let (rx, ry) = (sw as f64 / w as f64, sh as f64 / h as f64);
+    let at = |x: i64, y: i64| {
+        src[y.clamp(0, h as i64 - 1) as usize * w + x.clamp(0, w as i64 - 1) as usize]
+    };
+    let mut raw = Vec::with_capacity(sw * sh * 4);
+    for j in 0..sh {
+        let v = (j as f64 + 0.5) / ry - 0.5;
+        let (y, fy) = (v.floor() as i64, v - v.floor());
+        for i in 0..sw {
+            let u = (i as f64 + 0.5) / rx - 0.5;
+            let (x, fx) = (u.floor() as i64, u - u.floor());
+            let c = [0, 1, 2].map(|k| {
+                let p = |a: [u8; 3]| f64::from(a[k]);
+                let top = p(at(x, y)) * (1.0 - fx) + p(at(x + 1, y)) * fx;
+                let bottom = p(at(x, y + 1)) * (1.0 - fx) + p(at(x + 1, y + 1)) * fx;
+                (top * (1.0 - fy) + bottom * fy).round() as u8
+            });
+            raw.extend([c[2], c[1], c[0], 255]);
+        }
+    }
+    Bitmap::from_bgra(sw, sh, &raw).unwrap()
+}
+
+/// The place drawn: its finder, the marker of `layout`, and a cell for each of `fills`.
+fn drawn(p: Place, layout: u64, fills: &[Option<f64>]) -> Game {
+    let mut g = Game::new(p.width, p.y + p.top() + 16 * p.side);
+    g.row(p);
+    g.marker(p, layout);
+    for (i, &f) in fills.iter().enumerate() {
+        g.cell(p, i, f);
+    }
+    g
+}
+
+/// What the reader saw: the window from the capture's top-left corner, `width` capture pixels
+/// wide, and the row at the place, its squares `ratio` times the game's.
+fn seen(p: Place, ratio: f64, width: usize) -> Seen {
+    Seen {
+        origin: (0.0, 0.0),
+        width: width as i64,
+        grid: (
+            p.x as f64 * ratio,
+            (p.y as f64 * ratio).round() as i64,
+            p.side as f64 * ratio,
+        ),
+    }
+}
+
+/// A cell that is there: its `fill`.
+fn fill(cell: &Value) -> f64 {
+    assert_eq!(cell["there"], true, "{cell}");
+    cell["fill"].as_f64().unwrap()
+}
+
+fn all_unknown(cells: &[Value]) -> bool {
+    cells.iter().all(|c| c["there"].is_null())
+}
+
+#[test]
+fn a_whole_manifest_is_held_and_a_part_is_not() {
+    let m = manifest(MBP, 3, 2, "set");
+    assert_eq!((m.generation, m.layout), (3, 2));
+    let mut v: Value = serde_json::from_str(&text(MBP, 3, 2, "set")).unwrap();
+    v.as_object_mut().unwrap().remove("perRow");
+    assert_eq!(
+        Manifest::parse(&v.to_string()),
+        None,
+        "a manifest without perRow is not whole"
+    );
+    let mut v: Value = serde_json::from_str(&text(MBP, 3, 2, "set")).unwrap();
+    v["cells"][1].as_object_mut().unwrap().remove("max");
+    assert_eq!(
+        Manifest::parse(&v.to_string()),
+        None,
+        "a stacks cell needs its max"
+    );
+    let mut v: Value = serde_json::from_str(&text(MBP, 3, 2, "set")).unwrap();
+    v["state"] = json!("lost");
+    assert_eq!(Manifest::parse(&v.to_string()), None, "an unknown state");
+    for t in ["null", "", "{}", "[1]"] {
+        assert_eq!(Manifest::parse(t), None, "{t:?}");
+    }
+}
+
+#[test]
+fn the_cells_read_on_whole_pixels() {
+    // the MacBook Pro: 9 cells a line, each 200 x 4 pixels
+    let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, Some(1.0)]).whole();
+    let cells = auras::read(&bmp, &manifest(MBP, 3, 2, "set"), &seen(MBP, 1.0, 1920));
+    assert_eq!(cells.len(), 4);
+    assert!(
+        (fill(&cells[0]) - 0.42).abs() <= 0.03,
+        "a time cell 0.42 full: {}",
+        cells[0]
+    );
+    assert_eq!(
+        cells[1],
+        json!({"there": true, "stacks": 2}),
+        "a stacks cell at 2 of 5"
+    );
+    assert_eq!(cells[2], json!({"there": false}), "a black cell: no aura");
+    assert_eq!(
+        cells[3],
+        json!({"there": null}),
+        "a cell whose setup failed is never read"
+    );
+}
+
+#[test]
+fn the_cells_read_in_a_capture_scaled_up_4_3() {
+    // the mini: 1-pixel squares, 100 game pixels a cell are 133.3 capture pixels; the filter
+    // blends each cell's ends with what is beside it
+    for (time, stacks) in [(0.5, 0.6), (0.333, 0.2), (0.0, 1.0), (1.0, 0.8)] {
+        let bmp = drawn(MINI, 2, &[Some(time), Some(stacks), None, Some(1.0)]).scaled();
+        let cells = auras::read(
+            &bmp,
+            &manifest(MINI, 3, 2, "set"),
+            &seen(MINI, 4.0 / 3.0, 5120),
+        );
+        assert!(
+            (fill(&cells[0]) - time).abs() <= 0.03,
+            "a time cell {time} full: {}",
+            cells[0]
+        );
+        assert_eq!(
+            cells[1],
+            json!({"there": true, "stacks": (stacks * 5.0).round() as u64}),
+            "a stacks cell {stacks} full"
+        );
+        assert_eq!(cells[2], json!({"there": false}), "a black cell");
+        assert_eq!(cells[3], json!({"there": null}), "a failed cell");
+    }
+}
+
+#[test]
+fn the_levels_are_the_finder_s_in_the_same_capture() {
+    // a display that moves every level (docs/STRIP.md, section 2): 3/4 of each channel, plus 30
+    fn bend(c: [u8; 3]) -> [u8; 3] {
+        c.map(|v| (f64::from(v) * 0.75 + 30.0).round() as u8)
+    }
+    for (p, ratio, width) in [(MBP, 1.0, 1920), (MINI, 4.0 / 3.0, 5120)] {
+        let g = drawn(p, 2, &[Some(0.42), Some(0.4), None, None]).bent(bend);
+        let bmp = if p.side == 1 { g.scaled() } else { g.whole() };
+        let cells = auras::read(&bmp, &manifest(p, 3, 2, "set"), &seen(p, ratio, width));
+        assert!(
+            (fill(&cells[0]) - 0.42).abs() <= 0.03,
+            "side {}: {}",
+            p.side,
+            cells[0]
+        );
+        assert_eq!(
+            cells[1],
+            json!({"there": true, "stacks": 2}),
+            "side {}",
+            p.side
+        );
+        assert_eq!(cells[2], json!({"there": false}), "side {}", p.side);
+    }
+}
+
+#[test]
+fn a_manifest_that_is_not_set_or_partial_reads_no_cell() {
+    let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, None]).whole();
+    for state in ["waiting", "stale", "off"] {
+        let cells = auras::read(&bmp, &manifest(MBP, 3, 2, state), &seen(MBP, 1.0, 1920));
+        assert!(
+            cells.len() == 4 && all_unknown(&cells),
+            "{state}: {cells:?}"
+        );
+    }
+    let cells = auras::read(&bmp, &manifest(MBP, 3, 2, "partial"), &seen(MBP, 1.0, 1920));
+    assert_eq!(
+        cells[2],
+        json!({"there": false}),
+        "partial: the cells made are read"
+    );
+}
+
+#[test]
+fn a_capture_that_does_not_fit_the_manifest_reads_no_cell() {
+    // a window of another width
+    let bmp = drawn(MBP, 2, &[Some(0.42), None, None, None]).whole();
+    let narrower = Place { width: 1600, ..MBP };
+    let cells = auras::read(
+        &bmp,
+        &manifest(narrower, 3, 2, "set"),
+        &seen(MBP, 1.0, 1920),
+    );
+    assert!(all_unknown(&cells), "width 1600 in 1920: {cells:?}");
+    // a new side: squares of 2 pixels for a manifest of side 1
+    let one = Place { side: 1, ..MBP };
+    let cells = auras::read(&bmp, &manifest(one, 3, 2, "set"), &seen(MBP, 1.0, 1920));
+    assert!(all_unknown(&cells), "side 1 for squares of 2: {cells:?}");
+    // a scaled window of another width
+    let bmp = drawn(MINI, 2, &[Some(0.5), None, None, None]).scaled();
+    let other = Place {
+        width: 3800,
+        ..MINI
+    };
+    let cells = auras::read(
+        &bmp,
+        &manifest(other, 3, 2, "set"),
+        &seen(MINI, 4.0 / 3.0, 5120),
+    );
+    assert!(all_unknown(&cells), "width 3800 in 5120 at 4/3: {cells:?}");
+}
+
+#[test]
+fn a_moved_row_reads_no_cell_until_its_manifest_comes() {
+    // section 10: the row moved x 0 to 200 on the MacBook Pro, the same side and width
+    let moved = Place { x: 200, ..MBP };
+    assert_eq!((MBP.per_row(), moved.per_row()), (9, 8));
+    // the row at 200, the area still at its old place with the old marker
+    let mut g = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, None]);
+    g.rect(0, 0, 16, 2, [40, 90, 30]);
+    g.row(moved);
+    let cells = auras::read(
+        &g.whole(),
+        &manifest(MBP, 3, 2, "set"),
+        &seen(moved, 1.0, 1920),
+    );
+    assert!(
+        all_unknown(&cells),
+        "the old manifest does not fit the row's new place: {cells:?}"
+    );
+    // the area at its new place with the new marker, and the new manifest
+    let g = drawn(moved, 3, &[Some(0.42), Some(0.4), None, None]);
+    let cells = auras::read(
+        &g.whole(),
+        &manifest(moved, 4, 3, "set"),
+        &seen(moved, 1.0, 1920),
+    );
+    assert!((fill(&cells[0]) - 0.42).abs() <= 0.03, "{cells:?}");
+    assert_eq!(cells[2], json!({"there": false}));
+}
+
+#[test]
+fn a_row_moved_away_and_back_reads_no_cell_until_the_marker_s_manifest_comes() {
+    // section 10: x 0 to 200 and back to 0 within 0.2 s; the reader still holds layout 2's
+    // manifest, made for x 0, which fits the row again
+    let held = manifest(MBP, 3, 2, "set");
+    let s = seen(MBP, 1.0, 1920);
+    let mut hidden = Game::new(1920, 54);
+    hidden.row(MBP);
+    assert!(
+        all_unknown(&auras::read(&hidden.whole(), &held, &s)),
+        "the area hidden: no marker"
+    );
+    let shown = drawn(MBP, 4, &[Some(0.42), Some(0.4), None, None]).whole();
+    assert!(
+        all_unknown(&auras::read(&shown, &held, &s)),
+        "the marker names layout 4, the manifest 2"
+    );
+    let cells = auras::read(&shown, &manifest(MBP, 5, 4, "set"), &s);
+    assert!((fill(&cells[0]) - 0.42).abs() <= 0.03, "{cells:?}");
+}
+
+#[test]
+fn the_marker_names_the_layout_mod_256_and_new_ids_keep_it() {
+    let bmp = drawn(MBP, 2, &[Some(0.42), None, None, None]).whole();
+    let s = seen(MBP, 1.0, 1920);
+    let cells = auras::read(&bmp, &manifest(MBP, 3, 258, "set"), &s);
+    assert!(
+        (fill(&cells[0]) - 0.42).abs() <= 0.03,
+        "layout 258 shows 2: {cells:?}"
+    );
+    // ids changed out of combat (SPELLS_CHANGED): a new generation, the same layout, read at once
+    let m = manifest(MBP, 4, 2, "set");
+    let cells = auras::read(&bmp, &m, &s);
+    assert_eq!(cells[1], json!({"there": false}));
+    assert_eq!(
+        auras::block(&m, cells.clone(), 12.5),
+        json!({"generation": 4, "at": 12.5, "cells": cells})
+    );
+}
+
+#[test]
+fn a_cell_outside_the_capture_is_not_read() {
+    let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, None]).whole();
+    let (m, s) = (manifest(MBP, 3, 2, "set"), seen(MBP, 1.0, 1920));
+    // cut on the right through cell 1 (x 208 to 408): cell 0 reads, cells 1 and 2 do not
+    let cells = auras::read(&bmp.left(300), &m, &s);
+    assert!((fill(&cells[0]) - 0.42).abs() <= 0.03, "{cells:?}");
+    assert_eq!(cells[1], json!({"there": null}));
+    assert_eq!(cells[2], json!({"there": null}));
+    // cut just above the cells' middle line (line 36): the marker is there, no cell is
+    let cells = auras::read(&bmp.top(36), &m, &s);
+    assert!(all_unknown(&cells), "{cells:?}");
+}
+
+#[test]
+fn the_band_holds_the_area() {
+    // section 7: ceil((y + top + rows x (H + G) x side) x ratio) + 1 lines, rows = 1 + ceil(4 / perRow)
+    assert_eq!(
+        auras::band_bottom(&manifest(MBP, 3, 2, "set"), 2.0),
+        47,
+        "(22 + 2 x 6 x 2) x 1 + 1"
+    );
+    assert_eq!(
+        auras::band_bottom(&manifest(MINI, 3, 2, "set"), 4.0 / 3.0),
+        33,
+        "(12 + 2 x 6) x 4/3 + 1"
+    );
+}

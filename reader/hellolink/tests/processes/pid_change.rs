@@ -72,6 +72,7 @@ fn world(clock: &Rc<Cell<f64>>, restarted: &Rc<Cell<bool>>) -> World {
         game: Box::new(move || Ok(Some(1 + u32::from(r.get())))),
         frames: Arc::new(Orders::default()),
         trade: Box::new(|_, _, _| {}),
+        auras: Box::new(|_| {}),
         window_size: Box::new(|_| Ok(Some((1280, 200)))),
         find: false,
     }

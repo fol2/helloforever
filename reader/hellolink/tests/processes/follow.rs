@@ -132,6 +132,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         game: Box::new(|| Ok(Some(1))),
         frames: Arc::new(Orders::default()),
         trade: Box::new(|_, _, _| {}),
+        auras: Box::new(|_| {}),
         window_size: Box::new(|_| Ok(None)),
         find: false, // the search by `locate`, as these tests were written (#651)
     }
@@ -3667,6 +3668,137 @@ fn traded(name: &str, run: Run) -> (Traded, PathBuf) {
 
 fn kept_place(place: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(place).unwrap()).unwrap()
+}
+
+// --- the aura area (docs/specs/719.md, section 7) ---
+
+/// Object 32 for a window 1920 wide, squares of 2 pixels, the row at (0, 0): two cells.
+const AURAS: &str = r#"{"generation":3,"layout":2,"state":"set","side":2,"width":1920,"row":[0,0],"top":22,"cell":[100,2,4],"perRow":9,"cells":[{"unit":"target","filter":"HARMFUL|PLAYER","bar":"time"},{"unit":"player","filter":"HARMFUL","dispel":"Magic","bar":"time"}]}"#;
+
+/// A capture of the game's window from its top-left corner, `width` x `height` (the stream's
+/// crop): the row of seq `seq` with object 32 (`AURAS`) in one chunk, and under it the aura area:
+/// the marker of layout 2 at y 22, cell 0 at (0, 34) a bar 0.42 full, cell 1 at (208, 34) black.
+fn aura_image(seq: u32, width: usize, height: usize) -> Bitmap {
+    use hellolink::strip1::{Chunk, Packing, pack_fast, pack_frame, pack_object};
+    let chunk = Chunk {
+        oid: 32,
+        version: 1,
+        index: 0,
+        count: 1,
+        data: pack_object(Some(AURAS), Packing::Deflate),
+    };
+    let frame = pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap();
+    let mut cells: String = row_colours(4711, 4, LEVELS, &frame)
+        .iter()
+        .enumerate()
+        .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
+        .collect();
+    // the marker: white, grey, then 2 in 8 squares (only the next to last white), 2 x 4 each
+    for k in 0..10 {
+        let v = if k == 0 || k == 8 { 1.0 } else { 0.5 };
+        cells += &format!("{} 22 2 4 {v} {v} {v}\n", k * 2);
+    }
+    // cell 0: grey, white over its first 84 of 200 pixels; cell 1: black
+    cells += "0 34 200 4 0.5 0.5 0.5\n0 34 84 4 1 1 1\n208 34 200 4 0 0 0\n";
+    Bitmap::new(&render(&cells, 1.0, 0, 0, width, height).unwrap()).unwrap()
+}
+
+/// `watch --json --remember PLACE` from a band of `lines` lines, `aura_image` frames of each
+/// stream's own crop, 5 a stream; the third stream ends the watch. Gives each stream's command
+/// and each aura block handed on, with the number of the stream it came in (1 the first).
+fn aura_run(name: &str, lines: i64) -> (Vec<Vec<String>>, Vec<(usize, Value)>) {
+    let dir = folder(name);
+    let place = dir.join("place.json");
+    fs::write(
+        &place,
+        format!(r#"{{"display": -1, "left": 0, "top": 0, "width": 1920, "lines": {lines}}}"#),
+    )
+    .unwrap();
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.sleep = sleep_until(&clock, 60.0);
+    let image = aura_image(1, 1920, 120);
+    w.locate = Box::new(move |_, _| {
+        Ok(Ok((
+            -1,
+            1920,
+            read_row(&image, None).unwrap().grid.unwrap(),
+        )))
+    });
+    let started = Rc::new(RefCell::new(vec![]));
+    let told = Rc::new(RefCell::new(vec![]));
+    let (t, st) = (told.clone(), started.clone());
+    w.auras = Box::new(move |block| t.borrow_mut().push((st.borrow().len(), block)));
+    let (st, c, seq) = (started.clone(), clock.clone(), Rc::new(Cell::new(0)));
+    w.stream = Box::new(move |command, _| {
+        st.borrow_mut().push(command.to_vec());
+        // the window's crop: [tool, --window, Wow, stream, index, left, top, width, lines, fps]
+        let size = |i: usize| command[i].parse::<usize>().unwrap();
+        let (width, height) = (size(7), size(8).min(120));
+        let (which, c, seq) = (st.borrow().len(), c.clone(), seq.clone());
+        lazily(move |n| {
+            c.set(c.get() + 0.1);
+            Some(match n {
+                n if n < 5 => {
+                    seq.set(seq.get() + 1);
+                    Ok(Some(aura_image(seq.get(), width, height)))
+                }
+                _ if which >= 3 => Err(Halt::Stop),
+                _ => Err(Halt::Failed("gone".into())),
+            })
+        })
+    });
+    let mut a = args(&["--json"]);
+    a.remember = Some(place);
+    let _ = follow(&a, &mut w);
+    (started.take(), told.take())
+}
+
+#[test]
+fn a_window_stream_reads_the_aura_area_once_its_manifest_comes_and_grows_to_its_band() {
+    let (streams, told) = aura_run("aura-band", 6);
+    // the trade area's band first (18 lines); then, with object 32 held, the aura area's:
+    // (22 + 2 rows x 6 x 2) + 1 = 47 lines, 48 in whole points
+    let lines: Vec<&str> = streams.iter().map(|s| s[8].as_str()).collect();
+    assert_eq!(lines, ["6", "18", "48"], "{streams:?}");
+    assert!(
+        told.iter().all(|(stream, _)| *stream >= 2),
+        "no aura block before object 32 came whole: {told:?}"
+    );
+    let unknown = |b: &Value| {
+        b["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["there"].is_null())
+    };
+    assert!(
+        told.iter()
+            .filter(|(stream, _)| *stream == 2)
+            .all(|(_, b)| b["generation"] == 3 && unknown(b)),
+        "the 18-line band does not hold the area: every cell unknown ({told:?})"
+    );
+    let read: Vec<&Value> = told
+        .iter()
+        .filter(|(stream, _)| *stream == 3)
+        .map(|(_, b)| b)
+        .collect();
+    assert!(
+        !read.is_empty(),
+        "the area's band streamed: blocks handed on"
+    );
+    for b in read {
+        let cells = b["cells"].as_array().unwrap();
+        assert!(
+            b["generation"] == 3
+                && b["at"].is_f64()
+                && cells.len() == 2
+                && cells[0]["there"] == true
+                && (cells[0]["fill"].as_f64().unwrap() - 0.42).abs() <= 0.03
+                && cells[1] == json!({"there": false}),
+            "the cells read: {b}"
+        );
+    }
 }
 
 #[test]
