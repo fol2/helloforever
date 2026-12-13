@@ -394,11 +394,18 @@ check("vendor: a gossip with no options yet: refused, why 31, and exactly one li
   and lines(("vendor %d: "):format(s)) == 1)
 options = { option(12, 132060) }
 s = ht("vendor")
-advance(2.9)
-check("vendor: no merchant: pending at 2.9 s", res(s) == "pending")
+advance(5)
+check("vendor: no merchant: pending at 5 s (0.4.44: the bound is 8 s, the companion's own)", res(s) == "pending")
+fire("MERCHANT_SHOW")
+check("vendor: a merchant at 5 s (between the old 3 s and 8 s): ok, and its line names the seq", res(s) == "ok"
+  and logHas(("merchant show: vendor %d"):format(s)))
+fire("MERCHANT_CLOSED")
+s = ht("vendor")
+advance(7.9)
+check("vendor: no merchant: pending at 7.9 s", res(s) == "pending")
 advance(0.2)
-check("... failed at 3 s, not done verb 9 why 25", res(s) == "failed" and notDoneOf(s) == "9:25:0")
--- 0.4.44: a merchant that shows after the 3 s: one log line with no running vendor; the result stays failed
+check("... failed at 8 s, not done verb 9 why 25", res(s) == "failed" and notDoneOf(s) == "9:25:0")
+-- 0.4.44: a merchant that shows after the 8 s: one log line with no running vendor; the result stays failed
 fire("MERCHANT_SHOW")
 check("vendor: a merchant after the why 25: the line 'merchant show: no vendor running', the result still failed",
   logHas("merchant show: no vendor running") and res(s) == "failed")
