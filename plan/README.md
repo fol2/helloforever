@@ -34,9 +34,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     scaled up 4/3, the mini's 4K display set to look like 2560 x 1440; the first band 16 lines). Why: on 13 Dec, client
     58996, the row read (square 1.3333) but `/state` had no `trade` key, so the 10:18 scan and the 10:48 slot had no
     trade data. On the companion's "build go (mini)" (the 11:18 slot ended at 11:23:36, the game closed):
-    `build-reader-mini.sh` built it at background priority, done at 11:31:11. Its stop-at-UNTIL check did not run
-    (the script ran under zsh; it is `#!/bin/sh`); the build ended inside the window. The game check before it was
-    `pgrep -x "World of Warcraft"`: no process at 11:23:50 and 11:31:42. The app closed at 11:31:33 for the swap;
+    `build-reader-mini.sh` built it at background priority, done at 11:31:11; the window ran to 11:40. Seen: the
+    script, run as `zsh build-reader-mini.sh ... 11:38`, printed `build-reader-mini.sh:23: condition expected: >`
+    seven times; line 23 is its stop-at-UNTIL test (`[ ... \> "$until" ]`). Inferred: that test did not work under zsh
+    (the script is `#!/bin/sh`). The build ended at 11:31:11, before 11:38. The game check was
+    `pgrep -x "World of Warcraft"`: no process at 11:23:50 (before the build) and at 11:31:42 (right before the
+    swap). The app closed at 11:31:33 for the swap;
     `install-reader.sh mini 10f752b5... --prebuilt` at 11:31:42; the earlier install is `reader-previous-40`
     (30025ec). At 11:32:20 `state.sh mini`: VERSION 10f752b5, reader pid 69756, `waiting` (the game closed). The live
     check: `/state` has `trade` at the next slot with the house open; not run yet. The MacBook Pro: off, not changed.
