@@ -3,49 +3,56 @@
 # code file (.rs, .lua, .swift) by sed or perl in place, an output redirect or tee; those files
 # change only with the Edit or Write tool. Reading them (sed -n, grep, cat) stays allowed. Needs jq.
 #
-# zsh splits the command into shell words (${(z)...}), so quoted text stays one word: a quoted
-# `|` or `;` is not a separator, and a script or commit message is not a flag or a file. It reads
-# the command's text only; a write hidden inside `sh -c "..."`, eval or a script is not seen, and
-# review still checks (two builders broke the rule on 13 Dec 2026 despite their briefs).
+# This hook is a reminder, not the control, like spend-gate.sh: it catches the usual slips (two
+# builders broke the rule on 13 Dec 2026 despite their briefs), and review is the control. zsh
+# splits the command into shell words without comments (${(Z+C+)...}), so quoted text stays one
+# word. It walks $(...), <(...) and >(...) too. Not seen: a write inside `sh -c "..."`, eval, a
+# script, backticks or a heredoc's body (a body is split as words, so it can give a false deny).
 emulate -L zsh
 setopt extendedglob
 cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
 [[ -n $cmd ]] || exit 0
-words=(${(z)cmd})
+deny=0
 code() { [[ ${(Q)1} == *.(rs|lua|swift) ]] }
-deny=0 prog= inplace=0
-files=()
-flush() {   # end of one command: an in-place edit or tee that names a code file is a write
-    local f
-    if (( inplace )); then for f in $files; do code $f && deny=1; done; fi
-    prog= inplace=0 files=()
+walk() {   # walk <text>: sets deny=1 when the text writes a code file
+    local -a words files
+    local w prog= inplace=0 prefix=0 cond=0 f
+    local -i i
+    words=(${(Z+C+)1})
+    for (( i = 1; i <= $#words + 1; i++ )); do
+        w=${words[i]-;}
+        if [[ $w == (\||\|\||\&\&|\;|\&|\|\&|\;\;|\(|\)|\{|\}) ]]; then   # end of one command
+            if (( inplace )); then for f in $files; do code $f && deny=1; done; fi
+            prog= inplace=0 prefix=0 files=()
+            continue
+        fi
+        [[ $w == (\$|\<|\>)\(*\) ]] && walk "${${w#?\(}%\)}"   # a substitution: its own commands
+        if [[ $w == '[[' ]]; then cond=1; continue; fi
+        if [[ $w == ']]' ]]; then cond=0; continue; fi
+        # Redirects by their characters, in any order (zsh splits Bash's `&>>` as `>>&`, `2>&1` as
+        # `2>&` `1`); inside [[ ]] a `>` compares strings.
+        if (( ! cond )) && [[ $w == [0-9\&\|\>]## && $w == *\>* ]]; then   # output: its target
+            code "$words[i+1]" && deny=1
+            (( i++ )); continue
+        fi
+        if (( ! cond )) && [[ $w == [0-9\&\<-]## && $w == *\<* ]]; then (( i++ )); continue; fi
+        if [[ -z $prog ]]; then   # the program is the first word that does not start or prefix one
+            [[ $w == [A-Za-z_][A-Za-z0-9_]#=* ]] && continue
+            [[ $w == (if|then|else|elif|fi|while|until|do|done|for|in|case|esac|select|function|\!|\[\[|\]\]) ]] && continue
+            if [[ $w == (command|env|nohup|time) ]]; then prefix=1; continue; fi
+            (( prefix )) && [[ $w == -* ]] && continue   # a prefix's own options (time -p)
+            prog=${${(Q)w}:t}
+            [[ $prog == tee ]] && inplace=1
+            continue
+        fi
+        case $prog in
+            (sed|gsed) [[ $w == (-[nrEsuz]#i*|--in-place*) ]] && inplace=1 ;;
+            (perl) [[ $w == -[a-zA-Z0-9]#i* && $w != -[MmI]* ]] && inplace=1 ;;
+        esac
+        [[ $w == -* ]] || files+=($w)
+    done
 }
-for (( i = 1; i <= $#words; i++ )); do
-    w=$words[i]
-    case $w in
-        ('|'|'||'|'&&'|';'|'&'|'|&'|';;') flush; continue ;;
-    esac
-    # Redirects by their characters, in any order (zsh splits Bash's `&>>` as `>>&`, `2>&1` as `2>&` `1`).
-    if [[ $w == [0-9\&\|\>]## && $w == *\>* ]]; then   # output redirect: its target
-        code "$words[i+1]" && deny=1
-        (( i++ )); continue
-    fi
-    if [[ $w == [0-9\&\<-]## && $w == *\<* ]]; then (( i++ )); continue; fi   # input: skip its source
-    if [[ -z $prog ]]; then
-        # Words that start a command, or prefix one: the program is the first other word.
-        [[ $w == [A-Za-z_][A-Za-z0-9_]#=* ]] && continue
-        [[ $w == (if|then|else|elif|fi|while|until|do|done|for|in|case|esac|select|function|time|\!|\{|\}|\(|\)|\[\[|\]\]|command|env|nohup) ]] && continue
-        prog=${${(Q)w}:t}
-        [[ $prog == tee ]] && inplace=1
-        continue
-    fi
-    case $prog in
-        (sed|gsed) [[ $w == (-[nrEsuz]#i*|--in-place*) ]] && inplace=1 ;;
-        (perl) [[ $w == -[a-zA-Z0-9]#i* && $w != -[MmI]* ]] && inplace=1 ;;
-    esac
-    [[ $w == -* ]] || files+=($w)
-done
-flush
+walk "$cmd"
 (( deny )) || exit 0
 jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
   permissionDecisionReason: "Hard rule 12: change a .rs, .lua or .swift file only with the Edit or Write tool, never sed or perl in place, a redirect or tee. Use Edit (replace_all for a rename)."}}'
