@@ -2,7 +2,7 @@
 
 The state a new lead session needs to take over this repository. It restates no rule: each rule line points to the record that governs it, and each state line names its source. A PR that changes what is installed, what is open or what comes next updates this file in the same PR. History goes to `docs/handoff-history.md`, `CHANGELOG.md`, `plan/README.md` (Installed now) or `docs/solutions/`, never here.
 
-Last updated: 13 Dec 2026, about 18:20 London.
+Last updated: 13 Dec 2026, about 22:00 London.
 
 The lanes' common rules are in the companion's handoff index on this Mac (`docs/handoff/README.md` in the companion's private repository under `~/Coding`; the local memory names it). Read it first. Talk to the owner in Hong Kong Cantonese; write all repo text in UK English, ASD-STE100 style.
 
@@ -24,7 +24,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## State now
 
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
-- **Installed on the mini** (`plan/README.md`, Installed now, its 21:36 line): HelloCast 0.1.0, HelloForever 0.23.8, HelloLink 0.23.1.20, HelloTrade 0.4.43, reader c9bfe2cc. `installed-vs-main.sh` at 21:36:52: every line GREEN against main c9bfe2cc. "probe passed": the 21:48 slot (the 18:15:20 install's probe passed at the 18:48 slot). The next add-on or reader swap on the mini: once a day (`docs/code-standards.md`, This machine); next in line, #748 (HelloTrade 0.4.44: the vendor's merchant bound 8 s, a log line at each merchant show).
+- **Installed on the mini** (`plan/README.md`, Installed now, its 21:36 line): HelloCast 0.1.0, HelloForever 0.23.8, HelloLink 0.23.1.20, HelloTrade 0.4.43, reader c9bfe2cc. `installed-vs-main.sh` at 21:36:52: every line GREEN against main c9bfe2cc. "probe passed": the 21:48 slot (the 18:15:20 install's probe passed at the 18:48 slot). The next swap: `docs/code-standards.md`, This machine; next in line, #748 (HelloTrade 0.4.44: the vendor's merchant bound 8 s, a log line at each merchant show).
 
 ## Open items
 
@@ -35,7 +35,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **#489** (RA3): step 2 done (#738 the spec, #743 the code: strip object 34 `sheet`, the pet in object 26; HelloLink 0.23.1.20, installed 21:36:51). #449 (object 30, fight records) after it.
 - **The add-on data bus** (RA16): done (#736, object 33 `stores`, Syndicator's bank and mail; installed 18:15:20).
 - **The saved trade log** (RA20): done (#737, HelloTrade 0.4.41, installed 17:26:42). The live check that settles what one buyout buys: `plan/06` L51 (with the trading session).
-- **The sale to the NPC** (the owner, 13 Dec 2026, 21:02: top priority): the 19:18 slot's `vendor` refused why 31 and the 20:48 slot's ended why 25. The icon match is proved live (`plan/06` L35). Installed: HelloTrade 0.4.42 (each option's fields; a why 31 logs the count of options) and 0.4.43 (`trade.gossip` in `/state`: the menu shown with n options; the trading session's batch waits on it). Next swap: #748 (0.4.44: the merchant bound 8 s, the companion's own; a log line at each merchant show; live check L53). `SelectOption` must run in the slash command's own hardware event, so HelloTrade cannot wait for the menu and then select by itself (spec 414 section 15.19).
+- **The sale to the NPC** (the owner, 13 Dec 2026, 21:02: top priority): the 19:18 slot's `vendor` (seq 11249) refused why 31; the 20:48 slot's (seq 11400) ended why 25, no merchant within 3 s (#748's PR body, from the trading session's report); whether the merchant showed later is not known. The icon match is proved live (`plan/06` L35). Installed: HelloTrade 0.4.42 (each option's fields; a why 31 logs the count of options) and 0.4.43 (`trade.gossip` in `/state`: the menu shown with n options; the trading session's batch waits on it). Next swap: #748 (0.4.44: the merchant bound 8 s, the companion's own; a log line at each merchant show; live check L53). Open: whether `SelectOption` works outside the slash command (spec 414 section 15.19 guesses it is not protected; L35 proves a select from the slash command only). If it does, HelloTrade could wait for the options itself; that needs this live check first.
 - **Hard rule 12's hook** (#739): a Bash hook denies the usual writes to a code file; review stays the control. Open (P2 of its last round): one more test, `out=$(printf "a \")" | tee x.rs)`.
 - **#475** (RA5): closed on 13 Dec 2026. Its last open point (can a scaled window stream read the trade area) is met by #725, proved live on the mini (the issue's closing comment).
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
@@ -51,7 +51,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 
 ## Next steps
 
-1. #732 (approved) and the code PR for #489 (0.23.1.20) go in one swap. The rule: `docs/code-standards.md`, This machine, the once-a-day line. The builder opens the code PR; use its PR number in the message. When both PRs are approved, send the companion "ready to merge #732 + #<that PR>".
+1. #748 (HelloTrade 0.4.44) in the next swap on the mini (`docs/code-standards.md`, This machine). Then its live check, `plan/06` L53.
 2. Then: #449 (RA3); RA15 (reader frames by default for live walks); RA6, RA7, RA9.
 3. Done on 13 Dec 2026: RA2 (#731), RA16 (#736), RA20 (#737), RA23 (#733), #489's spec (#738), hard rule 12's hook (#739); RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 
