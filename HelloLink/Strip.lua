@@ -3760,10 +3760,11 @@ end
 -- key, GetByCharacterFullName the record. Each list is [item id, count], summed by id and sorted, as object 4.
 -- Absent (key false, no 3 bytes in HEAD3) without Syndicator, as objects 31 and 32 (review of #689); a failed,
 -- secret or non-plain read: nil (format 255), never part of the data. Told once to mark 33 on its
--- BagCacheUpdate and MailCacheUpdate for the current character. In ns.Strip2, not main-chunk locals: that chunk
+-- BagCacheUpdate and MailCacheUpdate for the current character (an event whose registration failed: again at
+-- the next build). In ns.Strip2, not main-chunk locals: that chunk
 -- is at Lua's 200 locals.
 do
-    local registered, owner = false, {}
+    local registered, owner = {}, {}
 
     -- Syndicator's two read functions, or nil without them.
     local function syndicatorApi()
@@ -3786,17 +3787,18 @@ do
         return true, v
     end
 
-    -- Adds a list of Syndicator's slots ({itemID, itemCount, ...}; an empty slot is an empty table) to `sums`.
-    -- False for a list or slot that is no table, or an id or count that is secret or no finite number.
+    -- Adds a list of Syndicator's slots ({itemID, itemCount, ...}) to `sums`. Only `{}` is an empty slot, as
+    -- Syndicator writes it (Tracking/BagCache.lua, `bag[slotID] = {}`). False for a list or slot that is no table,
+    -- an id or count that is secret or no finite number, or a slot with fields but no item id.
     local function addSlots(slots, sums)
         if not usable(slots) then return false end
         for _, slot in next, slots do
             if not usable(slot) then return false end
             local okId, id = rawRead(slot, "itemID")
-            if not okId then return false end
-            if id ~= nil then
-                local okCount, count = rawRead(slot, "itemCount")
-                if not okCount or not finite(id) or not finite(count) then return false end
+            local okCount, count = rawRead(slot, "itemCount")
+            if not okId or not okCount then return false end
+            if id ~= nil or next(slot) ~= nil then
+                if not finite(id) or not finite(count) then return false end
                 sums[id] = (sums[id] or 0) + count
             end
         end
@@ -3840,8 +3842,9 @@ do
     ns.Strip2.storesText = function()
         local current, byName = syndicatorApi()
         if not current then return "null", false end
-        if not registered then
-            registered = true
+        -- Each event is registered once; one not yet registered (no registry, or a call that failed) is tried
+        -- again at the next build, with no loop of its own.
+        if not (registered.BagCacheUpdate and registered.MailCacheUpdate) then
             local registry = rawField(rawget(_G, "Syndicator"), "CallbackRegistry")
             local register = rawField(registry, "RegisterCallback")
             if type(register) == "function" then
@@ -3851,8 +3854,9 @@ do
                     key, character = ok and plain(key), plain(character)
                     if type(key) == "string" and key == character then mark(33) end
                 end
-                pcall(register, registry, "BagCacheUpdate", changed, owner)
-                pcall(register, registry, "MailCacheUpdate", changed, owner)
+                for _, event in ipairs({ "BagCacheUpdate", "MailCacheUpdate" }) do
+                    if not registered[event] then registered[event] = pcall(register, registry, event, changed, owner) end
+                end
             end
         end
         local NONE = '{"source": "Syndicator", "bank": null, "mail": null}'

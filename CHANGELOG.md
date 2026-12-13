@@ -12,8 +12,10 @@ with `rawget`, each call through `pcall`, and never calls a Syndicator function 
 told of `BagCacheUpdate` and `MailCacheUpdate`, and builds the object again only for the current character. A failed
 call, a secret value or a part not in its shape gives format 255; too large gives 254. Without Syndicator the object
 is absent, so the strip is as before (as objects 31 and 32). A new feed from another add-on is one more object from
-id 33 on: one text function and one row of the object table. The stale count is now `3 × 32 × 12 × dwell`. The
-reader passes object 33 to `/state` as any JSON object (no reader change). Not checked in the game yet (`plan/01`
+id 33 on: one text function and one row of the object table. The stale count is now `3 × 32 × 12 × dwell`, 115.2 s at the default: the
+reader's `OBJECT_IDS` is 32 (it was 23, 82.8 s). The reader passes object 33 to `/state` as any JSON object. Only
+`{}` is an empty slot; a slot with fields but no item id gives format 255. An event whose registration failed is
+tried again at the next build. Not checked in the game yet (`plan/01`
 section 34).
 
 ## HelloTrade 0.4.41 — 2026-12-13 (each listing row and each bid in the log)
