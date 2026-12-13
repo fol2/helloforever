@@ -401,18 +401,20 @@ check("vendor: a merchant at 5 s (between the old 3 s and 8 s): ok, and its line
   and logHas(("merchant show: vendor %d"):format(s)))
 fire("MERCHANT_CLOSED")
 s = ht("vendor")
-advance(7.9)
-check("vendor: no merchant: pending at 7.9 s", res(s) == "pending")
-advance(0.2)
-check("... failed at 8 s, not done verb 9 why 25", res(s) == "failed" and notDoneOf(s) == "9:25:0")
+advance(7.95)
+check("vendor: no merchant: pending at 7.95 s", res(s) == "pending")
+advance(0.1)
+check("... failed by 8.05 s, not done verb 9 why 25", res(s) == "failed" and notDoneOf(s) == "9:25:0")
 -- 0.4.44: a merchant that shows after the 8 s: one log line with no running vendor; the result stays failed
 fire("MERCHANT_SHOW")
 check("vendor: a merchant after the why 25: the line 'merchant show: no vendor running', the result still failed",
   logHas("merchant show: no vendor running") and res(s) == "failed")
 fire("MERCHANT_CLOSED")
+local selects = count("^select")   -- the vendor commands above selected too (0.4.44: two of them)
 g.gfail = true
 s = ht("vendor")
-check("vendor: the options' read raises: failed, nothing selected", res(s) == "failed" and count("^select") == 1)
+check("vendor: the options' read raises: failed, nothing selected", res(s) == "failed"
+  and count("^select") == selects)
 g.gfail, g.selFails = false, true
 s = ht("vendor")
 check("vendor: SelectOption raises: failed, not done 9:23", res(s) == "failed" and notDoneOf(s) == "9:23:0")
