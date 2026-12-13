@@ -2,6 +2,20 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.17 and the reader — 2026-12-13 (the fight section, strip id 15)
+
+**Added** (RA2; `docs/STRIP.md` section 8, "The fight section"; `docs/SECRETS.md` section 3). The fight values that
+the paint probe read plain in combat and that the strip did not carry yet: the pet dead (`UnitIsDeadOrGhost("pet")`),
+the target in the client's interact distance 4 (`CheckInteractDistance("target", 4)`), and the threat state against
+the target (`UnitThreatSituation(unit, "target")`) for the player and the pet. 4 bytes, built with
+the threat section, right after it, and trimmed with it. Each bit has a known bit; each state is 0 to 3, 254 for nil
+and 255 for not known (secret, failed or another value). The reader gives it as the state's `fast` group `fight`. A
+reader that does not know id 15 skips it, so the reader and the add-on can be installed in either order.
+
+The other values of `docs/SECRETS.md` section 3 were on the strip already: the mob's target and the per cent (the
+threat section, id 14), the player dead (the state flags, the party section). Not checked in the game yet: the new
+section in a fight with a pet (`plan/01` section 33).
+
 ## The reader — 2026-12-13 (the trade area in a scaled-up capture)
 
 **Fixed** (`docs/specs/414-strip.md`, "The reader's band"; `docs/STRIP.md` section 1, step 3). The limit that the

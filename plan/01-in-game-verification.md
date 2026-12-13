@@ -802,3 +802,19 @@ The add-on half of #719. The reader does not read the cells yet; these steps mea
    the move is held (the reply says so); after combat the area is hidden and the row moves.
 
 Result: not run yet.
+
+## 33. The fight section: pet dead, target interact answer, threat against the target (HelloLink 0.23.1.17, strip section 15)
+
+`docs/STRIP.md` (the fight section) and `docs/SECRETS.md` section 3 (RA2). With HelloLink 0.23.1.17 and a reader that
+knows section 15 installed (the game closed for the add-on: a `.toc` change). The owner's hunter with its pet. Read `/state` (`fast.fight`) beside the game's own frames, or the reader's record of the fight.
+
+- [ ] Out of combat, the pet alive, no target: `known` has bit 1; bit 2 known with flags bit 2 clear (if the client
+      answers false with no target), or not known: record which; both states 254.
+- [ ] A target in front, walked from far to near: flags bit 2 goes from 0 to 1 near 28 yards (the client's answer only).
+- [ ] In a fight, the pet holding the mob: the pet's state against the target 3 (or 2); the player's 0 or 1; both plain
+      (not 255) in most frames. Record the counts of 254 and 255, as section 28 did.
+- [ ] The pet killed (or dismissed, then the "has pet" flag clear): flags bit 1 set with known bit 1 while the pet is
+      dead. Record what the client answers for a dismissed pet.
+- [ ] A frame too long for its row leaves the party, threat and fight sections out together.
+
+Result: not run yet.
