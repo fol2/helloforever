@@ -30,6 +30,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **13 Dec 2026, 00:13:56: HelloLink 0.23.1.14 on the mini** (main b1068a76, #714: `/hlink probe where`, a probe only;
+    the strip and the reader unchanged, reader 30025ec stays). The game closed (no game process at the check). The
+    SavedVariables first: `HelloLink.lua` and its `.bak` for each of the two accounts that have them (4 files) in
+    `dist/sv-backup-before-hellolink-0.23.1.14/`. The folder from `git archive b1068a76 HelloLink`, moved in whole; the
+    old 0.23.1.13 folder kept as `Interface/HelloLink-before-20261213T001356`; each of the 7 files' SHA-256 equal to
+    the commit's. The companion's regression register after it and its app d7c1d6f (00:42, as it reported): 48 green,
+    2 red (W13, an older row). The MacBook Pro: not changed; HelloLink 0.23.1.14 and HelloTrade 0.4.40 (#713, not
+    installed anywhere yet) go with its once-a-day swap, with reader 30025ec. The probe's result: `plan/01` section 30.
   - **12 Dec 2026, 16:29:22: reader 30025ec on the mini** (main 30025ec7, #710: a start's looks read the window's top
     64 lines, the whole window once in ten; a look with no frame says so; the capture tool's `fail()` cannot abort).
     Built on the MacBook Pro under `mbp-run.sh` (15:26:58), copied to the mini. The companion's app closed at 16:29:15
