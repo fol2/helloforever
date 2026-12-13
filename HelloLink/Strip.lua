@@ -909,12 +909,12 @@ do
                 for i = 1, 12 do bytes[m + 3 + i] = t.units[i] end
                 m = m + 15
                 -- the fight section (id 15, HelloLink 0.23.1.17; RA2) right after it, only with it: flags, known, then
-                -- the state against the target for the player, the pet and party1 to party4
+                -- the state against the target for the player and the pet
                 local fs = state.fightSection
                 if fs then
-                    bytes[m + 1], bytes[m + 2], bytes[m + 3], bytes[m + 4] = 15, 8, fs.flags, fs.known
-                    for i = 1, 6 do bytes[m + 4 + i] = fs.units[i] end
-                    m = m + 10
+                    bytes[m + 1], bytes[m + 2], bytes[m + 3], bytes[m + 4] = 15, 4, fs.flags, fs.known
+                    bytes[m + 5], bytes[m + 6] = fs.units[1], fs.units[2]
+                    m = m + 6
                 end
             end
         end
@@ -1743,9 +1743,11 @@ do
 
     -- The fight section (section 15 of format 3, HelloLink 0.23.1.17; RA2, docs/SECRETS.md section 3), built with the
     -- threat section: flags and known (1 the pet dead, 2 the target in the client's interact distance 4; a bit is known
-    -- only for a plain boolean), then for each of THREAT_UNITS its threat state against the target (254 nil, 255 not
+    -- only for a plain boolean), then for each of FIGHT_UNITS its threat state against the target (254 nil, 255 not
     -- known: secret, failed or another value). The paint probe read these plain in combat for the player and the pet
-    -- (plan/01 section 28). A kept table.
+    -- (plan/01 section 28); party units are not measured. 4 bytes: with its id and length a whole number of squares at
+    -- 6 bits, so the bytes after it keep their squares (rule 4 of docs/specs/232.md). A kept table.
+    local FIGHT_UNITS = { "player", "pet" }
     local fight = { flags = 0, known = 0, units = {} }
     local function fightNow()
         local f, k = 0, 0
@@ -1754,8 +1756,8 @@ do
         v = yes("CheckInteractDistance", "target", 4)
         if v ~= nil then f, k = f + (v and 2 or 0), k + 2 end
         fight.flags, fight.known = f, k
-        for i = 1, #THREAT_UNITS do
-            local ok, s = read("UnitThreatSituation", THREAT_UNITS[i], "target")
+        for i = 1, #FIGHT_UNITS do
+            local ok, s = read("UnitThreatSituation", FIGHT_UNITS[i], "target")
             if not ok then
                 fight.units[i] = 255
             elseif s == nil then

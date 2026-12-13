@@ -107,7 +107,7 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             groups += 1;
         }
         // the fight section (id 15, HelloLink 0.23.1.17): the state's `fight` group, {"flags": f, "known": k,
-        // "player": s, "pet": s, "party1": s, ...}, each unit's state against the target
+        // "player": s, "pet": s}, the player's and the pet's state against the target
         if !f["fight"].is_null() {
             written["fight"] = f["fight"].clone();
             groups += 1;

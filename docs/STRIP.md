@@ -512,7 +512,7 @@ measured yet. The reference reader refuses a threat section not of 13 bytes or n
 ...]}`, all six units always. A reader that does not know id 14 skips it.
 
 **The fight section** (format 3, section id 15, HelloLink 0.23.1.17; RA2, `docs/SECRETS.md` section 3): the fight
-values that the paint probe read plain in combat and that no other section carries. 8 bytes, built only with the
+values that the paint probe read plain in combat and that no other section carries. 4 bytes, built only with the
 threat section, right after it; a frame too long for its row leaves the party, threat and fight sections out together.
 A frame with no threat section has no fight section.
 
@@ -522,16 +522,20 @@ A frame with no threat section has no fight section.
   answer, or nil, leaves both bits 0. A flags bit whose known bit is 0 is 0 and means nothing: not known is never "no".
   With no pet or no target the client still answers (false): read bit 1 with the state's "has pet" flag (fast group 5,
   bit 1) and bit 2 with "has target" (bit 2).
-- Then one byte for each of `player`, `pet`, `party1` to `party4`, in that order: the threat state against the target,
+- Then one byte for each of `player` and `pet`, in that order: the threat state against the target,
   `UnitThreatSituation(unit, "target")` (0 to 3; 254 nil; 255 not known: secret, failed or another value). The threat
   section's state is `UnitThreatSituation(unit)`, the unit's highest state on any mob; this one is on the target alone.
+  Party units are left out: no live read of them yet, and the party section's aggro bit gives their state on any mob.
+
+The section with its id and length is 6 bytes, 8 squares at 6 bits: the bytes after it keep their squares, so the
+squares painted a second stay inside rule 4 of `docs/specs/232.md` (a first build of 10 bytes went over its bars).
 
 Carried elsewhere, and so not here (RA2's gap analysis): the target's target as a unit (the threat section's `mob`;
 the target flags 2 and 1), the per cent on the target (the threat section), the player dead (fast group 5, 64; the
 party section's bit 1), a party member dead and its interact distances (the party section). The paint probe read these
 plain for the player and the pet (`docs/SECRETS.md`); party units are not measured yet. The reference reader refuses a
-fight section not of 8 bytes or not right after the threat section, and gives it as the state's `fast` group `fight`:
-`"fight": {"flags": 2, "known": 3, "party1": 255, "party2": 254, "party3": 254, "party4": 254, "pet": 3, "player": 1}`.
+fight section not of 4 bytes or not right after the threat section, and gives it as the state's `fast` group `fight`:
+`"fight": {"flags": 2, "known": 3, "pet": 3, "player": 1}`.
 A frame without it (an addon before 0.23.1.17, or a frame that trimmed it) has no `fight` group: not known. A reader
 that does not know id 15 skips it: install the reader first or the addon first, either way.
 

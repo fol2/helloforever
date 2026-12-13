@@ -163,13 +163,13 @@ fn the_hand_written_frames() {
                 .unwrap(),
         });
         assert_eq!(threat, written, "{name}");
-        // the fight section (id 15, HelloLink 0.23.1.17): flags, known, then the state against the target for the six
-        // units in `THREAT_UNITS` order, when the vector has one
+        // the fight section (id 15, HelloLink 0.23.1.17): flags, known, then the state against the target for the
+        // units in `FIGHT_UNITS` order, when the vector has one
         let fight = frame.section(three::FIGHT).map(three::fight);
         let written = f["fight"].as_object().map(|g| three::Fight {
             flags: g["flags"].as_u64().unwrap() as u8,
             known: g["known"].as_u64().unwrap() as u8,
-            against: three::THREAT_UNITS.map(|u| g[u].as_u64().unwrap() as u8),
+            against: three::FIGHT_UNITS.map(|u| g[u].as_u64().unwrap() as u8),
         });
         assert_eq!(fight, written, "{name}");
         match (&frame.chunk, &f["object"]) {
@@ -774,12 +774,12 @@ fn a_threat_section_not_of_13_bytes_is_refused() {
 }
 
 #[test]
-fn a_fight_section_reads_only_as_8_bytes_right_after_the_threat_section() {
+fn a_fight_section_reads_only_as_4_bytes_right_after_the_threat_section() {
     let fast = [0u8; 67];
     let party: &[u8] = &[255, 0, 0, 1, 0, 7, 0];
     let threat = [254u8; 13];
-    let sized = "a fight section not of 8 bytes";
-    for bytes in [&[][..], &[2u8; 7][..], &[2u8; 9][..]] {
+    let sized = "a fight section not of 4 bytes";
+    for bytes in [&[][..], &[2u8; 3][..], &[2u8; 5][..]] {
         let frame = three::pack(
             4711,
             10,
@@ -800,16 +800,16 @@ fn a_fight_section_reads_only_as_8_bytes_right_after_the_threat_section() {
             "{bytes:?}"
         );
     }
-    // 8 bytes, but with no threat section, or not right after it: refused (it goes only with the threat section)
-    let eight = [3u8, 3, 1, 3, 255, 254, 254, 254];
+    // 4 bytes, but with no threat section, or not right after it: refused (it goes only with the threat section)
+    let four = [3u8, 3, 1, 255];
     let after = "a fight section not right after the threat section";
     let wrong: [&[(u8, &[u8])]; 3] = [
-        &[(FAST, &fast), (DIRECTORY, &[]), (three::FIGHT, &eight)],
+        &[(FAST, &fast), (DIRECTORY, &[]), (three::FIGHT, &four)],
         &[
             (FAST, &fast),
             (DIRECTORY, &[]),
             (three::PARTY, party),
-            (three::FIGHT, &eight),
+            (three::FIGHT, &four),
         ],
         &[
             (FAST, &fast),
@@ -817,14 +817,14 @@ fn a_fight_section_reads_only_as_8_bytes_right_after_the_threat_section() {
             (three::PARTY, party),
             (three::THREAT, &threat),
             (three::RATE, &[58]),
-            (three::FIGHT, &eight),
+            (three::FIGHT, &four),
         ],
     ];
     for sections in wrong {
         let frame = three::pack(4711, 10, 1, sections, None).unwrap();
         assert_eq!(three::unpack(&frame).map(|_| ()), Err(after.to_string()));
     }
-    // 8 bytes right after the threat section: flags, known, then the state against the target for each unit in order
+    // 4 bytes right after the threat section: flags, known, then the state against the target for each unit in order
     let frame = three::pack(
         4711,
         10,
@@ -834,7 +834,7 @@ fn a_fight_section_reads_only_as_8_bytes_right_after_the_threat_section() {
             (DIRECTORY, &[]),
             (three::PARTY, party),
             (three::THREAT, &threat),
-            (three::FIGHT, &eight),
+            (three::FIGHT, &four),
         ],
         None,
     )
@@ -845,7 +845,8 @@ fn a_fight_section_reads_only_as_8_bytes_right_after_the_threat_section() {
         three::Fight {
             flags: 3,
             known: 3,
-            against: [1, 3, 255, 254, 254, 254],
+            against: [1, 255],
         }
     );
+    assert_eq!(three::FIGHT_UNITS, ["player", "pet"]);
 }
