@@ -287,7 +287,7 @@ do
     -- Object 34's marks (docs/specs/489.md section 4): a stats event of the player or the pet sets the mark to 1 s
     -- after it, never later than 2 s after the first event not yet marked. `sheetMark` (each update) marks it then.
     function S2.sheetEvent(unit, now)
-        -- PROOF ONLY (reverted): no plain guard
+        unit = S2.reads.plain(unit)
         if unit ~= "player" and unit ~= "pet" then return end
         S2.sheetFirst = S2.sheetFirst or now
         S2.sheetDue = min(now + 1, S2.sheetFirst + 2)
@@ -2117,7 +2117,7 @@ local function refresh(id, now)
     -- read changed anything (objects 21 and 22: their reads are not cheap). `waitSent` (34, the sheet): not built again
     -- while its newest version has not gone whole once, so that no version is replaced before it is sent; the mark
     -- stays (docs/specs/489.md section 4).
-    if o.dirty   -- PROOF ONLY (reverted): no waitSent
+    if o.dirty and not (o.waitSent and o.obj and o.sent ~= o.version)
         and (not o.changedAt or now - o.changedAt >= o.every) and (not o.gap or not o.readAt or now - o.readAt >= o.gap) then
         o.dirty, o.readAt = false, now
         -- format 3: an object with a binary form is built in it (object format 2, #232); when its
@@ -3970,7 +3970,7 @@ do
     -- nearest whole number: one number, or a list when count > 1.
     local function returns(path, count, scale, ok, ...)
         if not ok then return "null" end
-        for i = 1, 1 do   -- PROOF ONLY (reverted): the first return alone
+        for i = 1, count do
             if isSecret((select(i, ...))) then
                 secrets[#secrets + 1] = '"' .. path .. '"'
                 return "null"
