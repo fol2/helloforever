@@ -360,6 +360,7 @@ fn header(session: u16, scan_id: u32, cut: u8, chunks: u16) -> Header {
         list_id: 0,
         list_chunks: 0,
         gossip: 0,
+        panels: 0,
     }
 }
 
@@ -732,7 +733,16 @@ fn the_json_shapes_are_fixed() {
     assert_eq!(
         keys(&j),
         [
-            "age", "at", "complete", "gossip", "header", "hover", "messages", "owned", "scan",
+            "age",
+            "at",
+            "complete",
+            "game_menu",
+            "gossip",
+            "header",
+            "hover",
+            "messages",
+            "owned",
+            "scan",
             "why"
         ]
     );
@@ -1310,28 +1320,32 @@ fn the_gossip_byte_names_its_options() {
     }
 }
 
+/// `/state`'s `trade` block for one frame of this format with these gossip and panels bytes: a list
+/// id, a result, a hover and a scan chunk.
+fn pinned(format: u8, gossip: u8, panels: u8) -> Value {
+    let mut h = header(1, 77, 1, 1);
+    (h.format, h.list_id, h.list_chunks, h.gossip, h.panels) = (format, 3, 1, gossip, panels);
+    let mut s = TradeState::default();
+    s.take(
+        &frame(
+            h,
+            vec![result(1, 7), hover(2, 2, "Mailbox")],
+            Chunk::Good {
+                stream: 0,
+                index: 0,
+                bytes: chunk_bytes(10, 1),
+            },
+        ),
+        1.0,
+    );
+    s.json(1.5)
+}
+
 /// The trading session's condition: every key that `/state`'s `trade` had stays, with its name, type and value.
 /// The same frame as format 2 and as format 3 (gossip 4) gives the same block but `header.format` and `gossip`.
 #[test]
 fn format_3_leaves_every_existing_trade_key_as_it_was() {
-    let take = |format: u8, gossip: u8| {
-        let mut h = header(1, 77, 1, 1);
-        (h.format, h.list_id, h.list_chunks, h.gossip) = (format, 3, 1, gossip);
-        let mut s = TradeState::default();
-        s.take(
-            &frame(
-                h,
-                vec![result(1, 7), hover(2, 2, "Mailbox")],
-                Chunk::Good {
-                    stream: 0,
-                    index: 0,
-                    bytes: chunk_bytes(10, 1),
-                },
-            ),
-            1.0,
-        );
-        s.json(1.5)
-    };
+    let take = |format: u8, gossip: u8| pinned(format, gossip, 0);
     let mut j2 = take(2, 0);
     let mut j3 = take(3, 4);
     assert!(j2["gossip"].is_null());
@@ -1346,4 +1360,130 @@ fn format_3_leaves_every_existing_trade_key_as_it_was() {
     }
     j3["header"]["format"] = serde_json::json!(2);
     assert_eq!(j3, j2);
+}
+
+// --- format 4: the panels byte (docs/specs/414-strip.md, section 8, "The panels byte") ---
+
+fn format4() -> Vec<(String, Value)> {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/trade/format4");
+    let mut out: Vec<(String, Value)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| {
+            let name = p.file_stem().unwrap().to_string_lossy().into_owned();
+            (
+                name,
+                serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap(),
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+#[test]
+fn each_format_4_vector_drawn_reads_back_as_the_decoder_reads_its_bytes() {
+    let all = format4();
+    assert_eq!(all.len(), 5);
+    for (name, v) in all {
+        let bits = v["bits"].as_u64().unwrap() as u32;
+        let bytes = hex(v["frame"].as_str().unwrap());
+        let codes = trade::squares(&bytes, bits).unwrap();
+        assert_eq!(
+            codes.len() as u64,
+            v["data squares"].as_u64().unwrap(),
+            "{name}"
+        );
+        let bmp = draw(&codes, bits, area_height(&v), 0);
+        let got = trade_area::read(&bmp, 0.0, TOP as f64, SIDE as f64, WIDTH);
+        let frame = trade::decode(&bytes).unwrap();
+        assert_eq!(frame.header.format, 4, "{name}");
+        assert_eq!(got, Ok(Some(frame)), "{name}");
+    }
+}
+
+#[test]
+fn the_state_shows_each_format_4_vector_s_game_menu_and_gossip() {
+    for (name, v) in format4() {
+        let mut s = TradeState::default();
+        s.take(
+            &trade::decode(&hex(v["frame"].as_str().unwrap())).unwrap(),
+            1.0,
+        );
+        let j = s.json(1.0);
+        assert_eq!(j["game_menu"], v["state game menu"], "{name}");
+        assert_eq!(j["gossip"], v["state gossip"], "{name}");
+    }
+}
+
+#[test]
+fn the_game_menu_is_null_before_a_frame_and_for_formats_1_to_3() {
+    let s = TradeState::default();
+    assert!(s.json(0.0)["game_menu"].is_null(), "no frame yet");
+    // a format 1 to 3 frame has no panels byte, whatever the header's field holds
+    for format in 1..=3 {
+        let mut h = header(1, 0, 0, 0);
+        (h.format, h.panels) = (format, 1);
+        let mut s = TradeState::default();
+        s.take(&frame(h, vec![], Chunk::None), 1.0);
+        assert!(s.json(1.0)["game_menu"].is_null(), "format {format}");
+    }
+    let mut s = TradeState::default();
+    s.take(&two(9, 0), 1.0);
+    assert!(s.json(1.0)["game_menu"].is_null(), "format 2's list frame");
+}
+
+#[test]
+fn bit_1_of_the_panels_byte_names_the_game_menu_and_other_bits_are_ignored() {
+    let mut s = TradeState::default();
+    let mut h = header(1, 0, 0, 0);
+    h.format = 4;
+    for (byte, want) in [
+        (0u8, false),
+        (1, true),
+        (2, false),
+        (3, true),
+        (254, false),
+        (255, true),
+    ] {
+        h.panels = byte;
+        s.take(&frame(h.clone(), vec![], Chunk::None), 1.0);
+        assert_eq!(s.json(1.0)["game_menu"], Value::Bool(want), "byte {byte}");
+    }
+    // the next frame's byte replaces the last one's
+    h.panels = 0;
+    s.take(&frame(h, vec![], Chunk::None), 2.0);
+    assert_eq!(s.json(2.0)["game_menu"], Value::Bool(false), "closed again");
+}
+
+/// The same condition for format 4: the same frame as format 3 and as format 4 (game menu shown)
+/// gives the same block but `header.format` and `game_menu`.
+#[test]
+fn format_4_leaves_every_existing_trade_key_as_it_was() {
+    let mut j3 = pinned(3, 4, 0);
+    let mut j4 = pinned(4, 4, 1);
+    assert!(j3["game_menu"].is_null(), "format 3: no panels byte");
+    assert_eq!(j4["game_menu"], Value::Bool(true));
+    assert_eq!(j4["header"]["format"], 4);
+    assert_eq!(
+        j4["gossip"],
+        serde_json::json!({"options": 3}),
+        "format 4 keeps format 3's gossip byte"
+    );
+    assert_eq!(
+        j4["header"]["list id"], 3,
+        "format 4 keeps format 2's list fields"
+    );
+    assert_eq!(
+        keys(&j4["header"]),
+        keys(&j3["header"]),
+        "no header key added"
+    );
+    for j in [&mut j3, &mut j4] {
+        j.as_object_mut().unwrap().remove("game_menu");
+    }
+    j4["header"]["format"] = serde_json::json!(3);
+    assert_eq!(j4, j3);
 }

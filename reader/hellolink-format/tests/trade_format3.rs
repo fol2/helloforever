@@ -119,11 +119,12 @@ fn the_gossip_byte_sits_after_list_chunks_and_before_the_message_count() {
 }
 
 #[test]
-fn format_4_and_a_frame_cut_before_the_gossip_byte_are_refused() {
+fn format_5_and_a_frame_cut_before_the_gossip_byte_are_refused() {
+    // format 4 (the panels byte, HelloTrade 0.4.45) is known since; format 5 is not
     let bytes = hex(vectors("format3")[0].1["frame"].as_str().unwrap());
-    let mut four = bytes.clone();
-    four[0] = 4;
-    assert!(trade::decode(&four).is_err(), "format 4 is refused");
+    let mut five = bytes.clone();
+    five[0] = 5;
+    assert!(trade::decode(&five).is_err(), "format 5 is refused");
     assert!(
         trade::decode(&bytes[..37]).is_err(),
         "cut before the gossip byte"
@@ -134,7 +135,7 @@ fn format_4_and_a_frame_cut_before_the_gossip_byte_are_refused() {
 fn the_geometry_reads_a_format_3_prefix() {
     let bytes = hex(vectors("format3")[0].1["frame"].as_str().unwrap());
     assert_eq!(trade::geometry(&bytes[..9]), Some((2, 5, 960)));
-    let mut four = bytes[..9].to_vec();
-    four[0] = 4;
-    assert_eq!(trade::geometry(&four), None);
+    let mut five = bytes[..9].to_vec();
+    five[0] = 5;
+    assert_eq!(trade::geometry(&five), None);
 }
