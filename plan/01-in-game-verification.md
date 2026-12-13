@@ -829,10 +829,15 @@ open questions of #489 (its redesign comment of 3 Dec 2026).
 
 - [ ] At login, out of combat, the pet out: object 34 has `player` and `pet`, `secret` `[]`. Record whether each
       `stat` holds four values with the second equal to the first plus the third plus the fourth, for the player and
-      for the pet; whether `ap` and `rap` hold three; whether `armor`'s second is the effective armour of the
-      character sheet. Record whether the pet's pos and neg are ever not 0 (a buff on the pet).
-- [ ] Take a buff (or Camp Benefits, 1229741): a new version of object 34 within about 2 s, with a later `at`; its
-      `pos` values change. Object 26 shows the buff with `points` (record the values, or `null`).
+      for the pet. Record whether `armor`'s second is the effective armour of the character sheet.
+- [ ] What each attack power field means (`ap`, `rap`, and the pet's `ap`; the order base, pos, neg is the wiki's,
+      not confirmed). Compare each with the character sheet's attack power and its tooltip (base, plus and minus).
+      Then take a buff whose tooltip names melee attack power only, and one whose tooltip names ranged attack
+      power only: record which of the three values moves in `ap` and in `rap`. A debuff that lowers attack power, if
+      one comes, should move the third. Record whether the pet's pos and neg are ever not 0 (a buff on the pet).
+- [ ] Take a buff (or Camp Benefits, 1229741): a new version of object 34 within about 2 s (later while its last
+      version waits to be sent), with a later `at`; its `pos` values change. Object 26 shows the buff with `points`:
+      record the values, `[]`, `null`, or format 253 out of combat (`points` secret).
 - [ ] Dismiss the pet: object 34's `pet` is `null`; object 26 has no `pet`. Call it again: both come back.
 - [ ] In a fight: record the `secret` list of each version made in combat (which getters are secret), and that object
       26 is format 253 (`secret` true in `/state`) with the pet's last auras kept from before the fight.
