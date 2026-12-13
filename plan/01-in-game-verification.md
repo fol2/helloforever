@@ -837,7 +837,10 @@ open questions of #489 (its redesign comment of 3 Dec 2026).
       one comes, should move the third. Record whether the pet's pos and neg are ever not 0 (a buff on the pet).
 - [ ] Take a buff (or Camp Benefits, 1229741): a new version of object 34 within about 2 s (later while its last
       version waits to be sent), with a later `at`; its `pos` values change. Object 26 shows the buff with `points`:
-      record the values, `[]`, `null`, or format 253 out of combat (`points` secret).
+      record the values, `[]`, `null`, or "format 253, cause unknown" out of combat. A 253 has more than one cause (a
+      failed getter, a whole secret aura, a secret `spellId`, `name`, `expirationTime` or `points`), and the add-on
+      keeps none (`HelloLink/Strip.lua` 493-497, 1089-1091). No read today names `points` alone (`HelloLink/Probe.lua`
+      does not read it), so a 253 leaves the question open; name `points` secret only from a later read that names it.
 - [ ] Dismiss the pet: object 34's `pet` is `null`; object 26 has no `pet`. Call it again: both come back.
 - [ ] In a fight: record the `secret` list of each version made in combat (which getters are secret), and that object
       26 is format 253 (`secret` true in `/state`) with the pet's last auras kept from before the fight.
