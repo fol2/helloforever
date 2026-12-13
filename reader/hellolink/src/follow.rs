@@ -1486,7 +1486,6 @@ impl Reader<'_> {
                 None => self.drop_manifest(),
             }
         } else if event["kind"] == "bad-object" {
-            self.drop_manifest();
         }
     }
 
