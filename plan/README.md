@@ -32,8 +32,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
 - **Installed now:**
   - **13 Dec 2026, 02:36:50: HelloLink 0.23.1.16 on the mini** (main cff26612, #721: the aura area beside the strip
     and strip object 32; HelloTrade and the reader unchanged). The companion's go at 02:36: the game closed and the
-    mini's slots paused while the owner moves the mini to account B. The game closed at the check (02:36:49) and
-    after the install. The SavedVariables first: `HelloLink.lua` and its `.bak` for both accounts (4 files) in
+    mini's slots paused while the owner moves the mini to account B. The game closed: the check at 02:36:49 and after the install used a pattern that
+    never matches the game (`pgrep -x "World of Warcra"`; the process is "World of Warcraft"), so it showed nothing;
+    macOS's log has no line from the game from 02:22 to 02:37 and a new start at 02:38 (`log show`, process "World
+    of Warcraft", one line a minute or more while it runs). The SavedVariables first: `HelloLink.lua` and its `.bak` for both accounts (4 files) in
     `dist/sv-backup-before-hellolink-0.23.1.16/`. The folder from `git archive cff26612 HelloLink`; the old one kept
     as `Interface/HelloLink-before-20261213T023650`; each of the 10 files' SHA-256 equal to the commit's; the `.toc`
     reads 0.23.1.16. `installed-vs-main.sh` after it: all GREEN (HelloCast 0.1.0, HelloForever 0.23.8, HelloLink
@@ -41,8 +43,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     section 32, not run yet.
   - **13 Dec 2026, 02:27:40: HelloTrade 0.4.40 on the mini** (main ca1d1496, #713: a buy's `ok` total is the purse's
     first fall, or the quote's total when no fall is measured within 10 s). Why now: the owner shut the MacBook Pro down "for a while" (about 02:20), so the mini runs the trading on
-    account B and needs the whole trade set; the companion asked for it (its message, 02:2x). The game closed (no game
-    process before and after). The SavedVariables first: `HelloTrade.lua` for both accounts in
+    account B and needs the whole trade set; the companion asked for it (its message, 02:2x). The game closed: the check before and after used the same pattern that never matches
+    (see the 02:36:50 entry); macOS's log, as there, has no line from the game from 02:22 to 02:37. The SavedVariables first: `HelloTrade.lua` for both accounts in
     `dist/sv-backup-before-hellotrade-0.4.40/`. The folder from `git archive ca1d1496 HelloTrade`; the old 0.4.39 one
     kept as `Interface/HelloTrade-before-20261213T022740`; each file's SHA-256 equal to the commit's; the `.toc` reads
     0.4.40. Between the 02:18 and 02:48 slots. `installed-vs-main.sh` after it: all GREEN (HelloCast 0.1.0,
