@@ -20,6 +20,7 @@ use crate::trade_area::{self, MAX_SQUARES};
 use crate::trade_state::{OwnedList, Scan, TradeState};
 use crate::watch::{Event, Watcher};
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::convert::Infallible;
 use std::fs;
 use std::io::{self, Write};
@@ -596,11 +597,22 @@ impl Seek {
 }
 
 /// Where a decoded row came from (docs/specs/719.md, section 7): a capture at hand, or a look's
-/// row, with the time on the reader's clock that the look got it.
+/// row, with `Got::at`, unchanged.
 enum RowFrom<'a> {
     Frame(&'a Bitmap),
     Look(f64),
 }
+
+/// A look's row and the reader's clock when it came: read first, at its receipt, before its
+/// note (a record's write) or any check, and kept with the row (redesign note 2 on #732). No
+/// later step reads the clock for it.
+struct Got {
+    row: Row,
+    at: f64,
+}
+
+/// The reader's clock, as `noting` lends it.
+type Clock<'a> = &'a mut dyn FnMut() -> f64;
 
 /// What a frame of the window's own stream is for (#651).
 enum Seen {
@@ -1533,20 +1545,29 @@ impl Reader<'_> {
         no_relocate(self.watcher.idle(now))
     }
 
-    /// A note for the record, from a look or the fall-back: the row and the time now.
-    fn noting<T>(&mut self, act: impl FnOnce(&mut World, Note) -> T) -> Result<T, Halt> {
+    /// A note for the record, from a look or the fall-back: the row and the time now. `act` also
+    /// gets the reader's clock, for a time taken at a row's receipt (`look_for_row`).
+    fn noting<T>(&mut self, act: impl FnOnce(&mut World, Note, Clock) -> T) -> Result<T, Halt> {
         let mut broken = None;
         let record = &mut self.record;
         let world = &mut *self.world;
-        let mut now = std::mem::replace(&mut world.now, Box::new(|| 0.0));
-        let done = act(world, &mut |row| {
-            if let Some(record) = record.as_mut()
-                && let Err(e) = record.note(row, now())
-            {
-                broken.get_or_insert(e);
-            }
-        });
-        world.now = now;
+        let now = RefCell::new(std::mem::replace(&mut world.now, Box::new(|| 0.0)));
+        let read = || {
+            let mut clock = now.borrow_mut();
+            (*clock)()
+        };
+        let done = act(
+            world,
+            &mut |row| {
+                if let Some(record) = record.as_mut()
+                    && let Err(e) = record.note(row, read())
+                {
+                    broken.get_or_insert(e);
+                }
+            },
+            &mut || read(),
+        );
+        world.now = now.into_inner();
         match broken {
             Some(e) => Err(fatal(e)),
             None => Ok(done),
@@ -1569,7 +1590,7 @@ impl Reader<'_> {
             if self.waited_for_game()? {
                 continue;
             }
-            let frame = match self.noting(|world, note| (world.screencapture)(note))? {
+            let frame = match self.noting(|world, note, _| (world.screencapture)(note))? {
                 Ok(frame) => frame,
                 // a turn that did not end within its limit: said, and counted as no image
                 Err(Halt::Failed(why)) if (self.world.reader_left)() => {
@@ -1623,7 +1644,10 @@ impl Reader<'_> {
                     Some((found, of)) => (Ok(found), of),
                     None => {
                         let of = self.game;
-                        (self.noting(|world, note| (world.locate)(tool, note))??, of)
+                        (
+                            self.noting(|world, note, _| (world.locate)(tool, note))??,
+                            of,
+                        )
                     }
                 };
                 let (display, width, (x0, top, side)) = match found {
@@ -1836,9 +1860,9 @@ impl Reader<'_> {
             if looked == Looked::Row {
                 // the look's row, when its frame decoded, is the state at once: the stream's
                 // start, its first frame and the row's band take seconds (the mini, 9 Dec 2026)
-                if let Some((row, got)) = seen.filter(|(r, _)| r.frame.is_some()) {
+                if let Some(got) = seen.filter(|g| g.row.frame.is_some()) {
                     let now = self.now();
-                    let events = self.fed_row(RowFrom::Look(got), Some(row), now);
+                    let events = self.fed_row(RowFrom::Look(got.at), Some(got.row), now);
                     self.handle(no_relocate(events))?;
                     // telling the state can wait (the output, the slot file's lock): no stream
                     // for a game that ended meanwhile (#348, #438; review of #669)
@@ -1884,29 +1908,33 @@ impl Reader<'_> {
     /// is counted for the start's looks note, a failed one apart. The look that sees the row
     /// gives the start note's strip time and seq: the reader's clock when the look ends, and the
     /// seq of its frame (the first of this start, unless a stream showed the strip before). The
-    /// row comes with the reader's clock when the look ended: the time the look got it.
+    /// row comes as a `Got`, with the clock read at its receipt.
     fn look_for_row(
         &mut self,
         tool: &Path,
         size: (i64, i64),
-    ) -> Result<(Looked, Option<(Row, f64)>), Halt> {
+    ) -> Result<(Looked, Option<Got>), Halt> {
         let counted = self.start.decided.is_none();
         self.start.all_looks += 1;
         // the top 64 lines, and the whole window at each WHOLE_WINDOW_EVERY-th look
         let whole = self.start.all_looks.is_multiple_of(WHOLE_WINDOW_EVERY);
         let before = self.now();
         let (mut seen, mut framed) = (None, false);
-        let found = self.noting(|world, note| {
+        let found = self.noting(|world, note, clock| {
             (world.window_look)(tool, Some(size), whole, &mut |row: Option<&Row>| {
+                // the clock first, at the row's receipt: before its note (a record's write)
+                let at = clock();
                 framed = true; // `note` gets each frame of the look
                 if let Some(row) = row.filter(|r| r.grid.is_some()) {
-                    seen = Some(row.clone());
+                    seen = Some(Got {
+                        row: row.clone(),
+                        at,
+                    });
                 }
                 note(row);
             })
         })??;
-        let got = self.now();
-        let took = got - before;
+        let took = self.now() - before;
         if counted {
             self.start.looks += 1;
             timed(&mut self.start.look_time, took);
@@ -1921,10 +1949,13 @@ impl Reader<'_> {
         }
         if !self.start.said && self.start.strip.is_none() {
             let at = self.now() - self.started;
-            let seq = seen.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
+            let seq = seen
+                .as_ref()
+                .and_then(|g| g.row.frame.as_ref())
+                .map(|f| f.seq);
             self.start.strip = Some((at, seq));
         }
-        Ok((Looked::Row, seen.map(|row| (row, got))))
+        Ok((Looked::Row, seen))
     }
 
     /// The game's window listed by the looks' loop: its size, or why it is not listed (None: no
@@ -2284,7 +2315,7 @@ impl Reader<'_> {
                     // fails waits longer too (review of #477)
                     self.window_fails = self.window_fails.saturating_add(1);
                     match self
-                        .noting(|world, note| (world.window_look)(tool, None, true, note))??
+                        .noting(|world, note, _| (world.window_look)(tool, None, true, note))??
                     {
                         // the process checked just before the look (review of #666)
                         Some(found) => seen_window = Some((found, self.game)),
