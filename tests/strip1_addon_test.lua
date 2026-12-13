@@ -3392,7 +3392,8 @@ do
       .. "(format 253), the guard asked (" .. asked .. "x)", secretValue == S2.SECRET and asked > 0, hexOf(secretValue, b))
     nameless.points = { 10 }
     got = hexOf(S2.aurasBin(b), b)
-    check("format 4: an aura with no reference and plain points is not sent (no aura in either list)", got == "030000", got)
+    -- the pet is out here (petHere): three empty lists
+    check("format 4: an aura with no reference and plain points is not sent (no aura in any list)", got == "07000000", got)
     issecretvalue = realIsSecret
     petHere = false
     -- a tie of the second decimal goes as `%.1f` rounds it, as format 2's JSON said it (review of #248): the 2nd
