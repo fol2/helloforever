@@ -1391,10 +1391,12 @@ fn each_format_4_vector_drawn_reads_back_as_the_decoder_reads_its_bytes() {
         let bits = v["bits"].as_u64().unwrap() as u32;
         let bytes = hex(v["frame"].as_str().unwrap());
         let codes = trade::squares(&bytes, bits).unwrap();
+        // the data squares: after the finder, the depth digit and the references
+        let before = trade::squares(&[], bits).unwrap().len();
         assert_eq!(
-            codes.len() as u64,
+            (codes.len() - before) as u64,
             v["data squares"].as_u64().unwrap(),
-            "{name}"
+            "{name}: data squares"
         );
         let bmp = draw(&codes, bits, area_height(&v), 0);
         let got = trade_area::read(&bmp, 0.0, TOP as f64, SIDE as f64, WIDTH);
