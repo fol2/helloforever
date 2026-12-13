@@ -3747,11 +3747,24 @@ fn aura_image_of(seq: u32, width: usize, height: usize, text: &str, version: u16
         count: 1,
         data: pack_object(Some(text), Packing::Deflate),
     };
-    if text == UNPACKS_NOT {
-        // a whole object whose check is wrong: it does not unpack (`bad-object`)
+    let frame = if text == UNPACKS_NOT {
+        // a whole object whose check is wrong: it does not unpack. A format 3 frame, as HelloLink
+        // sends: only format 3 says so (`bad-object`; format 1 drops it unsaid)
+        use hellolink_format::three::{self, DIRECTORY, FAST};
         *chunk.data.last_mut().unwrap() ^= 0xFF;
-    }
-    let frame = pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap();
+        let [hi, lo] = version.to_be_bytes();
+        let c = three::Chunk {
+            oid: 32,
+            version,
+            index: 0,
+            count: 1,
+            data: &chunk.data,
+        };
+        let sections: [(u8, &[u8]); 2] = [(FAST, &[0u8; 67]), (DIRECTORY, &[32, hi, lo])];
+        three::pack(4711, 10, u16::try_from(seq).unwrap(), &sections, Some(&c)).unwrap()
+    } else {
+        pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap()
+    };
     let mut cells: String = row_colours(4711, 4, LEVELS, &frame)
         .iter()
         .enumerate()
