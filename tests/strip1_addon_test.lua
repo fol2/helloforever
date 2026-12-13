@@ -5557,6 +5557,35 @@ do
       g = fight()
       issecretvalue = plainSecret
       check("fight: a secret state that is a valid number is not known (255)", g and g:match('"player": (%d+)') == "255", g)
+      -- a secret boolean, which a path without the guard would take as an answer: the mock sets `secretNext` and gives a
+      -- plain true, so only issecretvalue (asked right after the call, in read()) tells it; `secretAsked` counts the
+      -- answers it gave, so each check also proves the guard was asked. One boolean at a time, the other plain.
+      local secretNext, secretAsked, secretPet, secretTarget = false, 0, false, false
+      issecretvalue = function(v)
+        if secretNext then secretNext, secretAsked = false, secretAsked + 1 return true end
+        return plainSecret(v)
+      end
+      local cidKept = CheckInteractDistance
+      UnitIsDeadOrGhost = function(u)
+        if u == "pet" and secretPet then secretNext = true return true end
+        return deadKept(u)
+      end
+      CheckInteractDistance = function(u, i)
+        if u == "target" and i == 4 and secretTarget then secretNext = true return true end
+        return cidKept(u, i)
+      end
+      FOLLOW.target, DEAD.pet = true, nil
+      secretPet = true
+      local asked = secretAsked
+      g = fight()
+      check("fight: a secret true for the pet dead is not known; the target's plain answer kept",
+        g == want(2, 2, 1, 3) and secretAsked > asked, g)
+      secretPet, secretTarget = false, true
+      asked = secretAsked
+      g = fight()
+      check("fight: a secret true for the target's interact distance is not known; the pet's plain answer kept",
+        g == want(0, 1, 1, 3) and secretAsked > asked, g)
+      issecretvalue, UnitIsDeadOrGhost, CheckInteractDistance = plainSecret, deadKept, cidKept
       FOLLOW.target, DEAD.pet = nil, nil
     end
     UnitExists, UnitIsUnit, UnitDetailedThreatSituation, UnitThreatSituation = exists, keptIsUnit, keptDetail, keptState

@@ -520,12 +520,12 @@ A frame with no threat section has no fight section.
   2 the target in the client's interact distance 4 (`CheckInteractDistance("target", 4)`, about 28 yards; the client's
   answer only, no distance). A known bit is 1 only when the client gave a plain boolean; a missing, failing or secret
   answer, or nil, leaves both bits 0. A flags bit whose known bit is 0 is 0 and means nothing: not known is never "no".
-  With no pet or no target the client still answers (false): read bit 1 with the state's "has pet" flag (fast group 5,
-  bit 1) and bit 2 with "has target" (bit 2).
+  What the client answers with no pet or no target is not confirmed (`plan/01` section 33; false is likely): read bit 1
+  with the state's "has pet" flag (fast group 5, bit 1) and bit 2 with "has target" (bit 2).
 - Then one byte for each of `player` and `pet`, in that order: the threat state against the target,
   `UnitThreatSituation(unit, "target")` (0 to 3; 254 nil; 255 not known: secret, failed or another value). The threat
   section's state is `UnitThreatSituation(unit)`, the unit's highest state on any mob; this one is on the target alone.
-  Party units are left out: no live read of them yet, and the party section's aggro bit gives their state on any mob.
+  Party units are left out: no live read of them yet, the threat section gives their full state on any mob (0 to 3), and the party section's aggro bit only whether it is 2 or 3.
 
 The section with its id and length is 6 bytes, 8 squares at 6 bits: the bytes after it keep their squares, so the
 squares painted a second stay inside rule 4 of `docs/specs/232.md` (`tests/strip_perf_test.lua` on CI, 13 Dec 2026; a first

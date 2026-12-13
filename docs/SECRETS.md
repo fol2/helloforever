@@ -81,7 +81,7 @@ stays clear for nil and for secret; why a read is nil was not checked. Party uni
 id 14); the player dead in the state flags and the party section; the pet dead, the target's
 `CheckInteractDistance("target", 4)` and the player's and the pet's threat state against the target since HelloLink 0.23.1.17 (the fight
 section, `docs/STRIP.md`, id 15). Each has a known bit or a not-known code (255) for a secret, failing or missing read;
-nil has its own code (254) for a state, and leaves a known bit clear. Not carried: the party units' state against the target (no live read of a party member yet; the party section's aggro bit gives their state on any mob). Health missing drew and agrees with the
+nil has its own code (254) for a state, and leaves a known bit clear. Not carried: the party units' state against the target (no live read of a party member yet; the threat section gives their full state on any mob, 0 to 3, and the party section's aggro bit only whether it is 2 or 3). Health missing drew and agrees with the
 game's frames in one frame; heals coming and absorbs drew with no refusal, their lengths not yet checked.
 
 Party members, from the sources (11 Dec 2026, on the owner's word to work without a live test;
