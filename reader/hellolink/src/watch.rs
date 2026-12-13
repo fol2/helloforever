@@ -124,6 +124,8 @@ pub struct Watcher {
     fresh_at: Option<f64>,
     stale: bool,
     dwell: u8,
+    /// The objects in a round, for the stale count: `OBJECT_IDS` (docs/STRIP.md, section 6).
+    pub object_ids: u32,
     stale_objects: BTreeSet<(u8, u16)>,
     /// Format 3: held versions the directory named another version for (docs/specs/232.md, 4 A).
     dir_old: BTreeSet<(u8, u16)>,
@@ -157,6 +159,7 @@ impl Default for Watcher {
             fresh_at: None,
             stale: false,
             dwell: 10,
+            object_ids: OBJECT_IDS,
             stale_objects: BTreeSet::new(),
             dir_old: BTreeSet::new(),
             ring_last: None,
@@ -195,7 +198,7 @@ impl Watcher {
             events.push(json!({"kind": "relocate", "why": "nothing new for 3 s"}));
         }
         let limit =
-            f64::from(3 * OBJECT_IDS * u32::from(MAX_CHUNKS) * u32::from(self.dwell)) / 100.0;
+            f64::from(3 * self.object_ids * u32::from(MAX_CHUNKS) * u32::from(self.dwell)) / 100.0;
         // format 3: an object not seen whole for 10 minutes is old, whatever the directory says
         // (docs/specs/232.md, section 4 A)
         let limit = if self.format == 3 {
