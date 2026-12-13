@@ -129,6 +129,7 @@ as claims only.
 - So a reader could get, without the add-on knowing: one place per wanted spell (a buff on the group, a debuff on the
   target), each with its time left and stacks as bars; and for the group's debuffs, one place per dispel type, with
   the time left. Probe first: a container made by HelloLink, in combat, on the target and on the player.
+  `/hlink probe aura` (HelloLink 0.23.1.15, `plan/01` section 31).
 
 ### 4.2 Health numbers
 

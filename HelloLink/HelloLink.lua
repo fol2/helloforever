@@ -330,6 +330,9 @@ SlashCmdList["HELLOLINK"] = function(msg)
     if cmd == "probe" and rest:lower():match("^where") and ns.ProbeWhere then
         return say(ns.ProbeWhere((rest:lower():gsub("^where%s*", ""))))
     end
-    if cmd == "probe" then return say("use /hlink probe depth <levels> [pixels] [lines] [floor], /hlink probe lanes, /hlink probe api, /hlink probe paint on|off, or /hlink probe where on [object id]|off") end
+    if cmd == "probe" and rest:lower():match("^aura") and ns.ProbeAura then
+        return say(ns.ProbeAura((rest:lower():gsub("^aura%s*", ""))))
+    end
+    if cmd == "probe" then return say("use /hlink probe depth <levels> [pixels] [lines] [floor], /hlink probe lanes, /hlink probe api, /hlink probe paint on|off, /hlink probe where on [object id]|off, or /hlink probe aura on [target spell id] [player spell id]|off") end
     say("use /hlink send <text>, /hlink strip ..., /hlink settings, /hlink probe depth <levels> [pixels], or /hlink alone for the next slot")
 end
