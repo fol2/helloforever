@@ -21,6 +21,7 @@ subs() {   # subs <word>: walks each $( ), <( ) and >( ) inside the word (a targ
     local -i p q depth sq dq isq idq
     for (( p = 1; p < $#s; p++ )); do
         c=$s[p]
+        if [[ $c == '\' ]] && (( ! sq )); then (( p++ )); continue; fi   # an escaped character is text
         if [[ $c == "'" ]] && (( ! dq )); then (( sq = ! sq )); continue; fi
         if [[ $c == '"' ]] && (( ! sq )); then (( dq = ! dq )); continue; fi
         (( sq )) && continue
@@ -29,6 +30,7 @@ subs() {   # subs <word>: walks each $( ), <( ) and >( ) inside the word (a targ
         depth=0 isq=0 idq=0
         for (( q = p + 1; q <= $#s; q++ )); do
             c=$s[q]
+            if [[ $c == '\' ]] && (( ! isq )); then (( q++ )); continue; fi
             if [[ $c == "'" ]] && (( ! idq )); then (( isq = ! isq )); continue; fi
             if [[ $c == '"' ]] && (( ! isq )); then (( idq = ! idq )); continue; fi
             (( isq || idq )) && continue
