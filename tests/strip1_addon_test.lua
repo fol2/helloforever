@@ -221,6 +221,15 @@ local function read(paths, step)
     table.concat(paths, " ")))
 end
 local function has(text, piece) return text:find(piece, 1, true) ~= nil end
+-- The chunks the frames of `text` carry, in order, as "id:version.index" with repeats left out: what the carousel
+-- sent, for a failure's message (#489).
+local function sentChunks(text)
+  local list, last = {}, nil
+  for c in text:gmatch('"chunk": %[(%d+, %d+, %d+)') do
+    if c ~= last then list[#list + 1], last = (c:gsub(", ", ":", 1):gsub(", ", ".")), c end
+  end
+  return table.concat(list, " ")
+end
 -- `render-rows` joins only the objects sent as JSON (object formats 0 and 1); format 3's binary
 -- objects (object format 2, docs/specs/232.md, part E) are read by `hellolink replay` from a
 -- record of the frames. The lines of `rows` as a record, and replay's events; then the lines
@@ -1482,7 +1491,8 @@ do
   check("object 15: each bag slot by slot, empty slots left out, a bag of no slots left out",
     -- format 0 (plain) or 1 (Deflate, when that is shorter): the reader gives the same text
     has(b, '"{\\"bags\\": [{\\"bag\\": 0, \\"size\\": 48, \\"family\\": 0, \\"slots\\": [[1, 2318, 14], [2, 4234, 3], [3, 2318, 2]]}]}"]')
-    and (has(b, '"object": [15, 0, "{') or has(b, '"object": [15, 1, "{')), b:match('"object": %[15, .-%]"?%]') or "no object 15")
+    and (has(b, '"object": [15, 0, "{') or has(b, '"object": [15, 1, "{')),
+    (b:match('"object": %[15, .-%]"?%]') or "no object 15") .. "; chunks sent: " .. sentChunks(b))
   -- the ammunition's count alone is no new version (a shot takes one, #44)
   P.ammo = 2512
   BAGS[0][4] = { itemID = 2512, stackCount = 200 }
@@ -2052,7 +2062,7 @@ do
   local first = watch(40)
   local at = tonumber(first:match('readyAt\\": (%d+)}"%]'))
   check("after a use, readyAt is the Unix second the cooldown ends (within a second of use + 3600)",
-    at ~= nil and math.abs(at - (usedAt + 3600)) <= 1, tostring(at))
+    at ~= nil and math.abs(at - (usedAt + 3600)) <= 1, tostring(at) .. "; chunks sent: " .. sentChunks(first))
   local later = watch(40)
   -- the first watch began before the use: the version it ends on, against every version of the next
   local v1, v2 = { tostring(versionIn(first, 18)) }, versions(later)
@@ -4611,7 +4621,7 @@ do
   check("objects 24-27: the names hold the creature and the spells, with their hashes",
     namesObj and has(namesObj, '\\"C:1984\\": [\\"Wetlands Crocolisk\\", ') and has(namesObj, '\\"S:75\\": [\\"Auto Shot\\", '), namesObj)
   check("objects 24-27: the player's aura out of combat", auras and has(auras, '\\"player\\":[[\\"S:14320:')
-    and has(auras, '0,0.0,0.0,\\"player\\"]]'), auras)
+    and has(auras, '0,0.0,0.0,\\"player\\",null]]'), auras)   -- points null: the double's aura has none (#489)
   check("objects 24-27: every used slot: the spell, the item, the macro's spell", cds and has(cds, '[[1,\\"S:75:')
     and has(cds, '[2,\\"I:6948:') and has(cds, '[3,\\"S:1130:') and has(cds, '[4,\\"S:19434:') and has(cds, '[145,\\"S:75:')
     and has(cds, 'false,false,0.0,0.0]'), cds)
