@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.41 — 2026-12-13 (each listing row and each bid in the log)
+
+**Added** (414 section 6, `bid`; section 15.1, "Each listing in the log"; plan/06 L38 and L51). On 5 Dec 2026 a `bid`
+on a row with `quantity` 2 cost the row's buyout and one unit came by mail. Whether the auction stayed listed is not
+known: the trading session's later search report left out the rows with `quantity` above 1. The strip already carried
+every row, but the saved log held none of them. Now a listing search writes one log line for each row it reports
+(auction id, quantity, buyout, every quantity), and each `bid` end writes its auction, buyout, result and the purse at
+the call and at the end. One batch (search, bid, search again, mail) can then be read from the saved log alone. The
+strip's messages do not change.
+
+**Install.** `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## The reader — 2026-12-13 (the trade area in a scaled-up capture)
 
 **Fixed** (`docs/specs/414-strip.md`, "The reader's band"; `docs/STRIP.md` section 1, step 3). The limit that the

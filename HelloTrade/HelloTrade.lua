@@ -454,7 +454,13 @@ local function finish(result, m)
         for id, n in pairs(c.expect) do log("mail %d: item %d x%d not seen in the bags", c.seq, id, n) end   -- 0.4.22
     end
     if c.verb == "sell" then settle(c, true) end
-    if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
+    if c.verb == "bid" then
+        post({ kind = "bid", seq = c.seq, auction = c.auction, result = result })
+        -- 0.4.41 (plan/06 L38): the purse as the client shows it at the call and at this end, facts only (a fall after
+        -- the end is the strip's header to read)
+        log("%d bid: auction %d, buyout %d, %s; purse at the call %d, at the end %d", c.seq, c.auction, c.buyout,
+            result, c.purse, GetMoney())
+    end
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
     if result == "noanswer" and c.verb == "search" and c.item then   -- 15.1 (0.4.11): what the client held at the end
         local ok, info, held = pcall(function()   -- a read that raises still lets it end
@@ -1342,7 +1348,7 @@ local VERBS = {
         if why then return why end
         if buyout < 1 or listed[auction] ~= buyout then return "bad" end
         if buyout > GetMoney() then return "money" end
-        cmd = { seq = seq, verb = "bid", phase = "money", auction = auction }
+        cmd = { seq = seq, verb = "bid", phase = "money", auction = auction, buyout = buyout, purse = GetMoney() }
         cmd.req = send("bid", { auction = auction })
         C_AuctionHouse.PlaceBid(auction, buyout)
         return "pending"
@@ -2026,6 +2032,10 @@ ON = {
                 listed[r.auctionID] = r.buyoutAmount
                 post({ kind = "listing", seq = cmd.seq, item = key.itemID, auction = r.auctionID, qty = r.quantity,
                     buyout = r.buyoutAmount or 0 })
+                -- 0.4.41 (plan/06 L38): every row, every quantity, in the saved log too
+                -- ponytail: a line a row; a key with hundreds of rows pushes older lines past LOG_MAX
+                log("%d listing: item %d, auction %d, quantity %d, buyout %d", cmd.seq, key.itemID, r.auctionID,
+                    r.quantity, r.buyoutAmount or 0)
             end
         end
         finish("ok", { item = key.itemID, listings = out })
