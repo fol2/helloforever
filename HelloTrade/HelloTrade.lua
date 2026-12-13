@@ -443,6 +443,15 @@ local function stopped(c, verb, id)   -- `not done` as notDone writes it (define
     log("%d not done: verb %d, id %s, why %d, error %d", c.seq, verb, tostring(id), c.stop, c.err or 0)
 end
 
+-- 0.4.41 (plan/06 L38): the one log line of each end of a `bid`, facts only. A field never read is `none`: the auction
+-- and the buyout when the command's words did not parse, the purse at the call when no call was made. The purse is
+-- `GetMoney()` as the client shows it; a fall after the end is the strip's header to read.
+local function bidLine(seq, auction, buyout, result, purse)
+    local function n(v) return v and ("%d"):format(v) or "none" end
+    log("%d bid: auction %s, buyout %s, %s; purse at the call %s, at the end %d", seq, n(auction), n(buyout), result,
+        n(purse), GetMoney())
+end
+
 local function finish(result, m)
     local c = cmd
     cmd = nil
@@ -454,7 +463,10 @@ local function finish(result, m)
         for id, n in pairs(c.expect) do log("mail %d: item %d x%d not seen in the bags", c.seq, id, n) end   -- 0.4.22
     end
     if c.verb == "sell" then settle(c, true) end
-    if c.verb == "bid" then post({ kind = "bid", seq = c.seq, auction = c.auction, result = result }) end
+    if c.verb == "bid" then   -- a bid whose call was made; one refused before it: run
+        post({ kind = "bid", seq = c.seq, auction = c.auction, result = result })
+        bidLine(c.seq, c.auction, c.buyout, result, c.purse)
+    end
     if c.poll then c.poll:Cancel() end   -- 15.1: a commodity search's look at the client's state
     if result == "noanswer" and c.verb == "search" and c.item then   -- 15.1 (0.4.11): what the client held at the end
         local ok, info, held = pcall(function()   -- a read that raises still lets it end
@@ -1342,7 +1354,7 @@ local VERBS = {
         if why then return why end
         if buyout < 1 or listed[auction] ~= buyout then return "bad" end
         if buyout > GetMoney() then return "money" end
-        cmd = { seq = seq, verb = "bid", phase = "money", auction = auction }
+        cmd = { seq = seq, verb = "bid", phase = "money", auction = auction, buyout = buyout, purse = GetMoney() }   -- before the call
         cmd.req = send("bid", { auction = auction })
         C_AuctionHouse.PlaceBid(auction, buyout)
         return "pending"
@@ -1856,14 +1868,24 @@ local function run(line)
         verb, rest = line:match("^%s*(%a+)(.*)$")
     end
     if rest and rest ~= "" and not rest:find("^%s") then verb = "" end   -- a verb ends at a space: `post2589` is no verb
+    local a = {}
+    for word in (rest or ""):gmatch("%S+") do a[#a + 1] = word end
+    -- each result of this command; a `bid` refused before its call writes its one bid line here (0.4.41; a call's: finish)
+    local function answer(s, result)
+        if verb == "bid" and result ~= "pending" then
+            local auction, buyout = nums(a, 2)
+            bidLine(s, auction, buyout, result)
+        end
+        report(s, result)
+    end
     if not seq then
-        if verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return report(0, "bad") end
+        if verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return answer(0, "bad") end
         seq = 0
     else
         seq = tonumber(seq)
-        if seq < 1 or seq > 65535 then return report(0, "bad") end
+        if seq < 1 or seq > 65535 then return answer(0, "bad") end
         local w = db().seen
-        if w.result[seq] then   -- a repeat: answered with its recorded result (and what a buy paid), not run
+        if w.result[seq] then   -- a repeat: answered with its recorded result (and what a buy paid), not run; no bid line
             local paid = w.paid[seq]
             return report(seq, w.result[seq], paid and { units = paid[1], total = paid[2] })
         end
@@ -1873,13 +1895,11 @@ local function run(line)
             w.result[old], w.paid[old] = nil, nil
         end
     end
-    local a = {}
-    for word in rest:gmatch("%S+") do a[#a + 1] = word end
     local v = VERBS[verb]
     if not v then return report(seq, "bad") end
-    if not S.mode and verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return report(seq, "off") end
+    if not S.mode and verb ~= "mode" and verb ~= "cancel" and verb ~= "strip" then return answer(seq, "off") end
     local result = v(seq, a)
-    if result then report(seq, result) end
+    if result then answer(seq, result) end
 end
 SLASH_HELLOTRADE1 = "/ht"
 SlashCmdList.HELLOTRADE = run
@@ -2026,6 +2046,10 @@ ON = {
                 listed[r.auctionID] = r.buyoutAmount
                 post({ kind = "listing", seq = cmd.seq, item = key.itemID, auction = r.auctionID, qty = r.quantity,
                     buyout = r.buyoutAmount or 0 })
+                -- 0.4.41 (plan/06 L38): every row, every quantity, in the saved log too
+                -- ponytail: a line a row; a key with hundreds of rows pushes older lines past LOG_MAX
+                log("%d listing: item %d, auction %d, quantity %d, buyout %d", cmd.seq, key.itemID, r.auctionID,
+                    r.quantity, r.buyoutAmount or 0)
             end
         end
         finish("ok", { item = key.itemID, listings = out })
