@@ -701,3 +701,19 @@ world, a few hostile mobs near the character. Record the game window by its id (
 Pass for the direction (the owner's way 2, 13 Dec 2026): red pins for hostile nameplates in combat, at their places.
 Then the strip can carry them (the reader finds the pins in the window). A fail leaves the spawn estimate as the
 fall-back (way 3).
+
+**Result, 13 Dec 2026, the mini (HelloLink 0.23.1.14, a hunter in Western Plaguelands, the run from 00:37:24, saved at
+00:47:22): way 2 fails out of combat; in combat the counts only.** From `HelloLinkDB.whereProbe` and one capture of the
+game window (window 65305, 00:45, out of combat, a Skeletal Flayer targeted about 20 yards ahead, its nameplate shown):
+
+- Updates: 2611 out of combat, 64 in combat (about 13 s). No Lua error.
+- `AddUnit` took every unit with no error: the player 2611 + 64, the target 1236 + 64, the nameplates 638 + 64
+  (out + in). `ClearUnits` and `FinalizeUnits` ran each time.
+- The capture showed only the player's white pin at the window's centre: no yellow pin for the target, no red pin for
+  its nameplate, where the scale puts them about 20 units from the centre. So the client takes a hostile unit and does
+  not draw it. In combat no capture was taken: whether it draws one there is not seen (the counts are the same).
+- The player's map position: a plain number in every update, in combat too.
+- `ClosestUnitPosition` with the target's creature id (1783, then a second target): nothing back (`nil`) in all 1869
+  calls, out of and in combat, never an error. `ClosestGameObjectPosition`: not tried (no object id given).
+
+The spawn estimate stays the direction's fall-back (way 3). Still open: a capture in combat, and the object call.
