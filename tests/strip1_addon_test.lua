@@ -1237,27 +1237,28 @@ BAGS[0][4], BAGS[0][2].stackCount = nil, 3
 events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
 -- ---------------- a narrow game: small chunks, and an object too large for 12 of them ----------------
--- 440 pixels: 331 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
--- 248 bytes; less the 231 the addon keeps for the frame without a chunk (HEAD3, section 11; 29 objects, the time,
--- a ring of 8 actions, #406): 17 (436 pixels until #481, with 28 objects). Object 31 (HelloCast's, #685) takes its
--- 3 bytes only once HelloCast has made a set: without HelloCast the chunks are as before it (review of #689).
-GetPhysicalScreenSize = function() return 440, 1440 end
+-- 444 pixels: 335 squares of 6 bits after the row's head (109 squares; docs/specs/232.md, section 6),
+-- 251 bytes; less the 234 the addon keeps for the frame without a chunk (HEAD3, section 11; objects 1 to 29 and 34,
+-- the time, a ring of 8 actions, #406): 17 (436 pixels until #481, with 28 objects; 440 until #489, with 29). Object
+-- 31 (HelloCast's, #685) takes its 3 bytes only once HelloCast has made a set: without HelloCast the chunks are as
+-- before it (review of #689).
+GetPhysicalScreenSize = function() return 444, 1440 end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 for i = 1, 40 do BAGS[0][3 + i] = { itemID = 50000 + i * 37, stackCount = i } end
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local narrow = watch(60)
 local size = 0
 for len in narrow:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("the chunk is as long as the row has room for (248 - 231 = 17 bytes)", size == 17, size)
+check("the chunk is as long as the row has room for (251 - 234 = 17 bytes)", size == 17, size)
 check("the bags object, now several chunks, is joined", has(narrow, '[50037,1]') and has(narrow, '[51480,40]'))
-GetPhysicalScreenSize = function() return 424, 1440 end   -- 315 squares: 236 bytes, chunks of 5 (231 of head)
+GetPhysicalScreenSize = function() return 428, 1440 end   -- 319 squares: 239 bytes, chunks of 5 (234 of head)
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local tight = watch(60)
 check("an object of more than 12 chunks is sent as format 254 in one chunk", has(tight, '[4, 254, null]'))
 size = 0
 for len in tight:gmatch('"chunk": %[%d+, %d+, %d+, %d+, (%d+)%]') do size = math.max(size, tonumber(len)) end
-check("424 pixels with no HelloCast: chunks of 5 bytes, as before object 31 (review of #689)", size == 5, size)
+check("428 pixels with no HelloCast: chunks of 5 bytes, as before object 31 (review of #689)", size == 5, size)
 GetPhysicalScreenSize = function() return 2560, 1440 end
 for i = 1, 40 do BAGS[0][3 + i] = nil end
 events.OnEvent(events, "DISPLAY_SIZE_CHANGED"); events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
@@ -3059,8 +3060,8 @@ do
     check("#406: an action behind a loot event stays while the loot does", #S2.ringNow(4) == 3, acts())
     local kept = S2.ringNow(10.2)
     check("#406: then both leave from the head; the error after them stays", #kept == 1 and kept[1][2] == 2, acts())
-    check("#406: the head reserved before a chunk holds a ring of 8 actions (231 bytes, 29 objects; no HelloCast)",
-      S2.HEAD3 == 231, S2.HEAD3)
+    check("#406: the head reserved before a chunk holds a ring of 8 actions (234 bytes, objects 1 to 29 and 34; no HelloCast)",
+      S2.HEAD3 == 234, S2.HEAD3)
     S2.ring, S2.ringCount, S2.ringWas = ring, count, was
   end
 
@@ -3274,33 +3275,97 @@ do
     return sh(("jq -e --argjson want '%s' '.objects[%d] | has(\"json\") and .json == $want' tests/vectors/objects3.json"):format(json, k - 1)) == "true\n"
   end
 
-  -- Object 26 in binary (object format 2): the bytes of tests/vectors/objects3.json, written by
-  -- the addon from the same aura (docs/specs/232.md, part E)
+  -- Object 26 in binary, shape revision 2 (object format 4, #489, docs/specs/489.md section 6): the bytes of
+  -- tests/vectors/objects3.json, written by the addon from the same auras (docs/specs/232.md, part E). Each aura has
+  -- a sixth place, `points`; the record a third field, `pet`, only while UnitExists("pet") is plain true.
   do
     local payloads = {}
     for hex in io.open("tests/vectors/objects3.json"):read("*a"):gmatch('"payload": "(%x+)"') do payloads[#payloads + 1] = hex:lower() end
-    local realAuras = C_UnitAuras
+    local realAuras, realExists = C_UnitAuras, UnitExists
+    local petHere = false
+    UnitExists = function(u) if u == "pet" then return petHere end return realExists(u) end
+    local function hexOf(len, b)
+      if type(len) ~= "number" then return tostring(len == S2.SECRET and "secret" or len) end
+      local t = {}
+      for i = 1, len do t[i] = ("%02x"):format(b[i]) end
+      return table.concat(t)
+    end
+    local hawk = { spellId = 14320, name = "Aspect of the Hawk", applications = 2, duration = 1800,
+      expirationTime = 174300.53, sourceUnit = "player" }
     C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
-      if u == "player" and i == 1 and filter == "HELPFUL" then
-        return { spellId = 14320, name = "Aspect of the Hawk", applications = 2, duration = 1800,
-          expirationTime = 174300.53, sourceUnit = "player" }
-      end
+      if u == "player" and i == 1 and filter == "HELPFUL" then return hawk end
     end }
     local b = {}
+    local got = hexOf(S2.aurasBin(b), b)
+    check("format 4: object 26 in binary, byte for byte as written by hand: points null for an aura with no such field, "
+      .. "no pet list without a pet (the 34th vector)", got == payloads[34], got)
+    check("format 4: the 34th vector reads as the aura's values, points null",
+      readsAs(34, '{"player": [["S:14320:26398", 2, 1800.0, 174300.5, "player", null]], "target": []}'))
+    for _, case in ipairs({ { "a number", 5 }, { "a string", "10" }, { "a list with a value that is not finite", { 10, 0 / 0 } },
+                            { "a list with a value that is no number", { 10, "5" } } }) do
+      hawk.points = case[2]
+      got = hexOf(S2.aurasBin(b), b)
+      check("format 4: points that are " .. case[1] .. " are null, the aura kept", got == payloads[34], got)
+    end
+    -- a pet: its list after the target's (presence bit 2); points [] for an empty table, each value in tenths
+    petHere = true
+    C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
+      if i ~= 1 or filter ~= "HELPFUL" then return nil end
+      if u == "player" then
+        return { spellId = 1229741, name = "Camp Benefits", applications = 0, duration = 3600, expirationTime = 175000,
+          sourceUnit = "player", points = { 10, 5 } }
+      end
+      if u == "pet" then
+        return { spellId = 136, name = "Mend Pet", applications = 0, duration = 15, expirationTime = 174320,
+          sourceUnit = "player", points = {} }
+      end
+    end }
+    got = hexOf(S2.aurasBin(b), b)
+    check("format 4: with a pet, its list after the target's; points [10, 5] and [] (the 35th vector)", got == payloads[35], got)
+    check("format 4: the 35th vector reads as the auras' values, the pet's points []",
+      readsAs(35, '{"player": [["S:1229741:54735", 0, 3600.0, 175000.0, "player", [10.0, 5.0]]], "target": [], '
+        .. '"pet": [["S:136:53101", 0, 15.0, 174320.0, "player", []]]}'))
+    -- UnitExists("pet") secret: no pet list. `secretNext` makes the next issecretvalue call say secret, so only the
+    -- guard (asked right after the call) tells it from a plain true; `asked` counts its answers.
+    local realIsSecret, secretNext, asked = issecretvalue, false, 0
+    issecretvalue = function(v)
+      if secretNext then secretNext, asked = false, asked + 1 return true end
+      return realIsSecret(v)
+    end
+    UnitExists = function(u) if u == "pet" then secretNext = true return true end return realExists(u) end
     local len = S2.aurasBin(b)
-    local t = {}
-    for i = 1, len do t[i] = ("%02x"):format(b[i]) end
-    check("format 3: object 26 in binary, byte for byte as written by hand", table.concat(t) == payloads[1], table.concat(t))
-    -- a tie of the second decimal goes as `%.1f` rounds it, as format 2's JSON said it (review of #248)
+    secretNext = false
+    check("format 4: UnitExists(\"pet\") secret gives no pet list (presence 3), the guard asked (" .. asked .. "x)",
+      type(len) == "number" and b[1] == 3 and asked > 0, hexOf(len, b))
+    UnitExists = function(u) if u == "pet" then return petHere end return realExists(u) end
+    -- secret points: the whole object is format 253, never [] or null. The stub's SECRET is a table with no values,
+    -- so a path without the guard would send it as []; a secret value in a list is one no other value here has.
+    local camp = { spellId = 1229741, name = "Camp Benefits", applications = 0, duration = 3600, expirationTime = 175000,
+      sourceUnit = "player", points = SECRET }
+    C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
+      if u == "player" and i == 1 and filter == "HELPFUL" then return camp end
+    end }
+    check("format 4: a secret points table makes object 26 secret (format 253)", S2.aurasBin(b) == S2.SECRET, hexOf(S2.aurasBin(b), b))
+    asked = 0
+    issecretvalue = function(v)
+      if v == 987653 then asked = asked + 1 return true end
+      return realIsSecret(v)
+    end
+    camp.points = { 10, 987653 }
+    local secretValue = S2.aurasBin(b)
+    check("format 4: a secret value in points makes object 26 secret (format 253), the guard asked (" .. asked .. "x)",
+      secretValue == S2.SECRET and asked > 0, hexOf(secretValue, b))
+    issecretvalue = realIsSecret
+    petHere = false
+    -- a tie of the second decimal goes as `%.1f` rounds it, as format 2's JSON said it (review of #248): the 2nd
+    -- vector's bytes (revision 1), with points null after the aura's source
     C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
       if u == "player" and i == 1 and filter == "HELPFUL" then
         return { spellId = 14320, name = "Aspect of the Hawk", applications = 0, duration = 10.25, expirationTime = 174300.25 }
       end
     end }
-    len = S2.aurasBin(b)
-    t = {}
-    for i = 1, len do t[i] = ("%02x"):format(b[i]) end
-    check("format 3: object 26 rounds a tie as `%.1f` does (10.25 to 10.2)", table.concat(t) == payloads[2], table.concat(t))
+    got = hexOf(S2.aurasBin(b), b)
+    check("format 4: object 26 rounds a tie as `%.1f` does (10.25 to 10.2)", got == payloads[2]:sub(1, -3) .. "0000", got)
     check("format 3: object 26's bytes read as the same times",
       readsAs(2, '{"player": [["S:14320:26398", 0, 10.2, 174300.2, null]], "target": []}'))
     -- a value the client gives as infinity or NaN cannot hold the build in its loop (review of #248)
@@ -3310,7 +3375,7 @@ do
       end
     end }
     check("format 3: object 26 ends its build with values that are not finite", type(S2.aurasBin(b)) == "number")
-    C_UnitAuras = realAuras
+    C_UnitAuras, UnitExists = realAuras, realExists
   end
 
   -- Object 24 in binary, shape revision 3 (object format 6, #401, docs/specs/401.md): the bytes of
@@ -3902,7 +3967,7 @@ do
   -- The painted row read back by the Rust reader (section 6), at 6 bits and at 3 bits: every
   -- frame read as format 3, and `replay` gives its states and objects (review of #242).
   local wasDepth = HelloLinkDB.depth
-  local realAuras = C_UnitAuras      -- an aura, so that object 26 goes in binary (object format 2)
+  local realAuras = C_UnitAuras      -- an aura, so that object 26 goes in binary (object format 4)
   local stacks = 2                   -- one more at each depth: a new version, sent at once, not by the refresh round
   C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
     if u == "player" and i == 1 and filter == "HELPFUL" then
@@ -3940,9 +4005,9 @@ do
     for line in events:gmatch("[^\n]+") do
       if line:find('"kind": "state"', 1, true) then states, last = states + 1, line end
       if line:find('"kind": "object"', 1, true) then objects = objects + 1 end
-      if line:find('"format": 2, "id": 26', 1, true) or (line:find('"id": 26', 1, true) and line:find('"format": 2', 1, true)) then binary = line end
+      if line:find('"format": 4, "id": 26', 1, true) or (line:find('"id": 26', 1, true) and line:find('"format": 4', 1, true)) then binary = line end
     end
-    check(("format 3 at depth %s: object 26 comes in binary (object format 2) and reads as its JSON"):format(depth),
+    check(("format 3 at depth %s: object 26 comes in binary, shape revision 2 (object format 4, #489), and reads as its JSON"):format(depth),
       binary and has(binary, "S:14320:26398") and has(binary, '"kind": "object"'), (binary or events):sub(1, 400))
     check(("format 3 at depth %s: replay gives format 3 states with the walked position (%d states), and objects (%d)")
       :format(depth, states, objects),
@@ -4965,7 +5030,7 @@ do
   -- the game's window made narrower: the steps choose again against the new room, with no guide
   -- event (chunks of 20 bytes, 240 for 12: the full steps deflate to 325 bytes and do not fit, the
   -- lighter ones to 177 and do; review of #325, round 2), and take their lines again when the room comes back
-  GetPhysicalScreenSize = function() return 440, 1440 end   -- 8 more bytes for the ring of #406, 3 for object 29 (#481)
+  GetPhysicalScreenSize = function() return 444, 1440 end   -- 8 more bytes for the ring of #406, 3 for object 29 (#481), 3 for object 34 (#489)
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   local slim = watch(60)
   local lastL = slim:match('.*(\\"guide\\": \\"L\\".*)') or ""   -- the newest version read
@@ -5055,12 +5120,13 @@ do
   check("...and the next build reads the book anew, not the old one", has(watch(40), q('["Beast Mastery", [[13165, 1, false]]]')))
   -- review of #340: a book too large for the row's 12 chunks gives object 10 without it, not format 254
   -- 200 spells whose ids do not compress away, and a row where object 10 fits without them but not with them:
-  -- 475 pixels, 274 bytes, chunks of 43 (231 of head), 516 bytes in 12; the stub's deflate on
+  -- 479 pixels, 277 bytes, chunks of 43 (234 of head; 475 pixels until #489, with 231), 516 bytes in 12; the stub's
+  -- deflate on
   local items, seed = {}, 12345
   for i = 1, 200 do seed = (seed * 1103515245 + 12345) % 2147483648; items[i] = { 100000 + seed % 900000, 1, i % 3 == 0 } end
   BOOK[2].items = items
   C_EncodingUtil = { CompressString = rawDeflate }
-  GetPhysicalScreenSize = function() return 475, 1440 end
+  GetPhysicalScreenSize = function() return 479, 1440 end
   events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
   events.OnEvent(events, "SPELLS_CHANGED")
   local narrow = watch(80)
@@ -5794,10 +5860,10 @@ do
   local ALL = { "player", "party1", "party2", "party3", "party4" }
   local MODJSON = '"mods":{"player":"","party1":"SHIFT-","party2":"CTRL-","party3":"ALT-","party4":"ALT-SHIFT-"}'
   HelloCast = nil
-  check("object 31: absent while HelloCast is not loaded", not has(watch(20), '[31, ') and S2.HEAD3 == 231, S2.HEAD3)
+  check("object 31: absent while HelloCast is not loaded", not has(watch(20), '[31, ') and S2.HEAD3 == 234, S2.HEAD3)
   HelloCast = { generation = 0, everSet = false }
   check("object 31: absent while HelloCast has made no set in this load; no object 30 either",
-    not has(watch(20), '[31, ') and not has(watch(-30), '[30, ') and S2.HEAD3 == 231, S2.HEAD3)
+    not has(watch(20), '[31, ') and not has(watch(-30), '[30, ') and S2.HEAD3 == 234, S2.HEAD3)
   -- HelloLink tells HelloCast each frame it puts up, with its byte 3 (for the hold, B3); a hook that raises stops nothing
   local calls = {}
   HelloCast.frameBuilt = function(keys) calls[#calls + 1] = keys end
@@ -5812,8 +5878,8 @@ do
   -- null all the same once everSet is true (review of #689, round 2)
   HelloCast = { generation = 0, everSet = true, manifest = nil }
   local unseen = watch(20)
-  check("object 31: null after a first set HelloLink never saw (everSet, no manifest), with HEAD3 234",
-    has(unseen, '[31, 0, "null"]') and S2.HEAD3 == 234, S2.HEAD3)
+  check("object 31: null after a first set HelloLink never saw (everSet, no manifest), with HEAD3 237",
+    has(unseen, '[31, 0, "null"]') and S2.HEAD3 == 237, S2.HEAD3)
   local rows = { { key = "NUMPAD2", spell = 2054, units = ALL }, { key = "NUMPAD1", spell = 2053, units = { "player" } } }
   HelloCast = { generation = 7, everSet = true, manifest = { generation = 7, mods = MODS, rows = rows } }
   local JSON = '{"generation":7,' .. MODJSON .. ',"rows":[{"key":"NUMPAD2","spell":2054,'
@@ -5821,7 +5887,7 @@ do
   local sent = watch(20)
   check("object 31: the manifest as JSON, each unit's modifier with it, rows in their order",
     has(sent, '[31, 0, "' .. q(JSON) .. '"]'), sent:match('%[31, .-%]"?%]') or "no object 31")
-  check("object 31 exists: HEAD3 takes its 3 directory bytes (234)", S2.HEAD3 == 234, S2.HEAD3)
+  check("object 31 exists: HEAD3 takes its 3 directory bytes (237)", S2.HEAD3 == 237, S2.HEAD3)
   HelloCast.generation, HelloCast.manifest = 0, nil
   check("object 31: null when the set leaves", has(watch(20), '[31, 0, "null"]'))
   HelloCast = { generation = 8, everSet = true, manifest = { generation = 8, mods = MODS,
@@ -6066,6 +6132,308 @@ do
   check("Syndicator is read with rawget: no __index is called, of _G or of its tables (" .. index .. ")",
     not has(viaG, '[33, 0, "{') and not has(viaTable, '[33, 0, "{') and index == 0)
   Syndicator = nil
+end
+
+-- ---------------- object 34: the sheet (#489 step 2, docs/specs/489.md sections 2 to 5 and 10) ----------------
+-- UnitStat 1 to 5, UnitAttackPower, UnitRangedAttackPower, the six chances and UnitArmor of the player; the pet's
+-- level, UnitStat, UnitAttackPower and UnitArmor while UnitExists("pet") is plain true. One getter is one value: a
+-- secret, failing, missing or not finite one is null in its place, and only a secret one names its path in `secret`.
+-- The version's key is the text without `at` and `ms`. Marked 1 s after a stats event of the player or the pet, at
+-- most 2 s after the first event not yet marked; not built again while its newest version has not gone whole once.
+-- The getters here are doubles of the client's as warcraft.wiki.gg describes them (spec section 2: not confirmed).
+do
+  local S2 = ns.Strip2
+  local function q(json) return (json:gsub('"', '\\"')) end
+  local concat = table.concat
+  if type(S2.sheetText) ~= "function" then
+    check("object 34: the sheet's text function (Strip2.sheetText)", false, type(S2.sheetText))
+  else
+    -- the strip's objects and its chunk length, as each layout gives them
+    local objs, chunkLen
+    local realRechunked = S2.rechunked
+    S2.rechunked = function(o, len, ...) objs, chunkLen = o, len return realRechunked(o, len, ...) end
+    events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+    local STAT = { player = { { 21, 25.6, 5, 0 }, { 95, 118, 23, 0 }, { 60, 75, 15, 0 }, { 40, 44, 4, 0 }, { 45, 50, 5, 0 } },
+      pet = { { 10, 12, 2, 0 }, { 50, 60, 10, 0 }, { 30, 36, 6, 0 }, { 40, 48, 8, 0 }, { 50, 60, 10, 0 } } }
+    local AP = { player = { 300, 40, -5.4 }, pet = { 150, 20, 0 } }
+    local CHANCE = { GetCritChance = 12.5, GetRangedCritChance = 14.21, GetHitModifier = 3, GetDodgeChance = 5.12,
+      GetParryChance = 0, GetBlockChance = 0 }
+    -- `secretOf[getter]`: that getter's call sets `secretNext`, and gives a plain number all the same; so only the guard
+    -- (issecretvalue, asked right after the call) can tell it. `secretAsked` counts the guard's answers.
+    local secretOf, secretNext, secretAsked = {}, false, 0
+    local realIsSecret = issecretvalue
+    issecretvalue = function(v)
+      if secretNext then secretNext, secretAsked = false, secretAsked + 1 return true end
+      return realIsSecret(v)
+    end
+    local function asked(name) if secretOf[name] then secretNext = true end end
+    local kept = {}
+    for _, k in ipairs({ "UnitStat", "UnitAttackPower", "UnitRangedAttackPower", "UnitArmor", "UnitLevel", "UnitExists",
+      "GetCritChance", "GetRangedCritChance", "GetHitModifier", "GetDodgeChance", "GetParryChance", "GetBlockChance",
+      "GetTime" }) do kept[k] = _G[k] end
+    local petHere = true
+    UnitStat = function(u, i)
+      asked("UnitStat " .. u .. " " .. i)
+      local s = STAT[u] and STAT[u][i]
+      if s then return s[1], s[2], s[3], s[4] end
+    end
+    UnitAttackPower = function(u) asked("UnitAttackPower " .. u) local a = AP[u] if a then return a[1], a[2], a[3] end end
+    local function rap(u) asked("UnitRangedAttackPower " .. u) if u == "player" then return 400, 30, 0 end end
+    UnitRangedAttackPower = rap
+    UnitArmor = function(u)
+      asked("UnitArmor " .. u)
+      if u == "player" then return 900, 1000, 1000, 100, 0 end
+      if u == "pet" then return 1200, 1300 end
+    end
+    UnitLevel = function(u) if u == "pet" then asked("UnitLevel pet") return 40 end return kept.UnitLevel(u) end
+    local function exists(u) if u == "pet" then asked("UnitExists pet") return petHere end return kept.UnitExists(u) end
+    UnitExists = exists
+    for name in pairs(CHANCE) do _G[name] = function() asked(name) return CHANCE[name] end end
+    local PLAYER = '"player":{"stat":[[21,26,5,0],[95,118,23,0],[60,75,15,0],[40,44,4,0],[45,50,5,0]],'
+      .. '"ap":[300,40,-5],"rap":[400,30,0],"crit":1250,"rcrit":1421,"hit":300,"dodge":512,"parry":0,"block":0,'
+      .. '"armor":[900,1000]}'
+    local PET = '"pet":{"level":40,"stat":[[10,12,2,0],[50,60,10,0],[30,36,6,0],[40,48,8,0],[50,60,10,0]],'
+      .. '"ap":[150,20,0],"armor":[1200,1300]}'
+    local function want(secret, player, pet)
+      return ('{"at":1794516378,"ms":%d,"secret":[%s],%s,%s}'):format(math.floor(now * 1000), secret, player, pet)
+    end
+    local function sheet() local t = S2.sheetText() secretNext = false return t end
+
+    local got = sheet()
+    check("object 34: each getter in its place, each number rounded, the chances in hundredths of a per cent, the pet's "
+      .. "level, stats, attack power and armour, secret []", got == want("", PLAYER, PET), got)
+    secretOf["UnitAttackPower player"], secretOf["UnitStat pet 3"] = true, true
+    local before = secretAsked
+    got = sheet()
+    secretOf = {}
+    check("object 34: a secret return is null in its place and names its path in secret, the other places kept; the "
+      .. "guard asked (" .. (secretAsked - before) .. "x)",
+      got == want('"player.ap","pet.stat.3"', (PLAYER:gsub('"ap":%[300,40,%-5%]', '"ap":null')),
+        (PET:gsub('%[30,36,6,0%]', 'null'))) and secretAsked - before == 2, got)
+    UnitRangedAttackPower = function() error("no", 0) end
+    GetBlockChance = nil
+    CHANCE.GetDodgeChance, AP.pet = 0 / 0, { 150, math.huge, 0 }
+    STAT.player[4] = { 40, "44", 4, 0 }
+    got = sheet()
+    check("object 34: a failing, missing or not finite getter, or one with a return that is no number, is null with no "
+      .. "path in secret",
+      got == want("", (PLAYER:gsub('"rap":%[400,30,0%]', '"rap":null'):gsub('"dodge":512', '"dodge":null')
+        :gsub('"block":0', '"block":null'):gsub('%[40,44,4,0%]', 'null')), (PET:gsub('"ap":%[150,20,0%]', '"ap":null'))), got)
+    UnitRangedAttackPower, GetBlockChance = rap, function() asked("GetBlockChance") return CHANCE.GetBlockChance end
+    CHANCE.GetDodgeChance, AP.pet, STAT.player[4] = 5.12, { 150, 20, 0 }, { 40, 44, 4, 0 }
+    petHere = false
+    got = sheet()
+    check('object 34: no pet gives "pet":null and no path', got == want("", PLAYER, '"pet":null'), got)
+    petHere = true
+    secretOf["UnitExists pet"] = true
+    before = secretAsked
+    got = sheet()
+    secretOf = {}
+    check('object 34: UnitExists("pet") secret gives "pet":null and "pet" in secret, the guard asked ('
+      .. (secretAsked - before) .. "x)", got == want('"pet"', PLAYER, '"pet":null') and secretAsked > before, got)
+    UnitExists = function(u) if u == "pet" then error("no", 0) end return kept.UnitExists(u) end
+    got = sheet()
+    UnitExists = exists
+    check('object 34: UnitExists("pet") that fails gives "pet":null and no path', got == want("", PLAYER, '"pet":null'), got)
+    -- the largest: all 22 getters secret, with a pet; `ms` of 8 digits as the spec's example (spec section 5)
+    for i = 1, 5 do secretOf["UnitStat player " .. i], secretOf["UnitStat pet " .. i] = true, true end
+    for _, k in ipairs({ "UnitAttackPower player", "UnitRangedAttackPower player", "UnitArmor player", "UnitLevel pet",
+      "UnitAttackPower pet", "UnitArmor pet" }) do secretOf[k] = true end
+    for name in pairs(CHANCE) do secretOf[name] = true end
+    GetTime = function() return 81234.5675 end
+    got = sheet()
+    GetTime = kept.GetTime
+    local paths = 0
+    for _ in (got:match('"secret":(%b[])') or ""):gmatch('"[^"]+"') do paths = paths + 1 end
+    check("object 34: all 22 getters secret, with a pet: 22 paths, every place null, 579 bytes of text (582 with the "
+      .. "format byte and the check: more than 12 chunks of 48, 12 of 49) (" .. #got .. ")",
+      #got == 579 and paths == 22 and not (got:match('%],"player":(.*)$') or "0"):find("%d")
+        and got:find('"stat":[null,null,null,null,null]', 1, true) ~= nil
+        and got:find('"armor":null}}', 1, true) ~= nil, got)
+    secretOf = {}
+
+    -- Through the strip from here: each build (each call of the text function), with whether the newest version had
+    -- gone whole before it; and each chunk drawn, of any object.
+    local builds, drawn = {}, {}
+    local realText, real3 = S2.sheetText, S2.frame3
+    S2.sheetText = function(...)
+      local o = objs and objs[34]
+      local whole = o ~= nil and (o.obj == nil or o.sent == o.version)
+      local text, key = realText(...)
+      secretNext = false
+      builds[#builds + 1] = { t = now, text = text, whole = whole }
+      return text, key
+    end
+    S2.frame3 = function(b, session, dwell, seq, state, sending, ...)
+      if sending then
+        drawn[#drawn + 1] = { t = now, id = sending.id, version = sending.version, index = sending.index,
+          count = #sending.chunks, new = sending.new }
+      end
+      return real3(b, session, dwell, seq, state, sending, ...)
+    end
+    local function lastMs(text)
+      local ms
+      for m in text:gmatch('%[34, 0, "{\\"at\\":1794516378,\\"ms\\":(%d+),') do ms = m end
+      return ms
+    end
+    events.OnEvent(events, "UNIT_STATS", "player")
+    local first = watch(20)
+    local v1, ms1 = versionIn(first, 34), lastMs(first)
+    check("object 34 reaches the reader whole, as JSON (object format 0)",
+      has(first, q(',"secret":[],' .. PLAYER .. ',' .. PET .. '}') .. '"]') and ms1 ~= nil, first:sub(-600))
+    local n0 = #builds
+    events.OnEvent(events, "UNIT_STATS", "player")
+    local second = watch(20)
+    check(("object 34: a re-read with the same values (%d builds) makes no new version, and at and ms stay"):format(#builds - n0),
+      #builds > n0 and v1 ~= nil and versionIn(second, 34) == v1 and lastMs(second) == ms1, second:sub(-400))
+
+    -- The debounce. First the 30 s safety net, so that no other net comes in the next checks (about 17 s).
+    local function afterNet()
+      local n = #builds
+      for _ = 1, 320 do tick(0.1) if #builds > n then return true end end
+      return false
+    end
+    local function since(n, from)
+      local t = {}
+      for k = n + 1, #builds do t[#t + 1] = ("%.2f"):format(builds[k].t - from) end
+      return t
+    end
+    local net = afterNet()
+    n0 = #builds
+    events.OnEvent(events, "UNIT_STATS", "player"); tick(0.25)
+    events.OnEvent(events, "UNIT_ATTACK_POWER", "pet"); tick(0.25)
+    events.OnEvent(events, "UNIT_RANGED_ATTACK_POWER", "player")
+    local last = now
+    for _ = 1, 30 do tick(0.1) end
+    local t = since(n0, last)
+    check("object 34: three events in 0.5 s give one build, 1 s after the last (" .. concat(t, " ") .. ")",
+      net and #t == 1 and tonumber(t[1]) >= 0.95 and tonumber(t[1]) <= 1.25)
+    n0 = #builds
+    local from = now
+    for _ = 1, 24 do events.OnEvent(events, "UNIT_STATS", "pet") tick(0.25) end
+    t = since(n0, from)
+    check("object 34: a stream of events builds within 2 s of the first, and again about every 2 s (" .. concat(t, " ") .. ")",
+      #t >= 2 and tonumber(t[1]) >= 1.95 and tonumber(t[1]) <= 2.3)
+    for _ = 1, 30 do tick(0.1) end
+    n0 = #builds
+    for _ = 1, 5 do
+      events.OnEvent(events, "UNIT_STATS", "target")
+      events.OnEvent(events, "UNIT_ATTACK_POWER", "party1")
+      events.OnEvent(events, "UNIT_RESISTANCES", "targettarget")
+      tick(0.2)
+    end
+    for _ = 1, 30 do tick(0.1) end
+    check("object 34: events for another unit mark nothing (" .. (#builds - n0) .. " builds)", #builds == n0)
+    events.OnEvent(events, "UNIT_PET", "player")
+    last = now
+    for _ = 1, 20 do tick(0.1) end
+    t = since(n0, last)
+    check("object 34: UNIT_PET for the player marks the sheet too (" .. concat(t, " ") .. ")",
+      #t == 1 and tonumber(t[1]) >= 0.95 and tonumber(t[1]) <= 1.25)
+
+    -- A busy send (spec section 4): while the bags (12 chunks of 20 bytes) go, two changes of the sheet about 1 s
+    -- apart. The first is built 1 s after its event and waits for its turn; the second's mark comes while the first has
+    -- not gone whole, so no build until it has; then one build with the later values and a later `ms`. A small sheet
+    -- (only the crit chance, no pet: 210 bytes, 11 chunks) and a row with chunks of 20 bytes.
+    for w = 300, 1400 do
+      GetPhysicalScreenSize = function() return w, 1440 end
+      events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+      if chunkLen == 20 then break end
+    end
+    local twenty = chunkLen
+    UnitStat, UnitAttackPower, UnitRangedAttackPower, UnitArmor, petHere = nil, nil, nil, nil, false
+    for name in pairs(CHANCE) do if name ~= "GetCritChance" then _G[name] = nil end end
+    events.OnEvent(events, "UNIT_STATS", "player")
+    watch(40)
+    local bags = BAGS[0]
+    local many = {}
+    for i = 1, 46 do many[i] = { itemID = 50000 + i * 37, stackCount = 64 + i } end   -- 236 bytes: 12 chunks of 20
+    local synced = afterNet()
+    n0 = #builds
+    local d0 = #drawn
+    BAGS[0] = many
+    events.OnEvent(events, "BAG_UPDATE_DELAYED")
+    local bagsAt, bagsCount
+    for _ = 1, 120 do
+      tick(0.1)
+      local d = drawn[#drawn]
+      if #drawn > d0 and d.id == 4 and d.new and d.index == 1 then bagsAt, bagsCount = now, d.count break end
+    end
+    CHANCE.GetCritChance = 20
+    events.OnEvent(events, "UNIT_STATS", "player")
+    for _ = 1, 20 do tick(0.1) if #builds > n0 then break end end
+    CHANCE.GetCritChance = 30
+    events.OnEvent(events, "UNIT_STATS", "player")
+    local mark2 = now + 1
+    for _ = 1, 80 do tick(0.1) end
+    local b1, b2 = builds[n0 + 1], builds[n0 + 2]
+    -- each version of object 34 drawn after the first build: its chunks seen, and when its last one was up
+    local seen, order = {}, {}
+    local bagsGoing = false
+    for k = d0 + 1, #drawn do
+      local d = drawn[k]
+      if b1 and d.id == 4 and d.t >= b1.t then bagsGoing = true end
+      if b1 and d.id == 34 and d.t >= b1.t then
+        local v = seen[d.version]
+        if not v then v = { count = d.count, got = {}, n = 0 } seen[d.version] = v order[#order + 1] = d.version end
+        if not v.got[d.index] then v.got[d.index], v.n = true, v.n + 1 end
+        v.lastAt = d.t
+      end
+    end
+    local wholes = true
+    for _, version in ipairs(order) do wholes = wholes and seen[version].n == seen[version].count end
+    local firstDone = order[1] and seen[order[1]].lastAt
+    local said = ("bags of %s chunks from %s; builds at %s; the first version's last chunk at %s; mark 2 at %.2f; %d versions drawn")
+      :format(tostring(bagsCount), tostring(bagsAt), concat(since(n0, bagsAt or now), " "), tostring(firstDone), mark2, #order)
+    check("object 34, a busy send: chunks of 20 bytes, the bags in 12 chunks, the first change built while they go ("
+      .. said .. ")", synced and twenty == 20 and bagsCount == 12 and b1 ~= nil and bagsGoing)
+    check("object 34, a busy send: no second build until the first version has gone whole; every build after a whole "
+      .. "send (" .. said .. ")",
+      b1 and b2 and #builds == n0 + 2 and b1.whole and b2.whole and firstDone and b2.t > firstDone and b2.t > mark2 + 0.15)
+    check("object 34, a busy send: the second build has the later values and a later ms; every version built reaches the "
+      .. "row whole (" .. said .. ")",
+      b1 and b2 and has(b1.text or "", '"crit":2000') and has(b2.text or "", '"crit":3000')
+        and tonumber(b2.text:match('"ms":(%d+)')) > tonumber(b1.text:match('"ms":(%d+)')) and #order == 2 and wholes)
+    BAGS[0] = bags
+    events.OnEvent(events, "BAG_UPDATE_DELAYED")
+
+    -- The largest sheet on the row: more than 12 chunks of 48 bytes is format 254; 12 chunks of 49 go whole.
+    UnitRangedAttackPower, petHere = rap, true
+    UnitStat = function(u, i) asked("UnitStat " .. u .. " " .. i) return 1, 1, 0, 0 end
+    UnitAttackPower = function(u) asked("UnitAttackPower " .. u) return 1, 0, 0 end
+    UnitArmor = function(u) asked("UnitArmor " .. u) return 1, 1 end
+    for name in pairs(CHANCE) do _G[name] = function() asked(name) return 1 end end
+    for i = 1, 5 do secretOf["UnitStat player " .. i], secretOf["UnitStat pet " .. i] = true, true end
+    for _, k in ipairs({ "UnitAttackPower player", "UnitRangedAttackPower player", "UnitArmor player", "UnitLevel pet",
+      "UnitAttackPower pet", "UnitArmor pet" }) do secretOf[k] = true end
+    for name in pairs(CHANCE) do secretOf[name] = true end
+    GetPhysicalScreenSize = function() return 2560, 1440 end
+    events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+    events.OnEvent(events, "UNIT_STATS", "player")
+    watch(40)
+    local function widthOf(len)
+      for w = 300, 1400 do
+        GetPhysicalScreenSize = function() return w, 1440 end
+        events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+        if chunkLen == len then return w end
+      end
+    end
+    widthOf(48)
+    local at48 = watch(150)
+    d0 = #drawn
+    widthOf(49)
+    local at49 = watch(150)
+    local count49
+    for k = d0 + 1, #drawn do if drawn[k].id == 34 then count49 = drawn[k].count end end
+    check("object 34, all 22 getters secret with a pet: format 254 at chunks of 48 bytes, 12 chunks at 49 (" .. tostring(count49) .. ")",
+      has(at48, '[34, 254, null]') and has(at49, '[34, 0, "{\\"at\\":') and has(at49, q('"armor":null}}') .. '"]') and count49 == 12,
+      at49:sub(-500))
+    secretOf, secretNext = {}, false
+    GetPhysicalScreenSize = function() return 2560, 1440 end
+    events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+    for k, v in pairs(kept) do _G[k] = v end
+    issecretvalue, S2.sheetText, S2.frame3, S2.rechunked = realIsSecret, realText, real3, realRechunked
+  end
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))

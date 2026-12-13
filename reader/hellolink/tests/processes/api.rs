@@ -910,6 +910,21 @@ fn object_33_reaches_state() {
     );
 }
 
+// --- object 34 (#489 step 2): the sheet, a JSON object as any other ---
+
+#[test]
+fn object_34_reaches_state() {
+    let rs = Api::start(0, wait()).unwrap();
+    rs.tell(&json!({"kind": "state", "seq": 5, "session": 4}));
+    let text = r#"{"at":1796300000,"ms":81234567,"secret":["pet.ap"],"player":{"stat":[[21,26,5,0],null,[60,75,15,0],[40,44,4,0],[45,50,5,0]],"ap":[300,40,-5],"rap":[400,30,0],"crit":1250,"rcrit":1421,"hit":300,"dodge":512,"parry":0,"block":0,"armor":[900,1000]},"pet":{"level":40,"stat":[null,null,null,null,null],"ap":null,"armor":[1200,1300]}}"#;
+    rs.tell(&json!({"kind": "object", "id": 34, "format": 1, "text": text}));
+    assert_eq!(
+        present(rs.port)["objects"]["34"],
+        json!({"format": 1, "text": text, "stale": false}),
+        "/state has object 34's text as it came, its nulls and its secret list kept"
+    );
+}
+
 // --- the /events clients: `GET /clients`, and a note when each joins and ends ---
 
 /// The API's notes, kept in memory: the test's stand-in for stderr.
