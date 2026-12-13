@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-13: Every lane may do every task that helps the goal, without asking the owner
+- Decision: While the owner is away from the desktop (from 13 Dec 2026, for about three weeks), every lane does each task that helps the goal without his approval and without questions to him. Work that needs his play is done another way (captured frames, the trading character's own trips, a walk leg) or parked with a record. Only the companion's lead session sends him messages (one daily report).
+- Why: Owner, 13 Dec 2026, about 16:40, relayed by the companion's lead session: "I explicitly approve you and all other lanes for all the tasks that is helping our goal." and "I am not with the desktop anymore". The parts on play and messages are the lead session's paraphrase of the same instruction.
+- Scope: All task types of `docs/autonomy-ledger.md`. Not covered: expenditure (level 0 stays), deleting the owner's data, a password, macOS or Claude permission dialogs, and the existing hard rules.
+
 ## 2026-12-11: Code review uses codex with gpt-6.3-astra at medium effort
 - Decision: The independent review runs codex with the model gpt-6.3-astra and reasoning effort medium, for every repo: `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`. It needs codex-cli 0.177 or later (0.172.0 refused the model). It replaces the entry of 18 Nov 2026 (gpt-6.2-sol, xhigh).
 - Why: Owner, 11 Dec 2026, relayed by the companion's app session: "codex reviewer permanently switch to astra 6.3 medium", "update codex", "then use 6.3", "remember to update ai-sdlc and code reviewer req for all".
