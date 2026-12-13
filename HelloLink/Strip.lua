@@ -3978,7 +3978,7 @@ do
     local function returns(path, count, scale, ok, ...)
         if not ok then return "null" end
         for i = 1, count do
-            if isSecret((select(i, ...))) then
+            if isSecret((select(1, ...))) then
                 secrets[#secrets + 1] = '"' .. path .. '"'
                 return "null"
             end
@@ -4739,7 +4739,7 @@ local EVENTS = {
     -- the sheet (34) too, for unit player only (docs/specs/489.md section 4): the player's pet changed
     UNIT_PET = function(who)
         mark(23)
-        if ns.Strip2.reads.plain(who) == "player" then ns.Strip2.sheetEvent(who, clock()) end
+        if who == "player" then ns.Strip2.sheetEvent(who, clock()) end
     end,
     -- the sheet (34, #489): each for unit player or pet; marked 1 s after, at most 2 s after the first (S2.sheetEvent)
     UNIT_STATS = function(who) ns.Strip2.sheetEvent(who, clock()) end,
