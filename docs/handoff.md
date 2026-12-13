@@ -22,7 +22,7 @@ The strip and reader API is owned jointly with the companion's app session, whic
 
 - Before every task, read `AGENTS.md` (routing), `LESSONS.md` and `docs/autonomy-ledger.md`.
 - Commands are in `docs/code-standards.md`. Review is in `REVIEW.md`. The install log is `plan/README.md`, "Installed now". Game checks are in `plan/`.
-- The suite: `sh tests/run_all.sh` before every push, docs included. It passes when it exits 0. While both Macs run a live reader, CI on the pushed commit stands for it, and the PR says so (`docs/code-standards.md`, rule 9).
+- The suite: `sh tests/run_all.sh` before every push, docs included. It passes when it exits 0. While every Mac this lane can build on runs a live reader (the mini alone while the MacBook Pro is off), CI on the pushed commit stands for it, and the PR says so (`docs/code-standards.md`, rule 9).
   - `PATH` needs a `lua5.1`; a script `exec luajit "$@"` works.
   - The install step needs a committed HEAD.
 - The review:
