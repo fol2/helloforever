@@ -785,8 +785,8 @@ fn ratios(measured: f64) -> Vec<f64> {
 
 /// The step of `scaled`'s sharpening. The game's width is any whole number, so a ratio need not
 /// be a small fraction (5120 / 3842): a ratio a little off still passes the fixed part's check
-/// but drops the chunk (review of #706). The aura area's fit takes its precision from it.
-pub const FINE: f64 = 0.0005;
+/// but drops the chunk (review of #706).
+const FINE: f64 = 0.0005;
 
 /// The row of 1-pixel squares at line `top` of a scaled capture, for each ratio in turn, and
 /// around the first ratio that gives a frame the ratios `FINE` apart, 8 each way: the first frame

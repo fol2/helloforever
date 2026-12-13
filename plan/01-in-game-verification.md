@@ -804,6 +804,9 @@ The add-on half of #719. The reader does not read the cells yet; these steps mea
    `level::GREY` and `level::WHITE` there from step 4. During step 3, read `/state`'s `auras` beside each capture.
    Expect: cells 1 and 7 `there: true` while the sting is on, `false` after; each time cell's `fill` within 0.03 of
    the bar measured by hand on the same capture; during the 0.2 s of step 5's re-layout every cell `there: null`.
+11. HelloLink 0.23.1.18: in combat, change the window's width by a few pixels, capturing the window by its id.
+   Expect: from the next capture the marker's squares 2 to 9 are all grey (layout 0) and every cell in `/state` is
+   `there: null`, before object 32 says `stale`; at the end of combat a new layout (never 0 mod 256) and cells again.
 
 Result: not run yet.
 

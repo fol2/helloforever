@@ -3,7 +3,6 @@
 //! clock: values in, values out.
 
 use crate::bitmap::Bitmap;
-use crate::strip1::FINE;
 use serde_json::{Value, json};
 
 /// The levels that the plan's first live step measures (docs/specs/719.md, section 9, step 1;
@@ -30,14 +29,6 @@ const MARK_GREY: f64 = 0.25;
 const MARK: u32 = 10;
 /// The finder's white must be this far above its black (of 255) for a level to mean anything.
 const CONTRAST: f64 = 64.0;
-/// How far a scaled row's measured side (capture pixels a game pixel) may be from the manifest's
-/// ratio, the window's width over its `width`: two steps of the scaled read's sharpening
-/// (`strip1::FINE`). Only a ratio that close passes the chunk's check, so the side is known that
-/// well. At 4/3 that is 2.9 game pixels of 3840: a window resized by 3 pixels or more reads no
-/// cell. A row of whole pixels needs the exact width.
-// ponytail: from the sharpening's step, not measured; plan/01 section 32, step 10, reads the
-// live side. Widen it there if a window of the manifest's width reads no cell.
-const SIDE_SLACK: f64 = 2.0 * FINE;
 /// A measured side this close to a whole number is a row of whole pixels (the old read's sides
 /// are 1 or from 1.995 on; a scaled read's are under 1.99).
 const WHOLE: f64 = 0.01;
@@ -174,6 +165,12 @@ pub fn read(bmp: &Bitmap, m: &Manifest, seen: &Seen) -> Vec<Value> {
         .collect()
 }
 
+/// The block of a held manifest for a decoded row with no capture at hand (section 7, no frame:
+/// the search's look): every cell unknown, never the last readings; `at` the look's frame time.
+pub fn without_frame(m: &Manifest, at: f64) -> Value {
+    block(m, unread(m), at)
+}
+
 /// The block of `/state` (section 7): the manifest's generation, the capture's time and the
 /// cells.
 pub fn block(m: &Manifest, cells: Vec<Value>, at: f64) -> Value {
@@ -200,11 +197,12 @@ pub fn fits(m: &Manifest, seen: &Seen) -> bool {
     m.placed && fit(m, seen).is_some()
 }
 
-/// Capture pixels a game pixel, when the capture fits the manifest: the window is `width` game
-/// pixels wide (exactly for a row of whole pixels; for a scaled row, the ratio within
-/// `SIDE_SLACK` of the row's measured side), the row's side rounded is its `side`, and the
-/// row's top-left corner is within half a game pixel of its `row`.
-/// None: it does not fit (a moved row, a new side or width, before the new manifest comes).
+/// Capture pixels a game pixel, when the cells can be placed (section 7, placing the cells): the
+/// row's side rounded is its `side`, the row's top-left corner is within half a game pixel of its
+/// `row`, and on a row of whole pixels the window is exactly `width` x the side. A scaled
+/// capture's width is not checked: its measured side cannot tell a few game pixels apart. These
+/// checks place the cells; the marker is the stale guard (`marker`).
+/// None: the cells cannot be placed.
 fn fit(m: &Manifest, seen: &Seen) -> Option<f64> {
     let (x0, top, side) = seen.grid;
     let measured = side / m.side;
@@ -214,12 +212,7 @@ fn fit(m: &Manifest, seen: &Seen) -> Option<f64> {
     }
     let ratio = window / m.width;
     let whole = measured.round();
-    let width = if whole >= 1.0 && (measured - whole).abs() < WHOLE {
-        window == m.width * whole
-    } else {
-        (ratio - measured).abs() <= SIDE_SLACK
-    };
-    if !width {
+    if whole >= 1.0 && (measured - whole).abs() < WHOLE && window != m.width * whole {
         return None;
     }
     // within half a game pixel: a row's left edge can be read half a pixel either side
@@ -321,7 +314,9 @@ fn marker(
             _ => number = number << 1 | u64::from(white),
         }
     }
-    number == m.layout % 256
+    // layout 0 is no layout (section 3): HelloLink never names it, and shows it when it voids
+    // the marker in combat
+    number != 0 && number == m.layout % 256
 }
 
 /// Cell `i` (section 7): the capture line through its middle; over its span each pixel weighted

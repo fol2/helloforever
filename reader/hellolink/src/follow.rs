@@ -1385,24 +1385,23 @@ impl Reader<'_> {
     /// The Watcher's events for a row, and the aura area of its frame (docs/specs/719.md,
     /// section 7). The frame's session and object 32 are taken first, then its cells are read,
     /// so a frame is read by the manifest that it brings. Every path that feeds a decoded row
-    /// comes here. `bmp` is None where the frame is not at hand (a look's row): a new manifest
-    /// then gives its cells unknown.
+    /// comes here. `bmp` is None where the frame is not at hand (a look's row): a held manifest
+    /// then gives every cell unknown, at the time the look's frame came (`now`).
     fn fed_row(&mut self, bmp: Option<&Bitmap>, row: Option<Row>, now: f64) -> Vec<Event> {
         let grid = row
             .as_ref()
             .filter(|r| r.frame.is_some())
             .and_then(|r| r.grid);
         let events = self.watcher.feed_row(row, now);
-        let mut new = false;
         for event in &events {
-            new |= self.take_manifest(event);
+            self.take_manifest(event);
         }
         match (bmp, grid) {
             (Some(bmp), Some(grid)) => self.aura_area(bmp, grid, now),
-            _ if new => {
+            (None, Some(_)) if self.auras.is_some() => {
+                let at = self.received_at(now);
                 if let Some(manifest) = &self.auras {
-                    let cells = auras::unread(manifest);
-                    (self.world.auras)(auras::block(manifest, cells, unix_now()));
+                    (self.world.auras)(auras::without_frame(manifest, at));
                 }
             }
             _ => {}
@@ -1449,9 +1448,8 @@ impl Reader<'_> {
 
     /// Object 32, the aura area's manifest (docs/specs/719.md, section 6): a whole one replaces the
     /// one held, and anything else leaves it. A state of another session (a UI load) drops it,
-    /// and `/state` loses its `auras` until the new session's manifest comes. True when a new
-    /// manifest is held.
-    fn take_manifest(&mut self, event: &Value) -> bool {
+    /// and `/state` loses its `auras` until the new session's manifest comes.
+    fn take_manifest(&mut self, event: &Value) {
         if event["kind"] == "state" && event["session"] != self.aura_session {
             self.aura_session = event["session"].clone();
             if self.auras.take().is_some() {
@@ -1463,9 +1461,7 @@ impl Reader<'_> {
             && let Some(manifest) = event["text"].as_str().and_then(Manifest::parse)
         {
             self.auras = Some(manifest);
-            return true;
         }
-        false
     }
 
     /// The aura area under a row that decoded, while a manifest is held (docs/specs/719.md,
@@ -1509,7 +1505,13 @@ impl Reader<'_> {
     /// the time it was received, `now`), moved back from the time now by its age.
     fn capture_at(&mut self, bmp: &Bitmap, now: f64) -> f64 {
         let taken = self.started + self.frame_time(bmp, now);
-        let age = (self.now() - taken).max(0.0);
+        self.received_at(taken)
+    }
+
+    /// A time on the reader's clock (`now`) in Unix seconds, moved back from the time now by its
+    /// age.
+    fn received_at(&mut self, at: f64) -> f64 {
+        let age = (self.now() - at).max(0.0);
         unix_now() - age
     }
 

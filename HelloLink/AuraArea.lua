@@ -3,7 +3,8 @@
 -- and fills its bar, which the add-on can never read (docs/SECRETS.md 4.1). HelloLink makes and places the cells
 -- out of combat only, as every setup call on a slot's button is refused in combat (plan/01 section 31), and it
 -- never reads a button or a bar. Any re-layout hides the area at once and shows it 0.2 s later, with a marker
--- that names the layout (section 3), so that a reader never reads a hidden or moved area. Strip object 32 is the
+-- that names the layout (section 3), so that a reader never reads a hidden or moved area; in combat, where nothing
+-- moves, a re-layout shows layout 0 (no layout) on the marker until the end of combat. Strip object 32 is the
 -- manifest (section 6). Strip.lua calls ns.AuraArea.place at each layout of its row.
 local _, ns = ...
 ns = ns or {}
@@ -222,6 +223,16 @@ local function build()
     end
 end
 
+-- The marker's colours: white, grey, then layout n's 8 bits, the highest first. Layout 0 (all grey) is no layout
+-- (section 3): a reader reads no cell by it. A colour is no setup call: it works in combat too.
+local function paintMarker(n)
+    for k, t in ipairs(marks) do
+        local white = k == 1 or k > 2 and floor(n / 2 ^ (A.MARK - k)) % 2 == 1
+        local v = white and 1 or 0.5
+        t:SetColorTexture(v, v, v, 1)
+    end
+end
+
 local function layOut(p)
     local x, y, side, width, unit = p[1], p[2], p[3], p[4], p[5]
     local g, px = A.geometry(side, width, x), side * unit
@@ -229,11 +240,9 @@ local function layOut(p)
     area:SetPoint("TOPLEFT", _G.UIParent, "TOPLEFT", x * unit, -(y + g.top) * unit)
     area:SetSize(g.across * px, (1 + ceil(#cells / g.perRow)) * (A.H + A.G) * px)
     layoutN = layoutN + 1
-    local n = layoutN % 256
-    for k, t in ipairs(marks) do   -- white, grey, then the layout's 8 bits, the highest first
-        local white = k == 1 or k > 2 and floor(n / 2 ^ (A.MARK - k)) % 2 == 1
-        local v = white and 1 or 0.5
-        t:SetColorTexture(v, v, v, 1)
+    if layoutN % 256 == 0 then layoutN = layoutN + 1 end   -- 0 mod 256 is no layout
+    paintMarker(layoutN % 256)
+    for k, t in ipairs(marks) do
         t:SetSize(px, A.H * px)
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", area, "TOPLEFT", (k - 1) * px, 0)
@@ -270,11 +279,13 @@ local function apply(mine)
 end
 
 -- A new token cancels any step still waiting. Out of combat: hide now, lay out 0.2 s later. In combat: nothing
--- moves; the manifest says waiting (nothing made yet) or stale, and the end of combat lays out again.
+-- moves, but the marker shows layout 0 at once, so a reader reads no cell before the manifest's stale comes; the
+-- manifest says waiting (nothing made yet) or stale, and the end of combat lays out again.
 relayout = function()
     token = token + 1
     if combat() then
         pendingLayout = true
+        if built then paintMarker(0) end
         if store().off then return end
         if not built then
             if state ~= "waiting" then newManifest("waiting") end
