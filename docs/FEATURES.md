@@ -108,6 +108,7 @@ the tests a row names prove that the capability works.
 | L-assist | HelloLink | the assistant's way in | tests/hellolink_assist_test.lua | manual:the assistant answers an ask in game |
 | L-objects | HelloLink | objects: target, units, names, completed quests | reader/hellolink-format/src/lib.rs | state:objects |
 | L-cast | HelloLink | object 31: HelloCast's manifest, the keys bound now | tests/strip1_addon_test.lua | manual:with `/hcast on` in a party, object 31 holds the generation that the party section's byte 3 shows |
+| L-stores | HelloLink | object 33: the bank and the mail as Syndicator last saw them, also while closed (#735) | tests/strip1_addon_test.lua reader/hellolink/tests/processes/api.rs | manual:plan/01 section 34; with the bank closed, `objects.33` in `/state` holds the bank's items as last seen |
 | H-cast | HelloCast | `/hcast on\|off`: keys that cast one spell on one unit | tests/hellocast_test.lua | manual:plan/01, section 7: each key casts its spell on its unit, once, also in combat |
 | X-capture | tools | the capture tool's rules | tests/strip_capture_rules_test.swift | strip |
 | X-installed | tools | the installed files equal main | tests/diagnostics_test.sh | ivm |
