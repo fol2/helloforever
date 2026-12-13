@@ -595,6 +595,13 @@ impl Seek {
     }
 }
 
+/// Where a decoded row came from (docs/specs/719.md, section 7): a capture at hand, or a look's
+/// row, with the time on the reader's clock that the look got it.
+enum RowFrom<'a> {
+    Frame(&'a Bitmap),
+    Look(f64),
+}
+
 /// What a frame of the window's own stream is for (#651).
 enum Seen {
     /// A frame of the row's band: read as before.
@@ -1375,7 +1382,7 @@ impl Reader<'_> {
         if let Some(grid) = grid {
             self.trade_area(bmp, grid)?;
         }
-        let events = self.fed_row(Some(bmp), row, now);
+        let events = self.fed_row(RowFrom::Frame(bmp), row, now);
         if let Some(grid) = grid {
             self.aura_band(grid);
         }
@@ -1385,9 +1392,9 @@ impl Reader<'_> {
     /// The Watcher's events for a row, and the aura area of its frame (docs/specs/719.md,
     /// section 7). The frame's session and object 32 are taken first, then its cells are read,
     /// so a frame is read by the manifest that it brings. Every path that feeds a decoded row
-    /// comes here. `bmp` is None where the frame is not at hand (a look's row): a held manifest
-    /// then gives every cell unknown, at the time the look's frame came (`now`).
-    fn fed_row(&mut self, bmp: Option<&Bitmap>, row: Option<Row>, now: f64) -> Vec<Event> {
+    /// comes here. A look's row has no capture at hand: a held manifest then gives every cell
+    /// unknown, at the time the look got the row (not after the checks that follow the look).
+    fn fed_row(&mut self, from: RowFrom<'_>, row: Option<Row>, now: f64) -> Vec<Event> {
         let grid = row
             .as_ref()
             .filter(|r| r.frame.is_some())
@@ -1396,10 +1403,10 @@ impl Reader<'_> {
         for event in &events {
             self.take_manifest(event);
         }
-        match (bmp, grid) {
-            (Some(bmp), Some(grid)) => self.aura_area(bmp, grid, now),
-            (None, Some(_)) if self.auras.is_some() => {
-                let at = self.received_at(now);
+        match (from, grid) {
+            (RowFrom::Frame(bmp), Some(grid)) => self.aura_area(bmp, grid, now),
+            (RowFrom::Look(got), Some(_)) if self.auras.is_some() => {
+                let at = self.received_at(got);
                 if let Some(manifest) = &self.auras {
                     (self.world.auras)(auras::without_frame(manifest, at));
                 }
@@ -1446,21 +1453,27 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// Object 32, the aura area's manifest (docs/specs/719.md, section 6): a whole one replaces the
-    /// one held, and anything else leaves it. A state of another session (a UI load) drops it,
-    /// and `/state` loses its `auras` until the new session's manifest comes.
+    /// Object 32, the aura area's manifest (docs/specs/719.md, sections 6 and 7): a new version
+    /// replaces the one held, whole; a version that is not a whole manifest drops it. A state of
+    /// another session (a UI load) drops it too. With none held, `/state` has no `auras` until
+    /// a whole manifest comes.
     fn take_manifest(&mut self, event: &Value) {
         if event["kind"] == "state" && event["session"] != self.aura_session {
             self.aura_session = event["session"].clone();
-            if self.auras.take().is_some() {
-                (self.world.auras)(Value::Null);
+            self.drop_manifest();
+        }
+        if event["kind"] == "object" && event["id"] == 32 {
+            match event["text"].as_str().and_then(Manifest::parse) {
+                Some(manifest) => self.auras = Some(manifest),
+                None => self.drop_manifest(),
             }
         }
-        if event["kind"] == "object"
-            && event["id"] == 32
-            && let Some(manifest) = event["text"].as_str().and_then(Manifest::parse)
-        {
-            self.auras = Some(manifest);
+    }
+
+    /// No manifest held: `/state` loses its `auras`.
+    fn drop_manifest(&mut self) {
+        if self.auras.take().is_some() {
+            (self.world.auras)(Value::Null);
         }
     }
 
@@ -1823,9 +1836,9 @@ impl Reader<'_> {
             if looked == Looked::Row {
                 // the look's row, when its frame decoded, is the state at once: the stream's
                 // start, its first frame and the row's band take seconds (the mini, 9 Dec 2026)
-                if let Some(row) = seen.filter(|r| r.frame.is_some()) {
+                if let Some((row, got)) = seen.filter(|(r, _)| r.frame.is_some()) {
                     let now = self.now();
-                    let events = self.fed_row(None, Some(row), now);
+                    let events = self.fed_row(RowFrom::Look(got), Some(row), now);
                     self.handle(no_relocate(events))?;
                     // telling the state can wait (the output, the slot file's lock): no stream
                     // for a game that ended meanwhile (#348, #438; review of #669)
@@ -1870,12 +1883,13 @@ impl Reader<'_> {
     /// One look at the game's window, listed at `size` just before (#651): what it gave. The look
     /// is counted for the start's looks note, a failed one apart. The look that sees the row
     /// gives the start note's strip time and seq: the reader's clock when the look ends, and the
-    /// seq of its frame (the first of this start, unless a stream showed the strip before).
+    /// seq of its frame (the first of this start, unless a stream showed the strip before). The
+    /// row comes with the reader's clock when the look ended: the time the look got it.
     fn look_for_row(
         &mut self,
         tool: &Path,
         size: (i64, i64),
-    ) -> Result<(Looked, Option<Row>), Halt> {
+    ) -> Result<(Looked, Option<(Row, f64)>), Halt> {
         let counted = self.start.decided.is_none();
         self.start.all_looks += 1;
         // the top 64 lines, and the whole window at each WHOLE_WINDOW_EVERY-th look
@@ -1891,7 +1905,8 @@ impl Reader<'_> {
                 note(row);
             })
         })??;
-        let took = self.now() - before;
+        let got = self.now();
+        let took = got - before;
         if counted {
             self.start.looks += 1;
             timed(&mut self.start.look_time, took);
@@ -1909,7 +1924,7 @@ impl Reader<'_> {
             let seq = seen.as_ref().and_then(|r| r.frame.as_ref()).map(|f| f.seq);
             self.start.strip = Some((at, seq));
         }
-        Ok((Looked::Row, seen))
+        Ok((Looked::Row, seen.map(|row| (row, got))))
     }
 
     /// The game's window listed by the looks' loop: its size, or why it is not listed (None: no
@@ -2031,7 +2046,7 @@ impl Reader<'_> {
         // a frame of the whole window whose row decoded is fed: the state stays fresh while the
         // row's band is asked and switched, and gives the first state when the look's did not
         if row.as_ref().is_some_and(|r| r.frame.is_some()) {
-            let events = self.fed_row(Some(&bmp), row, now);
+            let events = self.fed_row(RowFrom::Frame(&bmp), row, now);
             self.fed()?;
             self.handle(no_relocate(events))?;
         }

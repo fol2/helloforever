@@ -15,7 +15,8 @@ and one entry for each cell, in order: `{"there": true, "fill": 0.42}` (a time c
 `{"there": false}` (no aura), or `{"there": null}` (not known). A cell is read only when the manifest is `set` or
 `partial`, the cells can be placed (the row's side and place; the window's width exactly for whole pixels) and the
 marker in the same capture names its layout, never 0. A frame is read by the manifest it brings; a look's row with no
-capture gives every cell `there: null`. The band of the game's window
+capture gives every cell `there: null`, at the time the look got it. An object 32 that is not a whole manifest drops
+the held one (no `auras` until a whole one comes). The band of the game's window
 grows to hold the area. The levels are normalised to the finder's
 black and white in the same capture; the bar background's level is the spec's 0.5 until the live measure
 (`plan/01` section 32), which also sets what `fill` means for a time cell. No manifest (an older HelloLink): no

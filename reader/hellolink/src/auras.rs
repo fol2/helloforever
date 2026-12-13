@@ -110,10 +110,16 @@ impl Manifest {
 }
 
 impl Cell {
+    /// A cell of the manifest (section 6): its `unit` and `filter` as text, and its `bar`,
+    /// `time` or `stacks` (a stacks cell with a `max` above 0); else None, and the manifest is
+    /// not whole.
     fn parse(v: &Value) -> Option<Cell> {
+        v.get("unit")?.as_str()?;
+        v.get("filter")?.as_str()?;
         let stacks = match v.get("bar")?.as_str()? {
             "stacks" => Some(v.get("max")?.as_u64().filter(|&m| m > 0)? as f64),
-            _ => None,
+            "time" => None,
+            _ => return None,
         };
         Some(Cell {
             stacks,
