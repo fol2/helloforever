@@ -30,6 +30,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **13 Dec 2026, 02:27:40: HelloTrade 0.4.40 on the mini** (main ca1d1496, #713: a buy's `ok` total is the copper
+    paid). Why now: the owner shut the MacBook Pro down "for a while" (about 02:20), so the mini runs the trading on
+    account B and needs the whole trade set; the companion asked for it (its message, 02:2x). The game closed (no game
+    process before and after). The SavedVariables first: `HelloTrade.lua` for both accounts in
+    `dist/sv-backup-before-hellotrade-0.4.40/`. The folder from `git archive ca1d1496 HelloTrade`; the old 0.4.39 one
+    kept as `Interface/HelloTrade-before-20261213T022740`; each file's SHA-256 equal to the commit's; the `.toc` reads
+    0.4.40. Between the 02:18 and 02:48 slots. `installed-vs-main.sh` after it: all GREEN (HelloCast 0.1.0,
+    HelloForever 0.23.8, HelloLink 0.23.1.15, HelloTrade 0.4.40, reader 30025ec). The MacBook Pro: off, not changed.
   - **13 Dec 2026, 01:15:47: HelloLink 0.23.1.15 on the mini** (main 04d40f90, #717: `/hlink probe aura`, a probe only;
     the strip and the reader unchanged, reader 30025ec stays). A waiter on the game's process (`caffeinate -w`) ran the
     install after the owner quit the game (the game seen ended at 01:15:46, 3 s after the waiter returned; the
