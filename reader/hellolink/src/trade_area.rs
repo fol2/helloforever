@@ -204,3 +204,76 @@ pub fn read(
     let codes = codes.ok_or("the area runs off the capture")?;
     trade::decode(&bytes_of(&codes, bits)).map(Some)
 }
+
+/// The trade area of a capture that the window server scaled up: squares of 1 game pixel, as a
+/// scaled row's (docs/STRIP.md, section 1, step 3), the picture `ratio` times larger both ways (a
+/// 4K display set to look like 2560 x 1440: 3840 game pixels in a window of 5120). The capture
+/// must start at the window's top-left edge, as the band does: `origin`, the window's top-left
+/// in the capture, must be (0, 0), else Ok(None). `row_top` is the row's top in the capture,
+/// `width` the window's width in its pixels. The game's width is the window's over `ratio`,
+/// rounded, and the widths either side (the row's ratio can be off by more than a 5120-pixel
+/// window allows); the picture is undone at each exact ratio and read as 1 pixel a square, 8
+/// game pixels under the row (the line either side too, for the rounding of the row's top).
+/// The presence marker is looked for first in the area's first squares alone; only a capture
+/// that has it is undone whole (section 9: nothing more is spent without it). As `read`: Ok(None)
+/// no area, Err a frame refused.
+pub fn read_scaled(
+    bmp: &Bitmap,
+    origin: (f64, f64),
+    row_top: f64,
+    ratio: f64,
+    width: usize,
+) -> Result<Option<Frame>, String> {
+    if origin != (0.0, 0.0) || !(1.0..=2.0).contains(&ratio) {
+        return Ok(None);
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "a window's width in pixels over a ratio of 1 to 2 (checked above): a small count, not below 0"
+    )]
+    let near = (width as f64 / ratio).round() as usize;
+    let mut refused = None;
+    for game_width in [near, near.saturating_sub(1), near + 1] {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "pixel counts of one window, far inside f64"
+        )]
+        let exact = width as f64 / game_width as f64;
+        if game_width == 0 || !(1.0..=2.0).contains(&exact) {
+            continue;
+        }
+        let top = (row_top / exact).round() + 8.0;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a few dozen squares at a ratio of 1 to 2: a small count, not below 0"
+        )]
+        let columns = ((MARKER_SQUARES + 4) as f64 * exact).ceil() as usize;
+        let head = bmp.left(columns).unscaled_both(exact);
+        let tops: Vec<f64> = [top, top - 1.0, top + 1.0]
+            .into_iter()
+            .filter(|&t| signature(&head, 0.0, t, 1.0))
+            .collect();
+        if tops.is_empty() {
+            continue;
+        }
+        let small = bmp.unscaled_both(exact);
+        for t in tops {
+            match read(&small, 0.0, t, 1.0, game_width) {
+                Ok(Some(frame)) => return Ok(Some(frame)),
+                Ok(None) => {}
+                Err(e) => {
+                    refused.get_or_insert(e);
+                }
+            }
+        }
+    }
+    refused.map_or(Ok(None), Err)
+}
+
+/// The squares of the longer presence marker: the finder, the depth square and the 6-bit
+/// palette's 64 references (`trade::first_data_square(6)`).
+const MARKER_SQUARES: usize = 73;

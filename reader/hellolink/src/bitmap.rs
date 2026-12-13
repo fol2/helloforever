@@ -302,6 +302,41 @@ impl Bitmap {
         Bitmap::of(width, lines, rgb)
     }
 
+    /// `unscaled` along both axes: the whole capture, which must start at the window's top-left
+    /// edge, as the game drew it. The window server's filter is bilinear, so it is undone along
+    /// x line by line, then along y column by column (the two passes are independent).
+    // ponytail: no phase; a capture that starts inside the window is not undone.
+    pub fn unscaled_both(&self, ratio: f64) -> Bitmap {
+        self.unscaled(ratio, 0, self.height)
+            .transposed()
+            .unscaled(ratio, 0, usize::MAX)
+            .transposed()
+    }
+
+    /// Its left `columns` columns (all when it has fewer), with no header.
+    pub fn left(&self, columns: usize) -> Bitmap {
+        let width = columns.min(self.width);
+        let rgb = (0..self.height)
+            .flat_map(|y| {
+                self.rgb[y * self.width..y * self.width + width]
+                    .iter()
+                    .copied()
+            })
+            .collect();
+        Bitmap::of(width, self.height, rgb)
+    }
+
+    /// The bitmap with its lines and columns swapped.
+    fn transposed(&self) -> Bitmap {
+        let mut rgb = Vec::with_capacity(self.rgb.len());
+        for x in 0..self.width {
+            for y in 0..self.height {
+                rgb.push(self.rgb[y * self.width + x]);
+            }
+        }
+        Bitmap::of(self.height, self.width, rgb)
+    }
+
     /// The colour digits (4 red + 2 green + blue, each on above half) of a line.
     pub fn digits(&self, y: usize) -> &[u8] {
         &self.digits[y * self.width..(y + 1) * self.width]
