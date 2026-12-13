@@ -353,6 +353,22 @@ pub fn unpack_three(data: &[u8]) -> Result<Frame, String> {
         }
         fast.push(("aggro", Some(fields)));
     }
+    // the fight section (HelloLink 0.23.1.17, RA2): the state's `fight` group, {"flags": f, "known": k, "player": s,
+    // "pet": s, "party1": s, ...}, each unit's threat state against the target; none when the frame has no such section
+    if let Some(g) = f.section(three::FIGHT) {
+        let g = three::fight(g);
+        let mut fields = vec![
+            ("flags", u32::from(g.flags)),
+            ("known", u32::from(g.known)),
+        ];
+        fields.extend(
+            three::THREAT_UNITS
+                .iter()
+                .zip(g.against)
+                .map(|(u, s)| (*u, u32::from(s))),
+        );
+        fast.push(("fight", Some(fields)));
+    }
     // the time section (HelloLink 2.8.0): the state's `time` group, {"ms": n}; none from an older addon
     if let Some(t) = f.section(three::TIME) {
         fast.push(("time", Some(vec![("ms", u32::from(three::time(t)))])));

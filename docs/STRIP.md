@@ -483,7 +483,7 @@ after the directory and before the event ring (the fast section stays first and 
 length changes with each event and moves every byte after it, and rule 4 of the perf checks counts the squares painted
 again. Its length is 4 + 3 × the set bits of the units
 byte: 7 bytes alone, 19 in a party of five. A frame too long for its row leaves the rate section out first, then the
-speed, pitch and breath sections, then the soft sections, then the party section (with the threat section), then the focus section: a program
+speed, pitch and breath sections, then the soft sections, then the party section (with the threat and fight sections), then the focus section: a program
 that presses keys needs the focus bit most. The reference reader refuses a party section of fewer than 4 bytes (before
 it reads byte 4), one whose units byte has bit 0 clear or a bit of 5 to 7 set, and one of another length. It gives the
 section as a group of the state's `fast`: `"party": {"follow": 1, "keys": 7, "roster": 3, "units": [{"auras": 136,
@@ -510,6 +510,30 @@ The paint probe read these plain in combat for the player and the pet (`docs/SEC
 measured yet. The reference reader refuses a threat section not of 13 bytes or not right after the party section, and gives it as the state's `fast` group
 `aggro` (`threat` is format 2's group): `"aggro": {"mob": 2, "units": [{"pct": 41, "state": 0, "unit": "player"}, {"pct": 100, "state": 3, "unit": "pet"},
 ...]}`, all six units always. A reader that does not know id 14 skips it.
+
+**The fight section** (format 3, section id 15, HelloLink 0.23.1.17; RA2, `docs/SECRETS.md` section 3): the fight
+values that the paint probe read plain in combat and that no other section carries. 8 bytes, built only with the
+threat section, right after it; a frame too long for its row leaves the party, threat and fight sections out together.
+A frame with no threat section has no fight section.
+
+- **flags** (1) and **known** (1), each the client's answer this frame: 1 the pet dead (`UnitIsDeadOrGhost("pet")`),
+  2 the target in the client's interact distance 4 (`CheckInteractDistance("target", 4)`, about 28 yards; the client's
+  answer only, no distance). A known bit is 1 only when the client gave a plain boolean; a missing, failing or secret
+  answer, or nil, leaves both bits 0. A flags bit whose known bit is 0 is 0 and means nothing: not known is never "no".
+  With no pet or no target the client still answers (false): read bit 1 with the state's "has pet" flag (fast group 5,
+  bit 1) and bit 2 with "has target" (bit 2).
+- Then one byte for each of `player`, `pet`, `party1` to `party4`, in that order: the threat state against the target,
+  `UnitThreatSituation(unit, "target")` (0 to 3; 254 nil; 255 not known: secret, failed or another value). The threat
+  section's state is `UnitThreatSituation(unit)`, the unit's highest state on any mob; this one is on the target alone.
+
+Carried elsewhere, and so not here (RA2's gap analysis): the target's target as a unit (the threat section's `mob`;
+the target flags 2 and 1), the per cent on the target (the threat section), the player dead (fast group 5, 64; the
+party section's bit 1), a party member dead and its interact distances (the party section). The paint probe read these
+plain for the player and the pet (`docs/SECRETS.md`); party units are not measured yet. The reference reader refuses a
+fight section not of 8 bytes or not right after the threat section, and gives it as the state's `fast` group `fight`:
+`"fight": {"flags": 2, "known": 3, "party1": 255, "party2": 254, "party3": 254, "party4": 254, "pet": 3, "player": 1}`.
+A frame without it (an addon before 0.23.1.17, or a frame that trimmed it) has no `fight` group: not known. A reader
+that does not know id 15 skips it: install the reader first or the addon first, either way.
 
 ### Format 3 with the computed palette (the digit 1)
 

@@ -908,6 +908,14 @@ do
                 bytes[m + 1], bytes[m + 2], bytes[m + 3] = 14, 13, t.mob
                 for i = 1, 12 do bytes[m + 3 + i] = t.units[i] end
                 m = m + 15
+                -- the fight section (id 15, HelloLink 0.23.1.17; RA2) right after it, only with it: flags, known, then
+                -- the state against the target for the player, the pet and party1 to party4
+                local fs = state.fightSection
+                if fs then
+                    bytes[m + 1], bytes[m + 2], bytes[m + 3], bytes[m + 4] = 15, 8, fs.flags, fs.known
+                    for i = 1, 6 do bytes[m + 4 + i] = fs.units[i] end
+                    m = m + 10
+                end
             end
         end
         if ring then
@@ -1733,8 +1741,34 @@ do
         return threat
     end
 
+    -- The fight section (section 15 of format 3, HelloLink 0.23.1.17; RA2, docs/SECRETS.md section 3), built with the
+    -- threat section: flags and known (1 the pet dead, 2 the target in the client's interact distance 4; a bit is known
+    -- only for a plain boolean), then for each of THREAT_UNITS its threat state against the target (254 nil, 255 not
+    -- known: secret, failed or another value). The paint probe read these plain in combat for the player and the pet
+    -- (plan/01 section 28). A kept table.
+    local fight = { flags = 0, known = 0, units = {} }
+    local function fightNow()
+        local f, k = 0, 0
+        local v = yes("UnitIsDeadOrGhost", "pet")
+        if v ~= nil then f, k = f + (v and 1 or 0), k + 1 end
+        v = yes("CheckInteractDistance", "target", 4)
+        if v ~= nil then f, k = f + (v and 2 or 0), k + 2 end
+        fight.flags, fight.known = f, k
+        for i = 1, #THREAT_UNITS do
+            local ok, s = read("UnitThreatSituation", THREAT_UNITS[i], "target")
+            if not ok then
+                fight.units[i] = 255
+            elseif s == nil then
+                fight.units[i] = 254
+            else
+                fight.units[i] = (s == 0 or s == 1 or s == 2 or s == 3) and s or 255
+            end
+        end
+        return fight
+    end
+
     function S2.partyNow(state)
-        state.threatSection = nil   -- only with the party section (A6)
+        state.threatSection, state.fightSection = nil, nil   -- only with the party section (A6), and with each other
         -- combat first: only a plain false allows a scan; nil, a secret or a failure counts as in combat, and every
         -- frame in combat drops the scans (a known "no" never outlives its conditions), also a frame with no section
         local okCombat, inCombat = read("UnitAffectingCombat", "player")
@@ -1756,6 +1790,7 @@ do
         party.keys = type(g) == "number" and g >= 1 and g <= 255 and g == floor(g) and g or 0
         state.party = party
         state.threatSection = threatNow()
+        state.fightSection = fightNow()
     end
     -- The client's events (the EVENTS table below)
     function S2.partyRoster()   -- GROUP_ROSTER_UPDATE: the party's level triples are held black (S2.partyHold)
