@@ -66,6 +66,7 @@ step harness "HelloTrade 0.4.37: a mail ends noanswer at the first take with no 
 step harness "HelloTrade 0.4.39: the next take waits for all of the last take's units" "lua5.1 tests/hellotrade_mailsplit_test.lua"
 step harness "HelloTrade: the contract tables (docs/specs/414-contract.tsv, 414-limits.tsv) against the code" "lua5.1 tests/hellotrade_contract_test.lua"
 step harness "HelloTrade 0.4.31: each owned update logged with its times" "lua5.1 tests/hellotrade_ownedlog_test.lua"
+step harness "HelloTrade 0.4.41: each listing row and each bid in the log" "lua5.1 tests/hellotrade_listlog_test.lua"
 step harness "HelloTrade 0.4.30: search and price end at their item's results update" "lua5.1 tests/hellotrade_searchfast_test.lua"
 step harness "HelloTrade 0.4.29: search and price send their query once the client holds the item's data" "lua5.1 tests/hellotrade_searchkey_test.lua"
 step harness "HelloTrade 0.4.9: the scan's chunks with trader mode off" "lua5.1 tests/hellotrade_scanoff_test.lua"
