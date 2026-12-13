@@ -3675,17 +3675,31 @@ fn kept_place(place: &Path) -> Value {
 /// Object 32 for a window 1920 wide, squares of 2 pixels, the row at (0, 0): two cells.
 const AURAS: &str = r#"{"generation":3,"layout":2,"state":"set","side":2,"width":1920,"row":[0,0],"top":22,"cell":[100,2,4],"perRow":9,"cells":[{"unit":"target","filter":"HARMFUL|PLAYER","bar":"time"},{"unit":"player","filter":"HARMFUL","dispel":"Magic","bar":"time"}]}"#;
 
-/// A capture of the game's window from its top-left corner, `width` x `height` (the stream's
-/// crop): the row of seq `seq` with object 32 (`AURAS`) in one chunk, and under it the aura area:
-/// the marker of layout 2 at y 22, cell 0 at (0, 34) a bar 0.42 full, cell 1 at (208, 34) black.
+/// Object 32 of each frame: its text and its version (a new version is a new manifest).
+type Manifests = Rc<dyn Fn(u32) -> (String, u16)>;
+
+/// `AURAS` in every frame, version 1.
+fn auras_only() -> Manifests {
+    Rc::new(|_: u32| (AURAS.to_string(), 1))
+}
+
+/// `aura_image_of` with `AURAS`, version 1.
 fn aura_image(seq: u32, width: usize, height: usize) -> Bitmap {
+    aura_image_of(seq, width, height, AURAS, 1)
+}
+
+/// A capture of the game's window from its top-left corner, `width` x `height` (the stream's
+/// crop): the row of seq `seq` with object 32 (`text`, version `version`) in one chunk, and under
+/// it the aura area: the marker of layout 2 at y 22, cell 0 at (0, 34) a bar 0.42 full, cell 1 at
+/// (208, 34) black.
+fn aura_image_of(seq: u32, width: usize, height: usize, text: &str, version: u16) -> Bitmap {
     use hellolink::strip1::{Chunk, Packing, pack_fast, pack_frame, pack_object};
     let chunk = Chunk {
         oid: 32,
-        version: 1,
+        version,
         index: 0,
         count: 1,
-        data: pack_object(Some(AURAS), Packing::Deflate),
+        data: pack_object(Some(text), Packing::Deflate),
     };
     let frame = pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap();
     let mut cells: String = row_colours(4711, 4, LEVELS, &frame)
@@ -3703,10 +3717,20 @@ fn aura_image(seq: u32, width: usize, height: usize) -> Bitmap {
     Bitmap::new(&render(&cells, 1.0, 0, 0, width, height).unwrap()).unwrap()
 }
 
-/// `watch --json --remember PLACE` from a band of `lines` lines, `aura_image` frames of each
-/// stream's own crop, 5 a stream; the third stream ends the watch. Gives each stream's command
-/// and each aura block handed on, with the number of the stream it came in (1 the first).
-fn aura_run(name: &str, lines: i64) -> (Vec<Vec<String>>, Vec<(usize, Value)>) {
+/// An aura block handed on: the number of the stream it came in (1 the first), the seq of the
+/// frame read last, and the block.
+type Told = (usize, u32, Value);
+
+/// `watch --json --remember PLACE` from a band of `lines` lines, `aura_image_of` frames of each
+/// stream's own crop with object 32 from `manifests`, 5 a stream; the end of stream `streams`
+/// ends the watch (an earlier stream that ends fails). Gives each stream's command and each aura
+/// block handed on.
+fn aura_run(
+    name: &str,
+    lines: i64,
+    streams: usize,
+    manifests: Manifests,
+) -> (Vec<Vec<String>>, Vec<Told>) {
     let dir = folder(name);
     let place = dir.join("place.json");
     fs::write(
@@ -3727,23 +3751,26 @@ fn aura_run(name: &str, lines: i64) -> (Vec<Vec<String>>, Vec<(usize, Value)>) {
     });
     let started = Rc::new(RefCell::new(vec![]));
     let told = Rc::new(RefCell::new(vec![]));
-    let (t, st) = (told.clone(), started.clone());
-    w.auras = Box::new(move |block| t.borrow_mut().push((st.borrow().len(), block)));
-    let (st, c, seq) = (started.clone(), clock.clone(), Rc::new(Cell::new(0)));
+    let seq = Rc::new(Cell::new(0));
+    let (t, st, s) = (told.clone(), started.clone(), seq.clone());
+    w.auras = Box::new(move |block| t.borrow_mut().push((st.borrow().len(), s.get(), block)));
+    let (st, c) = (started.clone(), clock.clone());
     w.stream = Box::new(move |command, _| {
         st.borrow_mut().push(command.to_vec());
         // the window's crop: [tool, --window, Wow, stream, index, left, top, width, lines, fps]
         let size = |i: usize| command[i].parse::<usize>().unwrap();
         let (width, height) = (size(7), size(8).min(120));
-        let (which, c, seq) = (st.borrow().len(), c.clone(), seq.clone());
+        let (which, c, seq, m) = (st.borrow().len(), c.clone(), seq.clone(), manifests.clone());
         lazily(move |n| {
             c.set(c.get() + 0.1);
             Some(match n {
                 n if n < 5 => {
                     seq.set(seq.get() + 1);
-                    Ok(Some(aura_image(seq.get(), width, height)))
+                    let (text, version) = m(seq.get());
+                    let image = aura_image_of(seq.get(), width, height, &text, version);
+                    Ok(Some(image))
                 }
-                _ if which >= 3 => Err(Halt::Stop),
+                _ if which >= streams => Err(Halt::Stop),
                 _ => Err(Halt::Failed("gone".into())),
             })
         })
@@ -3754,50 +3781,90 @@ fn aura_run(name: &str, lines: i64) -> (Vec<Vec<String>>, Vec<(usize, Value)>) {
     (started.take(), told.take())
 }
 
+/// Every cell of an aura block unknown.
+fn aura_unknown(b: &Value) -> bool {
+    b["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|c| c["there"].is_null())
+}
+
+/// The cells of `aura_image_of` read: cell 0 a bar 0.42 full, cell 1 not there.
+fn aura_read(b: &Value) -> bool {
+    let cells = b["cells"].as_array().unwrap();
+    b["at"].is_f64()
+        && cells.len() == 2
+        && cells[0]["there"] == true
+        && (cells[0]["fill"].as_f64().unwrap() - 0.42).abs() <= 0.03
+        && cells[1] == json!({"there": false})
+}
+
 #[test]
 fn a_window_stream_reads_the_aura_area_once_its_manifest_comes_and_grows_to_its_band() {
-    let (streams, told) = aura_run("aura-band", 6);
-    // the trade area's band first (18 lines); then, with object 32 held, the aura area's:
-    // (22 + 2 rows x 6 x 2) + 1 = 47 lines, 48 in whole points
+    let (streams, told) = aura_run("aura-band", 6, 2, auras_only());
+    // object 32 comes in the first frame: the trade area's band (18 lines) and the aura area's,
+    // (22 + 2 rows x 6 x 2) + 1 = 47 lines, 48 in whole points, in one resize
     let lines: Vec<&str> = streams.iter().map(|s| s[8].as_str()).collect();
-    assert_eq!(lines, ["6", "18", "48"], "{streams:?}");
+    assert_eq!(lines, ["6", "48"], "{streams:?}");
     assert!(
-        told.iter().all(|(stream, _)| *stream >= 2),
-        "no aura block before object 32 came whole: {told:?}"
-    );
-    let unknown = |b: &Value| {
-        b["cells"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|c| c["there"].is_null())
-    };
-    assert!(
-        told.iter()
-            .filter(|(stream, _)| *stream == 2)
-            .all(|(_, b)| b["generation"] == 3 && unknown(b)),
-        "the 18-line band does not hold the area: every cell unknown ({told:?})"
+        told.first()
+            .is_some_and(|(stream, seq, b)| *stream == 1 && *seq == 1 && aura_unknown(b)),
+        "the frame that brings object 32 gives its block; the 6-line band holds no cell: {told:?}"
     );
     let read: Vec<&Value> = told
         .iter()
-        .filter(|(stream, _)| *stream == 3)
-        .map(|(_, b)| b)
+        .filter(|(stream, _, _)| *stream == 2)
+        .map(|(_, _, b)| b)
         .collect();
     assert!(
         !read.is_empty(),
         "the area's band streamed: blocks handed on"
     );
     for b in read {
-        let cells = b["cells"].as_array().unwrap();
+        assert!(b["generation"] == 3 && aura_read(b), "the cells read: {b}");
+    }
+}
+
+#[test]
+fn a_frame_that_brings_a_new_manifest_reads_by_it_at_once() {
+    // section 6: the frame that brings `stale`, `off` or a new generation gives no reading of
+    // the old manifest, also when no frame comes after it
+    let new = |state: &str, generation: u64| {
+        let generation = format!(r#""generation":{generation}"#);
+        AURAS
+            .replace(r#""state":"set""#, &format!(r#""state":"{state}""#))
+            .replace(r#""generation":3"#, &generation)
+    };
+    let cases = [("stale", 3), ("off", 3), ("set", 4)];
+    for (state, generation) in cases {
+        let text = new(state, generation);
+        // seq 1 and 2 bring `AURAS`; seq 3 on the new manifest, version 2
+        let manifests: Manifests = Rc::new(move |seq: u32| match seq {
+            1 | 2 => (AURAS.to_string(), 1),
+            _ => (text.clone(), 2),
+        });
+        let (streams, told) = aura_run(&format!("aura-{state}-{generation}"), 48, 1, manifests);
+        assert_eq!(streams.len(), 1, "the band holds the area: no resize");
+        let at = |seq: u32| -> Vec<&Value> {
+            told.iter()
+                .filter(|(_, s, _)| *s == seq)
+                .map(|(_, _, b)| b)
+                .collect()
+        };
         assert!(
-            b["generation"] == 3
-                && b["at"].is_f64()
-                && cells.len() == 2
-                && cells[0]["there"] == true
-                && (cells[0]["fill"].as_f64().unwrap() - 0.42).abs() <= 0.03
-                && cells[1] == json!({"there": false}),
-            "the cells read: {b}"
+            !at(2).is_empty() && at(2).iter().all(|b| b["generation"] == 3 && aura_read(b)),
+            "{state} {generation}: the frame before reads by the old manifest ({told:?})"
         );
+        let turn = at(3);
+        assert!(!turn.is_empty(), "{state} {generation}: seq 3's block");
+        for b in turn {
+            let right = match state {
+                "set" => b["generation"] == 4 && aura_read(b),
+                _ => b["generation"] == 3 && aura_unknown(b),
+            };
+            assert!(right, "{state} {generation}: seq 3 by its manifest: {b}");
+        }
     }
 }
 

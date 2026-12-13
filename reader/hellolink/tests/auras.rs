@@ -390,6 +390,28 @@ fn a_capture_that_does_not_fit_the_manifest_reads_no_cell() {
 }
 
 #[test]
+fn a_window_resized_by_a_few_pixels_reads_no_cell_while_the_old_marker_stays() {
+    // section 6: in combat HelloLink sends only `stale`, and the old marker stays. A manifest of
+    // 1916 in a capture of 1920 at side 2 is the same side: whole pixels need the exact width
+    let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, None]).whole();
+    let resized = Place { width: 1916, ..MBP };
+    let cells = auras::read(&bmp, &manifest(resized, 3, 2, "set"), &seen(MBP, 1.0, 1920));
+    assert!(all_unknown(&cells), "1916 in 1920 at side 2: {cells:?}");
+    // a scaled capture: 4 game pixels off is past what the measured side can tell
+    let bmp = drawn(MINI, 2, &[Some(0.5), None, None, None]).scaled();
+    let resized = Place {
+        width: 3836,
+        ..MINI
+    };
+    let cells = auras::read(
+        &bmp,
+        &manifest(resized, 3, 2, "set"),
+        &seen(MINI, 4.0 / 3.0, 5120),
+    );
+    assert!(all_unknown(&cells), "width 3836 in 5120 at 4/3: {cells:?}");
+}
+
+#[test]
 fn a_moved_row_reads_no_cell_until_its_manifest_comes() {
     // section 10: the row moved x 0 to 200 on the MacBook Pro, the same side and width
     let moved = Place { x: 200, ..MBP };
