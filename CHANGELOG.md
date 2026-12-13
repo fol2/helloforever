@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-13 (the aura area's cells in /state)
+
+**Added** (`docs/specs/719.md`, part 2 of 2: the reader; `docs/plans/719.md`). While the reader holds object 32 (the
+aura area's manifest, HelloLink 0.23.1.16), `/state` has `auras`: the manifest's `generation`, the capture's time,
+and one entry for each cell, in order: `{"there": true, "fill": 0.42}` (a time cell), `{"there": true, "stacks": 2}`,
+`{"there": false}` (no aura), or `{"there": null}` (not known). A cell is read only when the manifest is `set` or
+`partial`, the capture fits it (the window's width, the row's side and place) and the marker in the same capture
+names its layout. The band of the game's window grows to hold the area. The levels are normalised to the finder's
+black and white in the same capture; the bar background's level is the spec's 0.5 until the live measure
+(`plan/01` section 32), which also sets what `fill` means for a time cell. No manifest (an older HelloLink): no
+`auras`, and `/state` is as before.
+
 ## The reader — 2026-12-13 (the trade area in a scaled-up capture)
 
 **Fixed** (`docs/specs/414-strip.md`, "The reader's band"; `docs/STRIP.md` section 1, step 3). The limit that the

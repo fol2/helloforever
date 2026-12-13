@@ -3,6 +3,7 @@
 //! the look, the stream, `screencapture`, the output) goes through a `World`, so that the
 //! tests can give their own.
 
+use crate::auras::{self, Manifest, Seen};
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
     self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
@@ -362,6 +363,9 @@ pub struct World {
     /// Gets the trade block of `/state` and the last complete scan after each good trade frame
     /// (docs/plans/414-T2.md, step 6).
     pub trade: TradeFn,
+    /// Gets the aura block of `/state` after each capture that read the row while object 32 is
+    /// held (docs/specs/719.md, section 7); `null` when the manifest is dropped (a UI load).
+    pub auras: Box<dyn FnMut(Value)>,
     /// The game window's width now, as the capture tool lists it (docs/plans/414-T2.md, step 1):
     /// asked before a stream of a remembered place in the window. None: no window in the list;
     /// Failed: the listing failed, with its reason: any failure, a time-out or the tool's own
@@ -458,6 +462,7 @@ impl World {
             game: Box::new(move || capture::game_process_for(game_program.as_deref())),
             frames: Arc::new(Orders::default()),
             trade: Box::new(|_, _, _| {}),
+            auras: Box::new(|_| {}),
             // no listing is started after Ctrl-C; a failed listing gives its reason, which the
             // reader says while it waits (#651); with a pipe's reader thread left, it ends the
             // watch, as a capture does (review of #665)
@@ -955,6 +960,10 @@ struct Reader<'a> {
     /// The band the trade area needs, larger than the stream's: the stream is left for it.
     resize: Option<[i64; 5]>,
     trade: TradeState,
+    /// Object 32, the aura area's manifest, as it last came whole (docs/specs/719.md, section 6),
+    /// and the session of the last state: a state of another session drops the manifest.
+    auras: Option<Manifest>,
+    aura_session: Value,
     /// Looks at the window since its last frame (#475): the next look waits 10 s x 2^n, at most
     /// WINDOW_AGAIN; a frame from the window sets it to 0.
     window_fails: i32,
@@ -1256,6 +1265,7 @@ impl Reader<'_> {
         }
         for event in &events {
             (self.world.tell)(event);
+            self.take_manifest(event);
             if let Some(line) = self.plates.as_mut().and_then(|p| p.take(event, now)) {
                 self.plates_done(&line);
             }
@@ -1354,6 +1364,7 @@ impl Reader<'_> {
             .and_then(|r| r.grid)
         {
             self.trade_area(bmp, grid)?;
+            self.aura_area(bmp, grid);
         }
         Ok(self.watcher.feed_row(row, now))
     }
@@ -1393,6 +1404,54 @@ impl Reader<'_> {
             self.resize = Some(band);
         }
         Ok(())
+    }
+
+    /// Object 32, the aura area's manifest (docs/specs/719.md, section 6): a whole one replaces the
+    /// one held, and anything else leaves it. A state of another session (a UI load) drops it,
+    /// and `/state` loses its `auras` until the new session's manifest comes.
+    fn take_manifest(&mut self, event: &Value) {
+        if event["kind"] == "state" && event["session"] != self.aura_session {
+            self.aura_session = event["session"].clone();
+            if self.auras.take().is_some() {
+                (self.world.auras)(Value::Null);
+            }
+        }
+        if event["kind"] == "object"
+            && event["id"] == 32
+            && let Some(manifest) = event["text"].as_str().and_then(Manifest::parse)
+        {
+            self.auras = Some(manifest);
+        }
+    }
+
+    /// The aura area under a row that decoded, while a manifest is held (docs/specs/719.md,
+    /// section 7): its cells into the state, which is handed on; and, in a stream of the game's
+    /// window, the band it needs when the stream's is smaller. A display's stream reads no cell.
+    fn aura_area(&mut self, bmp: &Bitmap, grid: (f64, i64, f64)) {
+        let Some(manifest) = &self.auras else {
+            return;
+        };
+        let cells = match self.view {
+            Some((rect, width)) => {
+                let seen = Seen {
+                    origin: (-rect[1] as f64, -rect[2] as f64),
+                    width,
+                    grid,
+                };
+                auras::read(bmp, manifest, &seen)
+            }
+            None => auras::unread(manifest),
+        };
+        (self.world.auras)(auras::block(manifest, cells, unix_now()));
+        // the band grows from x 0 to the window's width, down to the area's bottom; it never
+        // shrinks, as the trade area's (whose band may be asked already)
+        if let Some((rect, width)) = self.view {
+            let area = [rect[0], 0, 0, width, auras::band_bottom(manifest, grid.2)];
+            let band = clamp(union(self.resize.unwrap_or(rect), area), self.clamp);
+            if band != rect {
+                self.resize = Some(band);
+            }
+        }
     }
 
     /// The events of time alone, without `relocate`.
@@ -2712,6 +2771,8 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         band: None,
         resize: None,
         trade: TradeState::default(),
+        auras: None,
+        aura_session: Value::Null,
         window_fails: 0,
         tool: Tool::default(),
         started_size: None,

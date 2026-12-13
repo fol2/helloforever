@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod assistant;
+pub mod auras;
 pub mod bitmap;
 pub mod built_from;
 pub mod capture;

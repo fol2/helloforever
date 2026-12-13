@@ -800,5 +800,9 @@ The add-on half of #719. The reader does not read the cells yet; these steps mea
    the trade area, at its old or its new place.
 9. In combat, `/hlink auras off`, then `/hlink strip at 0 10`. Expect: the area stays shown until the end of combat and
    the move is held (the reply says so); after combat the area is hidden and the row moves.
+10. The reader's half (`docs/plans/719.md`, step 2; a reader with `reader/hellolink/src/auras.rs`). First set
+   `level::GREY` and `level::WHITE` there from step 4. During step 3, read `/state`'s `auras` beside each capture.
+   Expect: cells 1 and 7 `there: true` while the sting is on, `false` after; each time cell's `fill` within 0.03 of
+   the bar measured by hand on the same capture; during the 0.2 s of step 5's re-layout every cell `there: null`.
 
 Result: not run yet.
