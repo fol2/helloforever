@@ -64,6 +64,9 @@ jobs:
         run: |
           command -v swiftc >/dev/null || echo /usr/share/swift/usr/bin >> "$GITHUB_PATH"
           PATH=/usr/share/swift/usr/bin:$PATH swiftc --version
+      - name: zsh for the hard rule 12 hook's test (.claude/hooks/code-edit-gate.sh splits words with zsh)
+        if: matrix.group == 'rest'
+        run: command -v zsh >/dev/null || { sudo apt-get install -y -qq zsh || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }; }
       - name: Keep the Rust reader's build between runs
         # one cache a group: `addon` keeps the release build only, `rust` the tests' build too
         if: matrix.group == 'addon' || matrix.group == 'rust'
