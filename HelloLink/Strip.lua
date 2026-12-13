@@ -510,27 +510,34 @@ do
     -- An aura's `points` (shape revision 2, #489, docs/specs/489.md section 6) as the k-th aura's: A.pn[k] its count of
     -- values, each in A.pv[k]; -1 for null (no table, or a value that is not a finite number). False when the table or
     -- a value in it is secret: the whole object is then format 253. Each value is asked about before anything else.
-    -- Every value of the table is asked about, at every key (review of #743: ipairs stops at a gap, and a secret
-    -- value after it would go unseen). The list is indices 1 to the highest whole key; a gap, a value that is no
-    -- finite number or a list longer than 64 is null.
+    -- The one rule for `points` (docs/specs/489.md section 6; the redesign note on #743): one pass of pairs asks
+    -- every value whether it is secret (any, or a secret table: false, the whole object 253), counts the keys (n)
+    -- and notes whether each is a whole number of at least 1, and the highest (top). The table is a list only if
+    -- every key is such a number and top == n: its keys are then exactly 1 to n. Else null, with no loop to top.
+    -- A list whose values are all finite numbers is encoded whole (`{}` gives []); any other value: null. No cap.
     local function pointsOf(r, p, k)
         if r.secret(p) then return false end
         A.pn[k] = -1
         if type(p) ~= "table" then return true end
-        local top = 0
+        local n, top, whole = 0, 0, true
         for key, v in pairs(p) do
             if r.secret(v) then return false end
-            if type(key) == "number" and key > top and key == floor(key) then top = key end
+            n = n + 1
+            if type(key) == "number" and key >= 1 and key == floor(key) then
+                if key > top then top = key end
+            else
+                whole = false
+            end
         end
-        if top > 64 then return true end
+        if not whole or top ~= n then return true end
         local list = A.pv[k] or {}
         A.pv[k] = list
-        for i = 1, top do
+        for i = 1, n do
             local v = p[i]
             if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return true end
             list[i] = v
         end
-        A.pn[k] = top
+        A.pn[k] = n
         return true
     end
     function S2.aurasBin(b)

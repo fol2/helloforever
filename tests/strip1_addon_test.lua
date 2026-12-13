@@ -3369,18 +3369,36 @@ do
     local secretValue = S2.aurasBin(b)
     check("format 4: a secret value in points makes object 26 secret (format 253), the guard asked (" .. asked .. "x)",
       secretValue == S2.SECRET and asked > 0, hexOf(secretValue, b))
-    -- review of #743: a secret value after a gap in the list (ipairs stops at the gap), and an aura with no reference
-    -- (a name "", so no aura is sent) whose points are secret: each is format 253 all the same
-    asked = 0
-    camp.points = { [1] = 10, [3] = 987653 }
-    secretValue = S2.aurasBin(b)
-    check("format 4: a secret value after a gap in points makes object 26 secret (format 253), the guard asked ("
-      .. asked .. "x)", secretValue == S2.SECRET and asked > 0, hexOf(secretValue, b))
+    -- The one rule for points (the redesign note on #743): a list only if every key is a whole number of at least 1
+    -- and the highest equals the count; then all values encoded when each is a finite number. Each row's table has a
+    -- counter on reads of keys it does not hold (__index): a table that is no list is never read up to its highest key.
+    -- The rows end with the aura (camp, the player's) and then the target's and the pet's empty lists (the pet is out).
     camp.points = nil
     local noPoints = hexOf(S2.aurasBin(b), b)
-    camp.points = { [1] = 10, [3] = 5 }
-    got = hexOf(S2.aurasBin(b), b)
-    check("format 4: points with a gap (and no secret) are null, the aura kept", got == noPoints and got ~= "secret", got)
+    local head = noPoints:sub(1, -7)             -- the aura up to its points flag
+    local sixtyFive = {}
+    for i = 1, 65 do sixtyFive[i] = 1 end        -- 1.0 is 10 tenths, zigzag 20: 0x14
+    local rows = {
+      { "65 values, encoded whole", sixtyFive, head .. "0141" .. ("14"):rep(65) .. "0000" },
+      { "{}, the empty list []", {}, head .. "0100" .. "0000" },
+      { "a gap and no secret, null", { [1] = 10, [3] = 5 }, noPoints },
+      { "a secret value after a gap, 253", { [1] = 10, [3] = 987653 }, "secret" },
+      { "{[1e9] = 1}, null at once", { [1e9] = 1 }, noPoints },
+      { "a string key, null", { [1] = 10, x = 5 }, noPoints },
+      { "a NaN, null", { 10, 0 / 0 }, noPoints },
+      { "an infinity, null", { 10, math.huge }, noPoints },
+    }
+    local wrong = {}
+    for _, row in ipairs(rows) do
+      local missing = 0
+      camp.points = setmetatable(row[2], { __index = function() missing = missing + 1 end })
+      asked = 0
+      got = hexOf(S2.aurasBin(b), b)
+      local ok = got == row[3] and missing == 0 and (row[3] ~= "secret" or asked > 0)
+      if not ok then wrong[#wrong + 1] = ("%s: %s (reads of absent keys %d, guard %dx)"):format(row[1], got, missing, asked) end
+    end
+    check(("format 4: the rule for points, %d rows: each as the rule says, no read of an absent key (wrong: %s)")
+      :format(#rows, #wrong > 0 and table.concat(wrong, "; ") or "none"), #wrong == 0)
     asked = 0
     local nameless = { spellId = 1229741, name = "", applications = 0, duration = 3600, expirationTime = 175000,
       sourceUnit = "player", points = { 987653 } }
