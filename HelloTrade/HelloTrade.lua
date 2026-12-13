@@ -1347,7 +1347,7 @@ local VERBS = {
         return "pending"
     end,
     bid = function(seq, a)
-        local auction, buyout = nums(a, 2)
+        local auction, buyout = nums(a, 2, 15)
         if not auction then return "bad" end
         if not H.GEAR then return "unsupported" end
         local why = needAuction()
@@ -1873,7 +1873,7 @@ local function run(line)
     -- each result of this command; a `bid` refused before its call writes its one bid line here (0.4.41; a call's: finish)
     local function answer(s, result)
         if verb == "bid" and result ~= "pending" then
-            local auction, buyout = nums(a, 2)
+            local auction, buyout = nums(a, 2, 15)
             bidLine(s, auction, buyout, result)
         end
         report(s, result)
