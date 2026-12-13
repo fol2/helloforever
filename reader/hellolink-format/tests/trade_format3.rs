@@ -111,7 +111,8 @@ fn the_gossip_byte_sits_after_list_chunks_and_before_the_message_count() {
     let bytes = hex(vectors("format3")[1].1["frame"].as_str().unwrap()); // gossip_most
     assert_eq!(bytes[37], 255, "byte 38 is the gossip byte");
     assert_eq!(bytes[38], 0, "byte 39 is the message count");
-    // the same frame read as format 2 is one byte short of its own layout: refused
+    // format 3 has one byte more than format 2: the same frame read as format 2 takes the gossip
+    // byte (255) as the message count, finds no 255 messages, and is refused
     let mut as_two = bytes;
     as_two[0] = 2;
     assert!(trade::decode(&as_two).is_err());

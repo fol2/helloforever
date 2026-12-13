@@ -84,6 +84,25 @@ r = frameNow()
 check("the tail (flag 128): format 3 with the gossip byte", r and r.flags >= 128 and r.format == 3 and r.gossip == 2)
 fire("GOSSIP_CLOSED", false)
 
+-- 2b. A /reload with a gossip window open: no GOSSIP_SHOW comes again, and S.gossip starts false, so the byte is 0
+-- until the next GOSSIP_SHOW. The double's reload (load()) stands for the client's; what the client sends after a
+-- real /reload is plan/06's L52 live check.
+reset()
+options = { option(11), option(12) }
+fire("GOSSIP_SHOW")
+r = frameNow()
+check("before the reload: the window open with 2 options: 3", r and r.gossip == 3)
+load()   -- a /reload; the window stays open in the double, and no GOSSIP_SHOW is fired
+before = reads
+r, r2 = frameNow(), frameNow()
+check("after the reload, the window still open: 0 (S.gossip starts false), trader mode kept",
+  r and r2 and r.format == 3 and r.flags % 2 == 1 and r.gossip == 0 and r2.gossip == 0)
+check("after the reload: GetOptions is not read before a GOSSIP_SHOW", reads == before)
+fire("GOSSIP_SHOW")
+r = frameNow()
+check("the next GOSSIP_SHOW: 1 + n again (2 options: 3)", r and r.gossip == 3 and reads > before)
+fire("GOSSIP_CLOSED", false)
+
 -- 3. The chunk size: format 3 holds 8 bytes less a chunk than format 1 (format 2's 7 and the gossip byte).
 local E = HelloTrade.strip
 check("format 3: the chunk size is 4,289 bytes at 9 bits and 4,000 squares, 519 at 6 bits and 1,000",
