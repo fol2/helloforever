@@ -33,7 +33,12 @@ local function failed(r, e)
     r.failed = r.failed + 1
     r.error = r.error or K.errtext(e)
 end
-local function read(r, v) r.reads[K.kind(v)] = (r.reads[K.kind(v)] or 0) + 1 end
+-- Counts a read by its kind (one issecretvalue call) and gives the kind: only a plain one may be tested.
+local function read(r, v)
+    local k = K.kind(v)
+    r.reads[k] = (r.reads[k] or 0) + 1
+    return k
+end
 
 -- One setup call, counted on its own; true when it ran.
 local function step(name, fn)
@@ -71,9 +76,16 @@ local function slot(c, row, kind, x, y, options)
         t:SetAllPoints()
         button:SetIcon(t)
     end)
-    local duration, stacks = bar(button, 2, 0, 1, 0), bar(button, 18, 0.2, 0.5, 1)
-    step(name .. ", duration bar", function() button:SetDurationBar(duration) end)
-    step(name .. ", stack bar", function() button:SetApplicationBar(stacks, { maxApplications = STACKS }) end)
+    local duration
+    step(name .. ", duration bar", function()
+        local d = bar(button, 2, 0, 1, 0)
+        -- The time left; the client's default is the time gone (ElapsedTime).
+        button:SetDurationBar(d, { direction = K.lookup("Enum.StatusBarTimerDirection.RemainingTime") })
+        duration = d
+    end)
+    step(name .. ", stack bar", function()
+        button:SetApplicationBar(bar(button, 18, 0.2, 0.5, 1), { maxApplications = STACKS })
+    end)
     slots[#slots + 1] = { name = name, button = button, duration = duration }
 end
 
@@ -115,19 +127,21 @@ local function update()
         local ok, v = pcall(s.button.IsShown, s.button)
         if ok then
             r.ok = r.ok + 1
-            read(r, v)
-            if not K.secret(v) and v == true then r.drawn = r.drawn + 1
-            elseif not K.secret(v) and v == false then r.empty = r.empty + 1 end
+            if read(r, v) == "boolean" then
+                if v then r.drawn = r.drawn + 1 else r.empty = r.empty + 1 end
+            end
         else
             failed(r, v)
         end
-        local rd = tally("duration " .. s.name, st)
-        local okV, value = pcall(s.duration.GetValue, s.duration)
-        if okV then
-            rd.ok = rd.ok + 1
-            read(rd, value)
-        else
-            failed(rd, value)
+        if s.duration then
+            local rd = tally("duration " .. s.name, st)
+            local okV, value = pcall(s.duration.GetValue, s.duration)
+            if okV then
+                rd.ok = rd.ok + 1
+                read(rd, value)
+            else
+                failed(rd, value)
+            end
         end
     end
 end
@@ -146,6 +160,7 @@ function ns.ProbeAura(arg)
         if clip then
             clip:Hide()
             clip:SetScript("OnUpdate", nil)
+            clip:UnregisterEvent("PLAYER_TARGET_CHANGED")
         end
         return "probe aura: off; the counts stay in HelloLinkDB.auraProbe, /reload writes them."
     end
@@ -161,9 +176,9 @@ function ns.ProbeAura(arg)
         local _, height = physical()
         unit = 768 / height / _G.UIParent:GetEffectiveScale()
         build()
-        clip:RegisterEvent("PLAYER_TARGET_CHANGED")
         clip:SetScript("OnEvent", refresh)
     end
+    clip:RegisterEvent("PLAYER_TARGET_CHANGED")
     wait = EVERY   -- the first frame updates at once
     clip:SetScript("OnUpdate", function(_, elapsed)
         wait = wait + elapsed

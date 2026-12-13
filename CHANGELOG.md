@@ -11,7 +11,8 @@ the client's own aura container (`CustomAuraContainerTemplate`) in a window belo
   the buffs on the player) and, with a spell id, a slot for that spell. The client chooses and fills the auras.
 - Each slot's button gets an icon, a green bar for the time left and a blue bar for the stacks (up to five). The
   bars are the button's own children, as the client requires.
-- A target change refreshes the target's container: the container does not follow the target by itself.
+- While the probe is on, a target change refreshes the target's container: the container does not follow the
+  target by itself. The green bar counts down (`RemainingTime`; the client's default is the time gone).
 - Every 0.2 s the addon asks only whether each button is shown and what kind its duration bar's value is. Each setup
   step and each read is counted by combat state in `HelloLinkDB.auraProbe`. A secret is never compared.
 
