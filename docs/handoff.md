@@ -30,7 +30,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 
 The ids in brackets (RA, PK) are labels of the companion lead session's roadmap draft of 13 Dec 2026; the sources named are the records.
 
-- **The aura area** (RA4, PK1): `docs/specs/719.md`. Step 2, the reader (#732, HelloLink 0.23.1.19 and the reader): approved on 2dfaf91. Its first redesign note voids the marker during combat, so a stale layout is not read. Its second reads the receipt time first, at the row's arrival. A later fix drops the held manifest when a new one is bad. The PR body holds hard rule 7's mutation run in its body (#740, closed). Not merged: held until "probe passed" (Rules, above); then merged and installed in a gap the companion names. Its live check: `plan/01` section 32. Step 3 waits for the measure.
+- **The aura area** (RA4, PK1): `docs/specs/719.md`. Step 2, the reader (#732, HelloLink 0.23.1.19 and the reader): approved on 2dfaf91. Its first redesign note voids the marker during combat, so a stale layout is not read. Its second reads the receipt time first, at the row's arrival. A later fix drops the held manifest when a new one is bad. The PR body holds hard rule 7's mutation run in its body (#740, closed). Not merged: it goes in one swap with the code for #489 (Next steps, step 1). Its live check: `plan/01` section 32. Step 3 waits for the measure.
 - **The plain fight values** (RA2): done (#731, strip section 15; installed 17:03:45). Open: the values `docs/SECRETS.md` section 3 still names.
 - **#489** (RA3): step 2's spec merged (#738, `docs/specs/489.md`: strip object 34 `sheet`, the pet in object 26). Its code is with a builder (HelloLink 0.23.1.20); held with #732 for one swap. #449 (object 30, fight records) after it.
 - **The add-on data bus** (RA16): done (#736, object 33 `stores`, Syndicator's bank and mail; installed 18:15:20).
@@ -50,7 +50,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 
 ## Next steps
 
-1. #732 (approved) and #489's code PR (0.23.1.20, with a builder) go in one swap (`docs/code-standards.md`, This machine, the once-a-day line): when both are approved, tell the companion "ready to merge #732 + #489"; after "probe passed" for e67d1a3c it names the gap; there merge both, build the reader, send "built", install on "app closed (mini)".
+1. #732 (approved) and the code PR for #489 (0.23.1.20) go in one swap. The rule: `docs/code-standards.md`, This machine, the once-a-day line. The builder opens the code PR; use its PR number in the message. When both PRs are approved, send the companion "ready to merge #732 + #<that PR>".
 2. Then: #449 (RA3); RA15 (reader frames by default for live walks); RA6, RA7, RA9.
 3. Done on 13 Dec 2026: RA2 (#731), RA16 (#736), RA20 (#737), RA23 (#733), #489's spec (#738), hard rule 12's hook (#739); RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 
