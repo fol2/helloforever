@@ -383,9 +383,15 @@ check("vendor: no option with the vendor icon: refused, why 31; nothing selected
   and logHas(("vendor %d: 1 options, none with the vendor icon: refused, why 31"):format(s)))
 options = {}
 s = ht("vendor")
-check("vendor: a gossip with no options yet: refused, why 31, and the line says 0 options", res(s) == "refused"
-  and refusedWhy(s) == 31 and #calls == 0
-  and logHas(("vendor %d: 0 options, none with the vendor icon: refused, why 31"):format(s)))
+local function lines(prefix)   -- the log lines that start with prefix (after the time stamp)
+  local n = 0
+  for _, l in ipairs(HelloTradeDB.log) do if l:sub(21, 20 + #prefix) == prefix then n = n + 1 end end
+  return n
+end
+check("vendor: a gossip with no options yet: refused, why 31, and exactly one line, which says 0 options",
+  res(s) == "refused" and refusedWhy(s) == 31 and #calls == 0
+  and lines(("vendor %d: 0 options, none with the vendor icon: refused, why 31"):format(s)) == 1
+  and lines(("vendor %d: "):format(s)) == 1)
 options = { option(12, 132060) }
 s = ht("vendor")
 advance(2.9)
