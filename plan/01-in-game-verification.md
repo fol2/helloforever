@@ -830,3 +830,24 @@ knows section 15 installed (the game closed for the add-on: a `.toc` change). Th
 - [ ] A frame too long for its row leaves the party, threat and fight sections out together.
 
 Result: not run yet.
+
+## 34. Syndicator's bank and mail on the strip (HelloLink 0.23.1.18, object 33)
+
+`docs/specs/735.md` and `docs/STRIP.md` section 6, object 33 (RA16, #735). With HelloLink 0.23.1.18 and Syndicator
+installed (the game closed for the add-on: a `.toc` change). Any reader: object 33 is a JSON object as any other. Read
+`/state` (`objects.33`) beside the game.
+
+- [ ] At login, before the bank is opened in this session: object 33 is there with `"source": "Syndicator"`. Record
+      `bank` and `mail` as they come (Syndicator's saved data from earlier sessions, or `null`).
+- [ ] Open the bank, then close it and walk away: `objects.33.text` still holds the bank's items, summed by id, the
+      same ids and counts as object 16 showed while the bank was open. Record which layout gave them: Syndicator's
+      bank tabs (`bankTabs`) or its bank bags (`bank`) (open question of #735; `/dump
+      Syndicator.API.GetByCharacterFullName(Syndicator.API.GetCurrentCharacter()).bankTabs[1].slots` shows whether
+      the tabs hold slots).
+- [ ] Open the mailbox, then close it: `mail` holds the attachments as Syndicator saw them. Take one item: `mail`
+      changes within about 2 s of Syndicator's next scan.
+- [ ] Move an item in the bags with the bank closed: object 33 is built again (a new version) only if its bank or mail
+      changed; its text stays the same otherwise.
+- [ ] Without Syndicator (disabled, `/reload`): no object 33 in the directory.
+
+Result: not run yet.

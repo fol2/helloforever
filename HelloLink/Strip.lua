@@ -143,6 +143,15 @@ do
                 refresh(id, now)
             end
         end
+        -- the other add-ons' feeds (33 on, #735): marked by their add-on's own callback and by the safety net, and
+        -- built at the next decision when marked, not while their own new send goes (as 31 above). `every` and `gap`
+        -- bound the reads; a mark held back by them stays until it is built.
+        for id = S2.FEEDS, ids do
+            local o = objects[id]
+            if o and o.dirty and not (sending and sending.new and sending.id == id and sending.index < #sending.chunks) then
+                refresh(id, now)
+            end
+        end
         local o2 = ids >= 2 and objects[2]
         if o2 and o2.soon and not (sending and sending.new and sending.id == 2 and sending.index < #sending.chunks) then
             refresh(2, now)
@@ -268,9 +277,11 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 32      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
-                     -- 30: none yet, #449's; 31: HelloCast's manifest, #685; 32: the aura area's manifest, #719)
+    S2.IDS = 33      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+                     -- 30: none yet, #449's; 31: HelloCast's manifest, #685; 32: the aura area's manifest, #719;
+                     -- 33: Syndicator's bank and mail, #735)
     S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29, 31 and 32 have their own looks (#481, #685, #719)
+    S2.FEEDS = 33    -- the first of the other add-ons' feeds (#735): each built at the next decision when marked
     local names, nameCount = {}, 0   -- "C:740" -> { name, hash, seen }: what object 25 sends
     local NAME_LIFE, NAMES_MAX = 300, 200
 
@@ -3744,6 +3755,140 @@ local function ahText()
     return ('{"source": "Auctionator", "prices": [%s]}'):format(concat(list, ", "))
 end
 
+-- Object 33: the bank and the mail as Syndicator last saw them, also while they are closed (#735,
+-- docs/specs/735.md). Read through its public interface only (API/Main.lua): GetCurrentCharacter gives the
+-- key, GetByCharacterFullName the record. Each list is [item id, count], summed by id and sorted, as object 4.
+-- Absent (key false, no 3 bytes in HEAD3) without Syndicator, as objects 31 and 32 (review of #689); a failed,
+-- secret or non-plain read: nil (format 255), never part of the data. Told once to mark 33 on its
+-- BagCacheUpdate and MailCacheUpdate for the current character (an event whose registration failed: again at
+-- the next build). In ns.Strip2, not main-chunk locals: that chunk
+-- is at Lua's 200 locals.
+do
+    local registered, owner = {}, {}
+
+    -- Syndicator's two read functions, or nil without them.
+    local function syndicatorApi()
+        local api = rawField(rawget(_G, "Syndicator"), "API")
+        local current, byName = rawField(api, "GetCurrentCharacter"), rawField(api, "GetByCharacterFullName")
+        if type(current) ~= "function" or type(byName) ~= "function" then return nil end
+        return current, byName
+    end
+
+    -- Whether the client keeps a value secret: issecretvalue is the only thing that touches it.
+    local function secret(v)
+        local isSecret = _G.issecretvalue
+        return type(isSecret) == "function" and isSecret(v) and true or false
+    end
+
+    -- `ok, value`: a field of another add-on's table by rawget (no `__index` runs); not ok when it is secret.
+    local function rawRead(t, key)
+        local v = rawget(t, key)
+        if secret(v) then return false end
+        return true, v
+    end
+
+    -- Adds a list of Syndicator's slots ({itemID, itemCount, ...}) to `sums`. Only `{}` is an empty slot, as
+    -- Syndicator writes it (Tracking/BagCache.lua, `bag[slotID] = {}`). False for a list or slot that is no table,
+    -- an id or count that is secret or no finite number, or a slot with fields but no item id.
+    local function addSlots(slots, sums)
+        if not usable(slots) then return false end
+        for _, slot in next, slots do
+            if not usable(slot) then return false end
+            local okId, id = rawRead(slot, "itemID")
+            local okCount, count = rawRead(slot, "itemCount")
+            if not okId or not okCount then return false end
+            if id ~= nil or next(slot) ~= nil then
+                if not finite(id) or not finite(count) then return false end
+                sums[id] = (sums[id] or 0) + count
+            end
+        end
+        return true
+    end
+
+    -- The sums as [[id, count], ...], sorted by id.
+    local function sumsJson(sums)
+        local ids = {}
+        for id in pairs(sums) do ids[#ids + 1] = id end
+        table.sort(ids)
+        for i, id in ipairs(ids) do ids[i] = ("[%s, %s]"):format(jsonNumber(id), jsonNumber(sums[id])) end
+        return "[" .. concat(ids, ", ") .. "]"
+    end
+
+    -- The bank of a record: bankTabs[i].slots when any tab has a slot, else `bank`'s bags; "null" with neither.
+    local function storedBank(record)
+        local okTabs, tabs = rawRead(record, "bankTabs")
+        local okBags, bags = rawRead(record, "bank")
+        if not okTabs or not okBags or (tabs ~= nil and not usable(tabs)) or (bags ~= nil and not usable(bags)) then
+            return nil
+        end
+        local lists = {}
+        for _, tab in next, tabs or {} do
+            if not usable(tab) then return nil end
+            local okSlots, slots = rawRead(tab, "slots")
+            if not okSlots or (slots ~= nil and not usable(slots)) then return nil end
+            if slots and next(slots) ~= nil then lists[#lists + 1] = slots end
+        end
+        if #lists == 0 then
+            if bags == nil then return "null" end
+            for _, bag in next, bags do lists[#lists + 1] = bag end
+        end
+        local sums = {}
+        for _, slots in ipairs(lists) do
+            if not addSlots(slots, sums) then return nil end
+        end
+        return sumsJson(sums)
+    end
+
+    ns.Strip2.storesText = function()
+        local current, byName = syndicatorApi()
+        if not current then return "null", false end
+        -- Each event is registered once; one not yet registered (no registry, or a call that failed) is tried
+        -- again at the next build, with no loop of its own.
+        if not (registered.BagCacheUpdate and registered.MailCacheUpdate) then
+            local registry = rawField(rawget(_G, "Syndicator"), "CallbackRegistry")
+            local register = rawField(registry, "RegisterCallback")
+            if type(register) == "function" then
+                -- the callback gets the owner, then the character's key (Syndicator's Tracking/BagCache.lua, MailCache.lua)
+                local function changed(_, character)
+                    local ok, key = pcall(current)
+                    key, character = ok and plain(key), plain(character)
+                    if type(key) == "string" and key == character then mark(33) end
+                end
+                for _, event in ipairs({ "BagCacheUpdate", "MailCacheUpdate" }) do
+                    if not registered[event] then registered[event] = pcall(register, registry, event, changed, owner) end
+                end
+            end
+        end
+        local NONE = '{"source": "Syndicator", "bank": null, "mail": null}'
+        local okKey, key = pcall(current)
+        if not okKey or secret(key) then return nil end
+        if key == nil then return NONE end   -- Syndicator knows no character yet
+        if type(key) ~= "string" then return nil end
+        local okRecord, record = pcall(byName, key)
+        if not okRecord or secret(record) then return nil end
+        if record == nil then return NONE end
+        if not usable(record) then return nil end
+        local bank = storedBank(record)
+        local okMail, mail = rawRead(record, "mail")
+        if not bank or not okMail then return nil end
+        if mail ~= nil then
+            local sums = {}
+            if not addSlots(mail, sums) then return nil end
+            mail = sumsJson(sums)
+        end
+        return ('{"source": "Syndicator", "bank": %s, "mail": %s}'):format(bank, mail or "null")
+    end
+
+    -- HEAD3 takes object 33's 3 directory bytes from the first frame with Syndicator's interface, as object 31's
+    -- (S2.castHead): true at that change
+    ns.Strip2.storesHead = function()
+        local S2 = ns.Strip2
+        if S2.storesHeaded or not syndicatorApi() then return false end
+        S2.storesHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
+        return true
+    end
+end
+
 -- Object 23: the pet's experience, [current, needed], or "null" without a pet (HasPetUI). The
 -- pet's happiness is not sent: this client has no GetPetHappiness (seen 18 Nov 2026).
 local function petText()
@@ -4303,6 +4448,7 @@ local function onUpdate(_, elapsed)
         for id = 2, IDS do
             if id ~= 19 then mark(id) end   -- the completed quests: only at login and a turn-in
         end
+        for id = ns.Strip2.FEEDS, ns.Strip2.IDS do mark(id) end   -- the other add-ons' feeds (#735)
     end
     sinceGuide = sinceGuide + elapsed
     ns.Strip2.marks(elapsed, mark)   -- objects 24 to 27
@@ -4339,6 +4485,7 @@ local function onUpdate(_, elapsed)
     if now >= S2.nextFrame or lastBody == nil then
         if S2.castHead() then layout() end   -- HelloCast's first set: object 31's 3 bytes in HEAD3, shorter chunks
         if S2.auraHead() then layout() end   -- the aura area's first manifest: object 32's 3 bytes, the same way
+        if S2.storesHead() then layout() end   -- Syndicator's interface there: object 33's 3 bytes, the same way
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -4613,6 +4760,8 @@ local function start()
             if not ns.AuraArea then return "null", false end
             return ns.AuraArea.manifestText(o)
         end, every = 0, dirty = true, key = false },
+        -- 33: Syndicator's bank and mail (docs/specs/735.md), the first feed (S2.FEEDS); absent (key false) without Syndicator
+        [33] = { text = function() return ns.Strip2.storesText() end, every = 2, gap = 2, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

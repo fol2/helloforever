@@ -5918,5 +5918,155 @@ do
   ns.AuraArea = nil
 end
 
+-- ---------------- object 33: Syndicator's bank and mail, as it last saw them (#735, docs/specs/735.md) ----------------
+-- Read through Syndicator's public interface only (rawget, pcall): API.GetCurrentCharacter gives the key,
+-- API.GetByCharacterFullName the record. Absent without Syndicator (no directory entry, no 3 bytes in HEAD3), as
+-- objects 31 and 32. Marked by Syndicator's BagCacheUpdate and MailCacheUpdate for the current character, and by the
+-- 30 s safety net. Syndicator here is a double of API/Main.lua and of its CallbackRegistry (the callback gets the
+-- owner, then the character's key).
+do
+  local function q(json) return (json:gsub('"', '\\"')) end
+  local function obj(json) return ('[33, 0, "%s"]'):format(q(json)) end
+  local S2 = ns.Strip2
+  local head = S2.HEAD3
+  Syndicator = nil
+  check("object 33: absent without Syndicator", not has(watch(20), '[33, ') and S2.HEAD3 == head, S2.HEAD3)
+  local KEY = "FakeHunter-TestRealm"
+  local record = {
+    bank = { { { itemID = 2318, itemCount = 14 }, {}, { itemID = 4234, itemCount = 3 } }, { { itemID = 2318, itemCount = 7 } } },
+    bankTabs = { { slots = {} } },
+    mail = { { itemID = 9999, itemCount = 1 }, { itemID = 2318, itemCount = 2 } },
+  }
+  local reads, callbacks, registered, how = 0, {}, 0, true
+  Syndicator = {
+    API = {
+      GetCurrentCharacter = function() return KEY end,
+      GetByCharacterFullName = function(key) reads = reads + 1 if key == KEY then return record end end,
+    },
+  }
+  Syndicator.CallbackRegistry = {
+    RegisterCallback = function(self, event, fn, owner)
+      registered = registered + 1
+      how = how and self == Syndicator.CallbackRegistry and type(fn) == "function" and owner ~= nil
+      callbacks[event] = function(character) fn(owner, character) end
+    end,
+  }
+  -- Syndicator came after the first build: the safety net (30 s) marks object 33. Stop right after it, so that the
+  -- next checks (12 s) see no other safety net.
+  for _ = 1, 320 do tick(0.1) if reads > 0 then break end end
+  local BAGS = '{"source": "Syndicator", "bank": [[2318, 21], [4234, 3]], "mail": [[2318, 2], [9999, 1]]}'
+  local sent = watch(20)
+  check("object 33: the bank's bags (no tab has a slot) and the mail, each [id, count] summed by id and sorted; "
+    .. "HEAD3 takes its 3 directory bytes", has(sent, obj(BAGS)) and S2.HEAD3 == head + 3, S2.HEAD3)
+  local before = reads
+  record.mail = { { itemID = 4234, itemCount = 1 } }
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate("Other-TestRealm") end
+  if callbacks.BagCacheUpdate then callbacks.BagCacheUpdate("Other-TestRealm") end
+  sent = watch(20)
+  check("a callback for another character marks nothing: no read, the object as it was (" .. (reads - before) .. " reads)",
+    reads == before and has(sent, obj(BAGS)))
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  check("MailCacheUpdate for the current character marks object 33",
+    has(watch(20), obj('{"source": "Syndicator", "bank": [[2318, 21], [4234, 3]], "mail": [[4234, 1]]}')))
+  record.bankTabs = { { slots = { { itemID = 6948, itemCount = 1 }, {} } }, { slots = { { itemID = 2318, itemCount = 5 } } } }
+  if callbacks.BagCacheUpdate then callbacks.BagCacheUpdate(KEY) end
+  check("BagCacheUpdate for the current character marks object 33; a tab with slots: the bank is the tabs, not the bags",
+    has(watch(20), obj('{"source": "Syndicator", "bank": [[2318, 5], [6948, 1]], "mail": [[4234, 1]]}')))
+  record.mail = nil
+  record.bank, record.bankTabs = nil, nil
+  if callbacks.BagCacheUpdate then callbacks.BagCacheUpdate(KEY) end
+  check("no bank and no mail in the record: both null",
+    has(watch(20), obj('{"source": "Syndicator", "bank": null, "mail": null}')))
+  check("Syndicator is asked once for each callback, as a method, with an owner (" .. registered .. ")",
+    registered == 2 and how and callbacks.BagCacheUpdate ~= nil and callbacks.MailCacheUpdate ~= nil)
+  record.bank = { { { itemID = 2318, itemCount = "3" } } }
+  if callbacks.BagCacheUpdate then callbacks.BagCacheUpdate(KEY) end
+  check("a count that is no number makes object 33 unreadable (format 255), never part of the data",
+    has(watch(20), '[33, 255, null]'))
+  record.bank = { { { itemID = 2318, itemCount = 3 } }, 5 }
+  if callbacks.BagCacheUpdate then callbacks.BagCacheUpdate(KEY) end
+  check("a bag that is no table makes object 33 unreadable", has(watch(20), '[33, 255, null]'))
+  record.bank = { { { itemID = 2318, itemCount = 3 } } }
+  record.mail = { { itemID = 2318, itemCount = 1 }, "letter" }
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  check("a mail entry that is no table makes object 33 unreadable", has(watch(20), '[33, 255, null]'))
+  record.mail = { { itemID = 2318, itemCount = 1 } }
+  local realByName = Syndicator.API.GetByCharacterFullName
+  Syndicator.API.GetByCharacterFullName = function() error("not now", 0) end
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  check("a call to Syndicator that fails makes object 33 unreadable", has(watch(20), '[33, 255, null]'))
+  Syndicator.API.GetByCharacterFullName = realByName
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  check("...and readable again when it answers",
+    has(watch(20), obj('{"source": "Syndicator", "bank": [[2318, 3]], "mail": [[2318, 1]]}')))
+  -- Syndicator writes an empty slot as `{}` (Tracking/BagCache.lua, `bag[slotID] = {}`). A slot with fields but no
+  -- item id is not empty: with good slots beside it, the whole object is unreadable, never the good slots alone.
+  -- These checks start from a readable object 33, so that no earlier format 255 is in their window.
+  record.bank = { { { itemID = 2318, itemCount = 3 }, {}, { itemCount = 3 } } }
+  if callbacks.BagCacheUpdate then callbacks.BagCacheUpdate(KEY) end
+  check("a slot with a count but no item id, beside good slots, makes object 33 unreadable (format 255)",
+    has(watch(20), '[33, 255, null]'))
+  record.bank = { { { itemID = 2318, itemCount = 3 } } }
+  record.mail = { { itemID = 2318, itemCount = 1 }, { itemLink = "x" } }
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  check("a mail entry with fields but no item id makes object 33 unreadable", has(watch(20), '[33, 255, null]'))
+  -- A secret count in a slot with no id: the count is read through the guard before the slot's shape is judged.
+  -- `secretAsked` counts the guard's answers, so the check fails when the guard is taken out. The value is one that
+  -- no other value of the strip has.
+  local realIsSecret, secretAsked = issecretvalue, 0
+  issecretvalue = function(v)
+    if v == 987655 then secretAsked = secretAsked + 1 return true end
+    return realIsSecret(v)
+  end
+  record.mail = { { itemID = 2318, itemCount = 1 }, { itemCount = 987655 } }
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  local okNoId, noIdSent = pcall(watch, 20)
+  issecretvalue = realIsSecret
+  check("a secret count in a slot with no item id makes object 33 unreadable, and the guard is asked ("
+    .. secretAsked .. "x)", okNoId and has(noIdSent, '[33, 255, null]') and secretAsked > 0)
+  record.mail = { { itemID = 2318, itemCount = 1 } }
+  -- A secret id is a number, so only the secret check can refuse it (a table would be refused by a type check as
+  -- well); `asked` counts the guard's answers, so the check also proves the guard was asked. The id is one that no
+  -- other value of the strip has (with 77, the red run on the code without object 33 counted 2 answers).
+  local realSecret, asked = issecretvalue, 0
+  issecretvalue = function(v)
+    if v == 987654 then asked = asked + 1 return true end
+    return realSecret(v)
+  end
+  record.mail = { { itemID = 987654, itemCount = 1 } }
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  local okSecret, secretSent = pcall(watch, 20)
+  issecretvalue = realSecret
+  check("a secret item id makes object 33 unreadable, never an item (guard asked " .. asked .. "x)",
+    okSecret and has(secretSent, '[33, 255, null]') and asked > 0)
+  -- too large for 12 chunks: format 254, as object 16 (a narrow row: chunks of a few bytes)
+  local big, seed = {}, 12345
+  for i = 1, 60 do
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    big[i] = { itemID = 10000 + seed % 90000, itemCount = 1 + seed % 200 }
+  end
+  record.mail = big
+  GetPhysicalScreenSize = function() return 440, 1440 end
+  events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  check("object 33 too large for its chunks is format 254", has(watch(40), '[33, 254, null]'))
+  GetPhysicalScreenSize = function() return 2560, 1440 end
+  events.OnEvent(events, "DISPLAY_SIZE_CHANGED")
+  record.mail = { { itemID = 2318, itemCount = 1 } }
+  -- With rawget no __index is called: neither _G's for the global, nor one on Syndicator's tables.
+  local index, api = 0, Syndicator.API
+  Syndicator = nil
+  setmetatable(_G, { __index = function(_, k) if k == "Syndicator" then index = index + 1 return { API = api } end end })
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  local viaG = watch(20)
+  setmetatable(_G, nil)
+  Syndicator = setmetatable({}, { __index = function() index = index + 1 return api end })
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  local viaTable = watch(20)
+  check("Syndicator is read with rawget: no __index is called, of _G or of its tables (" .. index .. ")",
+    not has(viaG, '[33, 0, "{') and not has(viaTable, '[33, 0, "{') and index == 0)
+  Syndicator = nil
+end
+
 print_real(("== %d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)

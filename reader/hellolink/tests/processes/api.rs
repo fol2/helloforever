@@ -910,6 +910,27 @@ fn the_last_whole_merchant_read() {
     assert_eq!(status, 403, "behind the same Host check as /state");
 }
 
+// --- object 33 (#735): Syndicator's bank and mail, a JSON object as any other ---
+
+#[test]
+fn object_33_reaches_state() {
+    let rs = Api::start(0, wait()).unwrap();
+    rs.tell(&json!({"kind": "state", "seq": 5, "session": 4}));
+    let text = r#"{"source": "Syndicator", "bank": [[2318, 21], [4234, 3]], "mail": null}"#;
+    rs.tell(&json!({"kind": "object", "id": 33, "format": 1, "text": text}));
+    assert_eq!(
+        present(rs.port)["objects"]["33"],
+        json!({"format": 1, "text": text, "stale": false}),
+        "/state has object 33's text as it came"
+    );
+    rs.tell(&json!({"kind": "object", "id": 33, "format": 255, "text": null}));
+    assert_eq!(
+        present(rs.port)["objects"]["33"],
+        json!({"format": 255, "text": null, "stale": false}),
+        "an object 33 the add-on cannot read is given as such, never the last bank"
+    );
+}
+
 // --- the /events clients: `GET /clients`, and a note when each joins and ends ---
 
 /// The API's notes, kept in memory: the test's stand-in for stderr.
