@@ -5999,6 +5999,32 @@ do
   if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
   check("...and readable again when it answers",
     has(watch(20), obj('{"source": "Syndicator", "bank": [[2318, 3]], "mail": [[2318, 1]]}')))
+  -- Syndicator writes an empty slot as `{}` (Tracking/BagCache.lua, `bag[slotID] = {}`). A slot with fields but no
+  -- item id is not empty: with good slots beside it, the whole object is unreadable, never the good slots alone.
+  -- These checks start from a readable object 33, so that no earlier format 255 is in their window.
+  record.bank = { { { itemID = 2318, itemCount = 3 }, {}, { itemCount = 3 } } }
+  if callbacks.BagCacheUpdate then callbacks.BagCacheUpdate(KEY) end
+  check("a slot with a count but no item id, beside good slots, makes object 33 unreadable (format 255)",
+    has(watch(20), '[33, 255, null]'))
+  record.bank = { { { itemID = 2318, itemCount = 3 } } }
+  record.mail = { { itemID = 2318, itemCount = 1 }, { itemLink = "x" } }
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  check("a mail entry with fields but no item id makes object 33 unreadable", has(watch(20), '[33, 255, null]'))
+  -- A secret count in a slot with no id: the count is read through the guard before the slot's shape is judged.
+  -- `secretAsked` counts the guard's answers, so the check fails when the guard is taken out. The value is one that
+  -- no other value of the strip has.
+  local realIsSecret, secretAsked = issecretvalue, 0
+  issecretvalue = function(v)
+    if v == 987655 then secretAsked = secretAsked + 1 return true end
+    return realIsSecret(v)
+  end
+  record.mail = { { itemID = 2318, itemCount = 1 }, { itemCount = 987655 } }
+  if callbacks.MailCacheUpdate then callbacks.MailCacheUpdate(KEY) end
+  local okNoId, noIdSent = pcall(watch, 20)
+  issecretvalue = realIsSecret
+  check("a secret count in a slot with no item id makes object 33 unreadable, and the guard is asked ("
+    .. secretAsked .. "x)", okNoId and has(noIdSent, '[33, 255, null]') and secretAsked > 0)
+  record.mail = { { itemID = 2318, itemCount = 1 } }
   -- A secret id is a number, so only the secret check can refuse it (a table would be refused by a type check as
   -- well); `asked` counts the guard's answers, so the check also proves the guard was asked. The id is one that no
   -- other value of the strip has (with 77, the red run on the code without object 33 counted 2 answers).
