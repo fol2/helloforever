@@ -106,6 +106,12 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
             written["breath"] = f["breath"].clone();
             groups += 1;
         }
+        // the fight section (id 15, HelloLink 0.23.1.17): the state's `fight` group, {"flags": f, "known": k,
+        // "player": s, "pet": s}, the player's and the pet's state against the target
+        if !f["fight"].is_null() {
+            written["fight"] = f["fight"].clone();
+            groups += 1;
+        }
         assert_eq!(Value::Object(state), written, "{name}");
         // the party section (id 13, HelloLink 0.23.1.10): the state's `party` group, {"follow": f, "roster": r,
         // "keys": k, "units": [{"unit": "player", "flags": f, "known": k, "auras": a}, ...]}
@@ -130,7 +136,7 @@ fn the_hand_written_frames_read_as_the_reader_frames() {
         assert_eq!(
             frame.fast.len(),
             groups,
-            "{name}: all 16 groups, the time, the focus, the rate, the soft target, the speed, the pitch, the breath, the party and the aggro"
+            "{name}: all 16 groups, the time, the focus, the rate, the soft target, the speed, the pitch, the breath, the party, the aggro and the fight"
         );
         assert_eq!(
             hellolink::rows::fast_json(&frame.fast)["time"],
