@@ -2069,6 +2069,11 @@ struct Rig {
     check_takes: Cell<f64>,
     /// The game ends while the first state is told (review of #669: no stream after it).
     gone_at_state: Cell<bool>,
+    /// The picture whose row a look that sees the row gives (None: `display_image(LOOK_SEQ)`;
+    /// docs/specs/719.md: a row with object 32).
+    look_image: RefCell<Option<Bitmap>>,
+    /// Each aura block handed on, with the Unix time it was handed on (docs/specs/719.md).
+    auras: Rc<RefCell<Vec<(f64, Value)>>>,
 }
 
 /// What a look at the game's window gave (#651).
@@ -2147,6 +2152,8 @@ impl Rig {
             look_undecoded: Cell::new(false),
             check_takes: Cell::new(0.0),
             gone_at_state: Cell::new(false),
+            look_image: RefCell::new(None),
+            auras: Rc::default(),
         }
     }
 
@@ -2240,7 +2247,18 @@ impl Rig {
             self.window_row.borrow().clone(),
             self.look_fails.borrow().clone(),
         );
-        let mut seen = read_row(&display_image(LOOK_SEQ), None).unwrap();
+        let mut seen = match self.look_image.borrow().as_ref() {
+            Some(image) => read_row(image, None).unwrap(),
+            None => read_row(&display_image(LOOK_SEQ), None).unwrap(),
+        };
+        let auras = self.auras.clone();
+        w.auras = Box::new(move |block| {
+            let unix = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64();
+            auras.borrow_mut().push((unix, block));
+        });
         if self.look_undecoded.get() {
             seen.frame = None;
         }
@@ -3827,6 +3845,31 @@ fn a_window_stream_reads_the_aura_area_once_its_manifest_comes_and_grows_to_its_
 }
 
 #[test]
+fn an_object_32_that_is_not_a_whole_manifest_drops_the_held_one() {
+    // section 7: a new version of object 32 replaces the held manifest whole; one that is not a
+    // whole manifest (here a bar that is neither `time` nor `stacks`) leaves none held, so
+    // `/state` has no `auras` until a whole one comes
+    let bad = AURAS.replacen(r#""bar":"time""#, r#""bar":"fill""#, 1);
+    assert_ne!(bad, AURAS);
+    let manifests: Manifests = Rc::new(move |seq: u32| match seq {
+        1 | 2 => (AURAS.to_string(), 1),
+        _ => (bad.clone(), 2),
+    });
+    let (_, told) = aura_run("aura-bad", 48, 1, manifests);
+    assert!(
+        told.iter()
+            .any(|(_, seq, b)| *seq == 2 && b["generation"] == 3 && aura_read(b)),
+        "the whole manifest reads ({told:?})"
+    );
+    let after: Vec<&Value> = told
+        .iter()
+        .filter(|(_, seq, _)| *seq >= 3)
+        .map(|(_, _, b)| b)
+        .collect();
+    assert_eq!(after, [&Value::Null], "dropped at seq 3: {told:?}");
+}
+
+#[test]
 fn a_frame_that_brings_a_new_manifest_reads_by_it_at_once() {
     // section 6: the frame that brings `stale`, `off` or a new generation gives no reading of
     // the old manifest, also when no frame comes after it
@@ -4921,6 +4964,34 @@ fn the_look_that_sees_the_row_gives_the_first_state_at_once() {
         d.len() == 1 && d[0].is_some_and(|d| (d - b).abs() < 0.01),
         "D is the stream's first frame fed: its whole window's frame with the row, at {b} ({d:?}; \
          {err})"
+    );
+}
+
+#[test]
+fn a_look_s_row_gives_its_aura_block_at_the_time_the_look_got_it() {
+    // review of #732's redesign: the look's row has no capture at hand, so its aura block has
+    // every cell unknown; the game check after the look may wait (up to 2 s), and the block's
+    // `at` is still the time the look got the row, not the time after the check
+    let rig = Rig::new();
+    rig.check_takes.set(1.0);
+    *rig.look_image.borrow_mut() = Some(aura_image(LOOK_SEQ, 1920, 120));
+    let _ = find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 2.0).then_some(0),
+        30.0,
+        |_, _, _| {},
+    );
+    let auras = rig.auras.borrow();
+    let (told, block) = auras.first().expect("the look's row gives an aura block");
+    assert!(
+        block["generation"] == 3 && aura_unknown(block),
+        "no capture at hand: every cell unknown ({block})"
+    );
+    let age = told - block["at"].as_f64().unwrap();
+    assert!(
+        (age - 1.0).abs() < 0.05,
+        "the block is as old as the game check after the look (1 s): {age} ({block})"
     );
 }
 

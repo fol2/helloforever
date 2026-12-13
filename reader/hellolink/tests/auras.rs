@@ -267,6 +267,23 @@ fn a_whole_manifest_is_held_and_a_part_is_not() {
 }
 
 #[test]
+fn a_cell_needs_its_unit_its_filter_and_a_known_bar() {
+    // section 6: each cell names its unit, its filter and its bar, `time` or `stacks`
+    let whole = || -> Value { serde_json::from_str(&text(MBP, 3, 2, "set")).unwrap() };
+    let mut v = whole();
+    v["cells"][0]["bar"] = json!("fill");
+    assert_eq!(Manifest::parse(&v.to_string()), None, "an unknown bar");
+    for field in ["unit", "filter", "bar"] {
+        let mut v = whole();
+        v["cells"][0].as_object_mut().unwrap().remove(field);
+        assert_eq!(Manifest::parse(&v.to_string()), None, "no {field}");
+    }
+    let mut v = whole();
+    v["cells"][2]["unit"] = json!(7);
+    assert_eq!(Manifest::parse(&v.to_string()), None, "a unit not text");
+}
+
+#[test]
 fn the_cells_read_on_whole_pixels() {
     // the MacBook Pro: 9 cells a line, each 200 x 4 pixels
     let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, Some(1.0)]).whole();
