@@ -13,6 +13,7 @@ SELL_TICK	HelloTrade/HelloTrade.lua	0.2	s	The sell ticker's period: one sale at 
 SALE_WAIT	HelloTrade/HelloTrade.lua	1	s	A sale's proof (the slot changed and the purse rose), then refused why 1; a cancel ends the wait at once (a merchant close waits for it)	6
 BAG_WAIT	HelloTrade/HelloTrade.lua	1	s	The end of bag, empty and destroy (ok or failed by the bags)	15.2; 15.9; 15.20
 SEARCH_POLL	HelloTrade/HelloTrade.lua	0.2	s	The search and price look period	15.1; 15.7
+PAID_WAIT	HelloTrade/HelloTrade.lua	10	s	A buy's purse fall after its success event (its total), then ok with the quote's total	6
 SEND_WAIT	HelloTrade/HelloTrade.lua	5	s	send's proof, then noanswer	15.19
 VENDOR_WAIT	HelloTrade/HelloTrade.lua	3	s	vendor's merchant, then failed why 25	15.19
 WINDOW	HelloTrade/HelloTrade.lua	1024	seqs	The seqs whose result is kept; a repeat in it is answered, not run	6

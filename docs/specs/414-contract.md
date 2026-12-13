@@ -47,8 +47,9 @@ came: every `buy failed` and `buy noanswer` row is maybe done.
 another add-on, so these rows are maybe done, with the state that may have changed:
 
 - `bid failed`: `AUCTION_HOUSE_SHOW_ERROR` names no request (section 8 says this of a post and an unpost).
-- `buy ok`: `COMMODITY_PURCHASE_SUCCEEDED` names no request, and the result's units and total are the quote's. The
-  purse is not read. The app settles it by the purse and the mail. A reader can miss the quote, so `buy ok` is one row:
+- `buy ok`: `COMMODITY_PURCHASE_SUCCEEDED` names no request, and the result's units are the quote's. Its total is
+  the purse's fall since the confirm (HelloTrade 0.4.40; the quote's total only when the purse shows no fall in `PAID_WAIT`, 10 s,
+  414 section 6, "The total paid"). The app settles it by the purse and the mail. A reader can miss the quote, so `buy ok` is one row:
   the result's units tell a purchase (over 0) from an `upto` with nothing to buy (0).
 - `buy failed` and `buy noanswer` before the quote: a reader that may have missed the quote cannot tell them from the
   same results after the confirm.

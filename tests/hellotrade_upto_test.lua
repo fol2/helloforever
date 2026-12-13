@@ -99,6 +99,48 @@ s = ht("buy 1 5 100 upto")
 fire("COMMODITY_PRICE_UPDATED", 90, 270)
 check("a quote above the purse is cancelled: money", res(s) == "money" and calls[2] == "cancel" and count("^confirm") == 0)
 
+-- The total is the copper paid, by the purse's fall (live 12 Dec 2026 23:18: `buy 7068 4 2325 upto` was quoted 9300,
+-- confirmed, and the purse fell 8500, 4 x 2125: cheaper listings were taken). The quote message keeps the quote's total.
+open()
+tiers[1] = { { 2125, 4 }, { 2325, 10 } }
+money, ah.paid = 100000, 8500
+s = ht("buy 1 4 2325 upto")
+fire("COMMODITY_PRICE_UPDATED", 2325, 9300)
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+m = mm("result", s)
+check("an upto buy's total is the purse's fall, not the quote's total",
+  res(s) == "ok" and m.units == 4 and m.total == 8500 and mm("quote", s).total == 9300)
+
+-- The purse may fall after the success event: the result waits for it.
+open()
+tiers[1] = { { 90, 3 } }
+money, ah.paidLate = 100000, true
+s = ht("buy 1 5 100 upto")
+fire("COMMODITY_PRICE_UPDATED", 90, 270)
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+check("with the purse not yet fallen, the result waits", res(s) == "pending")
+check("... and a cancel then answers late (the result follows)", res(ht("cancel")) == "late")
+check("... and another buy is busy", res(ht("buy 1 1 100")) == "busy")
+money = money - 260
+fire("PLAYER_MONEY")
+m = mm("result", s)
+check("... the fall at the next PLAYER_MONEY is the total",
+  res(s) == "ok" and m.units == 3 and m.total == 260)
+
+-- No fall within the answer wait (10 s): ok with the quote's total (the log says it was not measured).
+open()
+tiers[1] = { { 90, 3 } }
+money, ah.paidLate = 100000, true
+s = ht("buy 1 5 100 upto")
+fire("COMMODITY_PRICE_UPDATED", 90, 270)
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+fire("PLAYER_MONEY")
+check("a PLAYER_MONEY with no fall does not end it", res(s) == "pending")
+advance(10.1)
+m = mm("result", s)
+check("with no fall in 10 s: ok with the quote's total",
+  res(s) == "ok" and m.units == 3 and m.total == 270)
+
 -- No commodity results for the item: bad, not done verb 3, why 15.
 open()
 tiers[1] = false

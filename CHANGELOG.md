@@ -2,6 +2,17 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.40 — 2026-12-12 (a buy's `ok` carries the copper paid, not the quote's total)
+
+**Fixed** (414 section 6, "The total paid"). Live on 12 Dec 2026 at 23:18, `buy 7068 4 2325 upto` was quoted 9300
+(4 x 2325) and confirmed, and the result `ok` said total 9300. The purse fell 8500 (4 x 2125): the server took cheaper
+units than its quote said. A reader that books the result's total booked 800 copper too much. A buy now notes the purse
+at its confirm and ends `ok` with the purse's first fall, read at the success event and at each `PLAYER_MONEY`. With
+no fall in `PAID_WAIT` (10 s), it ends `ok` with the quote's total, and the log says it was not measured. The quote
+message keeps the quote's total. The strip's message layout does not change.
+
+**Install.** `HelloTrade.lua` and the `.toc`'s version line change.
+
 ## The reader — 2026-12-11 (squares of 1 pixel in a scaled-up capture)
 
 **Fixed** (`docs/STRIP.md` section 1, step 3). On 11 Dec 2026 at about 19:00 the mini's game drew at 3840 x 2160

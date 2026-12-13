@@ -469,6 +469,13 @@ fire = function(event, ...)   -- the client delivers a documented event to a fra
   if n > #payload then error(("fixture: %s: %d values, the client sends %d"):format(event, n, #payload), 0) end
   local a = { ... }
   for i, s in ipairs(payload) do conform(event, s, a[i]) end
+  -- the server charges a commodity purchase when it succeeds: the quote's total unless ah.paid says what it took (the
+  -- live 12 Dec 2026 upto buy was quoted 9300 and took 8500); ah.paidLate: the purse falls later, at a PLAYER_MONEY the
+  -- case fires itself (the order of the two is not known, so each case says it)
+  if event == "COMMODITY_PRICE_UPDATED" then ah.quoted = a[2] end
+  if event == "COMMODITY_PURCHASE_SUCCEEDED" and not ah.paidLate then
+    money = money - (ah.paid or ah.quoted or 0)
+  end
   if f then
     inEvent = event
     for _, fr in ipairs(frames) do   -- every frame that registered it, in the order they did
