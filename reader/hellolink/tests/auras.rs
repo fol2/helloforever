@@ -375,32 +375,29 @@ fn a_capture_that_does_not_fit_the_manifest_reads_no_cell() {
     let one = Place { side: 1, ..MBP };
     let cells = auras::read(&bmp, &manifest(one, 3, 2, "set"), &seen(MBP, 1.0, 1920));
     assert!(all_unknown(&cells), "side 1 for squares of 2: {cells:?}");
-    // a scaled window of another width
+    // a scaled capture of another side: squares of 1 game pixel for a manifest of side 2
     let bmp = drawn(MINI, 2, &[Some(0.5), None, None, None]).scaled();
-    let other = Place {
-        width: 3800,
+    let two = Place {
+        side: 2,
+        width: 1920,
         ..MINI
     };
     let cells = auras::read(
         &bmp,
-        &manifest(other, 3, 2, "set"),
+        &manifest(two, 3, 2, "set"),
         &seen(MINI, 4.0 / 3.0, 5120),
     );
-    assert!(all_unknown(&cells), "width 3800 in 5120 at 4/3: {cells:?}");
+    assert!(all_unknown(&cells), "side 2 at 4/3: {cells:?}");
 }
 
 #[test]
-fn a_window_resized_by_a_few_pixels_reads_no_cell_while_the_old_marker_stays() {
-    // section 6: in combat HelloLink sends only `stale`, and the old marker stays. A manifest of
-    // 1916 in a capture of 1920 at side 2 is the same side: whole pixels need the exact width
-    let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, None]).whole();
-    let resized = Place { width: 1916, ..MBP };
-    let cells = auras::read(&bmp, &manifest(resized, 3, 2, "set"), &seen(MBP, 1.0, 1920));
-    assert!(all_unknown(&cells), "1916 in 1920 at side 2: {cells:?}");
-    // a scaled capture: 4 game pixels off is past what the measured side can tell
-    let bmp = drawn(MINI, 2, &[Some(0.5), None, None, None]).scaled();
+fn a_window_resized_in_combat_reads_no_cell_by_the_voided_marker() {
+    // section 5: a re-layout in combat paints the marker's layout as 0 (no layout) from the next
+    // frame, while the old manifest is still held. Round 2 of #732: 3838 in 5120 at 4/3 is too
+    // close for the measured side to tell, so the marker alone refuses it
+    let bmp = drawn(MINI, 0, &[Some(0.5), None, None, None]).scaled();
     let resized = Place {
-        width: 3836,
+        width: 3838,
         ..MINI
     };
     let cells = auras::read(
@@ -408,7 +405,35 @@ fn a_window_resized_by_a_few_pixels_reads_no_cell_while_the_old_marker_stays() {
         &manifest(resized, 3, 2, "set"),
         &seen(MINI, 4.0 / 3.0, 5120),
     );
-    assert!(all_unknown(&cells), "width 3836 in 5120 at 4/3: {cells:?}");
+    assert!(all_unknown(&cells), "3838 in 5120, marker 0: {cells:?}");
+    // whole pixels: the voided marker, and the exact width too (it costs nothing)
+    let bmp = drawn(MBP, 0, &[Some(0.42), Some(0.4), None, None]).whole();
+    let cells = auras::read(&bmp, &manifest(MBP, 3, 2, "set"), &seen(MBP, 1.0, 1920));
+    assert!(all_unknown(&cells), "marker 0 at side 2: {cells:?}");
+    let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, None]).whole();
+    let resized = Place { width: 1916, ..MBP };
+    let cells = auras::read(&bmp, &manifest(resized, 3, 2, "set"), &seen(MBP, 1.0, 1920));
+    assert!(all_unknown(&cells), "1916 in 1920 at side 2: {cells:?}");
+}
+
+#[test]
+fn layout_0_mod_256_is_no_layout() {
+    // section 3: HelloLink never names a layout 0 mod 256; a manifest that does reads no cell,
+    // even beside a marker of 0 (the voided marker)
+    let bmp = drawn(MBP, 0, &[Some(0.42), Some(0.4), None, None]).whole();
+    let s = seen(MBP, 1.0, 1920);
+    for layout in [0, 256, 512] {
+        let cells = auras::read(&bmp, &manifest(MBP, 3, layout, "set"), &s);
+        assert!(all_unknown(&cells), "layout {layout}: {cells:?}");
+    }
+    let unframed = auras::without_frame(&manifest(MBP, 3, 2, "set"), 12.5);
+    assert_eq!(
+        unframed,
+        json!({"generation": 3, "at": 12.5, "cells": [
+            {"there": null}, {"there": null}, {"there": null}, {"there": null}
+        ]}),
+        "a held manifest with no frame (the search's look): every cell unknown"
+    );
 }
 
 #[test]
