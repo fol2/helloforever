@@ -2,6 +2,22 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.15 — 2026-12-13 (the aura probe: the client's own aura container)
+
+**Added** (`docs/SECRETS.md` section 4.1). `/hlink probe aura on [target spell id] [player spell id] | off` makes
+the client's own aura container (`CustomAuraContainerTemplate`) in a window below the minimap:
+
+- A container for the target and one for the player. Each has a slot for the first aura (your debuffs on the target,
+  the buffs on the player) and, with a spell id, a slot for that spell. The client chooses and fills the auras.
+- Each slot's button gets an icon, a green bar for the time left and a blue bar for the stacks (up to five). The
+  bars are the button's own children, as the client requires.
+- A target change refreshes the target's container: the container does not follow the target by itself.
+- Every 0.2 s the addon asks only whether each button is shown and what kind its duration bar's value is. Each setup
+  step and each read is counted by combat state in `HelloLinkDB.auraProbe`. A secret is never compared.
+
+The question for the game: in combat, does the client fill a slot and move its bar? If it does, a reader can measure
+auras that the add-on cannot read (`plan/01` section 31). The strip and the reader do not change.
+
 ## HelloTrade 0.4.40 — 2026-12-12 (a buy's `ok` carries the copper paid, not the quote's total)
 
 **Fixed** (414 section 6, "The total paid"). Live on 12 Dec 2026 at 23:18, `buy 7068 4 2325 upto` was quoted 9300

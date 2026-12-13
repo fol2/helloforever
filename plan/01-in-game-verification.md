@@ -720,3 +720,29 @@ Skeletal Flayer targeted ahead of the character, its nameplate shown; its distan
   calls, out of and in combat, never an error. `ClosestGameObjectPosition`: not tried (no object id given).
 
 The spawn estimate stays the direction's fall-back (way 3). Still open: a capture in combat, and the object call.
+
+## 31. The aura probe: the client's own aura container (HelloLink 0.23.1.15, `/hlink probe aura`)
+
+HelloLink 0.23.1.15 installed with the game closed (`Aura.lua` is a new file in the `.toc`). Any class, the open
+world, a hostile mob to fight, a buff on the character (a hunter's aspect will do), and a debuff of the character's own
+to put on the mob. Record the game window by its id (one window), not the display.
+
+- [ ] `/hlink probe aura on [target spell id] [player spell id]` at the first `on`: the slots are made once, so a
+  later `on` keeps them (`/reload` to change the ids). With no ids, only the two slots for the first aura. The window
+  below the minimap: two rows, `target: your debuffs` and `player: buffs`.
+  A Lua error at `on` or at an update is a fail; record its text. "No CustomAuraContainerTemplate" in the reply:
+  record it.
+- [ ] Out of combat, with a buff on: the player row shows the buff's icon, a green bar for its time left and a blue
+  bar for its stacks (empty for one stack of five). Watch the green bar fall.
+- [ ] Target the mob: the target row is empty until a debuff of yours is on it.
+- [ ] Pull the mob and put your debuff on it (in combat): does the target row show its icon, and does the green bar
+  fall with its time? Does the player row keep its buff and bars?
+- [ ] Change target in combat and back: the target row follows.
+- [ ] `/hlink probe aura off`, `/reload`, then read `HelloLinkDB.auraProbe.results`: for each setup step, `ok` or
+  `failed` with its first error; for each slot and state (`in`, `out`), `shown` (`drawn` shown, `empty` hidden,
+  `reads` boolean or secret, `failed` with its error when the client denies the read) and the duration bar's value
+  kind.
+
+Pass for the reader (`docs/SECRETS.md` section 4.1): in combat, the client fills a slot and moves its green bar.
+Then a reader can measure an aura's presence and time left from the window, and the strip can carry auras that the
+add-on cannot read itself.
