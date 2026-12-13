@@ -30,8 +30,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **13 Dec 2026, 02:27:40: HelloTrade 0.4.40 on the mini** (main ca1d1496, #713: a buy's `ok` total is the copper
-    paid). Why now: the owner shut the MacBook Pro down "for a while" (about 02:20), so the mini runs the trading on
+  - **13 Dec 2026, 02:27:40: HelloTrade 0.4.40 on the mini** (main ca1d1496, #713: a buy's `ok` total is the purse's
+    first fall, or the quote's total when no fall is measured within 10 s). Why now: the owner shut the MacBook Pro down "for a while" (about 02:20), so the mini runs the trading on
     account B and needs the whole trade set; the companion asked for it (its message, 02:2x). The game closed (no game
     process before and after). The SavedVariables first: `HelloTrade.lua` for both accounts in
     `dist/sv-backup-before-hellotrade-0.4.40/`. The folder from `git archive ca1d1496 HelloTrade`; the old 0.4.39 one
