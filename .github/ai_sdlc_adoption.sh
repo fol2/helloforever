@@ -46,9 +46,11 @@ done
 if settings=$(one_object < .claude/settings.json 2>/dev/null); then :; else
   no ".claude/settings.json is not exactly one JSON object"; settings='{}'
 fi
-hook_cmd() { # tool name -> the one PreToolUse command whose matcher names it, or nothing
-  printf '%s' "$settings" | jq -r --arg t "$1" '[.hooks.PreToolUse[]? | select(.matcher | split("|") | index($t))
-    | .hooks[] | select(.type == "command") | .command] | if length == 1 then .[0] else empty end' 2>/dev/null || true
+hook_cmd() { # tool name [script name] -> the one PreToolUse command whose matcher names the tool
+  # (and whose command names the script, when given), or nothing
+  printf '%s' "$settings" | jq -r --arg t "$1" --arg s "${2:-}" '[.hooks.PreToolUse[]? | select(.matcher | split("|") | index($t))
+    | .hooks[] | select(.type == "command") | .command | select(contains($s))]
+    | if length == 1 then .[0] else empty end' 2>/dev/null || true
 }
 run_hook() { # command, JSON payload on stdin -> the hook's exit code
   CLAUDE_PROJECT_DIR=$PWD sh -c "$1" >/dev/null 2>&1
@@ -74,13 +76,21 @@ case "$edit_cmd" in
   *) no ".claude/settings.json has no PreToolUse command for Edit that runs guard-edits.sh" ;;
 esac
 
-bash_cmd=$(hook_cmd Bash)
+bash_cmd=$(hook_cmd Bash spend-gate.sh)
 case "$bash_cmd" in
   *'/.claude/hooks/spend-gate.sh'*)
     code=$(jq -n '{tool_input: {command: "ls"}}' | run_hook "$bash_cmd")
     [ "$code" = 0 ] || no "the Bash hook does not let an ordinary command through (exit $code)"
     ;;
   *) no ".claude/settings.json has no PreToolUse command for Bash that runs spend-gate.sh" ;;
+esac
+gate_cmd=$(hook_cmd Bash code-edit-gate.sh)   # hard rule 12
+case "$gate_cmd" in
+  *'/.claude/hooks/code-edit-gate.sh'*)
+    out=$(jq -n '{tool_input: {command: "sed -i x reader/src/main.rs"}}' | CLAUDE_PROJECT_DIR=$PWD sh -c "$gate_cmd" 2>/dev/null)
+    case "$out" in *'"deny"'*) ;; *) no "the hard rule 12 hook does not deny sed -i on a .rs file" ;; esac
+    ;;
+  *) no ".claude/settings.json has no PreToolUse command for Bash that runs code-edit-gate.sh" ;;
 esac
 
 # Owner decisions: the file exists with its heading, and the append-only check passes on HEAD.
