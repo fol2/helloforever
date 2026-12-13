@@ -751,16 +751,38 @@ fn clamp([display, left, top, width, lines]: [i64; 5], size: Option<(i64, i64)>)
 /// The rectangle a stream of the game's window needs for the trade area (docs/plans/414-T2.md,
 /// step 4): `rect`, the one in use, grown to the area's band at its largest, from x 0 to the
 /// window's `width` and from the window's top to the row's `top` (in the window) + 8 + ceil(4,000 /
-/// per line) × `side` (a whole number of pixels), in whole points. The band never shrinks: `rect`
-/// itself when it holds the band already.
+/// per line) × the square's side, in whole points. `side` is the row's: a whole number of pixels,
+/// or a scaled row's ratio (squares of 1 game pixel scaled up, docs/STRIP.md, section 1, step
+/// 3), where the 8 pixels and the lines are game pixels and one more line holds the filter's
+/// share of the last. The band never shrinks: `rect` itself when it holds the band already.
 pub fn trade_band(rect: [i64; 5], width: i64, top: i64, side: f64) -> [i64; 5] {
-    let per = (width as f64 / side).floor().max(1.0);
+    let ratio = scaled_ratio(side);
+    let game = if ratio > 1.0 {
+        1.0
+    } else {
+        side.round().max(1.0)
+    };
+    let scale = ratio.max(1.0);
+    let per = (width as f64 / scale / game).floor().max(1.0);
+    let lines = (MAX_SQUARES as f64 / per).ceil();
+    let filter = if ratio > 1.0 { 1.0 } else { 0.0 };
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "the trade area's height in pixels: whole (ceil × a whole side), a few thousand at most"
+        reason = "the trade area's height in pixels, a few thousand at most"
     )]
-    let bottom = top + 8 + ((MAX_SQUARES as f64 / per).ceil() * side) as i64;
+    let bottom = top + ((8.0 + lines * game) * scale).ceil() as i64 + filter as i64;
     union(rect, [rect[0], 0, 0, width, bottom])
+}
+
+/// A scaled row's ratio: a side only the scaled read gives (`strip1`, `scaled_side`: 1.1 to
+/// under 1.995; the old read's sides are 1 or from 1.995 on); 1 for any other side, read as
+/// whole pixels as before.
+fn scaled_ratio(side: f64) -> f64 {
+    if (1.1..1.995).contains(&side) {
+        side
+    } else {
+        1.0
+    }
 }
 
 /// The smallest rectangle that holds both, in whole points; the display is `a`'s.
@@ -1343,18 +1365,20 @@ impl Reader<'_> {
         let Some((rect, width)) = self.view else {
             return Ok(());
         };
-        let side = side.round(); // the area's squares are whole pixels; the row's are measured
-        // x 0 of the window is the capture's -left; a refused frame is dropped whole
-        if let Ok(Some(frame)) =
-            // a width below 0 (never seen) reads as 0: no frame, as a huge width gave none
-            trade_area::read(
-                bmp,
-                -rect[1] as f64,
-                (top + 8) as f64,
-                side,
-                usize::try_from(width).unwrap_or(0),
-            )
-        {
+        // a width below 0 (never seen) reads as 0: no frame, as a huge width gave none
+        let pixels = usize::try_from(width).unwrap_or(0);
+        // x 0 of the window is the capture's -left; a refused frame is dropped whole. The area's
+        // squares are whole pixels; the row's are measured
+        let mut read =
+            trade_area::read(bmp, -rect[1] as f64, (top + 8) as f64, side.round(), pixels);
+        // a scaled row (1-pixel squares scaled up, docs/STRIP.md, section 1, step 3): its area
+        // too, where the old read found none (it reads only a capture from the window's top-left)
+        let ratio = scaled_ratio(side);
+        if !matches!(read, Ok(Some(_))) && ratio > 1.0 {
+            let origin = (-rect[1] as f64, -rect[2] as f64);
+            read = trade_area::read_scaled(bmp, origin, top as f64, ratio, pixels);
+        }
+        if let Ok(Some(frame)) = read {
             let at = unix_now();
             self.trade.take(&frame, at);
             (self.world.trade)(self.trade.json(at), self.trade.scan(), self.trade.owned());
@@ -1502,7 +1526,7 @@ impl Reader<'_> {
                 let rectangle = match display == crate::capture::GAME_WINDOW_INDEX {
                     true => {
                         searched = Some(width);
-                        trade_band(rectangle, width, top, side.round())
+                        trade_band(rectangle, width, top, side)
                     }
                     false => rectangle,
                 };
@@ -1873,7 +1897,7 @@ impl Reader<'_> {
             .map(|(x0, top, side)| {
                 let width = seek.size.0;
                 let place = row_place(GAME_WINDOW_INDEX, width, (x0, top, side));
-                let band = trade_band(place, width, top, side.round());
+                let band = trade_band(place, width, top, side);
                 clamp(self.band.map_or(band, |b| union(band, b)), Some(seek.size))
             });
         if let Some(whole) = band.filter(|&b| b == seek.shown) {

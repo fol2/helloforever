@@ -158,7 +158,11 @@ wide. When the strip's row moves (`/hlink strip at`), the area moves with it.
 side: from the window's left edge to its width, down to the row's top + 8 + ceil(4,000 / `per line`) × side (18 on the
 MacBook Pro, 10 on the mini), and again whenever the row's place or side changes (`docs/plans/414-T2.md`, step 4); so
 every capture holds the presence marker and the whole area. The header's `lines` checks the area against the band and
-never resizes it. Section 7, point 3 measured bands of 14 and
+never resizes it. A capture that the window server scaled up (squares of 1 game pixel read as a scaled row,
+`docs/STRIP.md` section 1, step 3) has its band at that scale: the 8 pixels and the lines are game pixels, one more
+capture line holds the filter's share of the last (16 lines on the mini's 4K display, 5120 pixels wide at 4/3). The
+reader undoes the filter along both axes and reads the area as squares of 1 game pixel, the game's width being the
+window's over the ratio, rounded. Section 7, point 3 measured bands of 14 and
 8 lines; the bands of 18 and 10 are measured in task 2.
 
 **The squares of a frame.** The finder (8 squares, the strip's digits `4 2 1 7 0 6 3 5`); the depth square (one 3-bit

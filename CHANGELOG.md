@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-13 (the trade area in a scaled-up capture)
+
+**Fixed** (`docs/specs/414-strip.md`, "The reader's band"; `docs/STRIP.md` section 1, step 3). The limit that the
+2026-12-11 entry named: in a capture that macOS scaled up (the mini's 4K display set to look like 2560 x 1440: the
+game draws 3840 pixels in a window of 5120), the reader read the row but never the trade area. On 13 Dec 2026 at
+10:18 an auction scan on the mini sent no trade frame to the reader. Two parts did not fit the scale: the band
+stopped at 10 capture lines, above the area (8 game pixels under the row are 10.7 capture lines), and the area was
+read as squares of whole capture pixels. Now, for a scaled row, the band holds the area at its scale (16 lines on
+the mini), and the reader undoes the filter along both axes and reads the area as squares of 1 game pixel. Each row
+and area read before reads as before: the scaled read runs only where the old one found no area. Limits: the capture
+must start at the window's top-left edge (the band does), as for the scaled row.
+
 ## HelloLink 0.23.1.16 — 2026-12-13 (the aura area beside the strip)
 
 **Added** (`docs/specs/719.md`, part 1 of 2: the add-on; the reader's read comes next). Below the trade area's band,
