@@ -684,7 +684,9 @@ readings `mob` was 2 151 times, 1 73 times, 0 36 times, 255 twice.
 HelloLink 0.23.1.14 installed with the game closed (`Where.lua` is a new file in the `.toc`). Any class, the open
 world, a few hostile mobs near the character. Record the game window by its id (one window), not the display.
 
-- [ ] `/hlink probe where on`, with no target: the window at the top right, a white pin at its centre (the player).
+- [ ] `/hlink probe where on <id>`, with the object id of a herb or a mineral near the character (a second `on`
+  starts the counts afresh, so give the id at the first one), no target: the window at the top right, a white pin at
+  its centre (the player).
   A Lua error at `on` or at an update is a fail; record its text. "No UnitPositionFrame" in the reply: record it.
 - [ ] Walk and turn: the white pin stays at the centre and its facing turns with the character.
 - [ ] Target a hostile mob 10 to 30 yards away, out of combat: a yellow pin, and red pins for the nameplates shown.
@@ -692,7 +694,7 @@ world, a few hostile mobs near the character. Record the game window by its id (
   which kinds get a pin: player, target, nameplates.
 - [ ] The nearest creature row names the target's creature id; its three texts show x, y and distance, or `-`.
 - [ ] Pull the mob (in combat): do the yellow and red pins stay and move with the mobs? Does the row still answer?
-- [ ] `/hlink probe where on <id>` with a herb or a mineral's object id near the character: the nearest object row.
+- [ ] The nearest object row: x, y and distance of the herb or mineral, or `-`; out of combat and in it.
 - [ ] `/hlink probe where off`, `/reload`, then read `HelloLinkDB.whereProbe.results`: for each call and state
   (`in`, `out`), `ok`, `failed` with its first error, `reads` (number, secret, nil), `drawn` and `empty`.
 

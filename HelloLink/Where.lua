@@ -9,7 +9,7 @@
 --    distance straight to font strings in the window. Do they answer an add-on, in a fight?
 -- Every 0.2 s. The addon never compares, indexes or does arithmetic on a value that may be secret. Each
 -- call is counted on its own by combat state in HelloLinkDB.whereProbe (/reload writes it); a screenshot
--- of the window beside the game shows whether the pins and numbers are right (plan/01 section 29).
+-- of the window beside the game shows whether the pins and numbers are right (plan/01 section 30).
 local _, ns = ...
 ns = ns or {}
 local K = ns.ProbeKit
@@ -51,11 +51,13 @@ local function centre(st)
         local p = K.need("C_Map.GetPlayerMapPosition")(id, "player")
         if K.secret(p) or type(p) ~= "table" then return read(r, p) end
         local x, y = p:GetXY()
-        if K.secret(x) or K.secret(y) or type(x) ~= "number" or type(y) ~= "number" then return read(r, x) end
+        if K.secret(x) or type(x) ~= "number" then return read(r, x) end
+        if K.secret(y) or type(y) ~= "number" then return read(r, y) end
         read(r, x)
         local half, size = WIN * unit / 2, WIN * ZOOM * unit
         map:ClearAllPoints()
         map:SetPoint("TOPLEFT", clip, "TOPLEFT", half - x * size, -(half - y * size))
+        r.ok = r.ok + 1
     end)
     if not ok then failed(r, e) end
 end
@@ -102,7 +104,7 @@ local function nearest(name, call, id, row, st)
     end
     r.ok = r.ok + 1
     read(r, x)
-    if rawequal(x, nil) then
+    if not K.secret(x) and x == nil then   -- MayReturnNothing; a secret is tested first, never compared
         r.empty = r.empty + 1
         return clear(row)
     end
