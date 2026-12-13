@@ -97,9 +97,9 @@ end)
 -- Gossip: options as the client's GossipOptionUIInfo; gfail: GetOptions raises; opens: SelectOption opens the
 -- merchant 0.2 s later; syncOpen: inside the call; selFails: SelectOption raises.
 local options, g = {}, {}
-local function option(id, icon, name)
-  return { gossipOptionID = id, name = name or ("Option " .. id), icon = icon, rewards = {}, status = 0, flags = 0,
-    selectOptionWhenOnlyOption = false, orderIndex = 0 }
+local function option(id, icon, name, override)
+  return { gossipOptionID = id, name = name or ("Option " .. id), icon = icon, overrideIconID = override, rewards = {},
+    status = 0, flags = 0, selectOptionWhenOnlyOption = false, orderIndex = id - 11 }
 end
 C_GossipInfo = api("C_GossipInfo", {
   GetOptions = function() if g.gfail then error("the client raised") end return options end,
@@ -361,11 +361,19 @@ g.opens = true
 s = ht("vendor")
 check("vendor: selects the first option with icon 132060, in the slash command; pending", res(s) == "pending"
   and table.concat(calls, ",") == "select 12")
-check("... every option logged; a name that is not plain text by its length only",
-  logHas(("vendor %d: option 1: icon 132053, id 11, name Option 11"):format(s))
-  and logHas(("vendor %d: option 2: icon 132060, id 12, name (17 bytes)"):format(s)))
+check("... every option logged with each field the client gives; a name that is not plain text by its length only",
+  logHas(("vendor %d: option 1: icon 132053, override nil, flags 0, status 0, order 0, id 11, name Option 11"):format(s))
+  and logHas(("vendor %d: option 2: icon 132060, override nil, flags 0, status 0, order 1, id 12, name (17 bytes)"):format(s)))
 advance(0.3)
 check("vendor: ok once the merchant shows", res(s) == "ok")
+-- 0.4.42: an override is logged, and only `icon` picks the option (the override is never matched)
+fresh()
+fire("GOSSIP_SHOW")
+options = { option(11, 132053, nil, 132060) }
+s = ht("vendor")
+check("vendor: the override is logged; an option whose override alone is 132060 is not selected: refused, why 31",
+  res(s) == "refused" and refusedWhy(s) == 31 and #calls == 0
+  and logHas(("vendor %d: option 1: icon 132053, override 132060, flags 0, status 0, order 0, id 11, name Option 11"):format(s)))
 fresh()
 fire("GOSSIP_SHOW")
 options = { option(11, 132053) }
