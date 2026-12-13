@@ -1371,7 +1371,8 @@ local function readArea()   -- the squares as a reader names them, then the fram
   local r = { finder = table.concat(finder), bits = bits, format = u(1), session = u(2), seq = u(2), side = u(1), lines = u(1),
     per = u(2), flags = u(1), money = u(6), bagSlots = u(1), lastSeq = u(2), lastResult = u(1), request = u(1),
     age = u(1), mailSeq = u(2), scanId = u(4), cut = u(1), chunks = u(2), messages = {} }
-  if r.format == 2 then r.listId, r.listChunks = u(4), u(2) end
+  if r.format >= 2 then r.listId, r.listChunks = u(4), u(2) end
+  if r.format == 3 then r.gossip = u(1) end   -- 0.4.43: the gossip byte
   for _ = 1, u(1) do
     local m = { n = u(2), kind = u(1), body = {} }
     local stop = p + u(1)
@@ -1379,7 +1380,7 @@ local function readArea()   -- the squares as a reader names them, then the fram
     r.messages[#r.messages + 1] = m
   end
   local at = p
-  if r.format == 2 then r.stream = u(1) end
+  if r.format >= 2 then r.stream = u(1) end
   r.index, r.length = u(2), u(2)
   if r.index ~= 65535 then
     r.data = { unpack(bytes, p, p + r.length - 1) }
@@ -1406,7 +1407,7 @@ do
   reset()
   local r = frameNow()
   check("mode on: the area is drawn: the finder, the depth digit 7, a frame with good checks",
-    r and r.finder == "42170635" and r.bits == 9 and r.format == 2 and r.checkOk)
+    r and r.finder == "42170635" and r.bits == 9 and r.format == 3 and r.checkOk)
   check("the header: session, side 2, 960 a line, 5 lines (4,000 squares), flag 1",
     r.session == HelloTradeDB.session and r.side == 2 and r.per == 960 and r.lines == 5 and r.flags % 2 == 1)
   check("the header: money, bag slots, the last seq and result (mode on's ok)",
@@ -2108,8 +2109,8 @@ do
   HelloForeverDB = guard({ auction = guard({ v = 1, at = 1796000000, done = true, items = guard(items) }) })
   slash("strip squares 1000")
   local r = frameNow()
-  check("format 2: list id 0 and no list chunks before a snapshot; scan chunks are stream 0",
-    r.format == 2 and r.listId == 0 and r.listChunks == 0 and r.stream == 0 and r.chunkOk and r.checkOk)
+  check("format 3 (format 2's owned list and the gossip byte): list id 0 and no list chunks before a snapshot; scan chunks are stream 0",
+    r.format == 3 and r.listId == 0 and r.listChunks == 0 and r.stream == 0 and r.chunkOk and r.checkOk)
   local rows = {}
   for i = 1, 150 do rows[i] = row(500000 + i, 2589, i, 100 * i, i % 4) end
   ah.owned = rows

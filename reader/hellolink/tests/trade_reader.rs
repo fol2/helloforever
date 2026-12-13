@@ -359,6 +359,7 @@ fn header(session: u16, scan_id: u32, cut: u8, chunks: u16) -> Header {
         chunks,
         list_id: 0,
         list_chunks: 0,
+        gossip: 0,
     }
 }
 
@@ -731,7 +732,8 @@ fn the_json_shapes_are_fixed() {
     assert_eq!(
         keys(&j),
         [
-            "age", "at", "complete", "header", "hover", "messages", "owned", "scan", "why"
+            "age", "at", "complete", "gossip", "header", "hover", "messages", "owned", "scan",
+            "why"
         ]
     );
     assert_eq!(
@@ -1228,4 +1230,120 @@ fn a_format_2_header_shows_its_list_fields() {
         (h["list id"].as_u64(), h["list chunks"].as_u64()),
         (Some(9), Some(2))
     );
+}
+
+// --- format 3: the gossip byte (docs/specs/414-strip.md, section 8, "The gossip byte") ---
+
+fn format3() -> Vec<(String, Value)> {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/trade/format3");
+    let mut out: Vec<(String, Value)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| {
+            let name = p.file_stem().unwrap().to_string_lossy().into_owned();
+            (
+                name,
+                serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap(),
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+#[test]
+fn each_format_3_vector_drawn_reads_back_as_the_decoder_reads_its_bytes() {
+    let all = format3();
+    assert_eq!(all.len(), 5);
+    for (name, v) in all {
+        let bits = v["bits"].as_u64().unwrap() as u32;
+        let bytes = hex(v["frame"].as_str().unwrap());
+        let codes = trade::squares(&bytes, bits).unwrap();
+        let bmp = draw(&codes, bits, area_height(&v), 0);
+        let got = trade_area::read(&bmp, 0.0, TOP as f64, SIDE as f64, WIDTH);
+        let frame = trade::decode(&bytes).unwrap();
+        assert_eq!(frame.header.format, 3, "{name}");
+        assert_eq!(got, Ok(Some(frame)), "{name}");
+    }
+}
+
+#[test]
+fn the_state_shows_each_format_3_vector_s_gossip() {
+    for (name, v) in format3() {
+        let mut s = TradeState::default();
+        s.take(
+            &trade::decode(&hex(v["frame"].as_str().unwrap())).unwrap(),
+            1.0,
+        );
+        assert_eq!(s.json(1.0)["gossip"], v["state gossip"], "{name}");
+    }
+}
+
+#[test]
+fn the_gossip_is_null_before_a_frame_and_for_formats_1_and_2() {
+    let s = TradeState::default();
+    assert!(s.json(0.0)["gossip"].is_null(), "no frame yet");
+    let mut s = TradeState::default();
+    s.take(&frame(header(1, 0, 0, 0), vec![], Chunk::None), 1.0);
+    assert!(s.json(1.0)["gossip"].is_null(), "format 1");
+    let mut s = TradeState::default();
+    s.take(&two(9, 0), 1.0);
+    assert!(s.json(1.0)["gossip"].is_null(), "format 2");
+}
+
+#[test]
+fn the_gossip_byte_names_its_options() {
+    let mut s = TradeState::default();
+    let mut h = header(1, 0, 0, 0);
+    h.format = 3;
+    for (byte, want) in [
+        (0u8, Value::Null),
+        (1, serde_json::json!({"options": 0})),
+        (2, serde_json::json!({"options": 1})),
+        (255, serde_json::json!({"options": 254})),
+    ] {
+        h.gossip = byte;
+        s.take(&frame(h.clone(), vec![], Chunk::None), 1.0);
+        assert_eq!(s.json(1.0)["gossip"], want, "byte {byte}");
+    }
+}
+
+/// The trading session's condition: every key that `/state`'s `trade` had stays, with its name, type and value.
+/// The same frame as format 2 and as format 3 (gossip 4) gives the same block but `header.format` and `gossip`.
+#[test]
+fn format_3_leaves_every_existing_trade_key_as_it_was() {
+    let take = |format: u8, gossip: u8| {
+        let mut h = header(1, 77, 1, 1);
+        (h.format, h.list_id, h.list_chunks, h.gossip) = (format, 3, 1, gossip);
+        let mut s = TradeState::default();
+        s.take(
+            &frame(
+                h,
+                vec![result(1, 7), hover(2, 2, "Mailbox")],
+                Chunk::Good {
+                    stream: 0,
+                    index: 0,
+                    bytes: chunk_bytes(10, 1),
+                },
+            ),
+            1.0,
+        );
+        s.json(1.5)
+    };
+    let mut j2 = take(2, 0);
+    let mut j3 = take(3, 4);
+    assert!(j2["gossip"].is_null());
+    assert_eq!(j3["gossip"], serde_json::json!({"options": 3}));
+    assert_eq!(j3["header"]["format"], 3);
+    assert_eq!(
+        j3["header"]["list id"], 3,
+        "format 3 keeps format 2's list fields"
+    );
+    for j in [&mut j2, &mut j3] {
+        j.as_object_mut().unwrap().remove("gossip");
+    }
+    j3["header"]["format"] = serde_json::json!(2);
+    assert_eq!(j3, j2);
 }
