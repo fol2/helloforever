@@ -2074,6 +2074,9 @@ struct Rig {
     look_image: RefCell<Option<Bitmap>>,
     /// Each aura block handed on, with the Unix time it was handed on (docs/specs/719.md).
     auras: Rc<RefCell<Vec<(f64, Value)>>>,
+    /// Seconds a look that sees the row takes on the clock after it gave the row to its note
+    /// (a record's write and the look's own end; redesign note 2 on #732).
+    look_after_note: Cell<f64>,
 }
 
 /// What a look at the game's window gave (#651).
@@ -2154,6 +2157,7 @@ impl Rig {
             gone_at_state: Cell::new(false),
             look_image: RefCell::new(None),
             auras: Rc::default(),
+            look_after_note: Cell::new(0.0),
         }
     }
 
@@ -2265,6 +2269,7 @@ impl Rig {
         let hands = self.hands.clone();
         let (size, from) = (self.size.clone(), self.listed_from.get());
         let restart_in_display_look = self.restart_in_display_look.get();
+        let after_note = self.look_after_note.get();
         w.window_look = Box::new(move |_, listed, whole, note| {
             let now = *c7.lock().unwrap();
             if now > 600.0 || window_looks.borrow().len() >= MOST_LOOKS {
@@ -2301,6 +2306,8 @@ impl Rig {
             match row {
                 Some(_) => {
                     note(Some(&seen));
+                    // the look's steps after the row came (a record's write, the rest)
+                    *c7.lock().unwrap() += after_note;
                     Ok(Some((GAME_WINDOW_INDEX, width, seen.grid.unwrap())))
                 }
                 None => {
@@ -4970,10 +4977,12 @@ fn the_look_that_sees_the_row_gives_the_first_state_at_once() {
 #[test]
 fn a_look_s_row_gives_its_aura_block_at_the_time_the_look_got_it() {
     // review of #732's redesign: the look's row has no capture at hand, so its aura block has
-    // every cell unknown; the game check after the look may wait (up to 2 s), and the block's
-    // `at` is still the time the look got the row, not the time after the check
+    // every cell unknown. The look's steps after the row came (a record's write: 0.5 s here)
+    // and the game check after the look (up to 2 s: 1 s here) take time, and the block's `at`
+    // is still the clock when the row came (redesign note 2 on #732)
     let rig = Rig::new();
     rig.check_takes.set(1.0);
+    rig.look_after_note.set(0.5);
     *rig.look_image.borrow_mut() = Some(aura_image(LOOK_SEQ, 1920, 120));
     let _ = find_run(
         &rig,
@@ -4990,8 +4999,8 @@ fn a_look_s_row_gives_its_aura_block_at_the_time_the_look_got_it() {
     );
     let age = told - block["at"].as_f64().unwrap();
     assert!(
-        (age - 1.0).abs() < 0.05,
-        "the block is as old as the game check after the look (1 s): {age} ({block})"
+        (age - 1.5).abs() < 0.05,
+        "as old as the steps after the row came (1.5 s): {age} ({block})"
     );
 }
 
