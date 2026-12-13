@@ -804,7 +804,7 @@ The add-on half of #719. The reader does not read the cells yet; these steps mea
    `level::GREY` and `level::WHITE` there from step 4. During step 3, read `/state`'s `auras` beside each capture.
    Expect: cells 1 and 7 `there: true` while the sting is on, `false` after; each time cell's `fill` within 0.03 of
    the bar measured by hand on the same capture; during the 0.2 s of step 5's re-layout every cell `there: null`.
-11. HelloLink 0.23.1.18: in combat, change the window's width by a few pixels. Record the reader's own frames
+11. HelloLink 0.23.1.19: in combat, change the window's width by a few pixels. Record the reader's own frames
    frame by frame from a second before the resize to a second after it (a frames order with `every` 1, `docs/STRIP.md`
    section 10, `docs/specs/409.md`; not a screenshot), and for each frame write its size, the marker's number and
    `/state`'s `auras`.

@@ -2,7 +2,7 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
-## HelloLink 0.23.1.18 and the reader — 2026-12-13 (the aura area's cells in /state)
+## HelloLink 0.23.1.19 and the reader — 2026-12-13 (the aura area's cells in /state)
 
 **Changed** (HelloLink, `docs/specs/719.md` sections 3 and 5). A re-layout in combat (a window size or UI scale
 change), where nothing can move, now shows layout 0 on the aura area's marker at once: its 8 layout squares go grey.
@@ -15,8 +15,8 @@ and one entry for each cell, in order: `{"there": true, "fill": 0.42}` (a time c
 `{"there": false}` (no aura), or `{"there": null}` (not known). A cell is read only when the manifest is `set` or
 `partial`, the cells can be placed (the row's side and place; the window's width exactly for whole pixels) and the
 marker in the same capture names its layout, never 0. A frame is read by the manifest it brings; a look's row with no
-capture gives every cell `there: null`, at the time the look got it. An object 32 that is not a whole manifest drops
-the held one (no `auras` until a whole one comes). The band of the game's window
+capture gives every cell `there: null`, at the time the look got it. An object 32 that is not a whole manifest (a `failed` that is not text among them), or a
+whole new version that does not unpack, drops the held one (no `auras` until a whole one comes). The band of the game's window
 grows to hold the area. The levels are normalised to the finder's
 black and white in the same capture; the bar background's level is the spec's 0.5 until the live measure
 (`plan/01` section 32), which also sets what `fill` means for a time cell. No manifest (an older HelloLink): no

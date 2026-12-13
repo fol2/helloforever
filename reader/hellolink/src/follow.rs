@@ -20,7 +20,6 @@ use crate::trade_area::{self, MAX_SQUARES};
 use crate::trade_state::{OwnedList, Scan, TradeState};
 use crate::watch::{Event, Watcher};
 use serde_json::{Value, json};
-use std::cell::RefCell;
 use std::convert::Infallible;
 use std::fs;
 use std::io::{self, Write};
@@ -336,6 +335,8 @@ pub type TradeFn = Box<dyn FnMut(Value, Option<Arc<Scan>>, Vec<Arc<OwnedList>>)>
 pub struct World {
     /// Seconds, monotonic.
     pub now: Box<dyn FnMut() -> f64>,
+    /// The system's clock in Unix seconds, which may jump: an aura block's `at`.
+    pub unix: Box<dyn FnMut() -> f64>,
     pub sleep: Box<dyn FnMut(f64) -> Result<(), Halt>>,
     pub capture_tool: ToolFn,
     /// Looks at every display: Ok(Err(why)) when none shows the row.
@@ -397,6 +398,7 @@ impl World {
         let mut fallback = Screencapture::real();
         World {
             now: Box::new(move || start.elapsed().as_secs_f64()),
+            unix: Box::new(unix_now),
             sleep: Box::new(|s| {
                 // a tenth of a second at a time: Ctrl-C ends the sleep
                 let end = Instant::now() + Duration::from_secs_f64(s);
@@ -603,15 +605,16 @@ enum RowFrom<'a> {
     Look(f64),
 }
 
-/// A look's row and the reader's clock when it came: read first, at its receipt, before its
+/// A look's row and its Unix time: the Unix clock read first, at the row's receipt, before its
 /// note (a record's write) or any check, and kept with the row (redesign note 2 on #732). No
-/// later step reads the clock for it.
+/// later step reads a clock for it (review of #732 at cf3fc3c: a jump of the system clock after
+/// the receipt does not move it).
 struct Got {
     row: Row,
     at: f64,
 }
 
-/// The reader's clock, as `noting` lends it.
+/// The Unix clock, as `noting` lends it.
 type Clock<'a> = &'a mut dyn FnMut() -> f64;
 
 /// What a frame of the window's own stream is for (#651).
@@ -1417,8 +1420,7 @@ impl Reader<'_> {
         }
         match (from, grid) {
             (RowFrom::Frame(bmp), Some(grid)) => self.aura_area(bmp, grid, now),
-            (RowFrom::Look(got), Some(_)) if self.auras.is_some() => {
-                let at = self.received_at(got);
+            (RowFrom::Look(at), Some(_)) => {
                 if let Some(manifest) = &self.auras {
                     (self.world.auras)(auras::without_frame(manifest, at));
                 }
@@ -1466,19 +1468,25 @@ impl Reader<'_> {
     }
 
     /// Object 32, the aura area's manifest (docs/specs/719.md, sections 6 and 7): a new version
-    /// replaces the one held, whole; a version that is not a whole manifest drops it. A state of
-    /// another session (a UI load) drops it too. With none held, `/state` has no `auras` until
-    /// a whole manifest comes.
+    /// replaces the one held, whole; a version that is not a whole manifest drops it, as does
+    /// a whole new version that does not unpack (`bad-object`). A state of another session (a
+    /// UI load) drops it too. With none held, `/state` has no `auras` until a whole manifest
+    /// comes.
     fn take_manifest(&mut self, event: &Value) {
         if event["kind"] == "state" && event["session"] != self.aura_session {
             self.aura_session = event["session"].clone();
             self.drop_manifest();
         }
-        if event["kind"] == "object" && event["id"] == 32 {
+        if event["id"] != 32 {
+            return;
+        }
+        if event["kind"] == "object" {
             match event["text"].as_str().and_then(Manifest::parse) {
                 Some(manifest) => self.auras = Some(manifest),
                 None => self.drop_manifest(),
             }
+        } else if event["kind"] == "bad-object" {
+            self.drop_manifest();
         }
     }
 
@@ -1537,7 +1545,7 @@ impl Reader<'_> {
     /// age.
     fn received_at(&mut self, at: f64) -> f64 {
         let age = (self.now() - at).max(0.0);
-        unix_now() - age
+        (self.world.unix)() - age
     }
 
     /// The events of time alone, without `relocate`.
@@ -1546,28 +1554,26 @@ impl Reader<'_> {
     }
 
     /// A note for the record, from a look or the fall-back: the row and the time now. `act` also
-    /// gets the reader's clock, for a time taken at a row's receipt (`look_for_row`).
+    /// gets the Unix clock, for a row's Unix time at its receipt (`look_for_row`).
     fn noting<T>(&mut self, act: impl FnOnce(&mut World, Note, Clock) -> T) -> Result<T, Halt> {
         let mut broken = None;
         let record = &mut self.record;
         let world = &mut *self.world;
-        let now = RefCell::new(std::mem::replace(&mut world.now, Box::new(|| 0.0)));
-        let read = || {
-            let mut clock = now.borrow_mut();
-            (*clock)()
-        };
+        let mut now = std::mem::replace(&mut world.now, Box::new(|| 0.0));
+        let mut unix = std::mem::replace(&mut world.unix, Box::new(|| 0.0));
         let done = act(
             world,
             &mut |row| {
                 if let Some(record) = record.as_mut()
-                    && let Err(e) = record.note(row, read())
+                    && let Err(e) = record.note(row, now())
                 {
                     broken.get_or_insert(e);
                 }
             },
-            &mut || read(),
+            &mut *unix,
         );
-        world.now = now.into_inner();
+        world.now = now;
+        world.unix = unix;
         match broken {
             Some(e) => Err(fatal(e)),
             None => Ok(done),
@@ -1922,7 +1928,7 @@ impl Reader<'_> {
         let (mut seen, mut framed) = (None, false);
         let found = self.noting(|world, note, clock| {
             (world.window_look)(tool, Some(size), whole, &mut |row: Option<&Row>| {
-                // the clock first, at the row's receipt: before its note (a record's write)
+                // the Unix clock first, at the row's receipt: before its note (a record's write)
                 let at = clock();
                 framed = true; // `note` gets each frame of the look
                 if let Some(row) = row.filter(|r| r.grid.is_some()) {
