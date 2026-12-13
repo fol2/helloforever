@@ -30,6 +30,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **13 Dec 2026, 01:15:47: HelloLink 0.23.1.15 on the mini** (main 04d40f90, #717: `/hlink probe aura`, a probe only;
+    the strip and the reader unchanged, reader 30025ec stays). A waiter on the game's process (`caffeinate -w`) ran the
+    install when the owner quit the game (01:15:46). The SavedVariables first: `HelloLink.lua` and its `.bak` for
+    both accounts (4 files) in `dist/sv-backup-before-hellolink-0.23.1.15/`. The folder from `git archive 04d40f90
+    HelloLink`; the old one kept as `Interface/HelloLink-before-20261213T011547`; each of the 8 files' SHA-256 equal to
+    the commit's; the `.toc` reads 0.23.1.15. The MacBook Pro: not changed (HelloLink 0.23.1.15, HelloTrade 0.4.40
+    and reader 30025ec go with its once-a-day swap). The probe's result: `plan/01` section 31.
   - **13 Dec 2026, 00:13:56: HelloLink 0.23.1.14 on the mini** (main b1068a76, #714: `/hlink probe where`, a probe only;
     the strip and the reader unchanged, reader 30025ec stays). The game closed (no game process at the check). The
     SavedVariables first: `HelloLink.lua` and its `.bak` for each of the two accounts that have them (4 files) in

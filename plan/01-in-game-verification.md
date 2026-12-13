@@ -746,3 +746,28 @@ to put on the mob. Record the game window by its id (one window), not the displa
 Pass for the reader (`docs/SECRETS.md` section 4.1): in combat, the client fills a slot and moves its green bar.
 Then a reader can measure an aura's presence and time left from the window, and the strip can carry auras that the
 add-on cannot read itself.
+
+**Result, 13 Dec 2026, the mini (HelloLink 0.23.1.15, a hunter in Western Plaguelands): pass for the reader.** From
+`HelloLinkDB.auraProbe` (the run from 01:37:11, its `at`; the file written at 01:46:53, its modification time), an
+earlier run that the owner started in combat (its `at` 01:28:51, saved at 01:31:56), and captures of the game window
+(window 65999) at 01:29:19, 01:38:36, 01:41:52, 01:41:58 and 01:42:04:
+
+- Setup in combat (the earlier run): the containers and both slots were made, but every call on a slot's button was
+  refused ("Attempt to access forbidden object from code tainted by an AddOn"): its size, place, icon and both bars.
+  The window showed only the two labels (capture at 01:29:19).
+- Setup out of combat (the run from 01:37:11): every step ran (containers, slots, place, icon, duration bar, stack
+  bar). At 01:33, out of combat, the player row showed a buff's icon (one with no time left shown under it in the
+  game's buff bar) and two empty bars.
+- In combat, with the owner's sting on the target: at 01:41:52 the target row showed the sting's icon and a green bar
+  about one fifth long; at 01:41:58 the same bar about three quarters long; at 01:42:04 the row was empty (the mob dead
+  or the sting ended; not seen which). So the client fills a slot and moves its bar in combat, with no call from the
+  add-on.
+- The bar grew with the time: it showed the time gone, not the time left that the probe asked
+  (`Enum.StatusBarTimerDirection.RemainingTime`). Why is not measured (the enum missing on this client, or the
+  option not taken). A reader gets the time left as one minus the bar's fraction either way.
+- The add-on's own reads: out of combat each button's `IsShown` and each duration bar's `GetValue` gave a secret
+  (1747 each); in combat each was refused with the forbidden-object error (987 each). The target refresh ran 18 times
+  out of combat and 16 in combat, with no error.
+
+Next: the aura section for the reader, made out of combat at login, at fixed places beside the strip (roadmap).
+Still open: the bar's direction, the stack bar with a stacking aura, a slot with a spell id.

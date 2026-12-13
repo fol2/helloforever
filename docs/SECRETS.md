@@ -130,6 +130,9 @@ as claims only.
   target), each with its time left and stacks as bars; and for the group's debuffs, one place per dispel type, with
   the time left. Probe first: a container made by HelloLink, in combat, on the target and on the player.
   `/hlink probe aura` (HelloLink 0.23.1.15, `plan/01` section 31).
+  Measured on 13 Dec 2026: made out of combat, the slots and bars work; in combat the client fills the target's slot
+  with the player's debuff and moves its duration bar, while every add-on call on the button is refused. Made in
+  combat, every call on the button is refused, so the container must be set up out of combat.
 
 ### 4.2 Health numbers
 
