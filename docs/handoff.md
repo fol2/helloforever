@@ -24,17 +24,18 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## State now
 
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
-- **Installed on the mini** (`plan/README.md`, Installed now, its 18:15:20 line): HelloCast 0.1.0, HelloForever 0.23.8, HelloLink 0.23.1.18, HelloTrade 0.4.41, reader e67d1a3c. `installed-vs-main.sh` at 18:15:21: every line GREEN against main e67d1a3c. Waiting: the companion's "probe passed" for it (the 18:48 slot).
+- **Installed on the mini** (`plan/README.md`, Installed now, its 21:36 line): HelloCast 0.1.0, HelloForever 0.23.8, HelloLink 0.23.1.20, HelloTrade 0.4.43, reader c9bfe2cc. `installed-vs-main.sh` at 21:36:52: every line GREEN against main c9bfe2cc. "probe passed": the 21:48 slot (the 18:15:20 install's probe passed at the 18:48 slot). The next add-on or reader swap on the mini: once a day (`docs/code-standards.md`, This machine); next in line, #748 (HelloTrade 0.4.44: the vendor's merchant bound 8 s, a log line at each merchant show).
 
 ## Open items
 
 The ids in brackets (RA, PK) are labels of the companion lead session's roadmap draft of 13 Dec 2026; the sources named are the records.
 
-- **The aura area** (RA4, PK1): `docs/specs/719.md`. Step 2, the reader (#732, HelloLink 0.23.1.19 and the reader): approved on 2dfaf91. Its first redesign note voids the marker during combat, so a stale layout is not read. Its second reads the receipt time first, at the row's arrival. A later fix drops the held manifest when a new one is bad. The PR body holds hard rule 7's mutation run in its body (#740, closed). Not merged: it goes in one swap with the code for #489 (Next steps, step 1). Its live check: `plan/01` section 32. Step 3 waits for the measure.
+- **The aura area** (RA4, PK1): `docs/specs/719.md`. Step 2, the reader: done (#732, installed 21:36:25 with c9bfe2cc).
 - **The plain fight values** (RA2): done (#731, strip section 15; installed 17:03:45). Open: the values `docs/SECRETS.md` section 3 still names.
-- **#489** (RA3): step 2's spec merged (#738, `docs/specs/489.md`: strip object 34 `sheet`, the pet in object 26). Its code is with a builder (HelloLink 0.23.1.20); held with #732 for one swap. #449 (object 30, fight records) after it.
+- **#489** (RA3): step 2 done (#738 the spec, #743 the code: strip object 34 `sheet`, the pet in object 26; HelloLink 0.23.1.20, installed 21:36:51). #449 (object 30, fight records) after it.
 - **The add-on data bus** (RA16): done (#736, object 33 `stores`, Syndicator's bank and mail; installed 18:15:20).
 - **The saved trade log** (RA20): done (#737, HelloTrade 0.4.41, installed 17:26:42). The live check that settles what one buyout buys: `plan/06` L51 (with the trading session).
+- **The sale to the NPC** (the owner, 13 Dec 2026, 21:02: top priority): the 19:18 slot's `vendor` refused why 31 and the 20:48 slot's ended why 25. The icon match is proved live (`plan/06` L35). Installed: HelloTrade 0.4.42 (each option's fields; a why 31 logs the count of options) and 0.4.43 (`trade.gossip` in `/state`: the menu shown with n options; the trading session's batch waits on it). Next swap: #748 (0.4.44: the merchant bound 8 s, the companion's own; a log line at each merchant show; live check L53). `SelectOption` must run in the slash command's own hardware event, so HelloTrade cannot wait for the menu and then select by itself (spec 414 section 15.19).
 - **Hard rule 12's hook** (#739): a Bash hook denies the usual writes to a code file; review stays the control. Open (P2 of its last round): one more test, `out=$(printf "a \")" | tee x.rs)`.
 - **#475** (RA5): closed on 13 Dec 2026. Its last open point (can a scaled window stream read the trade area) is met by #725, proved live on the mini (the issue's closing comment).
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
