@@ -19,9 +19,9 @@ Entry format (newest first):
 ## Entries
 
 ### Prove a process check matches the live process before you trust its silence
-- Cause: on 13 Dec 2026 this lane checked that the game was closed with `pgrep -x "World of Warcra"` before and after two add-on installs on the mini (02:27:40, 02:36:50), and recorded "no game process". That pattern never matches: the process is "World of Warcraft" (`pgrep -x` lists the short name but matches the whole one). The check was found at 10:50, when it showed nothing beside a running game (pid 58996). macOS's log shows the game was in fact closed at both installs (no line from it from 02:22 to 02:37, a new start at 02:38). The 00:13:56 install too (no line from 00:05 to 00:20).
-- Fix: this PR (both records corrected, with the log as the evidence)
-- Done right: use the ops scripts' own check (`lib.sh`: `pgrep "^World of Warcra"`) or `pgrep -x "World of Warcraft"`. Before a new check gates an act, run it once beside the process it looks for and see it match. A check that cannot fail open is no check.
+- Cause: on 13 Dec 2026 this lane checked that the game was closed with `pgrep -x "World of Warcra"` before and after two add-on installs on the mini (02:27:40, 02:36:50), and recorded "no game process". That pattern never matches: the process is "World of Warcraft" (`pgrep -x` lists the short name but matches the whole one). The check was found at 10:50, when it showed nothing beside a running game (pid 58996). macOS's log points to a closed game at both installs, inferred, not proved: the game's `appDeath` at 02:21:29, no line from it from 02:22 to 02:37, a new process at 02:38:22. The 00:13:56 install's record has the same kind of check; whether its pattern matched is not known.
+- Fix: #724 (both records corrected: what the log shows, and the closed game as an inference)
+- Done right: use the ops scripts' own check (`lib.sh`: `pgrep "^World of Warcra"`) or `pgrep -x "World of Warcraft"`. Before a new check gates an act, run it once beside the process it looks for and see it match. If the check cannot run or does not match a process it should see, stop the install.
 - Seen: 1× (2026-12-13)
 
 ### Prove a capture fix on the reader's own stream frame, and check the capture service before the code
