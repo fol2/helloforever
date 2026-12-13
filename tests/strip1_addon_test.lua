@@ -1487,7 +1487,9 @@ do
   check("a secret link makes the gear unreadable, not a slot without enchant", has(watch(40), '[14, 255, null]'))
   LINKS[5] = nil; LINKS[16] = nil; DUR[1], GEAR[2] = nil, nil
   events.OnEvent(events, "PLAYER_EQUIPMENT_CHANGED")
-  local b = watch(40)
+  -- object 15 comes here by the refresh round only; the sheet (34, #489), in every round, moved the round's phase
+  -- past a window of 8 s
+  local b = watch(120)
   check("object 15: each bag slot by slot, empty slots left out, a bag of no slots left out",
     -- format 0 (plain) or 1 (Deflate, when that is shorter): the reader gives the same text
     has(b, '"{\\"bags\\": [{\\"bag\\": 0, \\"size\\": 48, \\"family\\": 0, \\"slots\\": [[1, 2318, 14], [2, 4234, 3], [3, 2318, 2]]}]}"]')
@@ -2060,7 +2062,9 @@ do
   local usedAt = time()
   P.hcd = { now, 3600, 1 }
   local first = watch(40)
-  local at = tonumber(first:match('readyAt\\": (%d+)}"%]'))
+  -- the last version the window delivered: the refresh round can send the old one (readyAt 0) first (#489)
+  local at
+  for v in first:gmatch('readyAt\\": (%d+)}"%]') do at = tonumber(v) end
   check("after a use, readyAt is the Unix second the cooldown ends (within a second of use + 3600)",
     at ~= nil and math.abs(at - (usedAt + 3600)) <= 1, tostring(at) .. "; chunks sent: " .. sentChunks(first))
   local later = watch(40)
@@ -4567,7 +4571,8 @@ do
         .. "and $c.fast.position.x != $r[5][1]), r: $r} end' %s"):format(path)):gsub("\n", "")
     end
     local function obj24() local t = {} for i, v in ipairs(objs[24].obj) do t[i] = v end return table.concat(t, ",") end
-    local first = walk(40)
+    -- 60 frames: with the sheet (34, #489) in every send, the first build of the test's plate can wait past 40
+    local first = walk(60)
     check("#401, the real carousel: range's seq, clock and me are of one frame that went up, and the frame that "
       .. "completed the object is later and elsewhere (" .. first .. ")",
       first:find('"answers":[false,true,true,true,true,true]', 1, true) and first:find('"build":true', 1, true)
