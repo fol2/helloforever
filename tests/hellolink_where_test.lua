@@ -18,6 +18,12 @@ local function secretOf() return setmetatable({}, { __tostring = boom, __index =
 local SX, SY, SD, SPOS, SGUID = secretOf(), secretOf(), secretOf(), secretOf(), secretOf()
 local secrets = { [SX] = true, [SY] = true, [SD] = true, [SPOS] = true, [SGUID] = true }
 _G.issecretvalue = function(v) return secrets[v] == true end
+-- rawequal passes no metamethod, so a guard counts each compare that touches a secret (the client may refuse it).
+local realRawequal, secretCompares = rawequal, 0
+_G.rawequal = function(a, b)
+    if secrets[a] or secrets[b] then secretCompares = secretCompares + 1 end
+    return realRawequal(a, b)
+end
 _G.time = function() return 1794600000 end
 _G.GetPhysicalScreenSize = function() return 1366, 768 end   -- one unit, one pixel
 _G.UIParent = { GetEffectiveScale = function() return 1 end }
@@ -127,7 +133,7 @@ check(px == c.w / 2 - 0.5 * m.w and py == -(c.h / 2 - 0.25 * m.h), "the player's
 check(askedUnit[#askedUnit] == 1234 and askedObject[#askedObject] == 1617, "the nearest calls get the target's id and the object id")
 local handed = 0
 for _, s in ipairs(made.texts) do
-    if rawequal(s.text, SX) or rawequal(s.text, SY) or rawequal(s.text, SD) then handed = handed + 1 end
+    if realRawequal(s.text, SX) or realRawequal(s.text, SY) or realRawequal(s.text, SD) then handed = handed + 1 end
 end
 check(handed == 6, "both calls' x, y and distance go straight to their texts (six)")
 
@@ -147,7 +153,8 @@ check(r["pin target, in"] and r["pin target, in"].failed == 1 and r["pin target,
     "the refusal is counted with its text, in combat")
 check(r["pin nameplate, in"] and r["pin nameplate, in"].ok == 1, "the nameplate's pin is counted, in combat")
 check(r["map position, in"] and r["map position, in"].reads.secret == 1, "the secret position is counted as secret")
-check(r["map position, out"] and r["map position, out"].reads.number == 1, "the plain position was counted out of combat")
+check(r["map position, out"] and r["map position, out"].reads.number == 1 and r["map position, out"].ok == 1,
+    "the plain position was counted out of combat, and its placing as ok")
 check(r["nearest creature, in"] and r["nearest creature, in"].empty == 1, "a nearest call with nothing is counted empty")
 check(r["nearest creature, out"] and r["nearest creature, out"].drawn == 1, "out of combat it was drawn")
 check(r["nearest object, in"] and r["nearest object, in"].drawn == 1, "the object's call drew in combat")
@@ -168,6 +175,8 @@ check(reply:find("UnitPositionFrame", 1, true) ~= nil and made.map == nil, "no U
 inCombat, guid, nothing = false, "Creature-0-1465-0-2105-99-00", false
 made.clip.onUpdate(made.clip, 0.25)
 check(askedUnit[#askedUnit] == 99, "with no map frame the nearest creature still runs")
+
+check(secretCompares == 0, "no secret is ever compared, even with rawequal (" .. secretCompares .. ")")
 
 print(("== %d checks, %d failed"):format(checks, fails))
 os.exit(fails == 0 and 0 or 1)
