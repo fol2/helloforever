@@ -32,11 +32,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
 - **Installed now:**
   - **13 Dec 2026, 18:15:20: reader e67d1a3c and HelloLink 0.23.1.18 on the mini** (main e67d1a3c: #736, strip
     object 33 `stores`, Syndicator's bank and mail, and the reader's stale count of 32 objects, 115.2 s; then #738,
-    docs only, so `git diff e1db3796 e67d1a3c -- reader HelloLink` is empty). Why now: the merge of #736 at about
-    17:43 made the 17:48 slot's add-on check red (installed 0.23.1.17 against main 0.23.1.18), and the companion
-    paused 17:48 and 18:18. The build: `build-reader-mini.sh` from 17:56:32 stopped itself at its stop time 18:03
-    (18:04:04); the companion lifted that limit, and the second run (from 18:03:56) ended at 18:09:17 on the first
-    run's compiled crates. Only one compile ran at a time (`ps` at 18:04:05: one cargo). The app closed at 18:15:05;
+    docs only, so `git diff e1db3796 e67d1a3c -- reader HelloLink` is empty). Why now: #736 merged at about 17:43; the
+    companion reported to this lane at about 17:45 that the 17:48 slot's add-on check was red (installed 0.23.1.17
+    against main 0.23.1.18) and that it paused 17:48, later 18:18 too. The build: `build-reader-mini.sh` from 17:56:32 stopped itself at its stop time 18:03
+    (18:04:04); the companion had lifted that limit. Seen: a second run started at 18:03:56 while the first run's
+    cargo (pid 19270) still ran (this lane's check had missed it, `LESSONS.md`, first entry); the first run stopped at
+    18:04:04; `ps` at 18:04:05 showed one cargo (pid 74932, the second run's); the second run ended at 18:09:17.
+    Not measured: whether the two cargo processes compiled at once in those 8 s (cargo locks its build folder, so the
+    second may have waited; that is an inference). The app closed at 18:15:05;
     the game check (lib.sh) said closed at 18:15:18. `install-reader.sh mini e67d1a3c... --prebuilt` and HelloLink's
     folder at 18:15:20: VERSION read back e67d1a3c; every HelloLink file's SHA-256 equal to the commit's; the old
     folder in `backups/before-HelloLink-20261213T181520`. `installed-vs-main.sh` at 18:15:21: every line GREEN. The

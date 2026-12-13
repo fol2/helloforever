@@ -19,7 +19,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 - Builds and the suite beside a live reader: `docs/code-standards.md`, hard rule 13 and rule 9.
 - Review rounds and the merge: `REVIEW.md`; the commands: `docs/code-standards.md`, Commands.
 - Installs on the mini and the handshake: `docs/handoff-history.md`, Standing rules (the reader install handshake; While the game runs).
-- After an add-on or reader install on the mini, merge no change to an add-on or the reader until the companion sends "probe passed" for that install (the companion lead session, 13 Dec 2026, after the 17:48 slot saw main ahead of the install). Docs, tests and `.claude` changes may merge.
+- Merges after an install on the mini: `docs/code-standards.md`, This machine, the line on "probe passed".
 
 ## State now
 
@@ -30,7 +30,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 
 The ids in brackets (RA, PK) are labels of the companion lead session's roadmap draft of 13 Dec 2026; the sources named are the records.
 
-- **The aura area** (RA4, PK1): `docs/specs/719.md`. Step 2, the reader (#732, HelloLink 0.23.1.19 and the reader): approved on 2dfaf91 after two redesign notes (the receipt time read first, at the row's arrival; a bad manifest drops the held one), with hard rule 7's mutation run in its body (#740, closed). Not merged: held until "probe passed" (Rules, above); then merged and installed in a gap the companion names. Its live check: `plan/01` section 32. Step 3 waits for the measure.
+- **The aura area** (RA4, PK1): `docs/specs/719.md`. Step 2, the reader (#732, HelloLink 0.23.1.19 and the reader): approved on 2dfaf91. Its first redesign note voids the marker during combat, so a stale layout is not read. Its second reads the receipt time first, at the row's arrival. A later fix drops the held manifest when a new one is bad. The PR body holds hard rule 7's mutation run in its body (#740, closed). Not merged: held until "probe passed" (Rules, above); then merged and installed in a gap the companion names. Its live check: `plan/01` section 32. Step 3 waits for the measure.
 - **The plain fight values** (RA2): done (#731, strip section 15; installed 17:03:45). Open: the values `docs/SECRETS.md` section 3 still names.
 - **#489** (RA3): step 2's spec merged (#738, `docs/specs/489.md`: strip object 34 `sheet`, the pet in object 26). Its code is with a builder (HelloLink 0.23.1.20); held like #732. #449 (object 30, fight records) after it.
 - **The add-on data bus** (RA16): done (#736, object 33 `stores`, Syndicator's bank and mail; installed 18:15:20).
