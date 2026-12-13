@@ -3,7 +3,7 @@
 //! the look, the stream, `screencapture`, the output) goes through a `World`, so that the
 //! tests can give their own.
 
-use crate::auras::{self, Manifest, Seen};
+use crate::auras::{self, Manifest};
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
     self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
@@ -1433,7 +1433,8 @@ impl Reader<'_> {
         };
         let cells = match self.view {
             Some((rect, width)) => {
-                let seen = Seen {
+                // `auras::Seen`: follow has a `Seen` of its own (a stream's frame)
+                let seen = auras::Seen {
                     origin: (-rect[1] as f64, -rect[2] as f64),
                     width,
                     grid,
