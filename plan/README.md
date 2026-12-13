@@ -30,6 +30,32 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **13 Dec 2026, 18:15:20: reader e67d1a3c and HelloLink 0.23.1.18 on the mini** (main e67d1a3c: #736, strip
+    object 33 `stores`, Syndicator's bank and mail, and the reader's stale count of 32 objects, 115.2 s; then #738,
+    docs only, so `git diff e1db3796 e67d1a3c -- reader HelloLink` is empty). Why now: #736 merged at about 17:43; the
+    companion reported to this lane at about 17:45 that the 17:48 slot's add-on check was red (installed 0.23.1.17
+    against main 0.23.1.18) and that it paused 17:48, later 18:18 too. The build: `build-reader-mini.sh` from 17:56:32 stopped itself at its stop time 18:03
+    (18:04:04); the companion had lifted that limit. Seen: a second run started at 18:03:56 while the first run's
+    cargo (pid 19270) still ran (this lane's check had missed it, `LESSONS.md`, first entry); the first run stopped at
+    18:04:04; `ps` at 18:04:05 showed one cargo (pid 74932, the second run's); the second run ended at 18:09:17.
+    Not measured: whether the two cargo processes compiled at once in those 8 s (cargo locks its build folder, so the
+    second may have waited; that is an inference). The app closed at 18:15:05;
+    the game check (lib.sh) said closed at 18:15:18. `install-reader.sh mini e67d1a3c... --prebuilt` and HelloLink's
+    folder at 18:15:20: VERSION read back e67d1a3c; every HelloLink file's SHA-256 equal to the commit's; the old
+    folder in `backups/before-HelloLink-20261213T181520`. `installed-vs-main.sh` at 18:15:21: every line GREEN. The
+    probe: the 18:48 slot.
+  - **13 Dec 2026, 17:26:42: HelloTrade 0.4.41 on the mini** (main 37e4b6d9, #737: each listing row and every end of
+    a bid in the saved log; no strip, message, result or limit change). On the companion's go (the game closed since
+    17:23:22, no slot busy): the game check (lib.sh) said closed at 17:26:41; every file's SHA-256 equal to the
+    commit's; the old folder in `backups/before-HelloTrade-20261213T172641`. `installed-vs-main.sh` at 17:26:42:
+    every line GREEN. The trade path marker: `trade-path-mark.sh` (the companion's).
+  - **13 Dec 2026, 17:03:45: reader facdda38 and HelloLink 0.23.1.17 on the mini** (main facdda38, #731: strip
+    section 15 `fight`, pet dead, the target within interact range, the threat state against the target). The game
+    closed at 16:56:36; `build-reader-mini.sh` (IDLE=20: the first try stopped on "human input 16 s ago") built it by
+    17:03:07; the app closed at 17:03:30; the game check (lib.sh) said closed at 17:03:37, the same check that matched
+    the running game (pid 37762) at 16:53. `install-reader.sh mini facdda38... --prebuilt` at 17:03:38 (the earlier
+    install is `reader-previous-41`); HelloLink's folder at 17:03:45, every file's SHA-256 equal; the old folder in
+    `backups/before-HelloLink-20261213T170344`. `installed-vs-main.sh`: every line GREEN.
   - **13 Dec 2026, 11:31:42: reader 10f752b5 on the mini** (main 10f752b5, #725: the trade area read in a capture
     scaled up 4/3, the mini's 4K display set to look like 2560 x 1440; the first band 16 lines). Why: on 13 Dec, client
     58996, the row read (square 1.3333) but `/state` had no `trade` key, so the 10:18 scan and the 10:48 slot had no
