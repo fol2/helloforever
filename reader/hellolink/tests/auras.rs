@@ -281,6 +281,15 @@ fn a_cell_needs_its_unit_its_filter_and_a_known_bar() {
     let mut v = whole();
     v["cells"][2]["unit"] = json!(7);
     assert_eq!(Manifest::parse(&v.to_string()), None, "a unit not text");
+    // `failed` is text, the reason (sections 6 and 7): any other value is a wrong type
+    for failed in [json!(null), json!(false), json!(true), json!(0)] {
+        let mut v = whole();
+        v["cells"][0]["failed"] = failed.clone();
+        assert_eq!(Manifest::parse(&v.to_string()), None, "failed {failed}");
+    }
+    let mut v = whole();
+    v["cells"][0]["failed"] = json!("place: SetSize refused");
+    assert!(Manifest::parse(&v.to_string()).is_some(), "failed as text");
 }
 
 #[test]

@@ -3700,6 +3700,9 @@ fn kept_place(place: &Path) -> Value {
 /// Object 32 for a window 1920 wide, squares of 2 pixels, the row at (0, 0): two cells.
 const AURAS: &str = r#"{"generation":3,"layout":2,"state":"set","side":2,"width":1920,"row":[0,0],"top":22,"cell":[100,2,4],"perRow":9,"cells":[{"unit":"target","filter":"HARMFUL|PLAYER","bar":"time"},{"unit":"player","filter":"HARMFUL","dispel":"Magic","bar":"time"}]}"#;
 
+/// The text of an object 32 that `aura_image_of` packs with a wrong check: it does not unpack.
+const UNPACKS_NOT: &str = "unpacks not";
+
 /// Object 32 of each frame: its text and its version (a new version is a new manifest).
 type Manifests = Rc<dyn Fn(u32) -> (String, u16)>;
 
@@ -3719,13 +3722,17 @@ fn aura_image(seq: u32, width: usize, height: usize) -> Bitmap {
 /// (208, 34) black.
 fn aura_image_of(seq: u32, width: usize, height: usize, text: &str, version: u16) -> Bitmap {
     use hellolink::strip1::{Chunk, Packing, pack_fast, pack_frame, pack_object};
-    let chunk = Chunk {
+    let mut chunk = Chunk {
         oid: 32,
         version,
         index: 0,
         count: 1,
         data: pack_object(Some(text), Packing::Deflate),
     };
+    if text == UNPACKS_NOT {
+        // a whole object whose check is wrong: it does not unpack (`bad-object`)
+        *chunk.data.last_mut().unwrap() ^= 0xFF;
+    }
     let frame = pack_frame(4711, seq, 10, &pack_fast(STATE), Some(&chunk)).unwrap();
     let mut cells: String = row_colours(4711, 4, LEVELS, &frame)
         .iter()
@@ -3854,26 +3861,38 @@ fn a_window_stream_reads_the_aura_area_once_its_manifest_comes_and_grows_to_its_
 #[test]
 fn an_object_32_that_is_not_a_whole_manifest_drops_the_held_one() {
     // section 7: a new version of object 32 replaces the held manifest whole; one that is not a
-    // whole manifest (here a bar that is neither `time` nor `stacks`) leaves none held, so
-    // `/state` has no `auras` until a whole one comes
-    let bad = AURAS.replacen(r#""bar":"time""#, r#""bar":"fill""#, 1);
-    assert_ne!(bad, AURAS);
-    let manifests: Manifests = Rc::new(move |seq: u32| match seq {
-        1 | 2 => (AURAS.to_string(), 1),
-        _ => (bad.clone(), 2),
-    });
-    let (_, told) = aura_run("aura-bad", 48, 1, manifests);
-    assert!(
-        told.iter()
-            .any(|(_, seq, b)| *seq == 2 && b["generation"] == 3 && aura_read(b)),
-        "the whole manifest reads ({told:?})"
-    );
-    let after: Vec<&Value> = told
-        .iter()
-        .filter(|(_, seq, _)| *seq >= 3)
-        .map(|(_, _, b)| b)
-        .collect();
-    assert_eq!(after, [&Value::Null], "dropped at seq 3: {told:?}");
+    // whole manifest leaves none held, so `/state` has no `auras` until a whole one comes: a bar
+    // that is neither `time` nor `stacks`, a `failed` that is not text (review of #732), and a
+    // whole new version that does not unpack (`bad-object`, review of #732)
+    let cases = [
+        ("bar", r#""bar":"fill""#),
+        ("null", r#""bar":"time","failed":null"#),
+        ("false", r#""bar":"time","failed":false"#),
+        ("unpack", ""),
+    ];
+    for (name, bar) in cases {
+        let bad = match bar {
+            "" => UNPACKS_NOT.to_string(),
+            bar => AURAS.replacen(r#""bar":"time""#, bar, 1),
+        };
+        assert_ne!(bad, AURAS);
+        let manifests: Manifests = Rc::new(move |seq: u32| match seq {
+            1 | 2 => (AURAS.to_string(), 1),
+            _ => (bad.clone(), 2),
+        });
+        let (_, told) = aura_run(&format!("aura-bad-{name}"), 48, 1, manifests);
+        assert!(
+            told.iter()
+                .any(|(_, seq, b)| *seq == 2 && b["generation"] == 3 && aura_read(b)),
+            "{name}: the whole manifest reads ({told:?})"
+        );
+        let after: Vec<&Value> = told
+            .iter()
+            .filter(|(_, seq, _)| *seq >= 3)
+            .map(|(_, _, b)| b)
+            .collect();
+        assert_eq!(after, [&Value::Null], "{name}: dropped at seq 3: {told:?}");
+    }
 }
 
 #[test]
