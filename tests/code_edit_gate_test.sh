@@ -1,12 +1,17 @@
 #!/bin/sh
 # Hard rule 12: the Bash hook denies a write to a code file (.rs, .lua, .swift) by sed or perl
-# in place, a redirect or tee, and lets every other command through. Needs jq.
+# in place, a redirect or tee, and lets every other command through. Needs jq and zsh (the hook
+# splits the command into shell words with zsh).
 cd "$(dirname "$0")/.." || exit 1
 hook=.claude/hooks/code-edit-gate.sh
 fail=0
-run() {   # run <command>: prints deny or allow
-    out=$(jq -n --arg c "$1" '{tool_input: {command: $c}}' | sh "$hook")
-    case "$out" in *'"deny"'*) echo deny ;; *) echo allow ;; esac
+run() {   # run <command>: prints deny, allow, or bad (output that is neither)
+    out=$(jq -n --arg c "$1" '{tool_input: {command: $c}}' | "./$hook")
+    if [ -z "$out" ]; then echo allow
+    elif printf '%s' "$out" | jq -e '.hookSpecificOutput.hookEventName == "PreToolUse"
+        and .hookSpecificOutput.permissionDecision == "deny"
+        and (.hookSpecificOutput.permissionDecisionReason | test("Hard rule 12"))' >/dev/null 2>&1; then echo deny
+    else echo bad; fi
 }
 check() {   # check <want> <command>
     got=$(run "$2")
@@ -18,10 +23,22 @@ check deny "perl -pi -e 's/a/b/' tools/capture/main.swift"
 check deny "cat > reader/src/x.rs <<'EOF'"
 check deny "printf 'x' >> HelloLink/Strip.lua"
 check deny "echo x | tee tests/a_test.lua"
+check deny "sed -i '' 's|a|b|g' x.rs"
+check deny "perl -pi -e 's/a/b/;' x.swift"
+check deny "cat > 'My File.rs' <<EOF"
+check deny "cd reader && sed -i '' 's/a/b/' src/main.rs"
+check deny "sed --in-place 's/a/b/' x.lua"
+check deny "echo x | tee -a y.lua"
 check allow "sed -n 1,40p HelloLink/Strip.lua"
 check allow "sed -i '' 's/a/b/' docs/STRIP.md"
 check allow "grep -n foo reader/src/main.rs > /tmp/out.txt"
 check allow "cargo test 2>&1 | tail -5"
 check allow "sed -n '/-config/p' reader/src/main.rs"
 check allow "git diff -- HelloLink/Strip.lua"
+check allow "sed -n '/ -i /p' x.rs"
+check allow "git commit -m 'Avoid sed -i on x.rs'"
+check allow "echo x > build.rs/report.txt"
+check allow "tee log.txt < x.lua"
+check allow "perl -ne 'print' x.rs"
+check allow "jq -n '{}'"
 exit $fail
