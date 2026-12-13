@@ -2,6 +2,26 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.16 — 2026-12-13 (the aura area beside the strip)
+
+**Added** (`docs/specs/719.md`, part 1 of 2: the add-on; the reader's read comes next). Below the trade area's band,
+along the top of the game, a row of cells that the client's own aura containers fill:
+
+- One cell for each row of `HelloLink/AuraCells.lua`: your debuff on the target (its time and its stacks), a debuff on
+  you of each dispel type, and for a hunter Serpent Sting, Hunter's Mark, Rapid Fire and Mend Pet (your casts only,
+  every rank in the book). A cell is a black place; while its aura is there the client shows a grey bar with a white
+  fill. HelloLink never reads a cell.
+- The cells are made and placed out of combat only. A UI load in combat waits for the end of combat. Any re-layout
+  (the row moved, a new side, width or UI scale, `/hlink auras on`) hides the area at once and shows it 0.2 s later,
+  with a marker (white, grey, then the layout number in 8 squares) that names the layout.
+- Strip object 32 is the manifest: each cell's meaning and the geometry. It is absent until the first manifest, so
+  the frames are as before it until then.
+- `/hlink strip at` and `/hlink strip size` in a fight are held to the end of combat while the area is on, so that
+  the trade area and the aura area move together. `/hlink auras off` hides the area (saved).
+
+The in-game steps are `plan/01` section 32: they measure the bar's direction and the grey and white levels before
+the reader relies on them.
+
 ## HelloLink 0.23.1.15 — 2026-12-13 (the aura probe: the client's own aura container)
 
 **Added** (`docs/SECRETS.md` section 4.1). `/hlink probe aura on [target spell id] [player spell id] | off` makes

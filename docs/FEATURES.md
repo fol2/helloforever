@@ -102,6 +102,7 @@ the tests a row names prove that the capability works.
 | L-paint | HelloLink | `/hlink probe paint`: secret combat values straight to squares and bars (#685 A5) | tests/hellolink_paint_test.lua | manual:the panel beside the game's own frames (`plan/01` section 28) |
 | L-where | HelloLink | `/hlink probe where`: the client's map pins around the player, the nearest creature and object (docs/SECRETS.md 4.4) | tests/hellolink_where_test.lua | manual:the window's pins and numbers beside the game (`plan/01` section 30) |
 | L-aura | HelloLink | `/hlink probe aura`: the client's own aura container made by HelloLink, its buttons, time and stack bars (docs/SECRETS.md 4.1) | tests/hellolink_aura_test.lua | manual:the window's buttons and bars beside the game (`plan/01` section 31) |
+| L-auras | HelloLink | the aura area beside the strip (#719): cells the client fills, its marker, object 32's manifest, a strip move held in a fight | tests/hellolink_auraarea_test.lua tests/strip1_addon_test.lua | manual:the cells and the marker in a capture, in a fight (`plan/01` section 32) |
 | L-send | HelloLink | `/hlink send`, `/hlink probe depth` | tests/hellolink_strip_test.lua | manual:`/hlink send` reaches the reader |
 | L-assist | HelloLink | the assistant's way in | tests/hellolink_assist_test.lua | manual:the assistant answers an ask in game |
 | L-objects | HelloLink | objects: target, units, names, completed quests | reader/hellolink-format/src/lib.rs | state:objects |

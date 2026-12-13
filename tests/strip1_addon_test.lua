@@ -5773,5 +5773,59 @@ do
   HelloCast = nil
 end
 
+-- ---------------- object 32 and the row's place: the aura area (#719, docs/specs/719.md sections 5 and 6) ----------------
+-- Strip.lua tells the aura area the row's place at each layout, sends its manifest as object 32 (absent, no directory
+-- entry and no 3 bytes in HEAD3, until the area's first manifest), and holds a move of the row in a fight while the
+-- area is on, applying it at the end of combat. The area here is a double of ns.AuraArea's contract.
+do
+  local function q(json) return (json:gsub('"', '\\"')) end
+  local S2 = ns.Strip2
+  local places, made, on = {}, false, true
+  local MANIFEST = { text = '{"generation":1,"layout":1,"state":"set"}' }
+  ns.AuraArea = {
+    place = function(x, y, side, width, unit) places[#places + 1] = { x, y, side, width, unit } end,
+    made = function() return made end,
+    holdsMoves = function() return on end,
+    manifestText = function(o)
+      if not made then return "null", false end
+      if o.key == MANIFEST then return nil, MANIFEST end
+      return MANIFEST.text, MANIFEST
+    end,
+  }
+  local head = S2.HEAD3
+  ns.StripSet("at", "5", "3")
+  local p = places[#places]
+  check("the aura area: told the row's place, side, width and unit at each layout",
+    p and p[1] == 5 and p[2] == 3 and p[3] == S2.side(ns.StripState()) and p[4] > 0 and p[5] > 0, p and p[1])
+  check("object 32: absent until the area's first manifest", not has(watch(20), '[32, ') and S2.HEAD3 == head, S2.HEAD3)
+  made = true
+  local sent = watch(20)
+  check("object 32: the area's manifest, and HEAD3 takes its 3 directory bytes",
+    has(sent, '[32, 0, "' .. q(MANIFEST.text) .. '"]') and S2.HEAD3 == head + 3, S2.HEAD3)
+  InCombatLockdown = function() return true end
+  local count = #places
+  check("/hlink strip at in a fight with the area on: held (taken, the row not moved)",
+    ns.StripSet("at", "7", "2") and ns.StripState().x == 5 and #places == count, ns.StripState().x)
+  ns.StripSet("size", "1")
+  InCombatLockdown = function() return false end
+  events.OnEvent(events, "PLAYER_REGEN_ENABLED")
+  p = places[#places]
+  check("the end of combat: the last held move applied, the area told", ns.StripState().x == 5 and ns.StripState().size == 1
+    and p[1] == 5 and p[3] == 1, ns.StripState().size)
+  events.OnEvent(events, "PLAYER_REGEN_ENABLED")
+  check("a second end of combat applies nothing more", #places == count + 1, #places)
+  InCombatLockdown = function() return true end
+  ns.StripSet("at", "7", "2")
+  on = false   -- the area hidden in the fight: moves are no longer held
+  ns.StripSet("at", "9", "1")
+  check("in a fight with the area no longer shown: a move at once", ns.StripState().x == 9, ns.StripState().x)
+  InCombatLockdown = function() return false end
+  events.OnEvent(events, "PLAYER_REGEN_ENABLED")
+  check("a move made at once drops the held one: the end of combat puts back no older place", ns.StripState().x == 9,
+    ns.StripState().x)
+  ns.StripSet("at", "0", "0")
+  ns.AuraArea = nil
+end
+
 print_real(("== %d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)
