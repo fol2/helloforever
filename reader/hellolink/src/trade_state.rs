@@ -256,7 +256,7 @@ impl TradeState {
             self.list_pending = None;
         }
         // a list id announced with more chunks than any list may have: dropped, said once
-        if h.format == 2
+        if h.format >= 2
             && h.list_id != 0
             && h.list_chunks > trade::LIST_CHUNKS
             && !self.list_rejected.contains(&(h.session, h.list_id))
@@ -461,8 +461,8 @@ impl TradeState {
                 "request": named(&REQUESTS, h.request), "request age": h.request_age,
                 "mail seq": h.mail_seq, "scan id": h.scan_id, "cut": h.cut, "chunks": h.chunks,
             });
-            // format 2 only: the owned list's fields (a format 1 header is as it was)
-            if h.format == 2 {
+            // formats 2 and 3: the owned list's fields (a format 1 header is as it was)
+            if h.format >= 2 {
                 out["list id"] = json!(h.list_id);
                 out["list chunks"] = json!(h.list_chunks);
             }
@@ -491,6 +491,13 @@ impl TradeState {
         let hover = self.hover.as_ref().map(|h| {
             json!({"number": h.number, "what": h.what, "text": h.text, "at": h.at, "age": now - h.at})
         });
+        // format 3's gossip byte, 1 + n: a gossip window open with n options; null for 0 (none
+        // open) and for formats 1 and 2, which have no byte (section 8, "The gossip byte")
+        let gossip = self
+            .header
+            .as_ref()
+            .and_then(|h| h.gossip.checked_sub(1))
+            .map(|n| json!({"options": n}));
         json!({
             "at": self.at,
             "age": self.at.map(|at| now - at),
@@ -501,6 +508,7 @@ impl TradeState {
             "owned": {"pending": pending, "complete": newest},
             "why": self.why,
             "hover": hover,
+            "gossip": gossip,
         })
     }
 }

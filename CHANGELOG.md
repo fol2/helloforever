@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.43 and the reader — 2026-12-13 (the trade strip's gossip byte, format 3)
+
+**Added** (`docs/specs/414-strip.md` section 8, "The gossip byte"; agreed with the trading session). HelloTrade draws
+format 3 frames: format 2's frame with one byte more at the end of the header, `gossip`, after `list chunks`. The byte
+is 0 with no gossip window open, and 1 + n with one open while `C_GossipInfo.GetOptions()` lists n options (n at most
+254). HelloTrade knows the window from `GOSSIP_SHOW` and `GOSSIP_CLOSED`, reads the options again at each frame while
+the window is open, and never reads them while it is closed. A read that raises or gives no table counts as no option.
+A chunk holds one byte less than in format 2 (4,289 bytes at the default area). The reader reads formats 1, 2 and 3;
+`/state`'s `trade` block gets one key, `gossip`: `null` (no byte, or the byte 0) or `{"options": n}`. Every other key
+is as before; `header.format` gives the frame's format, 3. Install the reader before the add-on: an older reader
+refuses every format 3 frame. Not checked in the game yet (`plan/06-hellotrade.md`, L52).
+
 ## HelloTrade 0.4.42 — 2026-12-13 (every field of each gossip option in the `vendor` log)
 
 **Changed** (`docs/specs/414.md` section 15.19; plan/06 L35). Each `vendor` log line names, for each gossip option, its `overrideIconID`, `flags`, `status` and `orderIndex` as well as its icon, id and name. A `vendor` refused for no vendor option (why 31) writes one line with the count of options read, 0 included. The match is unchanged: the first option whose `icon` is 132060, proved live on this client on 13 Dec 2026 (L35). No message, result or strip change.

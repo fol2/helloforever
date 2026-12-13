@@ -1267,7 +1267,9 @@ complete scan (`scan id`, `cut`, `at`, `items`), 404 before one; a partial scan 
 also the owned list (`docs/specs/414-strip.md`, section 8, "The owned list"): `trade.owned` has the pending list's
 progress and the newest complete list's head; `GET /trade/owned` gives the newest complete list, and
 `GET /trade/owned?seq=N` the newest one an `owned` command of that `seq` made (the reader keeps the last 8); 404
-without one.
+without one. Format 3 frames (HelloTrade 0.4.43 on) are format 2's with the gossip byte (`docs/specs/414-strip.md`,
+section 8, "The gossip byte"): `trade.gossip` is `{"options": n}` while a gossip window is open and the client lists n
+options, and `null` otherwise (no window open, no frame yet, or a frame of format 1 or 2).
 `trade.why` is a reason while no trade area can be read, set at a stream's start: on a display's stream (the row
 found on a display, not in the game's window) it says so (#475). On the window's stream it is `null`, which says only
 that the reader reads the area there when one decodes: a window stream that gives no frame, or whose area does not

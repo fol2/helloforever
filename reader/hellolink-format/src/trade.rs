@@ -1,6 +1,7 @@
 //! The trade strip's frame (docs/specs/414-strip.md, section 8): HelloTrade's header, messages,
-//! scan chunks and (format 2) the owned list's chunks, after the strip's squares. The shared vectors
-//! are tests/vectors/trade/ (format 2: tests/vectors/trade/format2/).
+//! scan chunks and (formats 2 and 3) the owned list's chunks, after the strip's squares; format 3's
+//! header has the gossip byte too. The shared vectors are tests/vectors/trade/ (format 2:
+//! tests/vectors/trade/format2/; format 3: tests/vectors/trade/format3/).
 
 use crate::three::check;
 
@@ -31,9 +32,12 @@ pub struct Header {
     pub scan_id: u32,
     pub cut: u8,
     pub chunks: u16,
-    /// Format 2: the active owned-list snapshot and its chunk count; 0 and 0 in format 1.
+    /// Format 2 and 3: the active owned-list snapshot and its chunk count; 0 and 0 in format 1.
     pub list_id: u32,
     pub list_chunks: u16,
+    /// Format 3, "The gossip byte": 0 no gossip window; 1 + n a gossip window open with n options
+    /// listed (n at most 254). 0 in formats 1 and 2, which have no such byte.
+    pub gossip: u8,
 }
 
 /// A message: its number, its kind and its body's varints.
@@ -200,13 +204,16 @@ pub fn varints(bytes: &[u8]) -> Result<Vec<u64>, String> {
 /// The most chunks an owned list may have (section 8, "The owned list").
 pub const LIST_CHUNKS: u16 = 64;
 
+/// The frame formats a reader reads: 1, 2 (the owned list) and 3 (format 2 and the gossip byte).
+pub const FORMATS: std::ops::RangeInclusive<u8> = 1..=3;
+
 /// A frame's bytes (zeros after it, from black squares, are left alone). An error when the format
-/// is not 1 or 2, the frame ends early, or the frame's check is wrong: a reader drops it whole.
+/// is not 1, 2 or 3, the frame ends early, or the frame's check is wrong: a reader drops it whole.
 pub fn decode(data: &[u8]) -> Result<Frame, String> {
     let mut b = Bytes { data, at: 0 };
     let format = b.u8("format")?;
-    if format != 1 && format != 2 {
-        return Err(format!("format {format}, not 1 or 2"));
+    if !FORMATS.contains(&format) {
+        return Err(format!("format {format}, not 1, 2 or 3"));
     }
     let mut header = Header {
         format,
@@ -228,10 +235,14 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
         chunks: b.u16("chunks")?,
         list_id: 0,
         list_chunks: 0,
+        gossip: 0,
     };
-    if format == 2 {
+    if format >= 2 {
         header.list_id = b.u32("list id")?;
         header.list_chunks = b.u16("list chunks")?;
+    }
+    if format == 3 {
+        header.gossip = b.u8("gossip")?;
     }
     if !(1..=4).contains(&header.side) || header.lines == 0 || header.per_line == 0 {
         return Err(format!(
@@ -263,11 +274,11 @@ pub fn decode(data: &[u8]) -> Result<Frame, String> {
             values,
         });
     }
-    // the chunk's own check covers its stream byte (format 2), index, length and bytes
+    // the chunk's own check covers its stream byte (formats 2 and 3), index, length and bytes
     let chunk_at = b.at;
     let stream = match format {
-        2 => b.u8("chunk stream")?,
-        _ => 0,
+        1 => 0,
+        _ => b.u8("chunk stream")?,
     };
     let index = b.u16("chunk index")?;
     let length = usize::from(b.u16("chunk length")?);
@@ -485,9 +496,9 @@ fn auctions(v: &[u64]) -> Result<Vec<Auction>, String> {
 
 /// The area's geometry from the first 9 bytes of a frame alone (format, session, seq, side,
 /// lines, per line), before the rest is read: (side, lines, per line), or None when they are not
-/// a format 1 or 2 frame's (format 2 keeps these bytes where format 1 has them). A reader grows its band by it; the frame's check still judges the frame.
+/// a format 1, 2 or 3 frame's (formats 2 and 3 keep these bytes where format 1 has them). A reader grows its band by it; the frame's check still judges the frame.
 pub fn geometry(prefix: &[u8]) -> Option<(u8, u8, u16)> {
-    if prefix.len() < 9 || !(prefix[0] == 1 || prefix[0] == 2) {
+    if prefix.len() < 9 || !FORMATS.contains(&prefix[0]) {
         return None;
     }
     let (side, lines, per_line) = (
