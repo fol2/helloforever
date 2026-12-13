@@ -458,6 +458,7 @@ do
   end
   UnitHealthPercent = function(u, a, curve) calls = calls + 1 return realPercent(raid[u] and "player" or u, a, curve) end
   -- the run reads the 40th member and the 12th nameplate, and sends object 24 whole, deflated binary
+  local raidSeed = seed   -- probe: the test's own random sequence at the run's start
   local raidKb, raidMs, raidPaints, raidSlow = measure(400 * FPS, function()
     calls, reads, sent, bags, rangeAsks = 0, {}, {}, {}, {}
     startBags = objsRef and objsRef[4] and objsRef[4].version
@@ -466,6 +467,16 @@ do
   end)
   BAG[16] = keptSlot
   local raidCalls = calls / SECONDS
+  -- probe (not for merge): the same play at two more start times, the same inputs (#743 after its approval)
+  local function raidSquaresAt(base)
+    seed = raidSeed
+    local kept
+    local _, _, squares = measure(base, function() kept, BAG[16] = BAG[16], { itemID = 54321, stackCount = 77 } end)
+    BAG[16] = kept
+    return squares
+  end
+  local raidPhases = { raidPaints, raidSquaresAt(460 * FPS), raidSquaresAt(510 * FPS) }
+  local raidMean = (raidPhases[1] + raidPhases[2] + raidPhases[3]) / 3
   local formats, whole, refused = {}, false, false
   for _, v in pairs(sent) do
     formats[#formats + 1] = v.format .. ":" .. v.n .. "/" .. v.count
@@ -507,8 +518,9 @@ do
   print(("a raid of 40: %.1f KB, %.2f ms, %.0f squares, %.0f curve calls a second, slowest update %.2f ms")
     :format(raidKb, raidMs, raidPaints, raidCalls, raidSlow))
   check(("in a raid of 40, a second asks for at most %.1f KB (rule 4)"):format(RAID_KB), raidKb <= RAID_KB, ("%.1f KB"):format(raidKb))
-  check(("in a raid of 40, at most %d squares are painted a second (rule 4)"):format(RAID_SQUARES), raidPaints <= RAID_SQUARES,
-    ("%.0f"):format(raidPaints))
+  -- probe: fails on purpose (bar 0) so that CI prints the counts
+  check("probe: in a raid of 40, squares a second at three phases (bar 0, fails on purpose)", raidMean <= 0,
+    ("%.0f, %.0f, %.0f; mean %.0f"):format(raidPhases[1], raidPhases[2], raidPhases[3], raidMean))
   check(("in a raid of 40, the client's colour curves are asked at most %d times a second (rule 4)"):format(RAID_CURVES),
     raidCalls <= RAID_CURVES, raidCalls)
   -- out of combat, the same party of five (docs/specs/685.md, A4): a scan is made for each unit whose kept scan was
@@ -524,7 +536,7 @@ do
     return nil
   end }
   UnitExists = function(u) return party[u] or realExists(u) end
-  local calm, calmMs, calmPaints = measure(460 * FPS)
+  local calm, calmMs, calmPaints = measure(560 * FPS)   -- probe: after the two extra raid runs (460, 510)
   -- the section alone, 600 frames with the collector stopped: no table a frame (a table is 32 bytes or more)
   local st = {}
   for _ = 1, 10 do ns.Strip2.partyNow(st) end
