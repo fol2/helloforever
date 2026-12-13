@@ -519,25 +519,25 @@ do
         if r.secret(p) then return false end
         A.pn[k] = -1
         if type(p) ~= "table" then return true end
-        local n, top, whole = 0, 0, true
+        local keys, top, whole = 0, 0, true
         for key, v in pairs(p) do
             if r.secret(v) then return false end
-            n = n + 1
+            keys = keys + 1
             if type(key) == "number" and key >= 1 and key == floor(key) then
                 if key > top then top = key end
             else
                 whole = false
             end
         end
-        if not whole or top ~= n then return true end
+        if not whole or top ~= keys then return true end
         local list = A.pv[k] or {}
         A.pv[k] = list
-        for i = 1, n do
+        for i = 1, keys do
             local v = p[i]
             if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return true end
             list[i] = v
         end
-        A.pn[k] = n
+        A.pn[k] = keys
         return true
     end
     function S2.aurasBin(b)
