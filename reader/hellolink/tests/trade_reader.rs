@@ -1423,18 +1423,31 @@ fn the_state_shows_each_format_4_vector_s_game_menu_and_gossip() {
 #[test]
 fn the_game_menu_is_null_before_a_frame_and_for_formats_1_to_3() {
     let s = TradeState::default();
-    assert!(s.json(0.0)["game_menu"].is_null(), "no frame yet");
+    // `get`, not indexing: a missing key would index as null too (#750 round 1)
+    assert_eq!(
+        s.json(0.0).get("game_menu"),
+        Some(&Value::Null),
+        "no frame yet"
+    );
     // a format 1 to 3 frame has no panels byte, whatever the header's field holds
     for format in 1..=3 {
         let mut h = header(1, 0, 0, 0);
         (h.format, h.panels) = (format, 1);
         let mut s = TradeState::default();
         s.take(&frame(h, vec![], Chunk::None), 1.0);
-        assert!(s.json(1.0)["game_menu"].is_null(), "format {format}");
+        assert_eq!(
+            s.json(1.0).get("game_menu"),
+            Some(&Value::Null),
+            "format {format}"
+        );
     }
     let mut s = TradeState::default();
     s.take(&two(9, 0), 1.0);
-    assert!(s.json(1.0)["game_menu"].is_null(), "format 2's list frame");
+    assert_eq!(
+        s.json(1.0).get("game_menu"),
+        Some(&Value::Null),
+        "format 2's list frame"
+    );
 }
 
 #[test]
