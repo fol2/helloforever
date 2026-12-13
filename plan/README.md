@@ -30,6 +30,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **13 Dec 2026, 02:36:50: HelloLink 0.23.1.16 on the mini** (main cff26612, #721: the aura area beside the strip
+    and strip object 32; HelloTrade and the reader unchanged). The companion's go at 02:36: the game closed and the
+    mini's slots paused while the owner moves the mini to account B. The game closed at the check (02:36:49) and
+    after the install. The SavedVariables first: `HelloLink.lua` and its `.bak` for both accounts (4 files) in
+    `dist/sv-backup-before-hellolink-0.23.1.16/`. The folder from `git archive cff26612 HelloLink`; the old one kept
+    as `Interface/HelloLink-before-20261213T023650`; each of the 10 files' SHA-256 equal to the commit's; the `.toc`
+    reads 0.23.1.16. `installed-vs-main.sh` after it: all GREEN (HelloCast 0.1.0, HelloForever 0.23.8, HelloLink
+    0.23.1.16, HelloTrade 0.4.40, reader 30025ec). The MacBook Pro: off, not changed. The live check: `plan/01`
+    section 32, not run yet.
   - **13 Dec 2026, 02:27:40: HelloTrade 0.4.40 on the mini** (main ca1d1496, #713: a buy's `ok` total is the purse's
     first fall, or the quote's total when no fall is measured within 10 s). Why now: the owner shut the MacBook Pro down "for a while" (about 02:20), so the mini runs the trading on
     account B and needs the whole trade set; the companion asked for it (its message, 02:2x). The game closed (no game
