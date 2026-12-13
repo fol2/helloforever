@@ -2,7 +2,7 @@
 
 The state a new lead session needs to take over this repository. It restates no rule: each rule line points to the record that governs it, and each state line names its source. A PR that changes what is installed, what is open or what comes next updates this file in the same PR. History goes to `docs/handoff-history.md`, `CHANGELOG.md`, `plan/README.md` (Installed now) or `docs/solutions/`, never here.
 
-Last updated: 13 Dec 2026, about 17:00 London.
+Last updated: 13 Dec 2026, about 16:00 London.
 
 The lanes' common rules are in the companion's handoff index on this Mac (`docs/handoff/README.md` in the companion's private repository under `~/Coding`; the local memory names it). Read it first. Talk to the owner in Hong Kong Cantonese; write all repo text in UK English, ASD-STE100 style.
 
@@ -37,7 +37,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
 - **#651's follow-ups** (RA7): `docs/plans/651.md`, Outcome, Open.
 - **The capture service restart** (RA8): `docs/handoff-history.md`, Open items, the mini's window stream (9 Dec 2026); the procedure in `tools/diagnostics/README.md`.
-- **lua5.1 on the mini** (RA9): the suite needs a `lua5.1` on `PATH` (`docs/handoff-history.md`, Where, the suite). On 13 Dec 2026 the mini gave none: `command -v lua5.1` printed nothing at 17:00.
+- **lua5.1 on the mini** (RA9): the suite needs a `lua5.1` on `PATH` (`docs/handoff-history.md`, Where, the suite). On 13 Dec 2026 the mini gave none: `command -v lua5.1` printed nothing at 16:00.
 - **Game checks at a slot** (RA10, RA11): `plan/06` L49; `plan/01` section 24; `docs/specs/414-strip.md` section 8 (the decode time).
 - **Game checks that need combat** (PK1): `plan/01` section 30 (#714); `plan/05` sections 30, 31, 33 and 34.
 - **The healer's live boxes** (PK2): `plan/01` sections 26 and 27.
