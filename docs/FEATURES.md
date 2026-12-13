@@ -63,6 +63,7 @@ the tests a row names prove that the capability works.
 | S-breath | strip | section 12: the breath timer | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:plan/01 section 25; state.fast.breath under water |
 | S-party | strip | section 13: the party (follow, roster, keys, each unit's flags, known bits and auras) | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/strip3.rs | state:state.fast.party.units |
 | S-threat | strip | section 14: who the mob attacks, and each unit's threat state and per cent on the target (#685 A6) | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:plan/01 section 29; state.fast.aggro in a fight with a pet |
+| S-fight | strip | section 15: the pet dead, the target in interact distance 4, and each unit's threat state against the target (RA2, `docs/SECRETS.md` section 3) | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/strip3.rs | manual:plan/01 section 28's fight with a pet; state.fast.fight with known 3 and the player's and the pet's states 0 to 3 |
 | R-state | reader | `GET /state` | reader/hellolink/tests/names.rs reader/hellolink/tests/strip2.rs reader/hellolink/tests/processes/api.rs | strip |
 | R-events | reader | `GET /events` | reader/hellolink/tests/processes/api.rs | route:/events |
 | R-clients | reader | `GET /clients`: the `/events` clients now; each one's join and end noted on stderr | reader/hellolink/tests/processes/api.rs | route:/clients |
