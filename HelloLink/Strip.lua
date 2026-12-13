@@ -510,18 +510,27 @@ do
     -- An aura's `points` (shape revision 2, #489, docs/specs/489.md section 6) as the k-th aura's: A.pn[k] its count of
     -- values, each in A.pv[k]; -1 for null (no table, or a value that is not a finite number). False when the table or
     -- a value in it is secret: the whole object is then format 253. Each value is asked about before anything else.
+    -- Every value of the table is asked about, at every key (review of #743: ipairs stops at a gap, and a secret
+    -- value after it would go unseen). The list is indices 1 to the highest whole key; a gap, a value that is no
+    -- finite number or a list longer than 64 is null.
     local function pointsOf(r, p, k)
         if r.secret(p) then return false end
         A.pn[k] = -1
         if type(p) ~= "table" then return true end
-        local list, count, good = A.pv[k] or {}, 0, true
-        A.pv[k] = list
-        for i, v in ipairs(p) do
+        local top = 0
+        for key, v in pairs(p) do
             if r.secret(v) then return false end
-            if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then good = false end
-            list[i], count = v, i
+            if type(key) == "number" and key > top and key == floor(key) then top = key end
         end
-        if good then A.pn[k] = count end
+        if top > 64 then return true end
+        local list = A.pv[k] or {}
+        A.pv[k] = list
+        for i = 1, top do
+            local v = p[i]
+            if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return true end
+            list[i] = v
+        end
+        A.pn[k] = top
         return true
     end
     function S2.aurasBin(b)
@@ -543,6 +552,9 @@ do
                     if r.secret(a) then return S2.SECRET end
                     if type(a) ~= "table" then break end
                     if r.secret(a.spellId) or r.secret(a.name) or r.secret(a.expirationTime) then return S2.SECRET end
+                    -- points before the aura can be skipped (a name "" gives no reference): a secret one makes the
+                    -- whole object secret all the same (review of #743); the slot is the next aura's
+                    if not pointsOf(r, a.points, count + 1) then return S2.SECRET end
                     local id, hash = S2.refParts(r, "S", a.spellId, a.name, now)
                     if id then
                         count = count + 1
@@ -552,7 +564,6 @@ do
                         A.stacks[count] = stacks and floor(stacks) or 0
                         A.dur[count], A.exp[count] = duration or 0, expires or 0
                         A.src[count] = type(source) == "string" and source or false
-                        if not pointsOf(r, a.points, count) then return S2.SECRET end
                     end
                 end
             end
@@ -4718,7 +4729,11 @@ local EVENTS = {
     PLAYER_ALIVE = function() mark(20) end,
     PLAYER_UNGHOST = function() mark(20) end,
     UPDATE_FACTION = function() mark(21) end,
-    UNIT_PET = function(who) mark(23) ns.Strip2.sheetEvent(who, clock()) end,   -- the sheet (34) too: the pet changed
+    -- the sheet (34) too, for unit player only (docs/specs/489.md section 4): the player's pet changed
+    UNIT_PET = function(who)
+        mark(23)
+        if ns.Strip2.reads.plain(who) == "player" then ns.Strip2.sheetEvent(who, clock()) end
+    end,
     -- the sheet (34, #489): each for unit player or pet; marked 1 s after, at most 2 s after the first (S2.sheetEvent)
     UNIT_STATS = function(who) ns.Strip2.sheetEvent(who, clock()) end,
     UNIT_ATTACK_POWER = function(who) ns.Strip2.sheetEvent(who, clock()) end,

@@ -325,18 +325,17 @@ end
 -- (LESSONS, #266). RAID_KB is format 2's 14.1 KB in the raid (section 5, rule 4, measured): format 3
 -- asks for about 9.6 KB here and asked for 13.2 KB on CI in that run, 6 % under it.
 local SQUARES, CURVES, MEMORY_KB = 759, 180, 11.2            -- the test play: format 2's measures
-local RAID_SQUARES, RAID_CURVES, RAID_KB = 1035, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
+local RAID_SQUARES, RAID_CURVES, RAID_KB = 1025, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
 -- the action ring of #406 (a press every 0.5 s: 920 to 994 squares a second, measured 1 Dec 2026; docs/specs/406.md, section 6);
 -- KB: 14.1 and the same presses (CI's Lua 5.1 gave 14.3 KB with them, 1 Dec 2026; LuaJIT here 10.4 to 10.6).
 -- From #489 the squares checked against RAID_SQUARES are the mean of three runs of the raid's play at three start
 -- times: format 2's 944 was one run, two runs differ by about 3 % after the warm-up (below), and one run is a sample
--- of the carousel's phase, not of the work; a mean over phases measures the work. CI run 49150107012: the play at
--- base 400 gave 1035 a second and at base 510 991, both with object 34; at base 460 with object 34 left out of the
--- strip's objects, 1013: the sheet is not what moves the count.
+-- of the carousel's phase, not of the work; a mean over phases measures the work.
 -- RAID_SQUARES 1020 until #489 (#743): the mean of the three phases was 1008 on main (1016, 1016, 991; CI run
 -- 49151052207, probe PR #744) and 1022 with #743 (1035, 1004, 1026; CI run 49150616389), a measured cost of +14 a
 -- second for #743 as a whole. The part is not attributed: a run without object 34 alone gave 1013 against 991 with
--- it, inside the spread of about 30 between single runs. 1035 is main's mean plus that cost, rounded up to the next 5.
+-- it (CI run 49150107012), inside the spread of about 30 between single runs. 1025 is main's mean plus that cost
+-- (1008 + 14 = 1022), rounded up to the next 5 (docs/specs/406.md, section 6).
 -- Each run's counts start after a warm-up of 20 s. After 5 s the carousel still sends what the run
 -- before left it (new versions of large objects, the refresh round's place), and the squares of
 -- two runs of the same play differed by up to 9 % (a raid: 887, 966, 1037); after 20 s they differ
@@ -477,16 +476,6 @@ do
   end)
   BAG[16] = keptSlot
   local raidCalls = calls / SECONDS
-  -- #489: the raid's squares are the mean over three phases of the carousel: the run above (base 400) and the same
-  -- play twice more, each with its own warm-up and the same seed (bases 460 and 510). The KB, the curves and the
-  -- other checks keep the run above.
-  local function raidSquaresAt(base)
-    math.randomseed(489)
-    local _, _, squares = measure(base)
-    return squares
-  end
-  local raidPhases = { raidPaints, raidSquaresAt(460 * FPS), raidSquaresAt(510 * FPS) }
-  local raidMean = (raidPhases[1] + raidPhases[2] + raidPhases[3]) / 3
   local formats, whole, refused = {}, false, false
   for _, v in pairs(sent) do
     formats[#formats + 1] = v.format .. ":" .. v.n .. "/" .. v.count
@@ -520,6 +509,17 @@ do
   end
   check(("in a raid of 40 with changing range answers, a bags version of a change made in it still goes whole (%d, #401)"):format(bagsWhole),
     bagsWhole > 0)
+  -- #489: the raid's squares are the mean over three phases of the carousel: the run above (base 400) and the same
+  -- play twice more, each with its own warm-up and the same seed (bases 460 and 510). They run only after every check
+  -- of the first run, whose records (reads, sent, bags, range asks) they would otherwise add to (review of #743). The
+  -- KB and the curves keep the first run.
+  local function raidSquaresAt(base)
+    math.randomseed(489)
+    local _, _, squares = measure(base)
+    return squares
+  end
+  local raidPhases = { raidPaints, raidSquaresAt(460 * FPS), raidSquaresAt(510 * FPS) }
+  local raidMean = (raidPhases[1] + raidPhases[2] + raidPhases[3]) / 3
   UnitGUID, UnitName, C_EncodingUtil, ns.Strip2.nextSend, UnitLevel = realGUID, realName, realZip, realNext, realLevel
   ns.Strip2.frame3, ns.Strip2.noteFrame = realFrame3, realNote
   UnitIsConnected, CheckInteractDistance, GetCVar = realConnected, realCID, realGetCVar

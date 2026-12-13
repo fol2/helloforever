@@ -3369,6 +3369,30 @@ do
     local secretValue = S2.aurasBin(b)
     check("format 4: a secret value in points makes object 26 secret (format 253), the guard asked (" .. asked .. "x)",
       secretValue == S2.SECRET and asked > 0, hexOf(secretValue, b))
+    -- review of #743: a secret value after a gap in the list (ipairs stops at the gap), and an aura with no reference
+    -- (a name "", so no aura is sent) whose points are secret: each is format 253 all the same
+    asked = 0
+    camp.points = { [1] = 10, [3] = 987653 }
+    secretValue = S2.aurasBin(b)
+    check("format 4: a secret value after a gap in points makes object 26 secret (format 253), the guard asked ("
+      .. asked .. "x)", secretValue == S2.SECRET and asked > 0, hexOf(secretValue, b))
+    camp.points = nil
+    local noPoints = hexOf(S2.aurasBin(b), b)
+    camp.points = { [1] = 10, [3] = 5 }
+    got = hexOf(S2.aurasBin(b), b)
+    check("format 4: points with a gap (and no secret) are null, the aura kept", got == noPoints and got ~= "secret", got)
+    asked = 0
+    local nameless = { spellId = 1229741, name = "", applications = 0, duration = 3600, expirationTime = 175000,
+      sourceUnit = "player", points = { 987653 } }
+    C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
+      if u == "player" and i == 1 and filter == "HELPFUL" then return nameless end
+    end }
+    secretValue = S2.aurasBin(b)
+    check("format 4: an aura with no reference (name \"\") whose points are secret still makes object 26 secret "
+      .. "(format 253), the guard asked (" .. asked .. "x)", secretValue == S2.SECRET and asked > 0, hexOf(secretValue, b))
+    nameless.points = { 10 }
+    got = hexOf(S2.aurasBin(b), b)
+    check("format 4: an aura with no reference and plain points is not sent (no aura in either list)", got == "030000", got)
     issecretvalue = realIsSecret
     petHere = false
     -- a tie of the second decimal goes as `%.1f` rounds it, as format 2's JSON said it (review of #248): the 2nd
@@ -6193,11 +6217,16 @@ do
     -- (issecretvalue, asked right after the call) can tell it. `secretAsked` counts the guard's answers.
     local secretOf, secretNext, secretAsked = {}, false, 0
     local realIsSecret = issecretvalue
+    -- `secretOf[getter]` may be a number k (review of #743, hard rule 7): then only the k-th issecretvalue call after
+    -- that getter's call says secret, so a guard that asks about the first return only misses it.
     issecretvalue = function(v)
-      if secretNext then secretNext, secretAsked = false, secretAsked + 1 return true end
+      if secretNext then
+        if secretNext == true or secretNext <= 1 then secretNext, secretAsked = false, secretAsked + 1 return true end
+        secretNext = secretNext - 1
+      end
       return realIsSecret(v)
     end
-    local function asked(name) if secretOf[name] then secretNext = true end end
+    local function asked(name) if secretOf[name] then secretNext = secretOf[name] end end
     local kept = {}
     for _, k in ipairs({ "UnitStat", "UnitAttackPower", "UnitRangedAttackPower", "UnitArmor", "UnitLevel", "UnitExists",
       "GetCritChance", "GetRangedCritChance", "GetHitModifier", "GetDodgeChance", "GetParryChance", "GetBlockChance",
@@ -6266,6 +6295,44 @@ do
     got = sheet()
     UnitExists = exists
     check('object 34: UnitExists("pet") that fails gives "pet":null and no path', got == want("", PLAYER, '"pet":null'), got)
+    -- Hard rule 7 (review of #743): each return of a getter of more than one value is guarded, not only the first. For
+    -- each such getter and each place k, only the k-th return is secret: the guard is asked, the whole group is null
+    -- and its path is in `secret`, the rest as before.
+    local function nullKey(s, key) return (s:gsub('"' .. key .. '":%b[]', '"' .. key .. '":null', 1)) end
+    local function nullStat(s, i)   -- the i-th list of "stat"
+      local at = s:find('"stat":[', 1, true) + 8
+      for k = 1, i do
+        local open, close = s:find("%b[]", at)
+        if k == i then return s:sub(1, open - 1) .. "null" .. s:sub(close + 1) end
+        at = close + 1
+      end
+    end
+    local groups = {}
+    for _, unit in ipairs({ "player", "pet" }) do
+      for i = 1, 5 do groups[#groups + 1] = { "UnitStat " .. unit .. " " .. i, 4, unit, unit .. ".stat." .. i,
+        function(s) return nullStat(s, i) end } end
+      groups[#groups + 1] = { "UnitAttackPower " .. unit, 3, unit, unit .. ".ap", function(s) return nullKey(s, "ap") end }
+      groups[#groups + 1] = { "UnitArmor " .. unit, 2, unit, unit .. ".armor", function(s) return nullKey(s, "armor") end }
+    end
+    groups[#groups + 1] = { "UnitRangedAttackPower player", 3, "player", "player.rap", function(s) return nullKey(s, "rap") end }
+    local missed, places = {}, 0
+    for _, g in ipairs(groups) do
+      for k = 1, g[2] do
+        places = places + 1
+        secretOf = { [g[1]] = k }
+        before = secretAsked
+        got = sheet()
+        local player, pet = PLAYER, PET
+        if g[3] == "player" then player = g[5](player) else pet = g[5](pet) end
+        if got ~= want('"' .. g[4] .. '"', player, pet) or secretAsked - before ~= 1 then
+          missed[#missed + 1] = g[1] .. " return " .. k
+        end
+      end
+    end
+    secretOf = {}
+    check(("object 34: a secret k-th return alone, of each getter of more than one value (%d places), makes its group "
+      .. "null with its path in secret, the guard asked once (missed: %s)"):format(places,
+      #missed > 0 and table.concat(missed, ", ") or "none"), #missed == 0)
     -- the largest: all 22 getters secret, with a pet; `ms` of 8 digits as the spec's example (spec section 5)
     for i = 1, 5 do secretOf["UnitStat player " .. i], secretOf["UnitStat pet " .. i] = true, true end
     for _, k in ipairs({ "UnitAttackPower player", "UnitRangedAttackPower player", "UnitArmor player", "UnitLevel pet",
@@ -6361,6 +6428,22 @@ do
     t = since(n0, last)
     check("object 34: UNIT_PET for the player marks the sheet too (" .. concat(t, " ") .. ")",
       #t == 1 and tonumber(t[1]) >= 0.95 and tonumber(t[1]) <= 1.25)
+    -- review of #743: UNIT_PET marks the sheet for unit player only (spec section 4), and a secret unit marks
+    -- nothing: the secret "player" is one only the guard (plain, asked first) tells from a plain one
+    local function marksNothing(event, unit, secret)
+      local n, a = #builds, secretAsked
+      secretNext = secret or false
+      events.OnEvent(events, event, unit)
+      secretNext = false
+      for _ = 1, 20 do tick(0.1) end
+      return #builds == n, secretAsked - a
+    end
+    local none, guard = marksNothing("UNIT_PET", "pet")
+    check("object 34: UNIT_PET for the pet marks nothing", none)
+    none, guard = marksNothing("UNIT_PET", "player", true)
+    check("object 34: UNIT_PET for a secret unit marks nothing, the guard asked (" .. guard .. "x)", none and guard == 1)
+    none, guard = marksNothing("UNIT_STATS", "player", true)
+    check("object 34: UNIT_STATS for a secret unit marks nothing, the guard asked (" .. guard .. "x)", none and guard == 1)
 
     -- A busy send (spec section 4): while the bags (12 chunks of 20 bytes) go, two changes of the sheet about 1 s
     -- apart. The first is built 1 s after its event and waits for its turn; the second's mark comes while the first has
@@ -6427,6 +6510,57 @@ do
         and tonumber(b2.text:match('"ms":(%d+)')) > tonumber(b1.text:match('"ms":(%d+)')) and #order == 2 and wholes)
     BAGS[0] = bags
     events.OnEvent(events, "BAG_UPDATE_DELAYED")
+
+    -- A busy send, the second mark due before the first version has sent any chunk (review of #743): with a dwell of
+    -- 0.3 s the bags' 12 chunks take 3.6 s; the first change is built 1 s after its event, while they go, and the
+    -- second change's mark is due 1 s after that, before the first version's first chunk. The in-flight guard (a
+    -- version's own new send) does not hold it then; only the rule that the newest version goes whole first does.
+    slash("strip dwell 30")
+    for i = 1, 46 do many[i] = { itemID = 60000 + i * 41, stackCount = 64 + i } end
+    synced = afterNet()
+    n0, d0 = #builds, #drawn
+    BAGS[0] = many
+    events.OnEvent(events, "BAG_UPDATE_DELAYED")
+    bagsAt, bagsCount = nil, nil
+    for _ = 1, 120 do
+      tick(0.1)
+      local d = drawn[#drawn]
+      if #drawn > d0 and d.id == 4 and d.new and d.index == 1 then bagsAt, bagsCount = now, d.count break end
+    end
+    CHANCE.GetCritChance = 40
+    events.OnEvent(events, "UNIT_STATS", "player")
+    for _ = 1, 20 do tick(0.1) if #builds > n0 then break end end
+    CHANCE.GetCritChance = 50
+    events.OnEvent(events, "UNIT_STATS", "player")
+    mark2 = now + 1
+    for _ = 1, 150 do tick(0.1) end
+    b1, b2 = builds[n0 + 1], builds[n0 + 2]
+    local firstChunk, firstVersion, firstWhole, firstSeen = nil, nil, nil, {}
+    for k = d0 + 1, #drawn do
+      local d = drawn[k]
+      if b1 and d.id == 34 and d.t >= b1.t then
+        firstVersion = firstVersion or d.version
+        if d.version == firstVersion then
+          firstChunk = firstChunk or d.t
+          firstSeen[d.index] = true
+          local n = 0
+          for _ in pairs(firstSeen) do n = n + 1 end
+          if n == d.count and not firstWhole then firstWhole = d.t end
+        end
+      end
+    end
+    said = ("bags of %s chunks from %s; builds at %s; mark 2 at %.2f; the first version's first chunk at %s, whole at %s")
+      :format(tostring(bagsCount), tostring(bagsAt), concat(since(n0, bagsAt or now), " "), mark2, tostring(firstChunk),
+        tostring(firstWhole))
+    check("object 34, a busy send at a dwell of 0.3 s: the second mark is due before the first version's first chunk ("
+      .. said .. ")", synced and bagsCount == 12 and b1 ~= nil and firstChunk ~= nil and mark2 < firstChunk)
+    check("object 34, a busy send at a dwell of 0.3 s: no second build until the first version has gone whole; both "
+      .. "builds after a whole send, the second with the later values (" .. said .. ")",
+      b1 and b2 and #builds == n0 + 2 and b1.whole and b2.whole and firstWhole and b2.t > firstWhole
+        and has(b2.text or "", '"crit":5000'))
+    BAGS[0] = bags
+    events.OnEvent(events, "BAG_UPDATE_DELAYED")
+    slash("strip dwell 10")
 
     -- The largest sheet on the row: more than 12 chunks of 48 bytes is format 254; 12 chunks of 49 go whole.
     UnitRangedAttackPower, petHere = rap, true
