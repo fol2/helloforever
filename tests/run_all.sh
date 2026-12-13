@@ -79,6 +79,7 @@ step harness "Mock-client harness, with the extra reset sections" "lua5.1 tests/
 step harness "Mock-client harness, with the assistant's sections" "lua5.1 tests/assist_harness.lua ./HelloForever '$T/sv3.lua' '$T/truth3.json'"
 step rest "AI-SDLC adoption (controls present and wired)" "sh .github/ai_sdlc_adoption.sh"
 step rest "AI-SDLC review status (pending before a review)" "sh tests/ai_sdlc_review_status_test.sh"
+step rest "Hard rule 12: the Bash hook denies a code file write by sed, perl, a redirect or tee" "sh tests/code_edit_gate_test.sh"
 step addon "HelloLink spike (a tool's text reaches the addon through a slot)" "reader/target/release/hellolink install '$T/addons' --slots 3 >/dev/null && lua5.1 tests/hellolink_test.lua '$T/addons'"
 step rest "HelloLink's API probe (/hlink probe api)" "lua5.1 tests/hellolink_probe_test.lua"
 step rest "HelloLink's API probe: errors (secret, long)" "lua5.1 tests/hellolink_probe_errors_test.lua"
