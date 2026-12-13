@@ -6467,6 +6467,7 @@ do
     -- nothing: the secret "player" is one only the guard (plain, asked first) tells from a plain one
     -- each call of Strip2.sheetEvent is counted: UNIT_PET must refuse a unit other than a plain "player" itself,
     -- before sheetEvent (whose own guard would hide a missing one; round 1 of the review on 50d1bfd9)
+    do   -- its own block: the main chunk has at most 200 locals at once (Lua 5.1)
     local realSheetEvent, sheetEvents = S2.sheetEvent, 0
     S2.sheetEvent = function(...) sheetEvents = sheetEvents + 1 return realSheetEvent(...) end
     local function marksNothing(event, unit, secret)
@@ -6486,6 +6487,7 @@ do
     none, guard = marksNothing("UNIT_STATS", "player", true)
     check("object 34: UNIT_STATS for a secret unit marks nothing, the guard asked (" .. guard .. "x)", none and guard == 1)
     S2.sheetEvent = realSheetEvent
+    end
 
     -- A busy send (spec section 4): while the bags (12 chunks of 20 bytes) go, two changes of the sheet about 1 s
     -- apart. The first is built 1 s after its event and waits for its turn; the second's mark comes while the first has
