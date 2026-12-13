@@ -398,6 +398,11 @@ advance(2.9)
 check("vendor: no merchant: pending at 2.9 s", res(s) == "pending")
 advance(0.2)
 check("... failed at 3 s, not done verb 9 why 25", res(s) == "failed" and notDoneOf(s) == "9:25:0")
+-- 0.4.44: a merchant that shows after the 3 s: one log line with no running vendor; the result stays failed
+fire("MERCHANT_SHOW")
+check("vendor: a merchant after the why 25: the line 'merchant show: no vendor running', the result still failed",
+  logHas("merchant show: no vendor running") and res(s) == "failed")
+fire("MERCHANT_CLOSED")
 g.gfail = true
 s = ht("vendor")
 check("vendor: the options' read raises: failed, nothing selected", res(s) == "failed" and count("^select") == 1)
@@ -417,6 +422,8 @@ fire("GOSSIP_SHOW")
 options = { option(12, 132060) }
 g.syncOpen = true
 s = ht("vendor")
+check("vendor: the merchant shows inside SelectOption: the line names the running vendor's seq",
+  logHas(("merchant show: vendor %d"):format(s)))
 check("vendor: the merchant shows inside SelectOption: ok, and no later pending for it", res(s) == "ok"
   and #(function() local n = {} for _, x in ipairs(HelloTrade.messages) do
     if x.kind == "result" and x.seq == s then n[#n + 1] = x end end return n end)() == 1)
