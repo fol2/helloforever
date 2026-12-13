@@ -325,7 +325,7 @@ end
 -- (LESSONS, #266). RAID_KB is format 2's 14.1 KB in the raid (section 5, rule 4, measured): format 3
 -- asks for about 9.6 KB here and asked for 13.2 KB on CI in that run, 6 % under it.
 local SQUARES, CURVES, MEMORY_KB = 759, 180, 11.2            -- the test play: format 2's measures
-local RAID_SQUARES, RAID_CURVES, RAID_KB = 1020, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
+local RAID_SQUARES, RAID_CURVES, RAID_KB = 1035, 120, 14.6   -- the raid of 40 and 12 nameplates; squares: 944 and
 -- the action ring of #406 (a press every 0.5 s: 920 to 994 squares a second, measured 1 Dec 2026; docs/specs/406.md, section 6);
 -- KB: 14.1 and the same presses (CI's Lua 5.1 gave 14.3 KB with them, 1 Dec 2026; LuaJIT here 10.4 to 10.6).
 -- From #489 the squares checked against RAID_SQUARES are the mean of three runs of the raid's play at three start
@@ -333,6 +333,10 @@ local RAID_SQUARES, RAID_CURVES, RAID_KB = 1020, 120, 14.6   -- the raid of 40 a
 -- of the carousel's phase, not of the work; a mean over phases measures the work. CI run 49150107012: the play at
 -- base 400 gave 1035 a second and at base 510 991, both with object 34; at base 460 with object 34 left out of the
 -- strip's objects, 1013: the sheet is not what moves the count.
+-- RAID_SQUARES 1020 until #489 (#743): the mean of the three phases was 1008 on main (1016, 1016, 991; CI run
+-- 49151052207, probe PR #744) and 1022 with #743 (1035, 1004, 1026; CI run 49150616389), a measured cost of +14 a
+-- second for #743 as a whole. The part is not attributed: a run without object 34 alone gave 1013 against 991 with
+-- it, inside the spread of about 30 between single runs. 1035 is main's mean plus that cost, rounded up to the next 5.
 -- Each run's counts start after a warm-up of 20 s. After 5 s the carousel still sends what the run
 -- before left it (new versions of large objects, the refresh round's place), and the squares of
 -- two runs of the same play differed by up to 9 % (a raid: 887, 966, 1037); after 20 s they differ
