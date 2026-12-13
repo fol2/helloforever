@@ -2,6 +2,26 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.19 and the reader — 2026-12-13 (the aura area's cells in /state)
+
+**Changed** (HelloLink, `docs/specs/719.md` sections 3 and 5). A re-layout in combat (a window size or UI scale
+change), where nothing can move, now shows layout 0 on the aura area's marker at once: its 8 layout squares go grey.
+`layout` numbers skip every multiple of 256, so layout 0 matches no manifest. The marker is the only guard against a
+stale layout.
+
+**Added** (the reader; `docs/specs/719.md`, part 2 of 2; `docs/plans/719.md`). While the reader holds object 32 (the
+aura area's manifest, HelloLink 0.23.1.16 on), `/state` has `auras`: the manifest's `generation`, the capture's time,
+and one entry for each cell, in order: `{"there": true, "fill": 0.42}` (a time cell), `{"there": true, "stacks": 2}`,
+`{"there": false}` (no aura), or `{"there": null}` (not known). A cell is read only when the manifest is `set` or
+`partial`, the cells can be placed (the row's side and place; the window's width exactly for whole pixels) and the
+marker in the same capture names its layout, never 0. A frame is read by the manifest it brings; a look's row with no
+capture gives every cell `there: null`, at the time the look got it. An object 32 that is not a whole manifest (a `failed` that is not text among them), or a
+whole new version that does not unpack, drops the held one (no `auras` until a whole one comes). The band of the game's window
+grows to hold the area. The levels are normalised to the finder's
+black and white in the same capture; the bar background's level is the spec's 0.5 until the live measure
+(`plan/01` section 32), which also sets what `fill` means for a time cell. No manifest (an older HelloLink): no
+`auras`, and `/state` is as before.
+
 ## HelloLink 0.23.1.18 — 2026-12-13 (object 33: Syndicator's bank and mail)
 
 **Added** (RA16, #735; `docs/specs/735.md`; `docs/STRIP.md` section 6, object 33). The first feed of the add-on
