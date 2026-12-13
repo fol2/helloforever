@@ -36,6 +36,26 @@ makes no pass. A stored item id still runs the probe, and `/hello scan probe off
 
 Install: the `.lua` files at the trading Mac's daily swap; the `.toc` version line at the game's next close.
 
+## HelloLink 0.23.1.14 — 2026-12-13 (the where probe: the client's own map pins and nearest positions)
+
+**Added** (`docs/SECRETS.md` section 4.4). `/hlink probe where on [object id] | off` asks two questions of the game:
+
+- A window of 240 units at the top right holds a map frame that the client fills itself (`UnitPositionFrame`): a pin
+  for the player (white), the target (yellow) and each nameplate (red), with its facing. The frame is 16 times the
+  window, kept with the player's map point at the window's centre, so a pin's offset is its place around the
+  player. Does the client draw a hostile unit's pin, in a fight? If it does, the direction of each nearby enemy
+  reaches the screen.
+- `ClosestUnitPosition` with the target's creature id (from its GUID while that is plain) and
+  `ClosestGameObjectPosition` with the id given at `on`: x, y and distance go straight to font strings in the window.
+  Both are marked SecretReturns: do they answer an add-on at all, and in a fight?
+
+Every 0.2 s; the add-on never compares, indexes or does arithmetic on a value that may be secret.
+`HelloLinkDB.whereProbe` counts each call by combat state (what came back, the first error). `Paint.lua` shares its
+secret-safe helpers (`ns.ProbeKit`).
+
+Not checked in the game yet: `plan/01` section 30. `Where.lua` is a new file in the `.toc`: install with the game
+closed.
+
 ## HelloLink 0.23.1.13 — 2026-12-10 (the threat section: who the mob attacks)
 
 **Added** (`docs/specs/685.md` A6, `docs/STRIP.md`). The paint probe's first run read these plain in combat for the

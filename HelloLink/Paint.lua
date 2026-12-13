@@ -195,6 +195,9 @@ local function state()
     return "unknown"
 end
 
+-- The helpers another probe shares (Where.lua): they never look inside a secret.
+ns.ProbeKit = { lookup = lookup, secret = secret, kind = kind, need = need, errtext = errtext, state = state }
+
 -- The counts of one candidate: reads (ok, failed, what came back, the first error) and draws (drawn,
 -- empty: only cleared, failed, the first error).
 local function counts()
