@@ -42,7 +42,8 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **Game checks that need combat** (PK1): `plan/01` section 30 (#714); `plan/05` sections 30, 31, 33 and 34.
 - **The healer's live boxes** (PK2): `plan/01` sections 26 and 27.
 - **Parked while the MacBook Pro is off** (PK3): #448, #395 point 2 (`docs/handoff-history.md`, Open items).
-- **Owner questions** (PK12): zstd or a database for closed combat logs; the level 1 test character's auction rule (`docs/handoff-history.md`, Open items). Under the owner's grant this lane decides each and records it.
+- **Closed combat logs** (RA23): decided by measured size on 13 Dec 2026: compressed files, not a database (`docs/notes/combat-log-storage.md`). Open: the database of parsed fights for the app. The archive job is the companion's.
+- **Owner question** (PK12): the level 1 test character's auction rule (`docs/handoff-history.md`, Open items). Under the owner's grant this lane decides each and records it.
 
 ## Next steps
 
