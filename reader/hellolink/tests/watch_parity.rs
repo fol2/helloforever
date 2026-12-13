@@ -85,6 +85,9 @@ fn the_python_watchers_events_and_record() {
         let path = out.join(format!("{name}.record.jsonl"));
         let mut record = Recorder::new(&path, Some(STARTED), Colour::Srgb).unwrap();
         let mut w = Watcher::default();
+        // Python wrote these sequences with twenty-three objects in a round (82.8 s to stale);
+        // the addon sends thirty-two since #735 (docs/STRIP.md, section 6).
+        w.object_ids = 23;
         let mut got = String::new();
         for (i, line) in steps.lines().enumerate() {
             let step: Value = serde_json::from_str(line).unwrap();
