@@ -58,6 +58,10 @@ Each check is one command that exits non-zero on failure. `sh tests/run_all.sh` 
     - 2 Dec 2026 (#480): HelloForever's `.lua` copied to the MacBook Pro without the trading session's go, and a reader built there without the companion's request.
     - 9 Dec 2026 (`plan/README.md`, the MacBook Pro's HelloForever 0.23.7 record): no free-window check again before the `.toc` write, and no SavedVariables backup.
     - 10 Dec 2026 (#690): the mini's reader built without the build go, and the HelloLink folder replaced with no SavedVariables backup.
+12. A code file (`.rs`, `.lua`, `.swift`) is changed only with the Edit or Write tool, never with perl, sed or a heredoc; a rename uses Edit with `replace_all`, a formatter's diff is applied with Edit too, and every subagent's brief says so. Perl stays for markdown and tsv. A departure is named in the PR body. Enforced by: review only. Moved from `LESSONS.md` after three days:
+    - 8 Dec 2026 (#662): a mechanical change to a `.rs` test file made with perl.
+    - 9 Dec 2026 (#666, #676, #684): a `.rs` value and a rename with perl or sed; a subagent's sed on a `.lua` version string; a heredoc append to a `.rs` test (rewritten with Edit before its commit). 10 Dec 2026 (#687): a heredoc append on a `.rs` test that added 0 bytes.
+    - 13 Dec 2026 (#721): five calls in `HelloLink/AuraArea.lua` changed with perl (named in the PR body).
 
 ## Repo-specific acceptance criteria
 
