@@ -29,7 +29,8 @@ local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s
 local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 -- 15.19 (0.4.26): `send`: at most SEND_MAX pieces; POSTAGE copper a piece, at least one (a guess: plan/06 L34); the proof's
--- end (s); the fixed subject. `vendor`: the vendor option's icon (a guess: plan/06 L35); the merchant's end (s).
+-- end (s); the fixed subject. `vendor`: the vendor option's icon (proved live on this client, plan/06 L35; the client's
+-- options name no kind since 10.0, so the icon is the only sign); the merchant's end (s).
 local SEND_MAX, POSTAGE, SEND_WAIT, SUBJECT = 12, 30, 5, "HelloTrade"
 local SEND_SLOTS = 12   -- the client's ATTACHMENTS_MAX_SEND (Blizzard_MailFrame): the send form's attachment slots
 local VENDOR_ICON, VENDOR_WAIT = 132060, 3
@@ -1751,13 +1752,18 @@ local VERBS = {
         if not S.gossip then return "closed" end
         if cmd then return "busy" end
         if S.merchant then return "ok" end
+        local n = 0   -- the options read (0.4.42: the line of a why 31 names it; on 13 Dec 2026 a why 31 came 3.6 s after
+        -- the interact key, one ok after 4.96 s: whether the gossip showed before its options is not measured, L35)
         local ok, id = pcall(function()   -- each option to the log (plan/06 L35's probe), then the first vendor one
             local found
             for i, o in ipairs(C_GossipInfo.GetOptions()) do
+                n = i
                 local t = o.name
                 t = (type(t) ~= "string" or issecretvalue(t)) and "(not readable)"
                     or (t:find("[^%w%s%p]") or t:find("|", 1, true)) and ("(%d bytes)"):format(#t) or t
-                log("vendor %d: option %d: icon %s, id %s, name %s", seq, i, tostring(o.icon), tostring(o.gossipOptionID), t)
+                log("vendor %d: option %d: icon %s, override %s, flags %s, status %s, order %s, id %s, name %s", seq, i,
+                    tostring(o.icon), tostring(o.overrideIconID), tostring(o.flags), tostring(o.status),
+                    tostring(o.orderIndex), tostring(o.gossipOptionID), t)
                 if not found and o.icon == VENDOR_ICON then found = o.gossipOptionID end
             end
             return found
@@ -1766,7 +1772,10 @@ local VERBS = {
             log("vendor %d: a read raised: %s", seq, tostring(id))
             return "failed"
         end
-        if not id then return refuse(seq, 0, 0, 31) end
+        if not id then
+            log("vendor %d: %d options, none with the vendor icon: refused, why 31", seq, n)
+            return refuse(seq, 0, 0, 31)
+        end
         local c = { seq = seq, verb = "vendor", phase = "vendor", errs = true }
         cmd = c
         C_Timer.After(VENDOR_WAIT, function()

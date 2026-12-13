@@ -2,6 +2,10 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.42 — 2026-12-13 (every field of each gossip option in the `vendor` log)
+
+**Changed** (`docs/specs/414.md` section 15.19; plan/06 L35). Each `vendor` log line names, for each gossip option, its `overrideIconID`, `flags`, `status` and `orderIndex` as well as its icon, id and name. A `vendor` refused for no vendor option (why 31) writes one line with the count of options read, 0 included. The match is unchanged: the first option whose `icon` is 132060, proved live on this client on 13 Dec 2026 (L35). No message, result or strip change.
+
 ## HelloLink 0.23.1.20 and the reader — 2026-12-13 (object 34: the sheet; the pet in object 26)
 
 **Added** (#489 step 2; `docs/specs/489.md`; `docs/STRIP.md` section 6, objects 26 and 34). Object 34 `sheet`, compact
