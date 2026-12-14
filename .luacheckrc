@@ -38,7 +38,7 @@ files["HelloTrade/*.lua"] = {
         "InCombatLockdown", "PutItemInBag", "PickupBagFromSlot", "EquipPendingItem", "GetInventoryItemID", "CursorHasItem", "ClearCursor", "NUM_BAG_SLOTS",
         "UnitExists", "issecretvalue", "GameTooltip", "GameTooltipTextLeft1",
         "SendMail", "ClickSendMailItemButton", "SetSendMailMoney", "ClearSendMail", "GetSendMailPrice", "GetSendMailItem",
-        "GetSendMailMoney", "GetSendMailCOD", "SetSendMailCOD", "C_GossipInfo",
+        "GetSendMailMoney", "GetSendMailCOD", "SetSendMailCOD", "C_GossipInfo", "GameMenuFrame",
     },
 }
 

@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.45 and the reader — 2026-12-14 (the trade strip's panels byte, format 4; the merchant bound 8 s; a log line at each merchant show)
+
+**Added** (`docs/specs/414-strip.md` section 8, "The panels byte"; agreed with the companion's lead session). HelloTrade
+draws format 4 frames: format 3's frame with one byte more at the end of the header, `panels`, after `gossip`. Bit 1
+(value 1) is set while the client's game menu (`GameMenuFrame`) shows; the other bits are reserved and 0. HelloTrade
+reads `GameMenuFrame:IsShown()` at each frame through `pcall`; a missing frame or a read that raises counts as not
+shown. A chunk holds one byte less than in format 3 (4,288 bytes at the default area). The reader reads formats 1 to
+4; `/state`'s `trade` block gets one key, `game_menu`: `null` (no frame yet, or a frame of format 1 to 3), else `true`
+or `false`. Every other key is as before; `header.format` gives the frame's format, 4. Install the reader before the
+add-on: an older reader refuses every format 4 frame. Not checked in the game yet (`plan/06-hellotrade.md`, L54).
+
+**Changed** (`docs/specs/414.md` section 15.19; `docs/specs/414-contract.md` why 25; #748). A `vendor` now waits up to 8 s for the merchant after its select (was 3 s), the companion's own wait for the merchant flag: a show between 3 and 8 s ends `ok`, not why 25. Each `MERCHANT_SHOW` writes one line to `HelloTradeDB.log`: "merchant show: vendor SEQ" while a `vendor` runs, else "merchant show: no vendor running". On 13 Dec 2026 `vendor` seq 11400 ended why 25 (no merchant within 3 s) and the log could not show whether the merchant came later. No message, result or strip change. Not checked in the game yet (`plan/06-hellotrade.md`, L53).
+
 ## HelloTrade 0.4.44 — 2026-12-14 (`mail` leaves a mail that does not fit and goes on; the `mail left` message)
 
 **Fixed** (`docs/specs/414.md` section 6, `mail`; asked by the trading session). A mail whose items do not fit the
@@ -29,7 +42,7 @@ refuses every format 3 frame. Not checked in the game yet (`plan/06-hellotrade.m
 
 ## HelloTrade 0.4.42 — 2026-12-13 (every field of each gossip option in the `vendor` log)
 
-**Changed** (`docs/specs/414.md` section 15.19; plan/06 L35). Each `vendor` log line names, for each gossip option, its `overrideIconID`, `flags`, `status` and `orderIndex` as well as its icon, id and name. A `vendor` refused for no vendor option (why 31) writes one line with the count of options read, 0 included. The match is unchanged: the first option whose `icon` is 132060, proved live on this client on 13 Dec 2026 (L35). No message, result or strip change.
+**Changed** (`docs/specs/414.md` section 15.19; plan/06 L35). Each `vendor` log line names, for each gossip option, its `overrideIconID`, `flags`, `status` and `orderIndex` as well as its icon, id and name. A `vendor` refused for no vendor option (why 31) writes one line with the count of options read, 0 included. The match is unchanged: the first option whose `icon` is 132060, proved live on this client on 13 Dec 2026 (L35). No message, result or strip change. Not checked in the game yet (`plan/06-hellotrade.md`, L53).
 
 ## HelloLink 0.23.1.20 and the reader — 2026-12-13 (object 34: the sheet; the pet in object 26)
 

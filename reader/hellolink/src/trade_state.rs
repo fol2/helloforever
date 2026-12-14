@@ -461,7 +461,7 @@ impl TradeState {
                 "request": named(&REQUESTS, h.request), "request age": h.request_age,
                 "mail seq": h.mail_seq, "scan id": h.scan_id, "cut": h.cut, "chunks": h.chunks,
             });
-            // formats 2 and 3: the owned list's fields (a format 1 header is as it was)
+            // formats 2 to 4: the owned list's fields (a format 1 header is as it was)
             if h.format >= 2 {
                 out["list id"] = json!(h.list_id);
                 out["list chunks"] = json!(h.list_chunks);
@@ -498,6 +498,13 @@ impl TradeState {
             .as_ref()
             .and_then(|h| h.gossip.checked_sub(1))
             .map(|n| json!({"options": n}));
+        // format 4's panels byte, bit 1: the client's game menu shown; null before a frame and for
+        // formats 1 to 3, which have no byte; other bits ignored (section 8, "The panels byte")
+        let game_menu = self
+            .header
+            .as_ref()
+            .filter(|h| h.format >= 4)
+            .map(|h| h.panels & 1 == 1);
         json!({
             "at": self.at,
             "age": self.at.map(|at| now - at),
@@ -509,6 +516,7 @@ impl TradeState {
             "why": self.why,
             "hover": hover,
             "gossip": gossip,
+            "game_menu": game_menu,
         })
     }
 }

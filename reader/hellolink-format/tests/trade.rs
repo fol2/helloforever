@@ -303,7 +303,8 @@ fn the_geometry_comes_from_the_header_alone() {
         Some((2, 5, 960)),
         "format 2"
     );
-    // format 3 (the gossip byte, HelloTrade 0.4.43) too; format 4 is not known
+    // format 3 (the gossip byte, HelloTrade 0.4.43) and format 4 (the panels byte, 0.4.45) too;
+    // format 5 is not known
     assert_eq!(
         trade::geometry(&changed("result", &[(0, 3)])[..9]),
         Some((2, 5, 960)),
@@ -311,7 +312,12 @@ fn the_geometry_comes_from_the_header_alone() {
     );
     assert_eq!(
         trade::geometry(&changed("result", &[(0, 4)])[..9]),
-        None,
+        Some((2, 5, 960)),
         "format 4"
+    );
+    assert_eq!(
+        trade::geometry(&changed("result", &[(0, 5)])[..9]),
+        None,
+        "format 5"
     );
 }

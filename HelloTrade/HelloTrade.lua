@@ -33,7 +33,7 @@ local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 -- options name no kind since 10.0, so the icon is the only sign); the merchant's end (s).
 local SEND_MAX, POSTAGE, SEND_WAIT, SUBJECT = 12, 30, 5, "HelloTrade"
 local SEND_SLOTS = 12   -- the client's ATTACHMENTS_MAX_SEND (Blizzard_MailFrame): the send form's attachment slots
-local VENDOR_ICON, VENDOR_WAIT = 132060, 3
+local VENDOR_ICON, VENDOR_WAIT = 132060, 8   -- 0.4.45: 8 s, the companion's own wait for the merchant (was 3)
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
 -- The answers a post or unpost can get during its own call (14.3, step 5): held until the call returns.
@@ -1975,7 +1975,9 @@ ON = {
     -- 15.19: a `vendor` ends `ok` once the merchant shows (its gate: no merchant open before its select)
     MERCHANT_SHOW = function()
         S.merchant = true
-        if cmd and cmd.verb == "vendor" then finish("ok") end
+        local v = cmd and cmd.verb == "vendor" and cmd.seq   -- 0.4.45: each show's own time in the log (plan/06 L35)
+        if v then log("merchant show: vendor %d", v) else log("merchant show: no vendor running") end
+        if v then finish("ok") end
     end,
     MERCHANT_CLOSED = function()
         S.merchant = false

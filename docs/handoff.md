@@ -51,7 +51,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 
 ## Next steps
 
-1. #748 (HelloTrade 0.4.44) in the next swap on the mini (`docs/code-standards.md`, This machine). Then its live check, `plan/06` L53.
+1. #750 (HelloTrade 0.4.45 with #748, and the reader of format 4) in the next swap on the mini (`docs/code-standards.md`, This machine). Then its live checks, `plan/06` L53 and L54.
 2. Then: #449 (RA3); RA15 (reader frames by default for live walks); RA6, RA7, RA9.
 3. Done on 13 Dec 2026: RA2 (#731), RA16 (#736), RA20 (#737), RA23 (#733), #489's spec (#738), hard rule 12's hook (#739); RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 

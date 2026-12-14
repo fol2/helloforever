@@ -35,7 +35,7 @@ C_GossipInfo = double
 -- 1. The header as drawn.
 reset()   -- mode on, nothing open
 local r = frameNow()
-check("format 3: the area draws format 3 with good checks", r and r.format == 3 and r.checkOk)
+check("the area draws format 4 (0.4.45: format 3 and the panels byte) with good checks", r and r.format == 4 and r.checkOk)
 check("no gossip window: the gossip byte is 0", r.gossip == 0)
 check("no gossip window: GetOptions is never read", reads == 0)
 check("the owned list's fields are still there, before the gossip byte", r.listId == 0 and r.listChunks == 0)
@@ -81,7 +81,7 @@ check("closed again: 0", frameNow().gossip == 0)
 fire("GOSSIP_SHOW")
 ht("mode off")
 r = frameNow()
-check("the tail (flag 128): format 3 with the gossip byte", r and r.flags >= 128 and r.format == 3 and r.gossip == 2)
+check("the tail (flag 128): format 4 with the gossip byte", r and r.flags >= 128 and r.format == 4 and r.gossip == 2)
 fire("GOSSIP_CLOSED", false)
 
 -- 2b. A /reload with a gossip window open: no GOSSIP_SHOW comes again, and S.gossip starts false, so the byte is 0
@@ -96,7 +96,7 @@ load()   -- a /reload; the window stays open in the double, and no GOSSIP_SHOW i
 before = reads
 r, r2 = frameNow(), frameNow()
 check("after the reload, the window still open: 0 (S.gossip starts false), trader mode kept",
-  r and r2 and r.format == 3 and r.flags % 2 == 1 and r.gossip == 0 and r2.gossip == 0)
+  r and r2 and r.format == 4 and r.flags % 2 == 1 and r.gossip == 0 and r2.gossip == 0)
 check("after the reload: GetOptions is not read before a GOSSIP_SHOW", reads == before)
 fire("GOSSIP_SHOW")
 r = frameNow()

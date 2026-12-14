@@ -197,7 +197,7 @@ every byte but the last.
 
 | Bytes | Field | Meaning |
 |---|---|---|
-| 1 | format | 1, or 2 (the owned list beside the scan: "The owned list", below), or 3 (format 2 and the gossip byte: "The gossip byte", below). Refuse another. |
+| 1 | format | 1, or 2 (the owned list beside the scan: "The owned list", below), or 3 (format 2 and the gossip byte: "The gossip byte", below), or 4 (format 3 and the panels byte: "The panels byte", below). Refuse another. |
 | 2 | session | One more at every UI load. A new one: drop the partial scan and the message numbers seen. |
 | 2 | seq | One more, wrapping, at every new frame. |
 | 1 | side | The square's side in pixels (1 to 4). |
@@ -448,6 +448,36 @@ with its stream byte, and both checks are as in format 2. Only format 3 has the 
   gossip 2; each names the `/state` value a reader shows (`state gossip`). The encoder's test
   (`tests/hellotrade_gossip_test.lua`) and the reader's tests (`reader/hellolink-format/tests/trade_format3.rs`,
   `reader/hellolink/tests/trade_reader.rs`) load them.
+
+**The panels byte** (HelloTrade 0.4.45; agreed with the companion's lead session, 13 Dec 2026). On 13 Dec 2026 the
+app's batch pressed Escape with no window open. The client opened its game menu (`GameMenuFrame`). With the menu up,
+the gossip window opened, the select cleared the option list, and no merchant came. The app must see that the game
+menu is open, close it, and never send a key into it blind. HelloTrade draws **format 4** frames: format 3's frame with
+one byte more at the end of the header, `panels`, after `gossip` (so the fixed header is 40 bytes: 39, then the
+message count; the first 9 bytes are where they were). Every other field, the chunk with its stream byte, and both
+checks are as in format 3. Only format 4 has the byte; formats 1 to 3 have none.
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 1 | panels | Bit 1 (value 1): the client's game menu (`GameMenuFrame`) is shown. Bits 2 to 8: reserved, 0. A reader ignores a bit it does not know. |
+
+- HelloTrade reads `GameMenuFrame:IsShown()` at each frame it draws (each 0.1 s), through `pcall`. A missing frame, or a
+  read that raises, counts as not shown (bit 1 clear). No event is used: the client sends none for this frame.
+- Every format 4 frame has the byte: trader mode, the tail and the scan's transfer with mode off. While the area is
+  hidden nothing is drawn, so the game menu then shows nowhere.
+- A chunk holds 9 bytes less than in format 1 (format 3's 8 and this byte): 4,288 bytes at 9 bits and 4,000 squares;
+  518 at 6 bits and 1,000 squares.
+- **The reader** reads formats 1 to 4: an older HelloTrade draws format 3 during an install or after a rollback.
+  `/state`'s `trade` block gets one key, `game_menu`: `null` before a frame and for a frame of format 1, 2 or 3 (no
+  byte); else `true` (bit 1 set) or `false`. Every other key of `trade` has the name, type and value it has for the
+  same frame in format 3, except `header.format`, which gives the frame's format (4). The header's keys and flags are
+  unchanged.
+- **Order of release**: the reader that reads format 4 first, then HelloTrade 0.4.45. A reader that reads formats 1 to
+  3 only refuses every format 4 frame whole, so its whole `trade` block stops until it is updated.
+- **Vectors**: `tests/vectors/trade/format4/`: frames with panels 0, 1 and 254 (reserved bits only), panels 1 with
+  gossip 4, and a scan chunk with gossip 2 and panels 1; each names the `/state` values a reader shows (`state game
+  menu`, `state gossip`). The encoder's test (`tests/hellotrade_panels_test.lua`) and the reader's tests
+  (`reader/hellolink-format/tests/trade_format4.rs`, `reader/hellolink/tests/trade_reader.rs`) load them.
 
 **The shared vectors.** Task 2 creates `tests/vectors/trade/` (the encoder's PR, #431): frames of this section, field
 by field, with what a reader must do with each (accept, drop the chunk, refuse the frame). The encoder's tests and the

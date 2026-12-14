@@ -1,7 +1,8 @@
 -- The trade strip (docs/specs/414-strip.md, section 8): HelloTrade's live state, its messages and
 -- HelloForever's scan as squares the reader reads from the same capture as today's strip.
--- Format 3 frames (0.4.43): format 2's (414-strip section 8, "The owned list": the owned list, 414 section 14.3, is a
--- second chunk stream beside the scan) with the gossip byte in the header ("The gossip byte").
+-- Format 4 frames (0.4.45): format 2's (414-strip section 8, "The owned list": the owned list, 414 section 14.3, is a
+-- second chunk stream beside the scan) with the gossip byte ("The gossip byte", format 3) and the panels byte ("The
+-- panels byte") in the header.
 -- A frame every 0.1 s while it draws; only the squares whose colour changes are written.
 --
 -- What it draws (414 section 4): in trader mode the whole frame; after mode off the header and the
@@ -148,7 +149,7 @@ end
 -- E.message), `chunk` { index, data } or nil (index 65535: no chunk). `f.format` 2 (the owned list beside the
 -- scan, "The owned list"): `listId` and `listChunks` after `chunks`, and the chunk's `stream` (0 the scan, 1 the
 -- owned list) before its index, inside its check; 1 when nil. `f.format` 3 ("The gossip byte"): format 2's, and
--- `gossip` after `listChunks`.
+-- `gossip` after `listChunks`. `f.format` 4 ("The panels byte"): format 3's, and `panels` after `gossip`.
 function E.frame(f)
     local format = f.format or 1
     local two = format >= 2
@@ -158,7 +159,8 @@ function E.frame(f)
     E.put(t, f.lastSeq, 2); t[#t + 1] = f.lastResult; t[#t + 1] = f.request; t[#t + 1] = f.requestAge
     E.put(t, f.mailSeq, 2); E.put(t, f.scanId, 4); t[#t + 1] = f.cut; E.put(t, f.chunks, 2)
     if two then E.put(t, f.listId, 4); E.put(t, f.listChunks, 2) end
-    if format == 3 then t[#t + 1] = f.gossip end
+    if format >= 3 then t[#t + 1] = f.gossip end
+    if format >= 4 then t[#t + 1] = f.panels end
     t[#t + 1] = #f.messages
     for _, m in ipairs(f.messages) do add(t, m) end
     if f.chunk then
@@ -204,8 +206,8 @@ E.FINDER, E.START = FINDER, START
 -- A frame's bytes room for `area` squares at `bits`, and the chunk size: the room with no message
 -- less the header (32), the chunk's index, length and check (6), the frame check (2) and the reserve.
 -- Format 2 holds 7 bytes less a chunk: its header's list id and list chunks (6) and the chunk's stream byte;
--- format 3 one more, its gossip byte.
-local MORE = { [2] = 7, [3] = 8 }   -- each format's bytes a chunk holds less than format 1's
+-- format 3 one more, its gossip byte; format 4 one more again, its panels byte.
+local MORE = { [2] = 7, [3] = 8, [4] = 9 }   -- each format's bytes a chunk holds less than format 1's
 function E.room(area, bits) return floor((area - START[bits]) * bits / 8) end
 function E.chunkSize(area, bits, format)
     return E.room(area, bits) - 32 - 6 - 2 - RESERVE - (MORE[format] or 0)
@@ -431,6 +433,13 @@ local function gossip(S)
     return 1 + (ok and type(options) == "table" and min(#options, 254) or 0)
 end
 
+-- 0.4.45 (section 8, "The panels byte"): bit 1 (value 1) while the client's game menu (GameMenuFrame) shows; the other
+-- bits are reserved, 0. Read at each frame; a missing frame or a read that raises counts as not shown.
+local function panels()
+    local ok, menu = pcall(function() return GameMenuFrame and GameMenuFrame:IsShown() end)
+    return ok and menu and 1 or 0
+end
+
 local function step()
     local S = H.refresh()
     pull()
@@ -469,11 +478,11 @@ local function step()
     end
     if not drawn then area:Show() end
     drawn, H.drawn = true, true
-    local size = E.chunkSize(squares, bits, 3)
+    local size = E.chunkSize(squares, bits, 4)
     scanStep(size, geometry)
     listStep(size, geometry)
     -- messages first, as many as fit; a chunk only in trader mode and with messages within the reserve
-    local room, used, msgs = E.room(squares, bits) - 39 - 5 - 2, 0, {}
+    local room, used, msgs = E.room(squares, bits) - 40 - 5 - 2, 0, {}
     for _, p in ipairs(pending) do
         if used + #p[2] > room then break end
         msgs[#msgs + 1], used = p[2], used + #p[2]
@@ -484,11 +493,12 @@ local function step()
     seq = (seq + 1) % 65536
     local flags = (whole and 1 or 128) + (S.house and 2 or 0) + (S.mailbox and 4 or 0) + (S.merchant and 8 or 0)
         + (S.mailMoney and 16 or 0) + (S.channel == "wedged" and 32 or 0) + (S.inflight and 64 or 0)
-    local bytes = E.frame({ format = 3, session = session, seq = seq, side = side, lines = ceil(squares / per), perLine = per,
+    local bytes = E.frame({ format = 4, session = session, seq = seq, side = side, lines = ceil(squares / per), perLine = per,
         flags = flags, money = S.money, bagSlots = min(255, S.free), lastSeq = S.seq, lastResult = RESULT[S.result] or 0,
         request = REQUEST[S.inflight] or 0, requestAge = S.inflight and min(255, floor(S.age * 10)) or 0,
         mailSeq = S.mailSeq, scanId = scan.id, cut = scan.id ~= 0 and scan.cut or 0, chunks = #scan.chunks,
-        listId = list.id, listChunks = #list.chunks, gossip = gossip(S), messages = msgs, chunk = chunk })
+        listId = list.id, listChunks = #list.chunks, gossip = gossip(S), panels = panels(), messages = msgs,
+        chunk = chunk })
     -- the squares: finder, depth, references, data, black to the area's end
     for i = 1, 8 do paint(i, 1000 + FINDER[i], side, per) end
     paint(9, 1000 + (bits == 9 and 7 or 5), side, per)
