@@ -25,9 +25,20 @@ Keys in this order:
 | `rev` | the record's `rev`; 1 for a record with no `rev` (a gap record, `record.gap` set). |
 | `record` | the record's JSON text as the strip gave it, not parsed and written again, so its SHA-256 equals the one the game prints (`/hello fights test on`). |
 
-`DIR/index.jsonl` gets `{"key":"...","rev":N}` after each line. At its start the reader reads the index whole (each
-key's highest `rev`; a line that does not parse is skipped). When the last line of the newest day file is not in the
-index (the index write failed), the reader appends its index line first.
+## The day files are the truth
+
+The day files are the one source of truth; `DIR/index.jsonl` is derived from them. At its start the writer reads
+every day file of `DIR` (`YYYY-MM-DD.jsonl`) whole: each key's highest `rev`, and each file's line count. A record is
+written only when its `rev` is higher than that key's highest, and this set in memory is the only check: no write
+reads a day file. Each day line's `(key, rev)` that the index lacks is then appended to the index. So no `(key, rev)`
+is written twice, whatever happened to the index. A folder or day file that cannot be read is said on stderr, and
+nothing is written until a read works (tried again each 5 s). A folder that does not exist yet holds no file.
+
+For each record, in this order: its day line, then the set in memory, then `{"key":"...","rev":N}` in
+`DIR/index.jsonl`. An index line that fails waits; it is tried again at the next record or 5 s later. It never holds a
+record back or drops one.
+
+All file work runs on one writer thread. The capture loop only hands a record over, and never waits for a file.
 
 ## The `fight` event
 
@@ -37,26 +48,28 @@ After each line, the reader says and tells (`--serve`'s `/events`) one event:
 {"kind":"fight","key":"hf1-...","rev":2,"char":"Player-0000-00000000","file":"DIR/2026-12-14.jsonl","line":7}
 ```
 
-`line` is the line's number in `file`, from 1. The line is in the file before the event comes. Object 30 is never an
-`object` or `stale-object` event and is not in `/state`.
+`line` is the line's number in `file`, from 1. The line is in the file before the event comes: the writer thread
+sends the event after its append, and the capture loop says it at its next turn (at the reader's end, after the
+writer has written what was handed to it). Object 30 is never an `object` or `stale-object` event and is not in
+`/state`.
 
 ## Failures
 
-- A write that fails (no folder, a full disk, a file that is a folder) is tried again each 5 s, oldest first, from
-  the reader's next turn. The first failure of a run of failures is said once on stderr (`--fights DIR: ...`); a write
-  that works ends the run. The line's `t` stays the frame's time; `w` is the time of the write that worked.
-- A failed write can leave the record's line in the day file without its index line, or without its newline. The next
-  try reads the day file: when its last line is already this `(key, rev)`, it counts as written (a newline is added if
-  it lacks one) and only the index line is appended. A day file that ends in half a line of another record gets a
-  newline first, so the new line is a line of its own.
-- At most 300 records wait for a write. A 301st drops the oldest that waits, said on stderr with its key and rev; the
-  game's saved data still holds it.
+- A day line that fails (a full disk, a folder that is a file) is tried again each 5 s, and the writer takes no other
+  record meanwhile. The first failure of a run of failures is said once on stderr (`--fights DIR: ...`); a line written
+  ends the run. After a failure the writer reads the day files again before the next try, so a line that was written
+  in part is never written twice. The line's `t` stays the frame's time; `w` is the time of its own write.
+- A day file whose last line lacks its newline gets one before the next line, so a half line stays a line of its own.
+- At most 300 records wait for the writer. A record that comes while 300 wait is dropped, counted and said on stderr
+  with its key and rev; HelloLink sends each record up to three times (spec 449, 3 A), so a later send can still land,
+  and the game's saved data holds it.
+- An index line that fails is said once until the index is written again.
 - A record the game sent as format 254 (too large for 64 chunks) or 255 (not readable), or whose text is no JSON
   object with a `key` on one line, gets no line. Each is said on stderr and counted (`too large`, `bad`).
 - Chunks that join to bytes that do not unpack give the usual `bad-object` event with id 30.
 - Without `--fights`, object 30 is dropped: no line and no event.
-- With no reader running there is no line. HelloLink sends each record up to three times (spec 449, 3 A); the
-  game's saved data keeps it.
+- At the reader's end the writer writes the records handed to it; at a failure it stops at once. With no reader
+  running there is no line; the game's saved data keeps the record.
 
 ## Not done
 

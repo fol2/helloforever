@@ -7,8 +7,11 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Added** (`docs/FIGHTS.md`; `docs/plans/449.md` step (c)). `hellolink watch --fights DIR` appends one JSON line to
 `DIR/<YYYY-MM-DD>.jsonl` for each new revision of a fight record that HelloLink sends as strip object 30, with its
 index in `DIR/index.jsonl`, then says a `fight` event (`key`, `rev`, `char`, `file`, `line`). The record is written as
-the JSON text the strip gave, so its SHA-256 is the game's. Each `(key, rev)` is written once, also across a restart;
-only a higher `rev` of a key is written. A failed write is tried again each 5 s, oldest first, at most 300 waiting.
+the JSON text the strip gave, so its SHA-256 is the game's. The day files are the truth: at its start the reader
+reads them whole, so each `(key, rev)` is written once, also across a restart and whatever happened to the index,
+which is derived from them and mended. Only a higher `rev` of a key is written. All file work runs on one writer
+thread; the capture loop never waits for a file. A failed day line is tried again each 5 s; at most 300 records wait,
+and one past them is dropped and said. A failed index line never holds a record back.
 The reader now takes a format-3 chunk of object 30 with a count up to 64 (every other object stays at 12). A whole
 object 30 goes to `--fights` only: no `object` or `stale-object` event, not in `/state`; without `--fights` it is
 dropped. Install this reader before HelloLink 0.23.1.21 (#754): an older reader refuses each chunk of object 30 whose

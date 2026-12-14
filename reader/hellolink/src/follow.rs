@@ -9,7 +9,7 @@ use crate::capture::{
     self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
     SearchFrom, Stream, Unrun, capture_tool, interrupted,
 };
-use crate::fights::Fights;
+use crate::fights::{Fights, Said};
 use crate::frames::{self, OLD_TOOL, Orders};
 use crate::plates::Plates;
 use crate::pulls::{self, Pulls};
@@ -980,7 +980,7 @@ struct Reader<'a> {
     /// `--plates`: the plates of the last line (docs/PLATES.md), and whether a failed write was said.
     plates: Option<Plates>,
     plates_said: bool,
-    /// `--fights`: the fight records' index and the records that wait for a write (docs/FIGHTS.md).
+    /// `--fights`: the hand-off to the fight records' writer thread (docs/FIGHTS.md).
     fights: Option<Fights>,
     /// The screenshots' fall-back reads the row: no stream runs, so a start note has no D
     /// (review of #669).
@@ -1369,16 +1369,30 @@ impl Reader<'_> {
         Ok(again)
     }
 
-    /// `--fights`: the fight records the watcher made whole, then the writes that are due. Each line written is
-    /// told and said as a `fight` event after the line; notes go to stderr and never stop the reader. With no
+    /// `--fights`: hands the fight records the watcher made whole to the writer's thread, never waiting, then tells
+    /// and says the `fight` events of the lines it wrote since. Notes go to stderr and never stop the reader. With no
     /// `--fights`, the records are dropped.
     fn fights_turn(&mut self, events: &[Event], now: f64) -> Result<(), Halt> {
         let records = self.watcher.take_fights();
         let Some(fights) = self.fights.as_mut() else {
             return Ok(());
         };
-        let said = fights.turn(events, records, now);
-        for note in &said.notes {
+        let notes = fights.hand(events, records, now);
+        let said = fights.take();
+        self.fights_said(&notes, &said)
+    }
+
+    /// `--fights` at the reader's end: the writer writes what was handed to it (it stops at once at a failure),
+    /// then its last events are said.
+    fn fights_end(&mut self) {
+        if let Some(fights) = self.fights.take() {
+            let said = fights.end();
+            let _ = self.fights_said(&[], &said);
+        }
+    }
+
+    fn fights_said(&mut self, notes: &[String], said: &Said) -> Result<(), Halt> {
+        for note in notes.iter().chain(&said.notes) {
             let _ = self.note(note);
         }
         for event in &said.events {
@@ -2905,7 +2919,10 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
             .map(|_| Pulls::new(crate::install::BUILT_FROM)),
         plates: args.plates.as_ref().map(|_| Plates::new()),
         plates_said: false,
-        fights: args.fights.as_deref().map(Fights::open),
+        fights: args
+            .fights
+            .as_deref()
+            .map(|dir| Fights::start(dir, unix_now)),
         no_stream: false,
         waiting: (None, 0.0),
         said: None,
@@ -2940,6 +2957,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
     if let Some(line) = reader.pulls.as_mut().and_then(Pulls::end) {
         reader.pull_done(&line);
     }
+    reader.fights_end();
     match done {
         Err(Halt::Stop) => Ok(()),
         Err(Halt::Fatal(e) | Halt::Failed(e)) => Err(e),
