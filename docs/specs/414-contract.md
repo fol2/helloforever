@@ -207,8 +207,9 @@ The table holds the code's behaviour. Each item is open until the spec is decide
    `destroy` can find another stack with the same key and count.
 9. A `/reload`, logout or disconnect gives no result (section 8, last column), so no row; for a buy after its
    confirm, a bid, a post, an unpost or a send it is maybe done and never sent again.
-10. `mail ok` with `stop` "cod" or "full": the strip has no stop field, so the table has one `mail ok` row. The app
-    tells the cases apart only by the header's free bag slots and a later `mail`.
+10. `mail ok` with `stop` "cod" or "full": the strip has no stop field, so the table has one `mail ok` row. From
+    HelloTrade 0.4.44 "full" means a mail was left for room and the command went on; the app tells the cases apart by
+    the `mail left` message before the result (414 section 15.21: why 1 room, 2 the cap, 3 another cause).
 11. `cancel` during a `mail` whose mailbox closed: the mail ends `closed` (L424) but the cancel's own answer is
     `cancelled` (L527-528). Both are in the table; the pair is not one row.
 12. `owned busy` for a command's snapshot that waits: `H.commandWaits()` is in `Strip.lua` L259 and was not traced

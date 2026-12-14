@@ -462,6 +462,14 @@ local function finish(result, m)
         mailTaken(c)
         mailMoney(c, GetTime(), true)
         for id, n in pairs(c.expect) do log("mail %d: item %d x%d not seen in the bags", c.seq, id, n) end   -- 0.4.22
+        if c.room and result == "ok" and not m.stop then m.stop = "full" end   -- 0.4.44: a mail was left for room
+        -- 0.4.44: the mails the client still shows, before the result (none after a close: the inbox shows nothing)
+        local left = not c.closed and (GetInboxNumItems()) or 0
+        if left > 0 then
+            local why = c.room and 1 or c.first and c.taken >= c.first and 2 or 3
+            post({ kind = "mail left", seq = c.seq, left = left, why = why, free = c.room and c.room.free or 0,
+                pieces = c.room and c.room.items or 0 })
+        end
     end
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then   -- a bid whose call was made; one refused before it: run
@@ -1103,12 +1111,13 @@ local function mailTick()
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
         log("mail %d: mail %d (a player's, money %d) left for a person: its Accept dialog cannot be followed", c.seq, c.i,
             money)
-    elseif money > 0 or (items or 0) > 0 then
+    elseif (items or 0) > 0 and items > generalFree() then   -- 0.4.15: no take the bags cannot hold
+        -- 0.4.44: that mail stays and the next goes on (live, 14 Dec 2026: one purchase of 9 stacks stopped every
+        -- later take, sale money among them); the first such mail's room goes in the `mail left` message
         local free = generalFree()
-        if (items or 0) > free then   -- 0.4.15: no take the bags cannot hold; the rest stay
-            log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
-            return finish("ok", { stop = "full" })
-        end
+        log("mail %d: no room for mail %d's %d item(s) (free %d): left; goes on", c.seq, c.i, items, free)
+        c.room = c.room or { free = free, items = items }
+    elseif money > 0 or (items or 0) > 0 then
         local invoice = not canReply and invoiceOf(c, c.i, link, items)
         -- 0.4.37: this take's own items, one of which must show (an effect); 0.4.39: their units still to show, all of
         -- which the next take waits for
