@@ -32,10 +32,13 @@ every day file of `DIR` (`YYYY-MM-DD.jsonl`) whole: each key's highest `rev`, an
 written only when its `rev` is higher than that key's highest, and this set in memory is the only check: no write
 reads a day file. Each day line's `(key, rev)` that the index lacks is then appended to the index. So no `(key, rev)`
 is written twice, whatever happened to the index. A folder or day file that cannot be read is said on stderr, and
-nothing is written until a read works (tried again each 5 s). A folder that does not exist yet holds no file.
+nothing is written until a read works (tried again each 5 s, with or without a new record). A folder that does not
+exist yet holds no file.
 
 For each record, in this order: its day line, then the set in memory, then `{"key":"...","rev":N}` in
-`DIR/index.jsonl`. An index line that fails waits; it is tried again at the next record or 5 s later. It never holds a
+`DIR/index.jsonl`. Index lines are appended one at a time, and each one written is kept, so a try again writes
+only the lines still missing. An index that cannot be read is no empty index: no index line is appended until it
+reads. An index line that fails waits; it is tried again at the next record or 5 s later. It never holds a
 record back or drops one.
 
 All file work runs on one writer thread. The capture loop only hands a record over, and never waits for a file.
@@ -58,7 +61,9 @@ writer has written what was handed to it). Object 30 is never an `object` or `st
 - A day line that fails (a full disk, a folder that is a file) is tried again each 5 s, and the writer takes no other
   record meanwhile. The first failure of a run of failures is said once on stderr (`--fights DIR: ...`); a line written
   ends the run. After a failure the writer reads the day files again before the next try, so a line that was written
-  in part is never written twice. The line's `t` stays the frame's time; `w` is the time of its own write.
+  whole is not written twice; when the failed record's line is then its day file's last line (only its newline
+  failed), it counts as written, with its event and its index line. A line written
+  in part stays as a broken line, and the record is written whole on the next line. The line's `t` stays the frame's time; `w` is the time of its own write.
 - A day file whose last line lacks its newline gets one before the next line, so a half line stays a line of its own.
 - At most 300 records wait for the writer. A record that comes while 300 wait is dropped, counted and said on stderr
   with its key and rev; HelloLink sends each record up to three times (spec 449, 3 A), so a later send can still land,
@@ -68,7 +73,9 @@ writer has written what was handed to it). Object 30 is never an `object` or `st
   object with a `key` on one line, gets no line. Each is said on stderr and counted (`too large`, `bad`).
 - Chunks that join to bytes that do not unpack give the usual `bad-object` event with id 30.
 - Without `--fights`, object 30 is dropped: no line and no event.
-- At the reader's end the writer writes the records handed to it; at a failure it stops at once. With no reader
+- At the reader's end the writer writes the records handed to it; at a failure it stops at once. The end waits 5 s
+  at most: a writer stuck in a file call is left running, and the records handed to it and not written are counted
+  on stderr. With no reader
   running there is no line; the game's saved data keeps the record.
 
 ## Not done

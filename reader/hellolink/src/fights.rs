@@ -10,6 +10,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -18,6 +20,8 @@ use std::time::Duration;
 pub const QUEUE: usize = 300;
 /// The wait before a failed write or a failed index line is tried again.
 const RETRY: Duration = Duration::from_secs(5);
+/// How long the reader's end waits for the writer's thread; a thread stuck in a file call is left after it.
+const END_WAIT: Duration = Duration::from_secs(5);
 /// The index's file name in the folder.
 const INDEX: &str = "index.jsonl";
 
@@ -80,6 +84,13 @@ impl Record {
             self.text
         )
     }
+
+    /// Its `fight` event: its line is line `line` of `path`.
+    fn event(&self, path: &Path, line: usize) -> Value {
+        let (key, rev, who) = (&self.key, self.rev, &self.character);
+        let file = path.display().to_string();
+        json!({"kind": "fight", "key": key, "rev": rev, "char": who, "file": file, "line": line})
+    }
 }
 
 /// What the writer says: a `fight` event for each line written, and the notes for stderr.
@@ -95,6 +106,20 @@ impl Said {
     }
 }
 
+/// Appends one index line to the index: `append_line`, or a test's double of the file system.
+pub type Append = fn(&Path, &str) -> io::Result<()>;
+
+/// A day file as read at `ready`, kept up to date by each append since.
+#[derive(Clone, Debug, Default)]
+struct Day {
+    /// Its lines, a last line with no newline included.
+    lines: usize,
+    /// Its last line lacks its newline.
+    open: bool,
+    /// The `(key, rev)` of its last line, when that line parses.
+    last: Option<(String, u64)>,
+}
+
 /// The file work of `--fights`: what the day files hold, the index lines not written yet, and the failures said.
 #[derive(Debug)]
 pub struct Writer {
@@ -103,10 +128,14 @@ pub struct Writer {
     read: bool,
     /// Each key's highest `rev` in the day files: a record is written only above it.
     highest: HashMap<String, u64>,
-    /// Each day file: its lines, and whether its last line lacks its newline.
-    files: HashMap<PathBuf, (usize, bool)>,
-    /// The index lines not written yet, oldest first.
-    lacking: Vec<(String, u64)>,
+    files: HashMap<PathBuf, Day>,
+    /// The day lines' `(key, rev)` not yet known to be in the index, in file order.
+    unindexed: Vec<(String, u64)>,
+    /// The index's lines as read, and each line appended since; `None` until the index reads.
+    index: Option<HashSet<(String, u64)>>,
+    /// The record whose last write failed: its line may be in its day file now.
+    pending: Option<(String, u64)>,
+    append: Append,
     /// A failure of the day files was said; said again only after a line was written.
     failing: bool,
     /// A failure of the index was said; said again only after the index was written.
@@ -114,28 +143,38 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// The writer of `dir`. It reads the day files at its first `ready`.
+    /// The writer of `dir`. It reads the day files at its first `ready`, the index at its first `tend`.
     pub fn open(dir: &Path) -> Writer {
         Writer {
             dir: dir.to_path_buf(),
             read: false,
             highest: HashMap::new(),
             files: HashMap::new(),
-            lacking: vec![],
+            unindexed: vec![],
+            index: None,
+            pending: None,
+            append: append_line,
             failing: false,
             index_failing: false,
         }
     }
 
-    /// Reads the day files whole when they are not read yet, and finds the index lines the index lacks. False, said
-    /// once, while a day file or the folder cannot be read: nothing is written then.
+    /// The same writer, with `append` for its index lines.
+    pub fn index_by(mut self, append: Append) -> Writer {
+        self.append = append;
+        self
+    }
+
+    /// Reads the day files whole when they are not read yet. False, said once, while a day file or the folder cannot
+    /// be read: nothing is written then.
     pub fn ready(&mut self, said: &mut Said) -> bool {
         if self.read {
             return true;
         }
         match read_days(&self.dir) {
             Ok(days) => {
-                (self.highest, self.files, self.lacking) = (days.highest, days.files, days.lacking);
+                (self.highest, self.files, self.unindexed) =
+                    (days.highest, days.files, days.unindexed);
                 self.read = true;
                 true
             }
@@ -147,64 +186,94 @@ impl Writer {
     }
 
     /// Writes a record at Unix time `now`: its day line, then its index line. True when its line is in the day file
-    /// (now or before); false when it must be tried again. An index line that fails waits in `lacking`.
+    /// (now or before); false when it must be tried again. An index line that fails waits in `unindexed`.
     pub fn write(&mut self, r: &Record, now: f64, said: &mut Said) -> bool {
         if !self.ready(said) {
             return false;
         }
+        let pair = (r.key.clone(), r.rev);
         if self.highest.get(&r.key).is_none_or(|&h| r.rev > h) {
             match self.append(r, now) {
                 Ok((path, line)) => {
                     self.failing = false;
                     self.highest.insert(r.key.clone(), r.rev);
-                    self.lacking.push((r.key.clone(), r.rev));
-                    let (key, rev, who) = (&r.key, r.rev, &r.character);
-                    let file = path.display().to_string();
-                    let event = json!({"kind": "fight", "key": key, "rev": rev, "char": who, "file": file, "line": line});
-                    said.events.push(event);
+                    self.unindexed.push(pair);
+                    said.events.push(r.event(&path, line));
                 }
                 Err(e) => {
                     // the file may hold part of the line now: read the day files again before the next try
                     self.read = false;
+                    self.pending = Some(pair);
                     let why = format!("record {} rev {} was not written: {e}", r.key, r.rev);
                     self.fail(said, &why);
                     return false;
                 }
             }
+        } else if self.pending.as_ref() == Some(&pair) {
+            // the failed write left the line, read again as its day file's last line: it is written now
+            let path = file_for(&self.dir, r.t);
+            if let Some(day) = self.files.get(&path)
+                && day.last.as_ref() == Some(&pair)
+            {
+                self.failing = false;
+                said.events.push(r.event(&path, day.lines));
+            }
         }
+        self.pending = None;
         self.tend(said);
         true
     }
 
-    /// True while an index line waits.
-    pub fn index_due(&self) -> bool {
-        !self.lacking.is_empty()
+    /// True while the index is not read or a day line waits for its index line.
+    fn index_due(&self) -> bool {
+        self.index.is_none() || !self.unindexed.is_empty()
     }
 
-    /// Appends the index lines that wait. A failure is said once, until the index is written.
+    /// Reads the index when it is not read yet, then appends the index lines that wait, one at a time, each kept as
+    /// written once it is. A failure is said once, until the index is written; nothing is appended to an index that
+    /// cannot be read.
     pub fn tend(&mut self, said: &mut Said) {
-        if self.lacking.is_empty() {
+        if !self.index_due() {
             return;
         }
-        let lines: Vec<String> = self
-            .lacking
-            .iter()
-            .map(|(k, r)| index_line(k, *r))
-            .collect();
-        match append_line(&self.dir.join(INDEX), &lines.join("\n")) {
-            Ok(()) => {
-                self.lacking.clear();
-                self.index_failing = false;
+        let path = self.dir.join(INDEX);
+        if self.index.is_none() {
+            match read_index(&path) {
+                Ok(have) => self.index = Some(have),
+                Err(e) => {
+                    self.index_fail(said, &format!("the index cannot be read: {e}"));
+                    return;
+                }
             }
-            Err(e) if !self.index_failing => {
-                self.index_failing = true;
-                said.notes.push(format!(
-                    "--fights {}: the index was not written; written again from the day files each 5 s (said \
-                     once): {e}",
-                    self.dir.display()
-                ));
+        }
+        let Some(have) = self.index.as_mut() else {
+            return;
+        };
+        let mut failed = None;
+        for pair in &self.unindexed {
+            if have.contains(pair) {
+                continue;
             }
-            Err(_) => {}
+            if let Err(e) = (self.append)(&path, &index_line(&pair.0, pair.1)) {
+                failed = Some(e);
+                break;
+            }
+            have.insert(pair.clone());
+        }
+        self.unindexed.retain(|p| !have.contains(p));
+        match failed {
+            None => self.index_failing = false,
+            Some(e) => self.index_fail(said, &format!("the index was not written: {e}")),
+        }
+    }
+
+    fn index_fail(&mut self, said: &mut Said, why: &str) {
+        if !self.index_failing {
+            self.index_failing = true;
+            said.notes.push(format!(
+                "--fights {}: {why}; no index line is written until it works, tried again each 5 s (said once)",
+                self.dir.display()
+            ));
         }
     }
 
@@ -224,17 +293,20 @@ impl Writer {
         fs::create_dir_all(&self.dir)?;
         let path = file_for(&self.dir, r.t);
         // a file not read at `ready` did not exist then (a new day)
-        let (lines, open) = self.files.get(&path).copied().unwrap_or((0, false));
+        let day = self.files.get(&path).cloned().unwrap_or_default();
         let mut text = String::new();
-        if open {
+        if day.open {
             text.push('\n');
         }
         text.push_str(&r.line(now));
         text.push('\n');
         let mut f = OpenOptions::new().create(true).append(true).open(&path)?;
         f.write_all(text.as_bytes())?;
-        self.files.insert(path.clone(), (lines + 1, false));
-        Ok((path, lines + 1))
+        let last = Some((r.key.clone(), r.rev));
+        let lines = day.lines + 1;
+        let open = false;
+        self.files.insert(path.clone(), Day { lines, open, last });
+        Ok((path, lines))
     }
 }
 
@@ -242,13 +314,21 @@ impl Writer {
 #[derive(Debug, Default)]
 struct Days {
     highest: HashMap<String, u64>,
-    files: HashMap<PathBuf, (usize, bool)>,
-    /// The day lines' `(key, rev)` that the index lacks, in file order.
-    lacking: Vec<(String, u64)>,
+    files: HashMap<PathBuf, Day>,
+    /// Every day line's `(key, rev)`, in file order: the index is checked for each.
+    unindexed: Vec<(String, u64)>,
 }
 
-/// Reads every day file of `dir` (`YYYY-MM-DD.jsonl`) whole, and the index. A folder that does not exist holds
-/// none. An index that cannot be read lacks every line: it is derived, so its lines are written again.
+/// The index's `(key, rev)` lines; none when it does not exist. A line that does not parse is skipped.
+fn read_index(path: &Path) -> io::Result<HashSet<(String, u64)>> {
+    match fs::read(path) {
+        Ok(b) => Ok(b.split(|&c| c == b'\n').filter_map(key_rev).collect()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(HashSet::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Reads every day file of `dir` (`YYYY-MM-DD.jsonl`) whole. A folder that does not exist holds none.
 fn read_days(dir: &Path) -> io::Result<Days> {
     let mut names = vec![];
     match fs::read_dir(dir) {
@@ -267,23 +347,23 @@ fn read_days(dir: &Path) -> io::Result<Days> {
     }
     names.sort();
     let mut days = Days::default();
-    let mut pairs = vec![];
     for name in names {
         let path = dir.join(name);
         let bytes = fs::read(&path)?;
         let breaks = bytes.iter().filter(|&&b| b == b'\n').count();
         let open = bytes.last().is_some_and(|&b| b != b'\n');
-        days.files.insert(path, (breaks + usize::from(open), open));
-        for (key, rev) in bytes.split(|&b| b == b'\n').filter_map(key_rev) {
-            let at = days.highest.entry(key.clone()).or_insert(rev);
-            *at = (*at).max(rev);
-            pairs.push((key, rev));
+        let mut last = None;
+        for line in bytes.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+            last = key_rev(line);
+            if let Some((key, rev)) = last.clone() {
+                let at = days.highest.entry(key.clone()).or_insert(rev);
+                *at = (*at).max(rev);
+                days.unindexed.push((key, rev));
+            }
         }
+        let lines = breaks + usize::from(open);
+        days.files.insert(path, Day { lines, open, last });
     }
-    let have: HashSet<(String, u64)> = fs::read(dir.join(INDEX))
-        .map(|b| b.split(|&c| c == b'\n').filter_map(key_rev).collect())
-        .unwrap_or_default();
-    days.lacking = pairs.into_iter().filter(|p| !have.contains(p)).collect();
     Ok(days)
 }
 
@@ -358,7 +438,13 @@ pub struct Fights {
     /// Dropped at the end: the writer's wait before a try again ends at once.
     stop: Sender<()>,
     said: Receiver<Said>,
+    /// Disconnected when the writer's thread has ended.
+    done: Receiver<()>,
     thread: Option<JoinHandle<()>>,
+    /// Records handed to the writer.
+    handed: u64,
+    /// Records the writer has written (or found written).
+    written: Arc<AtomicU64>,
     /// Object 10's `guid` in this strip session, `null` until it came (as `--pulls`).
     character: Value,
     /// The strip session of the last `state`.
@@ -377,18 +463,28 @@ impl Fights {
         let (records, inbox) = mpsc::sync_channel(QUEUE);
         let (stop, stopped) = mpsc::channel();
         let (out, said) = mpsc::channel();
+        let (ended, done) = mpsc::channel::<()>();
+        let written = Arc::new(AtomicU64::new(0));
+        let count = Arc::clone(&written);
         let writer = Writer::open(dir);
         // a thread that cannot start closes the records' channel: each record is then dropped and said
         let thread = thread::Builder::new()
             .name("fights".into())
-            .spawn(move || run(writer, &inbox, &stopped, &out, clock))
+            .spawn(move || {
+                // dropped when the thread ends, however it ends: `end` waits for that
+                let _ended = ended;
+                run(writer, &inbox, &stopped, &out, clock, &count);
+            })
             .ok();
         Fights {
             dir: dir.to_path_buf(),
             records,
             stop,
             said,
+            done,
             thread,
+            handed: 0,
+            written,
             character: Value::Null,
             session: Value::Null,
             too_large: 0,
@@ -433,7 +529,10 @@ impl Fights {
                 }
             };
             let (r, why) = match self.records.try_send(record) {
-                Ok(()) => continue,
+                Ok(()) => {
+                    self.handed += 1;
+                    continue;
+                }
                 Err(TrySendError::Full(r)) => (r, format!("{QUEUE} records wait for the writer")),
                 Err(TrySendError::Disconnected(r)) => (r, "the writer has stopped".to_string()),
             };
@@ -453,22 +552,43 @@ impl Fights {
     }
 
     /// The reader's end: the writer writes the records handed to it, unless a write fails (it then stops at once),
-    /// and what it said comes back.
+    /// and what it said comes back. The end waits 5 s at most: a writer stuck in a file call is left running. Records
+    /// handed to it and not written are counted in a note.
     pub fn end(self) -> Said {
         let Fights {
+            dir,
             records,
             stop,
             said,
+            done,
             thread,
+            handed,
+            written,
             ..
         } = self;
         drop(records);
         drop(stop);
-        if let Some(thread) = thread {
+        // the thread never sends on `done`: it is disconnected when the thread ends
+        let ended = !matches!(done.recv_timeout(END_WAIT), Err(RecvTimeoutError::Timeout));
+        if ended && let Some(thread) = thread {
             // a writer that panicked has said all it could
             let _ = thread.join();
         }
-        gather(&said)
+        // a thread that has not ended (a file call that does not return) is left: its handle is dropped
+        let mut all = gather(&said);
+        let lost = handed.saturating_sub(written.load(Ordering::SeqCst));
+        if lost > 0 {
+            let how = if ended {
+                "the writer stopped"
+            } else {
+                "the writer did not end within 5 s and is left running"
+            };
+            all.notes.push(format!(
+                "--fights {}: {how}; {lost} records handed to it were not written",
+                dir.display()
+            ));
+        }
+        all
     }
 
     /// Whose records come now: a new strip session forgets the character until its object 10 (as `--pulls`).
@@ -509,6 +629,7 @@ fn run(
     stopped: &Receiver<()>,
     out: &Sender<Said>,
     clock: fn() -> f64,
+    written: &AtomicU64,
 ) {
     let mut said = Said::default();
     if writer.ready(&mut said) {
@@ -518,15 +639,18 @@ fn run(
         if !said.is_empty() && out.send(std::mem::take(&mut said)).is_err() {
             return;
         }
-        let next = if writer.index_due() {
-            inbox.recv_timeout(RETRY)
-        } else {
+        // while the day files are not read or the index is due, try again each 5 s with no record too
+        let next = if writer.read && !writer.index_due() {
             inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            inbox.recv_timeout(RETRY)
         };
         let record = match next {
             Ok(r) => r,
             Err(RecvTimeoutError::Timeout) => {
-                writer.tend(&mut said);
+                if writer.ready(&mut said) {
+                    writer.tend(&mut said);
+                }
                 continue;
             }
             Err(RecvTimeoutError::Disconnected) => return,
@@ -540,5 +664,6 @@ fn run(
                 return;
             }
         }
+        written.fetch_add(1, Ordering::SeqCst);
     }
 }
