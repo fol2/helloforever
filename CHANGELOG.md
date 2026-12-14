@@ -18,6 +18,20 @@ object 30 goes to `--fights` only: no `object` or `stale-object` event, not in `
 dropped. Install this reader before HelloLink 0.23.1.21 (#754): an older reader refuses each chunk of object 30 whose
 count is over 12 ("bad object part"). Not checked in the game yet (plan 449, step (d)).
 
+## HelloLink 0.23.1.21 — 2026-12-14 (object 30: the fight records on the strip, #449 step b)
+
+**Added** (`docs/specs/449.md`, `docs/plans/449.md` step (b); `docs/STRIP.md` section 6, row 30). HelloLink sends each
+record in HelloForever's outbox (`HelloForeverOutbox`, HelloForever 0.23.9) as strip object 30, up to 64 chunks. It
+reads the table with `rawget` and calls no HelloForever code. Records never sent go first, then retries; each record
+goes three times (at its store, 30 s after that send, 5 min after the second), then leaves the outbox. Object 30 has
+its own cursor (`HelloLink/Outbox.lua`, a new file in the `.toc`: install with the game closed): it takes every
+decision the carousel leaves empty and at most one in three by force; the carousel's own order and its sends stay as
+before. Object 30 is in the directory only while its send runs. Once the outbox exists in the load, `HEAD3` grows by
+3 bytes and the row is laid out again; without HelloForever the frames are as before. A `d1:` record goes as format
+1, a `j1:` record as format 0; a blob that cannot be decoded goes as format 255 and one over 64 chunks as format 254,
+counted in `fightStrip` (`docs/SCHEMA.md`). **Install the reader of #449 step (c) first**: an older reader refuses a
+chunk count over 12, so it drops every object 30 send of more than 12 chunks. Not checked in the game yet.
+
 ## HelloForever 0.23.9 — 2026-12-14 (the strip's outbox and its counts, #449 step a)
 
 **Added** (`docs/specs/449.md` section 3 B, `docs/plans/449.md` step (a)). Each record HelloForever stores (a fight or
