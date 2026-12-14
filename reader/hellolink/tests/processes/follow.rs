@@ -6205,3 +6205,110 @@ fn a_window_that_grew_after_its_listing_is_listed_again_at_the_first_frame_with_
     let err = rig.err.text();
     assert!(err.contains("1280 x 300"), "said on stderr ({err})");
 }
+
+// --- #449 step (c): `--fights DIR` (docs/FIGHTS.md) ---
+
+/// The fight record that the frames of `fight_display` carry, as HelloForever stored it.
+const FIGHT_RECORD: &str = r#"{"v":4,"key":"hf1-proc","rev":2,"char":"FakeHunter-TestRealm"}"#;
+
+/// A display, 1280 x 200, with the row of a format-3 frame of seq `seq` at x = 0: object 30 (version 9) in the
+/// directory and its chunk `index` of `FIGHT_RECORD`'s 4.
+fn fight_display(seq: u16, index: usize) -> Bitmap {
+    use hellolink::strip1::{Packing, chunks_of, pack_object};
+    use hellolink_format::three::{self, DIRECTORY, FAST};
+    let parts = chunks_of(&pack_object(Some(FIGHT_RECORD), Packing::Plain), 20);
+    assert_eq!(parts.len(), 4);
+    let c = three::Chunk {
+        oid: 30,
+        version: 9,
+        index: index as u8,
+        count: 4,
+        data: &parts[index],
+    };
+    let (fast, dir) = ([0u8; 67], [30u8, 0, 9]);
+    let sections: [(u8, &[u8]); 2] = [(FAST, &fast), (DIRECTORY, &dir)];
+    let frame = three::pack(4711, 10, seq, &sections, Some(&c)).unwrap();
+    let cells: String = row_colours3(4711, &frame)
+        .iter()
+        .enumerate()
+        .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
+        .collect();
+    Bitmap::new(&render(&cells, 1.0, 0, 0, 1280, 200).unwrap()).unwrap()
+}
+
+/// `watch --json --fights DIR` on the slow fall-back's captures: object 30's four chunks, each frame captured
+/// twice, sent twice. The record's line is written, then one `fight` event is said and told; no `object` event for
+/// 30.
+#[test]
+fn fights_writes_one_line_then_one_fight_event() {
+    let dir = folder("fights").join("fights");
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.capture_tool = Box::new(|_| Err("no tool".into()));
+    w.sleep = Box::new(|_| Ok(()));
+    let c = clock.clone();
+    let mut turn = 0u16;
+    w.screencapture = Box::new(move |_| {
+        c.set(c.get() + 0.3);
+        if c.get() > 6.0 {
+            return Err(Halt::Stop);
+        }
+        let frame = turn / 2;
+        turn += 1;
+        Ok(Some(fight_display(frame + 1, usize::from(frame % 4))))
+    });
+    // the line count of the event's file when the event is told: the line comes first
+    let at_event = Rc::new(RefCell::new(vec![]));
+    let seen = at_event.clone();
+    w.tell = Box::new(move |e| {
+        if e["kind"] == "fight" {
+            let text = fs::read_to_string(e["file"].as_str().unwrap()).unwrap_or_default();
+            seen.borrow_mut().push(text.lines().count());
+        }
+    });
+    follow(
+        &args(&["--json", "--fights", dir.to_str().unwrap()]),
+        &mut w,
+    )
+    .unwrap();
+    let events = out.events();
+    let fights: Vec<&Value> = events.iter().filter(|e| e["kind"] == "fight").collect();
+    assert_eq!(fights.len(), 1, "{events:?}\n{}", err.text());
+    assert_eq!(
+        *at_event.borrow(),
+        [1],
+        "the line is written before the event"
+    );
+    let days: Vec<PathBuf> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap() != "index.jsonl")
+        .collect();
+    assert_eq!(days.len(), 1, "{days:?}");
+    let text = fs::read_to_string(&days[0]).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 1, "{text}");
+    assert!(
+        lines[0].starts_with(r#"{"t":"#)
+            && lines[0].ends_with(&format!(
+                r#","char":null,"key":"hf1-proc","rev":2,"record":{FIGHT_RECORD}}}"#
+            )),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(
+        fights[0],
+        &json!({"kind": "fight", "key": "hf1-proc", "rev": 2, "char": null,
+            "file": days[0].to_str().unwrap(), "line": 1})
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("index.jsonl")).unwrap(),
+        "{\"key\":\"hf1-proc\",\"rev\":2}\n"
+    );
+    assert!(
+        events
+            .iter()
+            .all(|e| !(e["kind"] == "object" && e["id"] == 30)),
+        "no object event for 30"
+    );
+}
