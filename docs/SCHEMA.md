@@ -111,6 +111,7 @@ Pattern for `installId`: `^[0-9a-f]{8}$`.
 | 6 (additive) | 0.9.0 | Optional `characters[key].baseline` and `baselineResetAt` ("Fight baseline", below). Fight records do not change. |
 | 6 (additive) | 0.10.0 | `/hello baseline reset` writes `baselineResetAt`. New setting `settings.baseline` (boolean). Nothing else changes. |
 | 6 (additive) | 0.12.0 | The assistant's settings and `characters[key].assist` (above). Nothing else changes. |
+| 6 (additive) | 0.23.9 | Optional `characters[key].fightStrip`, the strip outbox's counts ("The strip's outbox and its counts", below). Fight records do not change. |
 
 Importers **must** branch on `schemaVersion` (and still accept records that
 only have `addonVersion`, as 0.5.0 files do).
@@ -705,6 +706,48 @@ at most once a second within a visit (the first at once, the rest in one read a 
 at once, whatever the last one left waiting). A read is saved only when every
 row is whole: when a row's info, link, number or cost is missing, fails or is secret, the previous block stays. A
 window with no creature id (a player's or an object's) is not saved. Read only: nothing is bought.
+
+## The strip's outbox and its counts (0.23.9, #449)
+
+From 0.23.9 HelloForever also hands each record it stores (a fight or a gap) to an outbox, for HelloLink to send on
+the strip as object 30 (`docs/specs/449.md`, `docs/plans/449.md`). The record in `fightLog` does not change. The
+outbox is a plain global table, never saved: `HelloForeverOutbox`. One entry a key, in the order of its first store:
+
+```lua
+HelloForeverOutbox = {
+  { key = "hf1-7f3a9c21-1797260000-12-1", rev = 2,  -- rev nil for a gap record (it has none)
+    data = "d1:...",                                -- the blob as `fightLog` stores it: "d1:" or "j1:"
+    storedAt = 1797260031, nextAt = 1797260031,     -- time() of the store; HelloLink moves nextAt
+    sends = 0 },                                    -- HelloLink counts its sends
+  counts = <characters[key].fightStrip>,            -- the same table as the saved counts below
+}
+```
+
+- Only a higher `rev` (none counts as 1) replaces the entry of its key, in place: `data`, `rev`, `storedAt` and
+  `nextAt` new, `sends` 0. An equal or a lower `rev` changes nothing.
+- A record stored as a Lua table (no JSON encoder in the client) is not put; it is counted in `table`.
+- At most 300 entries. Past that, the oldest entry (by `storedAt`) that has been sent at least once leaves; if none
+  has, the oldest leaves and is counted in `left`.
+- `/hello fights test big` puts a test record of at least 4,010 deflated bytes (`test = "big"`, a padding field
+  `pad`, its own key with session id 0, `rev` 1). It goes to the outbox only, never to `fightLog`.
+
+Saved, per character:
+
+```lua
+characters[key].fightStrip = {
+  left = 0,       -- entries that left the full outbox unsent
+  table = 0,      -- records stored as a Lua table: never put
+  tooLarge = 0,   -- HelloLink: records too large for object 30 (format 254)
+  bad = 0,        -- HelloLink: records whose bytes failed to decode (format 255)
+  stored = {      -- this session's puts, oldest first: cleared at each login, the newest 2,000 kept
+    { key = "hf1-7f3a9c21-1797260000-12-1", rev = 2, storedAt = 1797260031 },
+  },
+}
+```
+
+The counts add up over sessions. `stored` is for the live check of `docs/specs/449.md` section 5: after a `/reload`,
+each `(key, rev, storedAt)` in it should have its line in the reader's `--fights` files. `/hello fights test` prints
+the counts.
 
 ## Matty Hunter (MH) observe
 

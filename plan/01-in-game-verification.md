@@ -883,3 +883,19 @@ open questions of #489 (its redesign comment of 3 Dec 2026).
 - [ ] Post the results on #489; update `docs/SECRETS.md`'s stats row from them.
 
 Result: not run yet.
+
+## 36. The strip's outbox and its counts (HelloForever 0.23.9, #449 step a)
+
+What the mock client proved: `tests/fights_harness_v4.lua` section 31 (O1 to O8). Nothing reads the outbox until
+HelloLink's object 30 (`docs/plans/449.md` step (b)); the whole path's live acceptance is step (d). This check is for
+the add-on alone, after the install (`Outbox.lua` is a new file: the game closed for it).
+
+- [ ] `/hello fights test`: one line of counts (`0 waiting` after a login with no fight), and no Lua error.
+- [ ] `/hello fights test on`, then one fight: one chat line with the fight's key, `rev 1` and a SHA-256 of 64 hex
+      digits. `/hello fights test off`, one fight more: no such line.
+- [ ] `/hello fights test big`: "test record ..., N deflated bytes" with N from 4,010 to 4,029 under the client's own
+      Deflate (the mock's Deflate stores and does not shrink, so this N is not proved offline). Record N.
+- [ ] `/reload`: the saved `fightStrip` has `stored` with the session's records (the big record included) and the
+      counts; after the reload, `/hello fights test` shows `stored this session 0`.
+
+Result: not run yet.

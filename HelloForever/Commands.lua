@@ -93,6 +93,7 @@ local HELP = {
     "/hello reset               restart the session counters (XP/h, gold, fights)",
     "/hello snap                force a character snapshot",
     "/hello fights [n|read]     last n fights in chat / re-read the meter now",
+    "/hello fights test [on|off|big]  the strip's outbox: its counts / print each stored record's key, rev and SHA-256 / a 4 KB test record",
     "/hello levels [n]          level-up log",
     "/hello announce on|off     one chat line per captured fight",
     "/hello baseline on|off|reset  after a fight: how it went against the usual fight",
@@ -263,6 +264,9 @@ commands.selftest = function()
 end
 
 commands.fights = function(rest)
+    local test = rest == "test" and "" or rest:match("^test%s+(.+)$")   -- #449: the outbox's test switch
+    if test == "big" then return ns.FightsTestBig() end
+    if test then return ns.OutboxTest(test) end
     if rest == "read" then ns.FightsKick("slash") end
     local n = tonumber(rest)
     n = n and floor(n) or 5

@@ -829,7 +829,15 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.23.8 — the probe's default item removed (current)
+## v0.23.9 — the strip's outbox and its counts (current)
+
+- `Outbox.lua` (new), `Fights.lua`, `Commands.lua`: `storeRecord`, the one store of every record, hands each record
+  (key, rev, blob, how, JSON text) to `HelloForeverOutbox`, a global table that is never saved, for HelloLink's
+  object 30 (#449). Saved per character: `fightStrip` (counts and this session's list, `docs/SCHEMA.md`).
+  `/hello fights test [on|off|big]`. The SHA-256 is pure Lua with the client's `bit` library. Why: a record saved
+  only in SavedVariables is lost when the game is killed (`docs/specs/449.md` section 1).
+
+## v0.23.8 — the probe's default item removed
 
 - `Snapshot.lua`, `Commands.lua`: `ns.PROBE_DEFAULT` is gone. With `settings.scanProbe` nil, a visit makes no pass;
   a stored item id still runs the probe, and `off` still stores `false`. Why: the trial of 0.23.7's default ended

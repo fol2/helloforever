@@ -393,7 +393,7 @@ local DEFLATE = enumValue("CompressionMethod", "Deflate", 0)
 local LEVEL_SIZE = enumValue("CompressionLevel", "OptimizeForSize", 2)
 local levelOK = true
 
--- Returns blob, bytes, how.
+-- Returns blob, bytes, how, and the JSON text (nil for a plain table).
 local function encodeRecord(rec)
     local EU = _G.C_EncodingUtil
     if type(EU) == "table" and type(EU.SerializeJSON) == "function"
@@ -418,12 +418,12 @@ local function encodeRecord(rec)
                 end
                 if verified then
                     local blob = "d1:" .. b64
-                    return blob, #blob, "deflate"
+                    return blob, #blob, "deflate", json
                 end
             end
             -- compression unavailable or round trip failed: keep the JSON text itself
             local blob = "j1:" .. json
-            return blob, #blob, "json"
+            return blob, #blob, "json", json
         end
     end
     -- last resort: the plain Lua table (always lossless, just bigger)
@@ -541,8 +541,9 @@ end
 local function storeRecord(c, rec)
     local f = c.fightLog
     syncBytes(f)
-    local blob, size, how = encodeRecord(rec)
+    local blob, size, how, json = encodeRecord(rec)
     flStatus.encode = how
+    ns.OutboxPut(rec.key, rec.rev, blob, how, json)   -- the strip's copy (Outbox.lua, #449)
     local day = f.index[rec.key]
     local b, idx
     if day and f.days[day] then
@@ -569,6 +570,57 @@ local function storeRecord(c, rec)
     f.index[rec.key] = day
     f.bytes = f.bytes + delta
     trimFightLog(c)
+end
+
+-- `/hello fights test big` (docs/specs/449.md section 5): a synthetic record of at least BIG_BYTES deflated bytes
+-- (the largest record measured), handed to the outbox only: the fight log never holds it, and its `test` field
+-- tells every reader what it is. Its padding is a fixed pseudo-random text that Deflate cannot shrink much; a
+-- binary search finds the shortest padding that gives BIG_BYTES, so the record also fits 64 chunks of 63 bytes.
+local BIG_BYTES, BIG_PAD_MAX = 4010, 8192
+local BIG_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+local bigSeq = 0
+local bigPad
+
+local function deflatedBytes(blob)
+    if type(blob) ~= "string" or blob:sub(1, 3) ~= "d1:" then return nil end
+    local b64 = blob:sub(4)
+    local pads = #(b64:match("=*$"))
+    return #b64 / 4 * 3 - pads
+end
+
+function ns.FightsTestBig()
+    if not bigPad then
+        local x, out = 20261214, {}
+        for i = 1, BIG_PAD_MAX do
+            x = x * 16807 % 2147483647   -- Park-Miller: exact in a double
+            local j = x % 64 + 1
+            out[i] = BIG_ALPHABET:sub(j, j)
+        end
+        bigPad = concat(out)
+    end
+    bigSeq = bigSeq + 1
+    local now = time()
+    local rec = { v = FL_VERSION, key = ns.MakeFightKey(nil, now, 0, bigSeq), rev = 1, test = "big",
+        name = "HelloForever test record", start = now, stop = now, dur = 0, char = ns.CharKey() }
+    local function encodeWith(n)
+        rec.pad = bigPad:sub(1, n)
+        local blob, _, how, json = encodeRecord(rec)
+        return deflatedBytes(blob), blob, how, json
+    end
+    local most = encodeWith(BIG_PAD_MAX)
+    if not most or most < BIG_BYTES then
+        _G.print(ns.PREFIX .. ": no test record: the client's compression is not there, or gave too few bytes.")
+        return
+    end
+    local lo, hi = 0, BIG_PAD_MAX   -- encodeWith(hi) gives BIG_BYTES or more
+    while lo < hi do
+        local mid = floor((lo + hi) / 2)
+        local got = encodeWith(mid)
+        if got and got >= BIG_BYTES then hi = mid else lo = mid + 1 end
+    end
+    local bytes, blob, how, json = encodeWith(hi)
+    ns.OutboxPut(rec.key, rec.rev, blob, how, json)
+    _G.print(("%s: test record %s, %d deflated bytes, in the outbox."):format(ns.PREFIX, rec.key, bytes))
 end
 
 function ns.FightLine(r)
