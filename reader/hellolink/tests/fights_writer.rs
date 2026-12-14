@@ -9,6 +9,8 @@ use hellolink::strip1::{Packing, Row, chunks_of, pack_object};
 use hellolink::watch::Watcher;
 use serde_json::{Value, json};
 use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -494,25 +496,35 @@ fn wait_for(f: &mut Fights, secs: u64, want: impl Fn(&Said) -> bool) -> Said {
     all
 }
 
-/// The writer's thread tries a failed write again 5 s later; the record lands with `t` its frame's time and `w` the
-/// time of the write that worked; the event comes back through `take`.
+/// Sets a file's or a folder's mode (the tests do not run as root, so the mode holds).
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of tests: a failed unwrap is the test's failure"
+)]
+fn mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Round 2 of #756, P2-2 (replaces round 1's `the_writer_tries_again_5_s_later`, which raced: its first note could
+/// be the start's read, and a sleep did not order the write after it). The folder can be read but no file can be made
+/// in it, so the start works and the first note is the writer's own signal that the record's first write failed. The
+/// record lands 5 s later, `t` its frame's time and `w` the time of the write that worked.
 #[test]
-fn the_writer_tries_again_5_s_later() {
+fn the_writer_tries_a_failed_write_again_5_s_later() {
     let dir = folder("retry");
-    fs::write(&dir, "a file, not a folder").unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    mode(&dir, 0o555);
     let mut f = Fights::start(&dir, real);
     let t = real();
     assert!(f.hand(&[], vec![(0, Some(text("hf1-r", 1)))], t).is_empty());
     let failed = wait_for(&mut f, 3, |s| !s.notes.is_empty());
     assert!(failed.events.is_empty() && failed.notes.len() == 1);
     assert!(
-        failed.notes[0].starts_with("--fights "),
+        failed.notes[0].contains("record hf1-r rev 1 was not written"),
         "{:?}",
         failed.notes
     );
-    // the writer has tried the record by now: the next try is 5 s after that one
-    std::thread::sleep(Duration::from_secs(1));
-    fs::remove_file(&dir).unwrap();
+    mode(&dir, 0o755);
     let landed = wait_for(&mut f, 10, |s| !s.events.is_empty());
     assert_eq!(written(&landed), [(json!("hf1-r"), json!(1))]);
     let line: Value = serde_json::from_str(&lines(&file_for(&dir, t))[0]).unwrap();
@@ -520,6 +532,168 @@ fn the_writer_tries_again_5_s_later() {
     assert!((lt - t).abs() < 0.01, "t {lt} against {t}");
     assert!(lw - t > 4.0, "w {lw} is the later write's, t {t}");
     let _ = f.end();
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A clock that never returns: a writer step that stalls, as a disk that does not answer.
+fn stall() -> f64 {
+    loop {
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
+/// Round 2 of #756, P1-1: the reader's end waits for a stalled writer for a bound only, then leaves it and says how many
+/// records handed to it were not written.
+#[test]
+fn the_end_does_not_wait_for_a_writer_that_stalls() {
+    let dir = folder("stall");
+    let mut f = Fights::start(&dir, stall);
+    let three: Vec<(u8, Option<String>)> = (0..3)
+        .map(|i| (0, Some(text(&format!("hf1-s-{i}"), 1))))
+        .collect();
+    assert!(f.hand(&[], three, T).is_empty());
+    let start = Instant::now();
+    let said = f.end();
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(8), "{took:?}");
+    assert!(said.events.is_empty(), "{:?}", said.events);
+    assert!(
+        said.notes.iter().any(|n| n.contains("3 records")),
+        "{:?}",
+        said.notes
+    );
+}
+
+/// Round 2 of #756, P1-2 (a): an index that cannot be read is no empty index. No index line is written until it
+/// reads (said once); day lines go on. Once it reads, only the lines it lacks join it.
+#[test]
+fn an_index_that_cannot_be_read_gets_no_line_until_it_can() {
+    let dir = folder("unread-index");
+    fs::create_dir_all(&dir).unwrap();
+    let both = format!("{}\n{}\n", day_line("hf1-a", 1), day_line("hf1-b", 1));
+    fs::write(file_for(&dir, T), both).unwrap();
+    let path = dir.join("index.jsonl");
+    fs::write(&path, format!("{}\n", index_line("hf1-a", 1))).unwrap();
+    mode(&path, 0o200);
+    let mut w = Writer::open(&dir);
+    let mut said = Said::default();
+    assert!(w.ready(&mut said));
+    w.tend(&mut said);
+    w.tend(&mut said);
+    assert_eq!(said.notes.len(), 1, "said once: {:?}", said.notes);
+    assert!(w.write(&record("hf1-c", 1, T), T, &mut said));
+    assert_eq!(written(&said), [(json!("hf1-c"), json!(1))]);
+    mode(&path, 0o600);
+    w.tend(&mut said);
+    assert_eq!(
+        index(&dir),
+        [
+            index_line("hf1-a", 1),
+            index_line("hf1-b", 1),
+            index_line("hf1-c", 1)
+        ]
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The calls of `part`, the index append of `an_index_append_that_fails_part_way_writes_each_line_once`.
+static PARTS: AtomicU32 = AtomicU32::new(0);
+
+/// An index append that fails part way: it writes only the first line it is given and fails when it was given more,
+/// and its second call fails with nothing written.
+fn part(path: &Path, text: &str) -> io::Result<()> {
+    if PARTS.fetch_add(1, Ordering::SeqCst) == 1 {
+        return Err(io::Error::other("the second call fails"));
+    }
+    let first = text.lines().next().unwrap_or_default();
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    f.write_all(format!("{first}\n").as_bytes())?;
+    if text.lines().count() > 1 {
+        return Err(io::Error::other("only the first line was written"));
+    }
+    Ok(())
+}
+
+/// Round 2 of #756, P1-2 (b): index lines are appended one at a time and each success is kept, so a try again after a
+/// failure writes only the lines still missing.
+#[test]
+fn an_index_append_that_fails_part_way_writes_each_line_once() {
+    let dir = folder("part");
+    fs::create_dir_all(&dir).unwrap();
+    let both = format!("{}\n{}\n", day_line("hf1-a", 1), day_line("hf1-b", 1));
+    fs::write(file_for(&dir, T), both).unwrap();
+    let mut w = Writer::open(&dir).index_by(part);
+    let mut said = Said::default();
+    assert!(w.ready(&mut said));
+    for _ in 0..3 {
+        w.tend(&mut said);
+    }
+    assert_eq!(said.notes.len(), 1, "said once: {:?}", said.notes);
+    assert_eq!(
+        lines(&dir.join("index.jsonl")),
+        [index_line("hf1-a", 1), index_line("hf1-b", 1)]
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Round 2 of #756, P1-3: a write that failed after its line and before its newline. Read again, the day file holds
+/// the record; the try again finishes it as written (its event once, its index line), not as an old duplicate.
+#[test]
+fn a_line_written_without_its_newline_still_gets_its_event() {
+    let dir = folder("newline");
+    fs::create_dir_all(&dir).unwrap();
+    mode(&dir, 0o555);
+    let r = record("hf1-p", 2, T);
+    let mut w = Writer::open(&dir);
+    let mut said = Said::default();
+    assert!(!w.write(&r, T, &mut said));
+    assert!(said.events.is_empty() && said.notes.len() == 1);
+    // what the failed write left: its line, with no newline
+    mode(&dir, 0o755);
+    let day = file_for(&dir, T);
+    fs::write(&day, day_line("hf1-p", 2)).unwrap();
+    let mut ok = Said::default();
+    assert!(w.write(&r, T + 5.0, &mut ok));
+    assert_eq!(written(&ok), [(json!("hf1-p"), json!(2))]);
+    assert_eq!(ok.events[0]["line"], 1);
+    assert_eq!(ok.events[0]["file"], day.to_str().unwrap());
+    assert_eq!(index(&dir), [index_line("hf1-p", 2)]);
+    let mut again = Said::default();
+    assert!(w.write(&r, T + 6.0, &mut again));
+    assert!(again.events.is_empty(), "{:?}", again.events);
+    assert!(w.write(&record("hf1-q", 1, T), T + 7.0, &mut again));
+    assert_eq!(again.events[0]["line"], 2);
+    assert_eq!(lines(&day).len(), 2);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Round 2 of #756, P2-1: a day file that cannot be read at the start, and reads later with no new record, is read
+/// again: the writer comes ready and mends the index.
+#[test]
+fn an_unreadable_day_file_that_recovers_comes_ready_with_no_new_record() {
+    let dir = folder("unread-day");
+    fs::create_dir_all(&dir).unwrap();
+    let day = dir.join("2026-12-13.jsonl");
+    fs::write(&day, format!("{}\n", day_line("hf1-u", 1))).unwrap();
+    mode(&day, 0o000);
+    let mut f = Fights::start(&dir, real);
+    let failed = wait_for(&mut f, 3, |s| !s.notes.is_empty());
+    assert!(
+        failed.notes[0].contains("cannot be read"),
+        "{:?}",
+        failed.notes
+    );
+    mode(&day, 0o644);
+    let end = Instant::now() + Duration::from_secs(10);
+    while index(&dir).is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(index(&dir), [index_line("hf1-u", 1)]);
+    let said = f.end();
+    assert!(said.events.is_empty(), "{:?}", said.events);
     fs::remove_dir_all(&dir).unwrap();
 }
 
