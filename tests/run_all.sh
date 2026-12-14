@@ -90,6 +90,7 @@ step rest "HelloLink's paint probe (/hlink probe paint: secrets straight to squa
 step rest "HelloLink's where probe (/hlink probe where: the client's map pins, the nearest creature and object)" "lua5.1 tests/hellolink_where_test.lua"
 step rest "HelloLink's aura probe (/hlink probe aura: the client's own aura container, its buttons and bars)" "lua5.1 tests/hellolink_aura_test.lua"
 step rest "HelloLink's aura area (#719: cells the client fills, the marker, object 32's manifest)" "lua5.1 tests/hellolink_auraarea_test.lua"
+step rest "HelloLink's object 30, the fight records (#449: the share with the carousel, the directory, the latency budget)" "lua5.1 tests/hellolink_fights_test.lua"
 step addon "HelloLink commands (/hlink send, /hlink probe depth, its floor rows read by the Rust reader)" "lua5.1 tests/hellolink_strip_test.lua '$T/strip'"
 step addon "Live-state strip, format 3 (the addon's row, read by the Rust reader)" "lua5.1 tests/strip1_addon_test.lua '$T/row'"
 step addon "Live-state strip, its picture over a run and its memory a second" "lua5.1 tests/strip_perf_test.lua"

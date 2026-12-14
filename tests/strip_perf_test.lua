@@ -609,6 +609,39 @@ do
   print(("format 3, a party of five out of combat: %.1f KB, %.2f ms, %.0f squares painted a second")
     :format(calm, calmMs, calmPaints))
   bars("a party of five out of combat", calm, calmPaints, true)
+  -- #449 step (b) (docs/plans/449.md, section 3 (b)): object 30, HelloForever's fight records, with a p95 record
+  -- (1,788 object bytes: 14 chunks of 128) stored every 40 s of play, as HelloForever's outbox holds it (a `j1:`
+  -- blob, object format 0). The play of the drawn row above, from its own warm-up.
+  local box = loadfile("HelloLink/Outbox.lua")
+  check("#449: HelloLink/Outbox.lua is there (object 30's cursor)", box ~= nil)
+  if box then
+    box("HelloLink", ns)
+    local p95 = "j1:" .. ('{"v":4,"pad":"%s"}'):format(("x"):rep(1785 - 16))
+    HelloForeverOutbox = { counts = { left = 0, table = 0, tooLarge = 0, bad = 0, stored = {} } }
+    local realNext, nextPut, puts, sent = ns.Strip2.nextSend, 0, 0, 0
+    ns.Strip2.nextSend = function(...)
+      if now >= nextPut then   -- a record stored every 40 s (HelloForever's put, not its code)
+        nextPut, puts = now + 40, puts + 1
+        local b = HelloForeverOutbox
+        b[#b + 1] = { key = "hf1-test-" .. puts, rev = 1, data = p95, storedAt = wall, sends = 0, nextAt = wall }
+      end
+      local s = realNext(...)
+      if s and s.id == 30 then sent = sent + 1 end
+      return s
+    end
+    local kb, ms, paints = measure(620 * FPS, function() sent = 0 end)
+    ns.Strip2.nextSend = realNext
+    print(("format 3 with a p95 fight record every 40 s: %.1f KB, %.2f ms, %.0f squares painted a second, %d chunks of object 30")
+      :format(kb, ms, paints, sent))
+    check(("#449: object 30's chunks go in the measured time (%d)"):format(sent), sent >= 14)
+    check(("#449: with a p95 fight record every 40 s a second asks for at most %.1f KB (rule 4)"):format(MEMORY_KB),
+      kb <= MEMORY_KB, ("%.1f KB"):format(kb))
+    -- the squares: rule 4's bar for the others' work, plus object 30's own chunks, each at most the 171 squares of
+    -- 128 bytes at 6 bits: a record's chunks are its cost; the other objects' share stays inside the bar
+    local bar = SQUARES + 171 * sent / SECONDS
+    check(("#449: with a p95 fight record every 40 s at most %d squares a second, plus 171 for each chunk of object 30 (%.0f)")
+      :format(SQUARES, bar), paints <= bar, ("%.0f"):format(paints))
+  end
 end
 if arg[1] == "print" then print("PICTURE = " .. sum) end
 check("the picture is PICTURE: format 3's strip of HelloLink 2.8.0", tostring(sum) == PICTURE, sum)
