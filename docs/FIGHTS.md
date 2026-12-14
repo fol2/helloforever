@@ -34,21 +34,22 @@ example line above shows only a few fields. A reader asks most often for these:
 | Asked for | Field in `record` |
 |---|---|
 | The revision to use | Of all the lines of one `key`, the one with the highest `rev`. Each revision is the whole record, not a change to an earlier one. A later revision can still come while the client lists the session (a fight that grows, a read again); no field marks a record as final. |
-| `v` | The fight log's encoding version (`FL_VERSION`, 4: JSON, Deflate, Base64), the same in `fightLog` and on the strip. The data version is `schemaVersion` (6), set on every record with `addonVersion`, `gameBuild` and `installId`. |
-| `sid` | The client's damage-meter session id (`C_DamageMeter`). The client uses it again after a meter reset: the `key` is unique, `sid` is not. |
+| `v` | The fight log's encoding version (`FL_VERSION`, 4: JSON, Deflate, Base64), the same in `fightLog` and on the strip. The data version is `schemaVersion` (6), set with `addonVersion`, `gameBuild` and `installId` on every record that HelloForever stores. The test record of `/hello fights test big` (`test = "big"`) is not stored and has none of them. |
+| `sid` | The client's damage-meter session id (`C_DamageMeter`). The client may use it again, for example after a meter reset: the `key` is unique, `sid` is not. |
 | Start, stop, duration | `start` and `stop`: Unix seconds from the game's `time()`. `startApprox` is `true` when the start is an estimate. `dur`: the meter's `durationSeconds`. `pull.t0` and `pull.t1`: Unix seconds of the start and end of combat. |
 | The player's level | `pull.start.level` and `pull.stop.level` (at the start and end of combat); `lvl` (at the read) |
 | The target | `pull.target`: `name`, `level`, `classification`, `creatureType` of the target when combat started; no creature id |
-| Creature ids, pull size | `types.EnemyDamageTaken.combatSources[]`: one row a creature, with its `sourceCreatureID`, `sourceGUID`, `name` and `totalAmount` (the damage it took). No field holds the pull size: count those rows. |
+| Creature ids, damage to each | `types.EnemyDamageTaken.combatSources[]`: one row for each enemy that the meter counted in this session, with its `sourceCreatureID`, `sourceGUID`, `name` and `totalAmount` (the damage it took). |
+| Pull size | Absent. The rows above are the enemies of one meter session; a session can span more than one pull, and one pull can give more than one session (`docs/SCHEMA.md`, Pull stats), so their count is not the pull size. |
 | A group flag | Absent |
-| Damage by attacker and spell | `types.DamageDone.combatSources[]` (one row a source, `isLocalPlayer` on the player's own row), and `types.DamageDone.bySource[i]` with that row's `combatSpells[]` (`spellID`, `totalAmount`, and so on). Each meter type and its fields are copied as the client gives them. In which row the pet's damage comes is not stated here: read it on a live record. |
+| Damage by attacker and spell | `types.DamageDone.combatSources[]` (one row a source, `isLocalPlayer` on the player's own row), and `types.DamageDone.bySource[i]` with that row's `combatSpells[]` (`spellID`, `totalAmount`, and so on). The addon copies the fields the client gives, except a field the client keeps secret; a type whose read failed is `{err = ...}` or `{none = true}`, and a source whose spells could not be read has `false` in `bySource`. In which row the pet's damage comes is not stated here: read it on a live record. |
 | Damage taken | `types.DamageTaken`: the same shape (totals per source, and its spells by `bySource`). A split by creature is not a field of its own. |
 | Casts by spell | `pull.casts` (the player) and `pull.petCasts` (the pet): spell id (a string) to count, successful casts only. `pull.castsDropped`: casts of further spells, past 40 different spells, not counted by spell. `spellNames`: spell id to name. |
 | Health and mana at most | `pull.start` and `pull.stop`: `hpMax`, `mpMax` (the primary power: mana for a hunter), `petHpMax`. The pet's power is absent. |
 | Build | `context.gear`, `context.talents`, `context.pet`: hashes (`g-`, `t-`, `p-` and 8 hex). What each hash stands for (the slots, the talents, the pet's summary) is in the saved data only (`contextBlobs`), never on the strip. |
 | The pet's kind and level | Absent from the record. The saved snapshot has them (`snapshot.pet`). |
 
-Every field can be absent: absent means not known, never zero (`docs/SCHEMA.md`, Pull stats). `record.char` is the
+In `pull`, `spellNames`, `context` and `types`, any field can be absent: absent means not known, never zero (`docs/SCHEMA.md`, Pull stats). A fight record always has `key`, `rev`, `v`, `sid` and `start`. A gap record (`gap` set: a session that left the client's list unread) has no `rev` and no `types`, and may have no `start` (the key then holds the time it was noted); the test record has no `sid`. `record.char` is the
 saved data's key, `<name>-<realm>`; `combatSources[].name` and `recaps` can hold names of other players. Key a
 character by the line's `char`, the GUID.
 
