@@ -30,6 +30,41 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **14 Dec 2026, 14:48:03: HelloForever 0.23.9 on the mini** (main b41fcad4, #753: the outbox of #449 step a), by
+    the companion lead session's incident run, not by this lane. The 14:48 slot refused at its add-on check: "RED
+    HelloForever: installed 0.23.8, main 0.23.9". This lane had merged #753 at about 14:21 and left it out of the
+    14:30 swap. Why the RED line refused now and not at 14:18 is the lead session's account (its message of about
+    14:51), not read in the check's own log by this lane: the slot check (`trader-slot.sh`) passes a RED line only for
+    a pinned reader or a proved install, and the 14:30 swap changed the installed files' fingerprint (`LESSONS.md`,
+    the merge entry, 14 Dec). Checked by this lane after it: every installed file equal to b41fcad4's (HISTORY.md is not shipped);
+    `installed-vs-main.sh` all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.20, HelloTrade 0.4.45,
+    reader 22857098). Live effect: none sent (HelloLink 0.23.1.20 does not read the outbox); each stored record is
+    also held in memory (at most 300) and its key in `fightStrip.stored` (at most 2,000, cleared at login). Cost: the
+    14:48 slot; 15:18 became the probe of the 14:30 swap.
+  - **14 Dec 2026, 14:30:23 to 14:30:27: reader 22857098 and HelloTrade 0.4.45 on the mini** (main 22857098, #750:
+    the trade strip's format 4, the `panels` byte and `/state` `trade.game_menu`, with #748's vendor merchant bound of
+    8 s and a log line at each merchant show; #748 was closed into #750 after main took 0.4.44). The daily swap. In
+    time order: `build-reader-mini.sh` first tried at 12:55:54 and refused (human input 23 s before); it ran from
+    12:57:36 (game closed, idle 121 s) to 13:07:24. The gap after the 13:18 slot passed: that batch ran until
+    13:36:39. The companion lead session opened the next gap right after its own app install (app daf1e8d3 at
+    14:30:04, "app closed (mini)" at 14:30:15, next game open 14:45). `install-reader.sh mini 22857098... --prebuilt` at 14:30:23: VERSION read back
+    22857098. HelloTrade at 14:30:27, the whole folder: every file's SHA-256 equal to the commit's; the old folder in
+    `backups/before-HelloTrade-20261214T143027`. `installed-vs-main.sh` at 14:30:28 against main b41fcad4: GREEN
+    HelloCast 0.1.0, HelloLink 0.23.1.20, HelloTrade 0.4.45, reader 22857098; RED HelloForever (installed 0.23.8,
+    main 0.23.9: #753, the outbox of #449 step a, held back by plan until HelloLink's step b ships). The lead
+    session's `reader-check.sh` from 14:30:38 to 14:31:56: PASS (the strip's first frame at 45.14 s, the first decided
+    state at 45.24 s; 12 looks, 0 failed); register 51 green, 0 red. `trade-path-mark.sh` at 14:32:17. The 14:48 slot refused (the HelloForever line above); the probe: the
+    15:18 slot.
+  - **14 Dec 2026, 08:30:45: HelloTrade 0.4.44 on the mini** (main ce99c01c, #751: `mail` leaves a mail that does not
+    fit and goes on; the `mail left` message, strip kind 22). Why before the daily swap: a live fault that the trading
+    session asked to fix, the floor case of the once-a-day rule. From about 05:48 each `mail` stopped at one purchase
+    of 9 stacks with 7 free general slots, and 45 to 48 mails, the sale money among them, stayed in the inbox. Merged
+    first (08:30:33), then installed. The game check (lib.sh) said closed before the install. The whole folder from
+    `git archive`: every file's SHA-256 equal to ce99c01c's; the old folder in
+    `backups/before-HelloTrade-20261214T083045`. `installed-vs-main.sh` at 08:30: every line GREEN (HelloCast 0.1.0,
+    HelloForever 0.23.8, HelloLink 0.23.1.20, HelloTrade 0.4.44, reader c9bfe2cc). `trade-path-mark.sh` at 08:31:10.
+    The lead session's note at 12:50: the inbox is clear since the 09:18 slot; the leave-and-go-on path has not run
+    live yet, so L55 stays open.
   - **13 Dec 2026, 21:36:25 to 21:36:51: reader c9bfe2cc, HelloLink 0.23.1.20 and HelloTrade 0.4.43 on the mini**
     (main c9bfe2cc: #732 the aura reader, #743 strip object 34 `sheet` and the pet in object 26, #746 HelloTrade
     0.4.42's vendor log, #747 HelloTrade 0.4.43 and the trade strip's format 3, the `gossip` byte). Why now: the
@@ -379,7 +414,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
       `live-features.pl` with `STRICT=1` (`SINCE` 1796696500). That check can exit 0 with MANUAL rows, so each
       MANUAL row stays open until it is checked by hand.
   - **7 Dec 2026, 22:24: reader 010000f on the mini again (a rollback)**. The 22:18 slot was the first on da9d25e.
-    The app's worker stopped it with `banker.noReader` at 22:20:09. Before a key, the worker's last state from
+    The app's worker stopped it with its no-reader stop at 22:20:09. Before a key, the worker's last state from
     `/events` stayed older than its limit for the whole 3 s wait. `/state` was fresh then. Source: the app session's
     stop record. The reader's record of that run (`2026-12-07-2203.jsonl`, replayed) holds about 8 decided states a
     second from 22:19:40 to 22:20:20, with no gap over 0.6 s and one session. The diff from 010000f to da9d25e (#647)
@@ -1095,13 +1130,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     and `live` again from 04:46:26. The stalls and the falls to the display are #395's evidence; their cause is not
     proven.
   - The reader of main 7adf482 (#384: frames of the game's window on demand), on 29 Nov 2026 by the handshake:
-    JevCompanion quit its app at 14:08:41, `hellolink install-reader` put the build of clean main in
+    The companion quit its app at 14:08:41, `hellolink install-reader` put the build of clean main in
     `~/Library/Application Support/HelloLink/reader` (`VERSION` begins 7adf482101bb; the earlier one kept as
     `reader-previous-6`), and the app started it again at 14:10:30 with the same command line. Seen: `/state` live,
     `GET /frames` gave no order; a 60 s start at 3 fps and scale 0.5 gave 174 frames of the game's window only
     (1280 × 720, the largest gap 451 ms, no `.part` file left), and the strip's `state` events were 514 in the minute
     before and 513 during. The frames were deleted after the look.
-  - The MacBook Pro, for a second bank character (the owner's request through JevCompanion, 29 Nov 2026), with its
+  - The MacBook Pro, for a second bank character (the owner's request through the companion, 29 Nov 2026), with its
     game closed: HelloLink 2.9.0 and 200 slots (`hellolink install`), HelloForever 0.21.0 as a real folder (it had
     been a broken link to a checkout that is no longer there), and the reader of main 7adf482 (`install-reader` from
     a clean clone, deleted after). The addons' `.toc` and `.lua` files equal to main by `cmp`; the reader by `install-reader`'s own check. The SavedVariables `HelloForever.lua` of both
@@ -1109,7 +1144,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     yet: the reader there (the companion's app starts it after the Screen Recording consent) and the addons in that
     game.
   - The MacBook Pro's reader of main a02e4f0 (#393: the window band in whole points), on 29 Nov 2026 by the
-    handshake: JevCompanion quit its app at 21:59:32, `install-reader` from a clean clone of main (deleted after;
+    handshake: the companion quit its app at 21:59:32, `install-reader` from a clean clone of main (deleted after;
     `VERSION` a02e4f02e342, the earlier one, 7adf482101bb, kept as `reader-previous-1`), and the app started it at
     22:04:44. Seen: `/state` live from 22:04:47 to 22:05:20 (age 0.02 to 0.13 s), the stream `--window Wow stream 0
     0 0 4112 6 60`, one stream since the start. The game ran there with the strip set to `size 2` and the game's
@@ -1121,7 +1156,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     installed 2.8.0 file at 05:08 on 29 Nov 2026 while the game ran (a temporary file, then a rename; equal to main by
     `cmp`, seen again at 12:45). It loads at the next `/reload` or login. The rest of the folder stays 2.8.0 until a
     game close, when the whole 2.9.0 folder goes in.
-  - The reader of main 63831ec (#379: `--plates`), on 29 Nov 2026 by the handshake: JevCompanion quit its app at
+  - The reader of main 63831ec (#379: `--plates`), on 29 Nov 2026 by the handshake: the companion quit its app at
     10:06:07, `hellolink install-reader` put the build of clean main in `~/Library/Application Support/HelloLink/reader`
     (`VERSION` 63831ec97664, the program equal to the build by `cmp`; the earlier one kept as `reader-previous-5`), and
     the app, at its own version that passes `--plates` only when `watch --help` names it, started it again at 10:11:07.
@@ -1129,7 +1164,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `live` with object 24 in format 4; the first line of `plates/2026-11-29.jsonl` had `me` and an empty `plates`.
   - The reader of main 22dcd1c (#373: object 24 in object format 4, the time section, the falling flag),
     HelloLink 2.8.0 and HelloForever 0.21.0 (#369: the auction-house depth), on 29 Nov 2026. The reader went first,
-    because an older reader drops object format 4: at 04:12 JevCompanion quit its app, `hellolink install-reader`
+    because an older reader drops object format 4: at 04:12 the companion quit its app, `hellolink install-reader`
     put the build of clean main in `~/Library/Application Support/HelloLink/reader` (`VERSION` 22dcd1cff0a7, the
     program equal to the build by `cmp`; the earlier one kept as `reader-previous-4`), and the app ran again at
     04:13:01 with the same command line (`--pulls` included). With HelloLink 2.7.0 still in the game, `/state` was
@@ -1146,20 +1181,20 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     (`pgrep -f 'Warcraft.app/Contents/MacOS/'`: exit 1). A waiting job then backed up both accounts' `HelloForever.lua`
     (`dist/sv-backup-before-0.20.1`) and installed HelloForever 0.20.1, each file equal to the build by `shasum`.
     `HelloLink.lua` was backed up (`dist/sv-backup-before-hellolink-2.7.0`) and `hellolink install` put HelloLink 2.7.0
-    and 200 slots in the game's AddOns (`diff -rq` against the repository: no difference). JevCompanion quit its app
+    and 200 slots in the game's AddOns (`diff -rq` against the repository: no difference). the companion quit its app
     (`pgrep` then found no `watch` or `assist`), `hellolink install-reader` put the build of clean main in
     `~/Library/Application Support/HelloLink/reader` (`VERSION` 3e9121c13bac, the program equal to the build by `cmp`;
-    the earlier one kept as `reader-previous-3`), and JevCompanion started both again at 14:44:28. Its app passes
+    the earlier one kept as `reader-previous-3`), and the companion started both again at 14:44:28. Its app passes
     `--pulls` only when the installed reader's `watch --help` names it; `watch`'s command line now ends with
     `--pulls ~/Library/Application Support/HelloLink/pulls`. Seen with the game closed: `/state` said
     `"condition": "waiting"`; the run's record (`records/2026-11-28-1444.jsonl`) held only two header lines (14:44:09
     and 14:44:28); the pulls folder is not made until the first pull is written. Still to see: the first pulls of a
     play, and the probe's answers (`plan/05`, section 29).
   - The reader of main f4c8ffd (#351: the game check is the installed game's program, not a command line or a name):
-    on 24 Nov 2026 at 13:16, the game closed (`pgrep -l '^World of Warcra'`: exit 1), JevCompanion stopped `watch`
+    on 24 Nov 2026 at 13:16, the game closed (`pgrep -l '^World of Warcra'`: exit 1), the companion stopped `watch`
     and `assist` (it quit its app; `pgrep` then found neither), `hellolink install-reader` put the build of clean main
     in `~/Library/Application Support/HelloLink/reader` (`VERSION` f4c8ffd332ad, the program equal to the build by
-    `cmp`; the earlier one kept as `reader-previous-2`), and JevCompanion started both again with the absolute
+    `cmp`; the earlier one kept as `reader-previous-2`), and the companion started both again with the absolute
     `--addons` of the game. Seen with the game closed, while two decoys ran for 15 s (a `/bin/sh` whose arguments held
     the installed game's path, which #349's `pgrep -f` counted as the game; a `/bin/sleep` named "World of Warcraft" by
     its `argv[0]`, which a check by name alone counts): `pgrep -lf strip_capture`, sampled once a second, found none;
@@ -1168,10 +1203,10 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     install: at 11:33, with the game closed, the reader of #349 took one capture (`records/2026-11-24-1124.jsonl`, its
     second line), the game's own logs showing no start before 12:38.
   - The reader of main 1573870 (#349: no picture while the game is not running): on 24 Nov 2026 at 11:24, the game closed
-    (`pgrep -f 'World of Warcraft.app/Contents/MacOS/World of Warcraft'`: exit 1), JevCompanion stopped `watch` and
+    (`pgrep -f 'World of Warcraft.app/Contents/MacOS/World of Warcraft'`: exit 1), the companion stopped `watch` and
     `assist` (it quit its app; `pgrep` then found neither),
     `hellolink install-reader` put the build of clean main in `~/Library/Application Support/HelloLink/reader` (`VERSION`
-    1573870003c1, the program equal to the build by `cmp`; the earlier one kept as `reader-previous-18`), and JevCompanion
+    1573870003c1, the program equal to the build by `cmp`; the earlier one kept as `reader-previous-18`), and the companion
     started both again: `pgrep -lf` showed `watch` and `assist` with the flags they had at 08:48 (only `--record`'s file
     new). Seen with the game closed: the run's record (`records/2026-11-24-1124.jsonl`) held only its header line after
     12 s and again at 11:28; `pgrep -lf strip_capture`, sampled once a second for 6 s, found none; `/events` gave
@@ -1252,12 +1287,12 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     on 22 Nov 2026, the game running, `HelloLink.lua`, `Strip.lua` and `Probe.lua` of main 6bcb7a5 copied in;
     they load at the next login or `/reload`. **When the game next closes, the TOC of main goes in** (a
     background wait copies it then). Backups: `dist/sv-backup-before-hellolink-1.24.0/`. The reader of 6bcb7a5 put in
-    by `hellolink install-reader` after JevCompanion stopped the local program (`reader-previous-13` kept);
-    JevCompanion started it again.
+    by `hellolink install-reader` after the companion stopped the local program (`reader-previous-13` kept);
+    The companion started it again.
   - HelloLink 1.22.0 (ramp and 9-bit rows behind switches, #294): on 22 Nov 2026, the game running, `HelloLink.lua`
     and `Strip.lua` of main 8f6c11a copied in; loaded at the next login the same day. The TOC at the next close.
     Backups: `dist/sv-backup-before-hellolink-1.22.0/`. The reader of main 8f6c11a put in by `hellolink install-reader`
-    after JevCompanion stopped the local program (`reader-previous-12` kept); JevCompanion started it again.
+    after the companion stopped the local program (`reader-previous-12` kept); the companion started it again.
   - HelloLink 1.21.0 (the probe's floor, #288; the fall-back by bits, #290): on 22 Nov 2026, the game running,
     `HelloLink.lua` and `Strip.lua` of main d6fa792 copied in; loaded at the level 1 test character's next
     login the same day. **When the game next closes, the TOC of main goes in** (1.19.0 and 1.20.0 too).
@@ -1322,8 +1357,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     on 20 Nov 2026 at 23:11 while the local program had quit; the program equals the build
     (`cmp`); the earlier install is kept as `reader-previous-2`.
   - The reader of main e87c214 (its first line names its start and its build, #270): put in by
-    `hellolink install-reader` on 21 Nov 2026 at 23:25, after JevCompanion stopped the local program
-    (`reader-previous-11` kept). JevCompanion now appends `reader.log` with a launch line, so a relaunch
+    `hellolink install-reader` on 21 Nov 2026 at 23:25, after the companion stopped the local program
+    (`reader-previous-11` kept). the companion now appends `reader.log` with a launch line, so a relaunch
     keeps the runs before it: seen at once, the 29 lines from before unchanged, then the line
     `=== launch 2026-11-21T23:25:07Z` and a reader note that reads `started 2026-11-21T23:25:07+00:00,
     hellolink e87c21434000` (the log puts the seconds and `note` before it).
@@ -1334,14 +1369,14 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     `dist/sv-backup-before-hellolink-1.16.0/` (the saved data and the folder before).
   - HelloLink 1.15.0 (objects 3, 8, 12, 4 and 14 in binary, the lanes probe, the window probes: #264 to
     #268): on 21 Nov 2026 at 20:33, the game at its character screen. The reader of main c3b5554 went in
-    first by `hellolink install-reader`, after JevCompanion stopped the local program
+    first by `hellolink install-reader`, after the companion stopped the local program
     (`reader-previous-10` kept; the reader before it could not read the new shapes). Then `Strip.lua`,
     `Probe.lua` and `HelloLink.lua` of c3b5554 were copied in (the Lua files that changed since 1.10.0);
     they load at the next login. The TOC: as for 1.6.0 below. Backups:
     `dist/sv-backup-before-hellolink-1.15.0/`.
   - HelloLink 1.10.0 (objects 9, 2 and 13 in binary in format 3, #260, #261, #262): on 21 Nov 2026
     at 18:31, the game at its character screen, the reader of main f7673f8 put in first by
-    `hellolink install-reader`, after JevCompanion stopped the local program and said port 8787 was
+    `hellolink install-reader`, after the companion stopped the local program and said port 8787 was
     free (`reader-previous-9` kept; the reader before it could not read those shapes). Then
     `Strip.lua` of f7673f8 copied in (the only Lua file that changed since 1.7.0); it loads at the next
     login. The TOC: as for 1.6.0 below. Backups: `dist/sv-backup-before-hellolink-1.10.0/`.
@@ -1352,8 +1387,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     17:27, the game at its character screen, `Strip.lua` of main 550eefc copied in (the only Lua
     file that changed since 1.4.0); it loads at the next login. **When the game next closes, the TOC
     of main goes in.** Backups: `dist/sv-backup-before-hellolink-1.6.0/`. The reader of main 550eefc
-    put in by `hellolink install-reader` at 17:28, after JevCompanion stopped the local program and
-    asked for it (`reader-previous-8` kept); JevCompanion started it again.
+    put in by `hellolink install-reader` at 17:28, after the companion stopped the local program and
+    asked for it (`reader-previous-8` kept); the companion started it again.
   - HelloLink 1.4.0 (object 27 in binary, #253): on 21 Nov 2026 at 15:34, the game at its
     character screen, `Strip.lua` of main cc34c56 copied in (the only Lua file that changed) and
     loaded at the level 1 test character's login. **When the game next closes, the TOC of main goes in (history: 1.6.0 above).**
