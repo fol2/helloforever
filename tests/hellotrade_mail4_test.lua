@@ -23,17 +23,43 @@ end
 local function gear(id) return { items = 1, count = 1, id = id, invoice = true } end
 local s, r
 
--- #531: room for one item; the second take would not fit: it stops before it, `ok` with stop "full".
+local function pos(kind, seq)   -- the place of the last message of a kind and seq (a `pending` result comes first)
+  local at
+  for i, m in ipairs(HelloTrade.messages) do if m.kind == kind and m.seq == seq then at = i end end
+  return at
+end
+
+-- #531: room for one item; the next takes would not fit. 0.4.44: each mail that does not fit stays and the command
+-- goes on to the next mail (live, 14 Dec 2026: one purchase of 9 stacks stopped every later take), `ok` with stop
+-- "full" at the end.
 s = start({ gear(100), gear(101), gear(102) })
 free = 1
 advance(0.4)
 check("mail: room for one: the last mail taken", calls[#calls] == "loot 3" and ids() == "100 101")
 free = 0
-advance(0.4)
+advance(0.4 * 4)
 r = msg("result", s) or {}
-check("mail: no room for the next mail's item: ok, stop full, before the take; taken 1; the rest stay",
+check("mail: no room for the next mails' items: ok, stop full, no take; taken 1; those mails stay",
   res(s) == "ok" and r.stop == "full" and r.taken == 1 and ids() == "100 101" and #calls == 1)
-check("... a log line names it", logged(("mail %d: no room for mail 2's 1 item(s) (free 0): it stops"):format(s)))
+check("... a log line names each mail left",
+  logged(("mail %d: no room for mail 2's 1 item(s) (free 0): left; goes on"):format(s))
+  and logged(("mail %d: no room for mail 1's 1 item(s) (free 0): left; goes on"):format(s)))
+local ml = msg("mail left", s) or {}
+check("... a `mail left` message: 2 mails left, why 1 (no room), free 0 and 1 item at the first that did not fit",
+  ml.left == 2 and ml.why == 1 and ml.free == 0 and ml.pieces == 1)
+check("... before the result", pos("mail left", s) and pos("mail left", s) < pos("result", s))
+
+-- 0.4.44: a mail that does not fit is left; the later mails are taken: one that fits, and money (no room needed).
+s = start({ { money = 300, invoice = true }, gear(101), { items = 2, count = 1, id = 102, invoice = true } })
+free = 1
+advance(0.4 * 10)
+r = msg("result", s) or {}
+check("mail: the last mail's 2 items do not fit (free 1): left; the 1-item mail and the money mail taken",
+  table.concat(calls, ",") == "loot 2,loot 1" and ids() == "102")
+check("... ok, stop full, taken 2", res(s) == "ok" and r.stop == "full" and r.taken == 2)
+ml = msg("mail left", s) or {}
+check("... `mail left`: 1 mail left, why 1, free 1, 2 items", ml.left == 1 and ml.why == 1 and ml.free == 1
+  and ml.pieces == 2)
 
 -- A mail with money and no item needs no room: it is taken with the bags full.
 s = start({ gear(100), { money = 300, invoice = true } })
@@ -41,7 +67,7 @@ free = 0
 advance(0.4)
 check("mail: the bags full, a mail with money only is taken", calls[1] == "loot 2")
 advance(5.4)
-check("... then it stops at the item mail: stop full, taken 1", res(s) == "ok" and (msg("result", s) or {}).stop == "full"
+check("... then it leaves the item mail: stop full, taken 1", res(s) == "ok" and (msg("result", s) or {}).stop == "full"
   and (msg("result", s) or {}).taken == 1 and ids() == "100")
 
 -- The room is the general bags' (bags 0 to 4, family 0): a profession bag's or the reagent bag's free slots hold no
@@ -54,8 +80,8 @@ rawset(C_Container, "GetContainerNumFreeSlots", checked("C_Container.GetContaine
 end))
 s = start({ gear(100), { items = 2, count = 1, id = 101, invoice = true } })
 free, freeIn = 0, { [1] = { 6, 8 }, [5] = { 6, 0 } }
-advance(0.4)
-check("mail: free slots in a profession bag and the reagent bag only: stop full before the take",
+advance(0.4 * 4)
+check("mail: free slots in a profession bag and the reagent bag only: stop full, no take",
   res(s) == "ok" and (msg("result", s) or {}).stop == "full" and #calls == 0)
 s = start({ gear(100), { items = 2, count = 1, id = 101, invoice = true } })
 free, freeIn = 1, { [2] = { 1, 0 } }
@@ -83,6 +109,9 @@ r = msg("result", s) or {}
 check("mail item 200: only the mails of item 200 taken; the gear, the money mail stay",
   res(s) == "ok" and r.taken == 2 and ids() == "100 0 100" and table.concat(calls, ",") == "loot 4,loot 1")
 check("... no stop reason", r.stop == nil)
+ml = msg("mail left", s) or {}
+check("... `mail left`: 3 mails left, why 3 (other: passed), free 0, items 0", ml.left == 3 and ml.why == 3
+  and ml.free == 0 and ml.pieces == 0)
 
 -- `mail first N`: at most N takes, then ok.
 s = start({ gear(100), gear(101), gear(102), gear(103) }, "mail first 2")
@@ -90,9 +119,12 @@ advance(0.4 * 5)
 r = msg("result", s) or {}
 check("mail first 2: two mails taken from the last down, then ok", res(s) == "ok" and r.taken == 2 and ids() == "100 101"
   and #calls == 2)
+ml = msg("mail left", s) or {}
+check("... `mail left`: 2 mails left, why 2 (the cap)", ml.left == 2 and ml.why == 2 and ml.free == 0 and ml.pieces == 0)
 s = start({ gear(100) }, "mail first 3")
 advance(0.4 * 3)
 check("mail first 3 with one mail: ok, taken 1", res(s) == "ok" and (msg("result", s) or {}).taken == 1)
+check("... the inbox empty at the end: no `mail left`", msg("mail left", s) == nil)
 
 -- A COD mail of another item stays out of the way of `mail item ID`; one of that item stops it as before.
 s = start({ gear(200), { items = 1, count = 1, id = 100, cod = 500 } }, "mail item 200")
@@ -103,12 +135,12 @@ s = start({ gear(100), { items = 1, count = 1, id = 200, cod = 500 } }, "mail it
 advance(0.4)
 check("mail item 200: a COD mail of that item stops it (stop cod)", res(s) == "ok" and (msg("result", s) or {}).stop == "cod")
 
--- Two items with one free slot: it stops before the take.
+-- Two items with one free slot: that mail stays; the 1-item mail below it is taken.
 s = start({ gear(100), { items = 2, count = 1, id = 101, invoice = true } })
 free = 1
-advance(0.4)
-check("mail: two items, one free slot: stop full before the take", res(s) == "ok" and (msg("result", s) or {}).stop == "full"
-  and #calls == 0)
+advance(0.4 * 4)
+check("mail: two items, one free slot: left; the next mail taken; stop full", res(s) == "ok"
+  and (msg("result", s) or {}).stop == "full" and table.concat(calls, ",") == "loot 1" and ids() == "101")
 
 -- `mail item ID`: a mail of that item with money: its money message comes.
 s = start({ gear(100), { items = 1, count = 1, id = 200, money = 500, invoice = true } }, "mail item 200")

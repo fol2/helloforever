@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.44 — 2026-12-14 (`mail` leaves a mail that does not fit and goes on; the `mail left` message)
+
+**Fixed** (`docs/specs/414.md` section 6, `mail`; asked by the trading session). A mail whose items do not fit the
+general bags' free slots now stays in the inbox, with a log line, and the command goes on to the next mail. Before,
+the command stopped `ok` at that mail and left every mail below it: live on 14 Dec 2026 one purchase of 9 stacks with
+7 free slots stopped each `mail` call, and the sale money below it stayed in the inbox. A mail is never taken in part
+(an invoice names all of its units). The `ok` result keeps `stop` "full" when a mail was left for room.
+
+**Added** (section 15.21). A `mail left` message, strip kind 22, before the result of a `mail` that leaves mails in the
+inbox: seq, the mails left, why (1 room, 2 the cap of `mail first N`, 3 another cause), and for why 1 the free slots
+and the item count of the first mail left for room. The reader needs no change: it passes an unnamed kind's values
+on raw. Not checked in the game yet (`plan/06-hellotrade.md`, L55).
+
 ## HelloTrade 0.4.43 and the reader — 2026-12-13 (the trade strip's gossip byte, format 3)
 
 **Added** (`docs/specs/414-strip.md` section 8, "The gossip byte"; agreed with the trading session). HelloTrade draws
