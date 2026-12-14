@@ -107,10 +107,10 @@ do
     end
 
     -- Strip.lua's layout ran: the row's chunk is dropped, and so is the carousel's send; object 30's cursor learns
-    -- the chunk length (its send is cut at its next turn when the length changed).
+    -- the chunk length (a send of another length is cut: it leaves the directory, and starts again at its next turn).
     function S2.laidOut(chunkLen)
         S.car = nil
-        if ns.Fights then ns.Fights.room = chunkLen end
+        if ns.Fights then ns.Fights.laidOut(chunkLen) end
     end
 
     local function hand(id, o, chunks, index, new)

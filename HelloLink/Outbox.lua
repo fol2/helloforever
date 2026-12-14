@@ -132,6 +132,12 @@ function F.due()
     return waiting ~= nil
 end
 
+-- Whether the send under way still goes on: not cut (a new chunk length, the row started afresh) and its entry not
+-- stored again (a higher rev). A send that does not go on starts again at object 30's next chunk.
+local function goesOn(s)
+    return not s.cut and s.entry.rev == s.rev and s.entry.data == s.data
+end
+
 -- Object 30's next chunk, or nil. A send is cut, and starts again from chunk 1 as a new version of the same entry,
 -- only at a new chunk length, at F.cut (S2.resetSending), or when its entry got a higher rev; `sends` stays.
 function F.take()
@@ -139,7 +145,7 @@ function F.take()
         if not waiting then return nil end
         begin(waiting)
         waiting = nil
-    elseif send.cut or send.len ~= F.room or send.entry.rev ~= send.rev or send.entry.data ~= send.data then
+    elseif not goesOn(send) then
         begin(send.entry)
     end
     local s = send
@@ -155,7 +161,15 @@ function F.cut()
     if send then send.cut = true end
 end
 
--- The version for the directory while a send runs (its first to its last chunk's frame), else nil.
+-- The row was laid out (S2.laidOut): the chunk length now. A send of another length is cut, also when the length
+-- comes back before its next turn (a reader dropped its part in the gap).
+function F.laidOut(len)
+    if send and send.len ~= len then send.cut = true end
+    F.room = len
+end
+
+-- The version for the directory while a send runs (its first to its last chunk's frame), else nil: a cut send is
+-- not named; the next send's version is, from its first chunk.
 function F.version()
-    return send and send.version or nil
+    return send and goesOn(send) and send.version or nil
 end
