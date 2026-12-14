@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-14 (`watch --fights DIR`: the fight records of strip object 30, #449 step c)
+
+**Added** (`docs/FIGHTS.md`; `docs/plans/449.md` step (c)). `hellolink watch --fights DIR` appends one JSON line to
+`DIR/<YYYY-MM-DD>.jsonl` for each new revision of a fight record that HelloLink sends as strip object 30, with its
+index in `DIR/index.jsonl`, then says a `fight` event (`key`, `rev`, `char`, `file`, `line`). The record is written as
+the JSON text the strip gave, so its SHA-256 is the game's. Each `(key, rev)` is written once, also across a restart;
+only a higher `rev` of a key is written. A failed write is tried again each 5 s, oldest first, at most 300 waiting.
+The reader now takes a format-3 chunk of object 30 with a count up to 64 (every other object stays at 12). A whole
+object 30 goes to `--fights` only: no `object` or `stale-object` event, not in `/state`; without `--fights` it is
+dropped. Install this reader before HelloLink 0.23.1.21 (#754): an older reader refuses each chunk of object 30 whose
+count is over 12 ("bad object part"). Not checked in the game yet (plan 449, step (d)).
+
 ## HelloForever 0.23.9 — 2026-12-14 (the strip's outbox and its counts, #449 step a)
 
 **Added** (`docs/specs/449.md` section 3 B, `docs/plans/449.md` step (a)). Each record HelloForever stores (a fight or

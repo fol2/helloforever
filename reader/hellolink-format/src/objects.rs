@@ -22,6 +22,12 @@ pub const DEFLATED_REV2: u8 = 5;
 pub const FORMAT_REV3: u8 = 6;
 pub const DEFLATED_REV3: u8 = 7;
 
+/// The id of object 30, the fight records (#449, docs/STRIP.md section 6): JSON text (object format 0 or 1), up to
+/// `FIGHTS_MAX_CHUNKS` chunks.
+pub const FIGHTS: u8 = 30;
+/// The most chunks of one version of object 30 (every other object keeps `three::MAX_CHUNKS`).
+pub const FIGHTS_MAX_CHUNKS: u8 = 64;
+
 /// The unit tokens of object 24, in the order the addon reads them (Strip.lua, `UNITS`).
 pub fn unit_tokens() -> Vec<String> {
     let mut t = vec!["focus".to_string(), "mouseover".to_string()];

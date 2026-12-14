@@ -9,6 +9,7 @@ use crate::capture::{
     self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
     SearchFrom, Stream, Unrun, capture_tool, interrupted,
 };
+use crate::fights::Fights;
 use crate::frames::{self, OLD_TOOL, Orders};
 use crate::plates::Plates;
 use crate::pulls::{self, Pulls};
@@ -49,6 +50,9 @@ pub struct Args {
     /// Append a line when the hostile nameplates change to `<this folder>/<date>.jsonl`
     /// (docs/PLATES.md).
     pub plates: Option<PathBuf>,
+    /// Append a line for each new revision of a fight record (object 30) to `<this folder>/<date>.jsonl`, with its
+    /// index in `<this folder>/index.jsonl` (docs/FIGHTS.md).
+    pub fights: Option<PathBuf>,
     /// The game's AddOns folder: lets the reader ask the strip to fall back (the slots).
     pub addons: Option<PathBuf>,
     /// Also serve the events to local programs on this port (0: no API, as Python).
@@ -75,7 +79,7 @@ impl Args {
 pub const WATCH_HELP: &str = "\
 usage: hellolink watch [-h] [--json] [--fps FPS] [--addons ADDONS] [--serve PORT]
                        [--capture CAPTURE] [--remember FILE] [--record FILE] [--pulls DIR]
-                       [--plates DIR] [--names FILE]
+                       [--plates DIR] [--fights DIR] [--names FILE]
                        [--colour {srgb,display}] [--display] [--frames]
 
 Follows the row on screen and prints one line for each thing that is new, as
@@ -100,7 +104,10 @@ options:
                      DIR/<date>.jsonl (docs/PULLS.md); it holds the character's state too
   --plates DIR       append a line when the hostile nameplates change to DIR/<date>.jsonl
                      (docs/PLATES.md); it holds the character's state too
-  --names FILE       strip format 2: keep the names the strip sends (object 25) in FILE,
+  --fights DIR       append a line for each new revision of a fight record (strip object
+                     30) to DIR/<date>.jsonl, with DIR/index.jsonl (docs/FIGHTS.md); it
+                     holds the character's fights too
+  --names FILE      strip format 2: keep the names the strip sends (object 25) in FILE,
                      and give them in /state as \"names\" (with --serve)
   --colour {srgb,display}
                      the capture stream's colour space (default srgb); display: the
@@ -163,6 +170,7 @@ pub fn parse_watch(args: &[String]) -> Result<Args, String> {
             "--record" => out.record = Some(value.into()),
             "--pulls" => out.pulls = Some(value.into()),
             "--plates" => out.plates = Some(value.into()),
+            "--fights" => out.fights = Some(value.into()),
             "--names" => out.names = Some(value.into()),
             "--colour" => {
                 out.colour = match value.as_str() {
@@ -972,6 +980,8 @@ struct Reader<'a> {
     /// `--plates`: the plates of the last line (docs/PLATES.md), and whether a failed write was said.
     plates: Option<Plates>,
     plates_said: bool,
+    /// `--fights`: the fight records' index and the records that wait for a write (docs/FIGHTS.md).
+    fights: Option<Fights>,
     /// The screenshots' fall-back reads the row: no stream runs, so a start note has no D
     /// (review of #669).
     no_stream: bool,
@@ -1355,7 +1365,27 @@ impl Reader<'_> {
             writeln!(self.world.out, "{line}").map_err(unwritten)?;
             self.world.out.flush().map_err(unwritten)?;
         }
+        self.fights_turn(&events, now)?;
         Ok(again)
+    }
+
+    /// `--fights`: the fight records the watcher made whole, then the writes that are due. Each line written is
+    /// told and said as a `fight` event after the line; notes go to stderr and never stop the reader. With no
+    /// `--fights`, the records are dropped.
+    fn fights_turn(&mut self, events: &[Event], now: f64) -> Result<(), Halt> {
+        let records = self.watcher.take_fights();
+        let Some(fights) = self.fights.as_mut() else {
+            return Ok(());
+        };
+        let said = fights.turn(events, records, now);
+        for note in &said.notes {
+            let _ = self.note(note);
+        }
+        for event in &said.events {
+            (self.world.tell)(event);
+            self.say(event)?;
+        }
+        Ok(())
     }
 
     /// `waiting`, again once a minute, is the whole story while no display shows the row.
@@ -2875,6 +2905,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
             .map(|_| Pulls::new(crate::install::BUILT_FROM)),
         plates: args.plates.as_ref().map(|_| Plates::new()),
         plates_said: false,
+        fights: args.fights.as_deref().map(Fights::open),
         no_stream: false,
         waiting: (None, 0.0),
         said: None,

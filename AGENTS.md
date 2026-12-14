@@ -34,6 +34,7 @@ Routing table only. Each row names the document that governs an area. Rules live
 | HelloLink's saved data for a reader (the character's looks) | `docs/STRIP.md`, section 11 |
 | The reader's record of each pull (`--pulls`) | `docs/PULLS.md` |
 | The reader's record of the hostile nameplates (`--plates`) | `docs/PLATES.md` |
+| The reader's record of each fight record of the strip (`--fights`), and its `fight` event | `docs/FIGHTS.md` |
 | Work that needs the game client | `plan/` |
 | The local game install and what it loads | `docs/code-standards.md` (This machine) |
 | The MacBook Pro, the second game machine | `docs/code-standards.md` (The MacBook Pro) |

@@ -190,7 +190,9 @@ Conversions the addon makes:
 
 Larger data comes one chunk a frame. The addon sends whole objects one after the other in
 the order of their ids, then starts again; nothing jumps the queue. An object is at most 12
-chunks.
+chunks. Object 30 (the fight records, HelloLink 0.23.1.21) is up to 64 chunks and is not in that
+order: it has its own turns (row 30 below). A reader before #449's step (c) refuses a chunk whose
+count is over 12 ("bad object part").
 
 **Versions.** `objectVersion` starts at a random number when the UI loads and goes up by one,
 wrapping from 65535 to 0, each time the object's content changes: at most once a second for
@@ -720,6 +722,13 @@ With `--pulls <dir>` the reader appends a line for each pull (in combat, then ou
 `<dir>/<date>.jsonl`: samples at 5 a second, the hostile nameplates in the fight, their threat and
 targets (#361). The format is `docs/PULLS.md`. `replay <record> --pulls <dir>` builds the same lines
 from a record.
+
+With `--fights <dir>` (#449) the reader appends a line to `<dir>/<date>.jsonl` for each new revision of a
+fight record that the strip sends as object 30, and `{"key", "rev"}` to `<dir>/index.jsonl`; after each line it
+says a `fight` event (`kind`, `key`, `rev`, `char`, `file`, `line`). The format, the retry of a failed write and the
+counts are `docs/FIGHTS.md`. The reader takes a format-3 chunk of object 30 with a count up to 64 (every other
+object: 12, and 12 in formats 1 and 2). A whole object 30 is never an `object` or `stale-object` event and is not
+in `/state`; without `--fights` it is dropped.
 
 With `--record <file>` the reader also appends a record of every capture to that file, for
 measurement offline (#178): how many bytes another format would need, how often a frame was

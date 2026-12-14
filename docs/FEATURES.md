@@ -89,6 +89,7 @@ the tests a row names prove that the capability works.
 | O-record | reader | the record of each session (`records/`) | reader/hellolink/tests/record.rs | manual:today's record file grows |
 | O-pulls | reader | `--pulls`: each pull | reader/hellolink/tests/pulls.rs | manual:docs/PULLS.md over a day with fights |
 | O-plates | reader | `--plates`: the hostile nameplates | reader/hellolink/tests/plates.rs | manual:docs/PLATES.md over a day with hostiles |
+| O-fights | reader | `--fights`: a line for each new revision of a fight record (strip object 30), its index and the `fight` event | reader/hellolink/tests/fights.rs reader/hellolink/tests/watch.rs | manual:docs/FIGHTS.md over an hour of play (plan 449, step (d)) |
 | O-names | reader | the names a hash stands for | reader/hellolink/tests/names.rs | state:names |
 | O-start | reader | the start: looks at the listed game's window back to back until one sees the row, then one stream of the window to live, narrowed by `band` lines (#651) | reader/hellolink/tests/processes/follow.rs | manual:the `start:` note, the first decided state under 1 s after the strip's first frame |
 | F-snapshot | HelloForever | the character snapshot | tests/fights_harness_v4.lua tests/id_freshness.lua | sv:HelloForever:snapshot |

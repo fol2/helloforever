@@ -5,6 +5,7 @@ use crate::bitmap::Bitmap;
 use crate::rows::fast_json;
 use crate::strip1::{Assembler, LEVEL_NAMES, MAX_CHUNKS, NEAR, OBJECT_IDS, Row, read_row};
 use crate::strip2::{Joiner, Keys};
+use hellolink_format::objects::FIGHTS;
 use hellolink_format::three::Happening;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -138,6 +139,11 @@ pub struct Watcher {
     progress_at: Option<f64>,
     /// The last capture fed had a row, read or not.
     pub shown: bool,
+    /// Object 30, the fight records (#449): each whole version as (format, text), oldest first, until
+    /// `take_fights`. It is no `object` event and is not held in the joiner.
+    fights: Vec<(u8, Option<String>)>,
+    /// The version of object 30 joined last in this session: its chunks seen again are not joined again.
+    fight_version: Option<u16>,
 }
 
 impl Default for Watcher {
@@ -166,11 +172,19 @@ impl Default for Watcher {
             search_at: None,
             progress_at: None,
             shown: false,
+            fights: vec![],
+            fight_version: None,
         }
     }
 }
 
 impl Watcher {
+    /// The fight records (object 30) made whole since the last call, oldest first: (format, text). The text is the
+    /// record's JSON for formats 0 and 1; formats 254 (too large) and 255 (not readable) have none.
+    pub fn take_fights(&mut self) -> Vec<(u8, Option<String>)> {
+        std::mem::take(&mut self.fights)
+    }
+
     /// What time alone makes old.
     pub fn idle(&mut self, now: f64) -> Vec<Event> {
         let mut events = vec![];
@@ -253,6 +267,7 @@ impl Watcher {
             self.dir_old.clear();
             self.keys.drop_key();
             self.joiner2 = Joiner::default();
+            self.fight_version = None;
         }
         if let Some(r) = &row
             && r.depth.is_some()
@@ -333,6 +348,9 @@ impl Watcher {
         }
         let done = match (&frame.two, &frame.chunk) {
             (None, _) => self.joiner.feed(frame, now),
+            // object 30: each send is a new version, so a version joined once is never joined again (a frame is
+            // captured more than once)
+            (Some(_), Some(c)) if c.oid == FIGHTS && Some(c.version) == self.fight_version => None,
             // format 3: a chunk of a version older than the directory names is not taken (a
             // refresh round that began before the new version): the old copy is never made fresh
             (Some(_), Some(c))
@@ -346,6 +364,17 @@ impl Watcher {
             }
             (Some(_), Some(_)) => None,
             (Some(_), None) => None,
+        };
+        // object 30 (#449): to the fights queue, not held, so never stale and never in /state
+        let done = match (done, &frame.chunk) {
+            (Some((FIGHTS, format, text)), Some(c)) => {
+                self.joiner2.whole.remove(&FIGHTS);
+                self.joiner2.secret.remove(&FIGHTS);
+                self.fight_version = Some(c.version);
+                self.fights.push((format, text));
+                None
+            }
+            (done, _) => done,
         };
         if let Some((id, format, text)) = done {
             self.dir_old.retain(|&(o, _)| o != id);
