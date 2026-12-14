@@ -735,3 +735,70 @@ fn the_character_and_the_counts() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The calls of `half`, the index append of `an_index_line_whose_newline_failed_is_not_written_twice`.
+static HALVES: AtomicU32 = AtomicU32::new(0);
+
+/// An index append whose first call writes its line and fails on the newline; later calls append as `append_line`
+/// does (after a newline when the file does not end with one).
+fn half(path: &Path, text: &str) -> io::Result<()> {
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    if HALVES.fetch_add(1, Ordering::SeqCst) == 0 {
+        f.write_all(text.as_bytes())?;
+        return Err(io::Error::other("the newline failed"));
+    }
+    let open = fs::read(path)?.last().is_some_and(|&b| b != b'\n');
+    let before = if open { "\n" } else { "" };
+    f.write_all(format!("{before}{text}\n").as_bytes())
+}
+
+/// Round 3 of #756, P1-A: an index line written whole whose newline failed is in the index: the try again reads the
+/// index again and writes no second line for that `(key, rev)`.
+#[test]
+fn an_index_line_whose_newline_failed_is_not_written_twice() {
+    let dir = folder("index-newline");
+    fs::create_dir_all(&dir).unwrap();
+    let both = format!("{}\n{}\n", day_line("hf1-a", 1), day_line("hf1-b", 1));
+    fs::write(file_for(&dir, T), both).unwrap();
+    let mut w = Writer::open(&dir).index_by(half);
+    let mut said = Said::default();
+    assert!(w.ready(&mut said));
+    for _ in 0..3 {
+        w.tend(&mut said);
+    }
+    assert_eq!(said.notes.len(), 1, "said once: {:?}", said.notes);
+    assert_eq!(
+        lines(&dir.join("index.jsonl")),
+        [index_line("hf1-a", 1), index_line("hf1-b", 1)]
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An index append that never returns: an index step that stalls.
+fn block(_: &Path, _: &str) -> io::Result<()> {
+    loop {
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
+/// Round 3 of #756, P1-B: a record's event and its count come right after its day line, before its index line. With
+/// the index step stalled, the event still comes, and the end does not count the record as not written.
+#[test]
+fn the_event_comes_before_a_stalled_index_line() {
+    let dir = folder("index-stall");
+    let mut f = Fights::start_writer(Writer::open(&dir).index_by(block), real);
+    assert!(f.hand(&[], vec![(0, Some(text("hf1-i", 1)))], T).is_empty());
+    let came = wait_for(&mut f, 3, |s| !s.events.is_empty());
+    assert_eq!(written(&came), [(json!("hf1-i"), json!(1))]);
+    let said = f.end();
+    assert!(
+        !said.notes.iter().any(|n| n.contains("not written")),
+        "{:?}",
+        said.notes
+    );
+    assert_eq!(lines(&file_for(&dir, T)).len(), 1);
+    fs::remove_dir_all(&dir).unwrap();
+}
