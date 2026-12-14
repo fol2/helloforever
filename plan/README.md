@@ -30,6 +30,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **14 Dec 2026, 14:48:03: HelloForever 0.23.9 on the mini** (main b41fcad4, #753: the outbox of #449 step a), by
+    the companion lead session's incident run, not by this lane. The 14:48 slot refused at its add-on check: "RED
+    HelloForever: installed 0.23.8, main 0.23.9". This lane had merged #753 at about 14:21 and left it out of the
+    14:30 swap; the swap changed the installed set, so no proved install stood any more (`LESSONS.md`, the merge
+    entry, 14 Dec). Checked by this lane after it: every installed file equal to b41fcad4's (HISTORY.md is not shipped);
+    `installed-vs-main.sh` all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.20, HelloTrade 0.4.45,
+    reader 22857098). Live effect: none sent (HelloLink 0.23.1.20 does not read the outbox); each stored record is
+    also held in memory (at most 300) and its key in `fightStrip.stored` (at most 2,000, cleared at login). Cost: the
+    14:48 slot; 15:18 became the probe of the 14:30 swap.
   - **14 Dec 2026, 14:30:23 to 14:30:27: reader 22857098 and HelloTrade 0.4.45 on the mini** (main 22857098, #750:
     the trade strip's format 4, the `panels` byte and `/state` `trade.game_menu`, with #748's vendor merchant bound of
     8 s and a log line at each merchant show; #748 was closed into #750 after main took 0.4.44). The daily swap, in the
@@ -42,8 +51,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     HelloCast 0.1.0, HelloLink 0.23.1.20, HelloTrade 0.4.45, reader 22857098; RED HelloForever (installed 0.23.8,
     main 0.23.9: #753, the outbox of #449 step a, held back by plan until HelloLink's step b ships). The lead
     session's `reader-check.sh` from 14:30:38 to 14:31:56: PASS (the strip's first frame at 45.14 s, the first decided
-    state at 45.24 s; 12 looks, 0 failed); register 51 green, 0 red. `trade-path-mark.sh` at 14:32:17. The probe: the
-    14:48 slot.
+    state at 45.24 s; 12 looks, 0 failed); register 51 green, 0 red. `trade-path-mark.sh` at 14:32:17. The 14:48 slot refused (the HelloForever line above); the probe: the
+    15:18 slot.
   - **14 Dec 2026, 08:30:45: HelloTrade 0.4.44 on the mini** (main ce99c01c, #751: `mail` leaves a mail that does not
     fit and goes on; the `mail left` message, strip kind 22). Why before the daily swap: a live fault that the trading
     session asked to fix, the floor case of the once-a-day rule. From about 05:48 each `mail` stopped at one purchase
