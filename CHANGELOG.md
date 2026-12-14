@@ -2,6 +2,36 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-14 (`watch --fights DIR`: the fight records of strip object 30, #449 step c)
+
+**Added** (`docs/FIGHTS.md`; `docs/plans/449.md` step (c)). `hellolink watch --fights DIR` appends one JSON line to
+`DIR/<YYYY-MM-DD>.jsonl` for each new revision of a fight record that HelloLink sends as strip object 30, with its
+index in `DIR/index.jsonl`, then says a `fight` event (`key`, `rev`, `char`, `file`, `line`). The record is written as
+the JSON text the strip gave, so its SHA-256 is the game's. The day files are the truth: at its start the reader
+reads them whole, so each `(key, rev)` is written once, also across a restart and whatever happened to the index,
+which is derived from them and mended. Only a higher `rev` of a key is written. All file work runs on one writer
+thread; the capture loop never waits for a file. A failed day line is tried again each 5 s; at most 300 records wait,
+and one past them is dropped and said. A failed index line never holds a record back, and is written once; a record's event comes before its index line. The
+reader's end waits for the writer 5 s at most.
+The reader now takes a format-3 chunk of object 30 with a count up to 64 (every other object stays at 12). A whole
+object 30 goes to `--fights` only: no `object` or `stale-object` event, not in `/state`; without `--fights` it is
+dropped. Install this reader before HelloLink 0.23.1.21 (#754): an older reader refuses each chunk of object 30 whose
+count is over 12 ("bad object part"). Not checked in the game yet (plan 449, step (d)).
+
+## HelloLink 0.23.1.21 — 2026-12-14 (object 30: the fight records on the strip, #449 step b)
+
+**Added** (`docs/specs/449.md`, `docs/plans/449.md` step (b); `docs/STRIP.md` section 6, row 30). HelloLink sends each
+record in HelloForever's outbox (`HelloForeverOutbox`, HelloForever 0.23.9) as strip object 30, up to 64 chunks. It
+reads the table with `rawget` and calls no HelloForever code. Records never sent go first, then retries; each record
+goes three times (at its store, 30 s after that send, 5 min after the second), then leaves the outbox. Object 30 has
+its own cursor (`HelloLink/Outbox.lua`, a new file in the `.toc`: install with the game closed): it takes every
+decision the carousel leaves empty and at most one in three by force; the carousel's own order and its sends stay as
+before. Object 30 is in the directory only while its send runs. Once the outbox exists in the load, `HEAD3` grows by
+3 bytes and the row is laid out again; without HelloForever the frames are as before. A `d1:` record goes as format
+1, a `j1:` record as format 0; a blob that cannot be decoded goes as format 255 and one over 64 chunks as format 254,
+counted in `fightStrip` (`docs/SCHEMA.md`). **Install the reader of #449 step (c) first**: an older reader refuses a
+chunk count over 12, so it drops every object 30 send of more than 12 chunks. Not checked in the game yet.
+
 ## HelloForever 0.23.9 — 2026-12-14 (the strip's outbox and its counts, #449 step a)
 
 **Added** (`docs/specs/449.md` section 3 B, `docs/plans/449.md` step (a)). Each record HelloForever stores (a fight or

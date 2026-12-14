@@ -9,6 +9,7 @@ pub mod bitmap;
 pub mod built_from;
 pub mod capture;
 pub mod depth;
+pub mod fights;
 pub mod follow;
 pub mod frames;
 pub mod health;

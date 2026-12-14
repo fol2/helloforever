@@ -850,3 +850,67 @@ fn a_fight_section_reads_only_as_4_bytes_right_after_the_threat_section() {
     );
     assert_eq!(three::FIGHT_UNITS, ["player", "pet"]);
 }
+
+/// #449 J1 (docs/plans/449.md, section 2.3): object 30, the fight records, takes up to 64 chunks; every other id
+/// keeps 12.
+#[test]
+fn object_30_takes_64_chunks_and_every_other_id_12() {
+    let fast = [0u8; 67];
+    let data = [0x78u8; 63];
+    let part = |oid: u8, count: u8| {
+        let dir = [oid, 0x12, 0x34];
+        let sections: [(u8, &[u8]); 2] = [(FAST, &fast), (DIRECTORY, &dir)];
+        let c = Chunk {
+            oid,
+            version: 4660,
+            index: count - 1,
+            count,
+            data: &data,
+        };
+        let bytes = three::pack(4711, 10, 4662, &sections, Some(&c)).unwrap();
+        let (frame, why) = three::unpack(&bytes).unwrap();
+        (frame.chunk.map(|c| (c.oid, c.index, c.count)), why)
+    };
+    assert_eq!(part(30, 64), (Some((30, 63, 64)), None), "id 30, 64 chunks");
+    assert_eq!(part(30, 65), (None, Some("bad object part")), "id 30, 65");
+    assert_eq!(part(5, 12), (Some((5, 11, 12)), None), "id 5, 12 chunks");
+    assert_eq!(part(5, 13), (None, Some("bad object part")), "id 5, 13");
+    assert_eq!(part(29, 64), (None, Some("bad object part")), "id 29, 64");
+    assert_eq!(part(31, 64), (None, Some("bad object part")), "id 31, 64");
+}
+
+/// #449 D3 (docs/plans/449.md, section 2.2): the frame that HelloLink 0.23.1.21 builds in
+/// tests/hellolink_fights_test.lua, part D3, field by field: object 30 in the directory at version 4660, its chunk
+/// 40 of 64, 63 bytes of the record's "x" padding. The addon's test leaves the fixed check 0000 (its `show` writes
+/// it later); here both checks are docs/STRIP.md section 3's.
+#[test]
+fn the_addons_frame_with_chunk_40_of_64_of_object_30() {
+    let head = hex(&format!(
+        "0312670A1236004A0143000000{}02031E1234",
+        "00".repeat(64)
+    ));
+    let chunk = hex(&format!("1E123428403F{}", "78".repeat(63)));
+    let mut bytes = head.clone();
+    bytes.extend(three::check(&head));
+    bytes.extend(&chunk);
+    bytes.extend(three::check(&chunk));
+    let (frame, why) = three::unpack(&bytes).unwrap();
+    assert_eq!(why, None, "the chunk is taken");
+    assert_eq!((frame.session, frame.dwell, frame.seq), (4711, 10, 4662));
+    assert_eq!(
+        directory(frame.section(DIRECTORY).unwrap()),
+        Ok(vec![(30, 4660)])
+    );
+    let c = frame.chunk.unwrap();
+    assert_eq!(
+        (c.oid, c.version, c.index, c.count, c.data),
+        (30, 4660, 40, 64, &[0x78u8; 63][..])
+    );
+    let dir = [30u8, 0x12, 0x34];
+    let sections: [(u8, &[u8]); 2] = [(FAST, frame.section(FAST).unwrap()), (DIRECTORY, &dir)];
+    assert_eq!(
+        three::pack(4711, 10, 4662, &sections, Some(&c)).unwrap(),
+        bytes,
+        "packed back to the same bytes"
+    );
+}

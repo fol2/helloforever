@@ -465,3 +465,106 @@ fn asking_for_the_fall_back() {
         "after 196 good frames, frame 201 (5 failing of the last 200) asks"
     );
 }
+
+/// A format-3 row as the reader reads it from the screen: session 4711, no fast group known, the directory naming
+/// object `oid` at `version`, and that object's chunk `index` of `count`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of tests: a failed unwrap is the test's failure"
+)]
+fn row3(
+    seq: u16,
+    oid: u8,
+    version: u16,
+    index: u8,
+    count: u8,
+    data: &[u8],
+) -> hellolink::strip1::Row {
+    use hellolink_format::three::{self, DIRECTORY, FAST};
+    let fast = [0u8; 67];
+    let [hi, lo] = version.to_be_bytes();
+    let dir = [oid, hi, lo];
+    let sections: [(u8, &[u8]); 2] = [(FAST, &fast), (DIRECTORY, &dir)];
+    let c = three::Chunk {
+        oid,
+        version,
+        index,
+        count,
+        data,
+    };
+    let bytes = three::pack(4711, 10, seq, &sections, Some(&c)).unwrap();
+    hellolink::strip1::Row {
+        session: Some(4711),
+        depth: Some(4),
+        levels: [None; 4],
+        format: 3,
+        more: vec![],
+        frame: Some(hellolink::strip2::unpack_any(&bytes).unwrap()),
+        why: None,
+        apart: None,
+        square: 1.0,
+        r#box: None,
+        grid: None,
+        raw: Some(bytes),
+        palette: None,
+        ramp: None,
+        lanes: 1,
+    }
+}
+
+/// #449 J3 (docs/plans/449.md, section 2.3): two sends of object 30, each frame captured three times, give two fight
+/// records in the Watcher's queue, taken once; no `object` event and never a `stale-object` for 30, also when the
+/// directory names the second send's version and long after.
+#[test]
+fn object_30_goes_to_the_fights_queue_not_to_object_events() {
+    let mut w = Watcher::default();
+    let mut events = vec![];
+    let mut seq = 0u16;
+    let mut texts = vec![];
+    for (version, rev) in [(100u16, 1), (101, 2)] {
+        let text = format!(r#"{{"key":"hf1-j3","rev":{rev}}}"#);
+        let parts = chunks_of(&pack_object(Some(text.as_str()), Packing::Plain), 8);
+        let count = u8::try_from(parts.len()).unwrap();
+        assert!((2..=12).contains(&count));
+        for (i, part) in parts.iter().enumerate() {
+            seq += 1;
+            let row = row3(seq, 30, version, u8::try_from(i).unwrap(), count, part);
+            for k in 0..3u16 {
+                let at = f64::from(seq) * 0.1 + f64::from(k) * 0.02;
+                events.extend(w.feed_row(Some(row.clone()), at));
+            }
+        }
+        texts.push((0u8, Some(text)));
+    }
+    assert_eq!(w.take_fights(), texts, "two sends, two records");
+    assert!(w.take_fights().is_empty(), "each record is taken once");
+    events.extend(w.idle(10_000.0));
+    assert!(
+        events.iter().all(|e| e["id"] != 30),
+        "no object, stale-object or fresh-object event for 30: {events:?}"
+    );
+}
+
+/// #449 J4: a send cut after two of its three chunks, then a new version of the same length: the cut send's chunks
+/// never join the new version's; the new version alone is whole.
+#[test]
+fn a_cut_send_never_joins_the_next_version() {
+    let one = pack_object(Some(r#"{"key":"hf1-j4","rev":1}"#), Packing::Plain);
+    let two = pack_object(Some(r#"{"key":"hf1-j4","rev":2}"#), Packing::Plain);
+    let (a, b) = (chunks_of(&one, 9), chunks_of(&two, 9));
+    assert_eq!((a.len(), b.len()), (3, 3));
+    let mut w = Watcher::default();
+    w.feed_row(Some(row3(1, 30, 7, 0, 3, &a[0])), 0.0);
+    w.feed_row(Some(row3(2, 30, 7, 1, 3, &a[1])), 0.1);
+    w.feed_row(Some(row3(3, 30, 8, 2, 3, &b[2])), 0.2);
+    assert!(
+        w.take_fights().is_empty(),
+        "version 7's two chunks and version 8's last are not a record"
+    );
+    w.feed_row(Some(row3(4, 30, 8, 0, 3, &b[0])), 0.3);
+    w.feed_row(Some(row3(5, 30, 8, 1, 3, &b[1])), 0.4);
+    assert_eq!(
+        w.take_fights(),
+        [(0u8, Some(r#"{"key":"hf1-j4","rev":2}"#.to_string()))]
+    );
+}

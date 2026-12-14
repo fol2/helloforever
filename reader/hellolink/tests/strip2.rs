@@ -266,6 +266,44 @@ fn chunks_join_with_frames_between_and_in_any_order() {
     );
 }
 
+/// #449 J2 (docs/plans/449.md, section 2.3): object 30's 64 chunks, shuffled, with chunks of objects 5 and 24
+/// between them: each object whole, object 30 once. It pins the format-3 joiner, which keeps one partial an id.
+#[test]
+fn sixty_four_chunks_of_object_30_join_with_other_objects_between() {
+    let head = r#"{"key":"hf1-j2","rev":1,"pad":""#;
+    // 640 object bytes: the format byte, the text and the check, 64 chunks of 10
+    let text = format!("{head}{}\"}}", "x".repeat(637 - head.len() - 2));
+    let mut thirty = vec![0];
+    thirty.extend(text.as_bytes());
+    thirty.extend(check(&thirty));
+    assert_eq!(thirty.len(), 640);
+    let mut five = vec![0, b'h', b'i'];
+    five.extend(check(&five));
+    let mut plates = vec![0];
+    plates.extend(br#"{"nameplates":[]}"#);
+    plates.extend(check(&plates));
+    let a: Vec<&[u8]> = thirty.chunks(10).collect();
+    let b: Vec<&[u8]> = five.chunks(3).collect();
+    let c: Vec<&[u8]> = plates.chunks(8).collect();
+    assert_eq!((a.len(), b.len(), c.len()), (64, 2, 3));
+    let mut j = Joiner::default();
+    j.strict = true; // format 3
+    let mut done = vec![];
+    for k in 0..64usize {
+        // 37 and 64 share no factor: k * 37 mod 64 takes each index once
+        let i = k * 37 % 64;
+        done.extend(j.feed(&chunk(30, 900, i as u8, 64, a[i]), 0.1 * k as f64));
+        done.extend(j.feed(&chunk(5, 7, (k % 2) as u8, 2, b[k % 2]), 0.1 * k as f64));
+        done.extend(j.feed(&chunk(24, 3, (k % 3) as u8, 3, c[k % 3]), 0.1 * k as f64));
+    }
+    let ids: Vec<u8> = done.iter().map(|d| d.0).collect();
+    assert_eq!(ids.iter().filter(|&&id| id == 30).count(), 1, "{ids:?}");
+    assert_eq!(ids.iter().filter(|&&id| id == 5).count(), 1, "{ids:?}");
+    assert_eq!(ids.iter().filter(|&&id| id == 24).count(), 1, "{ids:?}");
+    let whole = done.iter().find(|d| d.0 == 30).unwrap();
+    assert_eq!(whole, &(30, 0, Some(text)));
+}
+
 // --- the row (section 4), drawn here from the spec's table, not by the reader's code ---
 
 use hellolink::bitmap::{Bitmap, render};

@@ -152,6 +152,8 @@ pub fn replay(input: impl BufRead, out: &mut impl Write) -> Result<(), String> {
             event["t"] = json!(t);
             writeln!(out, "{}", dumps(&event)).map_err(|e| e.to_string())?;
         }
+        // object 30, the fight records: replay has no `--fights` yet (docs/FIGHTS.md); drop them, so none are held
+        w.take_fights();
     }
     if watcher.is_none() {
         return Err("line 1: no header".into());

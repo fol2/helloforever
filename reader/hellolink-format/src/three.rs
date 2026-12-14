@@ -10,8 +10,18 @@ pub const FAST: u8 = 1;
 pub const DIRECTORY: u8 = 2;
 /// The fast section's length: the mask and the 16 groups of format 2 at full size.
 pub const FAST_LEN: usize = 67;
-/// The most chunks of one version (as format 2).
+/// The most chunks of one version (as format 2), but for object 30 (`max_chunks`).
 pub const MAX_CHUNKS: u8 = 12;
+
+/// The most chunks of one version of object `oid`: 64 for object 30, the fight records (#449), else `MAX_CHUNKS`.
+pub fn max_chunks(oid: u8) -> u8 {
+    use crate::objects::{FIGHTS, FIGHTS_MAX_CHUNKS};
+    if oid == FIGHTS {
+        FIGHTS_MAX_CHUNKS
+    } else {
+        MAX_CHUNKS
+    }
+}
 /// The head before the sections: version, session, dwell, seq, fixedLen.
 const HEAD: usize = 8;
 
@@ -265,7 +275,7 @@ pub fn unpack(data: &[u8]) -> Result<(Frame<'_>, Option<&'static str>), String> 
     if check(&c[..6 + size]) != sum {
         return Ok((frame, Some("chunk check failed")));
     }
-    if !(size >= 1 && (1..=MAX_CHUNKS).contains(&count) && index < count) {
+    if !(size >= 1 && (1..=max_chunks(c[0])).contains(&count) && index < count) {
         return Ok((frame, Some("bad object part")));
     }
     frame.chunk = Some(Chunk {

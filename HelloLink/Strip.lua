@@ -93,11 +93,24 @@ do
     ----------------------------------------------------------------------
     -- Which chunk goes next (section 7)
     ----------------------------------------------------------------------
-    local S = { idle = 0, nextAt = 0, rid = 0, rk = 0, rver = nil, scan = 0, tick = 0, look = 0 }
+    -- The carousel's own state. `car` is the carousel's own send (its last chunk), apart from the row's chunk, which may
+    -- be object 30's; `since` counts the carousel's decisions since object 30's last forced turn (docs/plans/449.md,
+    -- section 2.1). Tests read it as S2.carousel.
+    local S = { idle = 0, nextAt = 0, rid = 0, rk = 0, rver = nil, scan = 0, tick = 0, look = 0, car = nil, since = 0 }
+    S2.carousel = S
     local current = {}   -- the table handed back for a chunk; Strip.lua keeps it as `sending`
 
     function S2.resetSending()
         S.idle, S.nextAt, S.rid, S.rk, S.rver, S.scan, S.tick, S.look = 0, 0, 0, 0, nil, 0, 0, 0
+        S.car, S.since = nil, 0
+        if ns.Fights then ns.Fights.cut() end   -- object 30's send starts again from chunk 1, a new version
+    end
+
+    -- Strip.lua's layout ran: the row's chunk is dropped, and so is the carousel's send; object 30's cursor learns
+    -- the chunk length (a send of another length is cut: it leaves the directory, and starts again at its next turn).
+    function S2.laidOut(chunkLen)
+        S.car = nil
+        if ns.Fights then ns.Fights.laidOut(chunkLen) end
     end
 
     local function hand(id, o, chunks, index, new)
@@ -107,13 +120,12 @@ do
         return current
     end
 
-    -- The chunk to draw next, or nil for none. `sending` is the chunk whose time is up, or nil.
-    -- `refresh(id)` gives the object's newest version (Strip.lua's `refresh`), `chunks(o)` its
-    -- chunks. Decided once a dwell (`now`, `dwell` seconds).
     -- whether a version may begin to go, on any path: object 29 says no for a read that is not the newest
     -- of the open visit (review of #482, redesign note 2, rule 1). A send begun goes on.
     local function mayStart(o) return not o.stale or not o.stale(o) end
-    function S2.nextSend(sending, ids, objects, refresh, chunks, now, dwell)
+    -- The looks, at every decision: the objects built also while another object's chunks go. `sending` is the
+    -- carousel's own send: each guard keeps an object's own new send from a newer version.
+    local function looks(sending, ids, objects, refresh, now)
         -- the merchant's whole read (29, #481) is looked for every 0.5 s, also while another object's
         -- chunks go and during a refresh round (review of #482, redesign note 3), but not while its own
         -- new send or send once again goes: a newer version in the directory would make a reader drop
@@ -158,6 +170,10 @@ do
             refresh(2, now)
             if not o2.dirty then o2.soon, o2.first = nil, o2.sent ~= o2.version and o2.version or nil end
         end
+    end
+    -- The carousel's decision: its send's next chunk, the counters, the refresh round, new versions, sends once
+    -- again. `sending` is its own last chunk, or nil.
+    local function carousel(sending, ids, objects, refresh, chunks, now, dwell)
         if sending and sending.new then
             if sending.index < #sending.chunks then
                 sending.index, sending.till = sending.index + 1, nil
@@ -262,6 +278,30 @@ do
         return nil
     end
 
+    -- The chunk to draw next, or nil for none. `sending` is the chunk whose time is up, or nil.
+    -- `refresh(id)` gives the object's newest version (Strip.lua's `refresh`), `chunks(o)` its
+    -- chunks. Decided once a dwell (`now`, `dwell` seconds).
+    -- `cursor` (HelloLink/Outbox.lua, object 30), when given, shares the decisions (docs/plans/449.md, section 2.1):
+    -- after the looks, a forced turn when object 30 has work and the carousel has decided twice since the last
+    -- one; else the carousel decides, and an empty decision goes to object 30. The carousel keeps its own send
+    -- (`S.car`), so the looks' guards and its next chunk never read object 30's. Without a cursor, as before #449.
+    function S2.nextSend(sending, ids, objects, refresh, chunks, now, dwell, cursor)
+        if not cursor then
+            looks(sending, ids, objects, refresh, now)
+            return carousel(sending, ids, objects, refresh, chunks, now, dwell)
+        end
+        looks(S.car, ids, objects, refresh, now)
+        local due = cursor.due()
+        if due and S.since >= 2 then
+            S.since = 0
+            return cursor.take()
+        end
+        S.since = S.since + 1
+        S.car = carousel(S.car, ids, objects, refresh, chunks, now, dwell)
+        if S.car or not due then return S.car end
+        return cursor.take()
+    end
+
     ----------------------------------------------------------------------
     -- Objects 24 to 27 (section 7): units, names, auras, cooldowns; 25 in JSON, the others in
     -- binary. Every value from the client goes through `r.plain` (a secret one is nil) before
@@ -279,8 +319,9 @@ do
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
     S2.IDS = 34      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
-                     -- 30: none yet, #449's; 31: HelloCast's manifest, #685; 32: the aura area's manifest, #719;
-                     -- 33: Syndicator's bank and mail, #735; 34: the sheet, #489)
+                     -- 30: the fight records, #449, sent by their own cursor, HelloLink/Outbox.lua; 31: HelloCast's
+                     -- manifest, #685; 32: the aura area's manifest, #719; 33: Syndicator's bank and mail, #735;
+                     -- 34: the sheet, #489)
     S2.SCAN = 28     -- the ids the scan builds in turn when marked; 29, 31 and 32 have their own looks (#481, #685, #719)
     S2.FEEDS = 33    -- the first of the other add-ons' feeds (#735): each built at the next decision when marked; the
                      -- sheet (34) the same way
@@ -892,7 +933,8 @@ do
     -- version that may be there from the load; the sheet, #489, is never absent), the event ring at its longest, the
     -- fixed check, the chunk's head and its check. Object 31 (HelloCast's manifest, #685) adds its 3 bytes only once it
     -- exists in this load (S2.castHead): without HelloCast the chunks are as long as before it (review of #689). Object
-    -- 32 (the aura area's manifest, #719) the same way, once the area has its first manifest (S2.auraHead).
+    -- 32 (the aura area's manifest, #719) the same way, once the area has its first manifest (S2.auraHead). Object 30
+    -- (the fight records, #449) the same way, once HelloForever's outbox is a table in this load (S2.fightHead).
     S2.HEAD3_BASE = 8 + 2 + 67 + 2 + 3 * 30 + 3 + 8 * 6 + 4 + 2 + 6 + 2   -- 4: the time section (2.8.0); 8 * 6: 8 actions (#406).
     S2.HEAD3 = S2.HEAD3_BASE
     -- The soft section (0.23.1.6) is not in it either: a frame too long for its row leaves it out after the rate section
@@ -950,11 +992,13 @@ do
         to = S2.packFast3(bytes, to + 2, state)
         local dir = to + 2
         local m = dir
+        local fights = ns.Fights   -- object 30 (#449): in the directory only while its send runs, from its cursor
         for id = 1, ids do
             local o = objects[id]
-            if o and o.obj and o.version then
+            local version = o and o.obj and o.version or id == 30 and fights and fights.version()
+            if version then
                 bytes[m + 1] = id
-                m = put(bytes, m + 1, o.version, 2)
+                m = put(bytes, m + 1, version, 2)
             end
         end
         bytes[to + 1], bytes[to + 2] = 2, m - dir
@@ -1040,7 +1084,10 @@ do
             end
         end
         -- the bytes after the rate section: the time section, the fixed check, and the chunk (8 + its part) or its 0
-        local after = (ms and 4 or 0) + 2 + (sending and 8 + #sending.chunks[sending.index] or 1)
+        -- a chunk is a table of bytes, or (object 30, #449) `len` bytes of the string `str` from `at`, read here
+        local part = sending and sending.chunks and sending.chunks[sending.index]
+        local size = part and #part or sending and sending.len
+        local after = (ms and 4 or 0) + 2 + (sending and 8 + size or 1)
         if rate and state.rate and (not fit or m + 3 + after <= fit) then   -- the rate section (id 7, 0.23.1.5), before the time section
             bytes[m + 1], bytes[m + 2], bytes[m + 3] = 7, 1, state.rate
             m = m + 3
@@ -1057,13 +1104,18 @@ do
             bytes[to + 1] = 0
             return to + 1
         end
-        local at, part = to, sending.chunks[sending.index]
+        local at = to
         bytes[to + 1] = sending.id
         to = put(bytes, to + 1, sending.version, 2)
-        bytes[to + 1], bytes[to + 2], bytes[to + 3] = sending.index - 1, #sending.chunks, #part
+        bytes[to + 1], bytes[to + 2], bytes[to + 3] = sending.index - 1, part and #sending.chunks or sending.count, size
         to = to + 3
-        for i = 1, #part do bytes[to + i] = part[i] end
-        to = to + #part
+        if part then
+            for i = 1, size do bytes[to + i] = part[i] end
+        else
+            local str, from = sending.str, sending.at - 1
+            for i = 1, size do bytes[to + i] = str:byte(from + i) end
+        end
+        to = to + size
         bytes[to + 1], bytes[to + 2] = sums(bytes, at + 1, to)
         return to + 2
     end
@@ -2180,7 +2232,8 @@ local function advance(now)
     -- format 3's back-off: a chunk begun while the game was slow stays its two frames (section 4 B)
     if sending and (sending.frames or 1) < (sending.need or 1) then return false end
     local was = sending
-    sending = ns.Strip2.nextSend(sending, ns.Strip2.IDS, objects, refresh, ns.Strip2.chunksOf, now, db.dwell / 100)
+    sending = ns.Strip2.nextSend(sending, ns.Strip2.IDS, objects, refresh, ns.Strip2.chunksOf, now, db.dwell / 100,
+        ns.Fights)   -- object 30's cursor (HelloLink/Outbox.lua, #449)
     return sending ~= nil or was ~= nil
 end
 
@@ -2871,6 +2924,14 @@ do
         local S2 = ns.Strip2
         if S2.auraHeaded or not (ns.AuraArea and ns.AuraArea.made()) then return false end
         S2.auraHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
+        return true
+    end
+    -- HEAD3 takes object 30's 3 directory bytes once HelloForever's outbox is a table in this load (docs/plans/449.md,
+    -- section 2.2), as object 31's: true at that change. Without HelloForever the chunks are as long as before #449.
+    ns.Strip2.fightHead = function()
+        local S2 = ns.Strip2
+        if S2.fightHeaded or type(rawget(_G, "HelloForeverOutbox")) ~= "table" then return false end
+        S2.fightHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
         return true
     end
     -- a frame put up: HelloCast learns its byte 3 (0 when it has no party section), for its hold (B3)
@@ -4345,6 +4406,7 @@ local function layout()
     chunkLen = max(0, min(ns.Strip2.CHUNK, floor(capacity * ns.Strip2.bits() / 8) - ns.Strip2.HEAD3))
     ns.Strip2.rechunked(objects, chunkLen)
     sending = nil
+    ns.Strip2.laidOut(chunkLen)   -- the carousel's own send too; object 30's cursor learns the length (#449)
     -- the aura area follows the row (docs/specs/719.md, section 5): a new place hides it in this same call
     if ns.AuraArea then ns.AuraArea.place(db.x, db.y, ns.Strip2.side(db), width, unit) end
 end
@@ -4637,6 +4699,7 @@ local function onUpdate(_, elapsed)
         if S2.castHead() then layout() end   -- HelloCast's first set: object 31's 3 bytes in HEAD3, shorter chunks
         if S2.auraHead() then layout() end   -- the aura area's first manifest: object 32's 3 bytes, the same way
         if S2.storesHead() then layout() end   -- Syndicator's interface there: object 33's 3 bytes, the same way
+        if S2.fightHead() then layout() end   -- HelloForever's outbox there: object 30's 3 bytes, the same way (#449)
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -4913,7 +4976,8 @@ local function start()
         [28] = { text = function() return ns.Strip2.windowText() end, every = 1, dirty = true },   -- the open windows (#232, part D item 4)
         [29] = { text = function(o) return ns.Strip2.merchantText(o) end,
             stale = function(o) return ns.Strip2.merchantStale(o) end, wholeFirst = true, every = 0.5, dirty = true },   -- the merchant's whole read (#481)
-        -- 30: none yet (docs/specs/449.md). 31: HelloCast's manifest (#685). `key` false: "no change" until HelloCast's
+        -- 30: the fight records (docs/specs/449.md), not here: its own cursor, HelloLink/Outbox.lua (ns.Fights).
+        -- 31: HelloCast's manifest (#685). `key` false: "no change" until HelloCast's
         -- first set, so without it object 31 is never built and the frames are as before it (no directory entry, no chunks)
         [31] = { text = function(o) return ns.Strip2.castText(o) end, every = 0, dirty = true, key = false },
         -- 32: the aura area's manifest (docs/specs/719.md, section 6); absent (key false) until its first manifest
