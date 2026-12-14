@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.9 — 2026-12-14 (the strip's outbox and its counts, #449 step a)
+
+**Added** (`docs/specs/449.md` section 3 B, `docs/plans/449.md` step (a)). Each record HelloForever stores (a fight or
+a gap) also goes into `HelloForeverOutbox`, a plain global table that is never saved: key, rev (none for a gap),
+the stored blob, `storedAt`, `sends` 0 and `nextAt`. HelloLink sends it on the strip in a later step; nothing reads
+it yet. Only a higher `rev` replaces an entry; at most 300 entries, the oldest one sent at least once leaving first.
+Saved per character, `fightStrip`: the entries that left unsent, the records stored as a Lua table (never put), the
+counts HelloLink will add, and this session's `(key, rev, storedAt)` list (cleared at login, at most 2,000)
+(`docs/SCHEMA.md`). `/hello fights test` prints the counts; `on|off` prints each stored record's key, rev and the
+SHA-256 of its JSON text in chat; `big` puts a test record of at least 4,010 deflated bytes into the outbox only.
+`Outbox.lua` is a new file in the `.toc`: install with the game closed. Not checked in the game yet
+(`plan/01-in-game-verification.md` section 36).
+
 ## HelloTrade 0.4.45 and the reader — 2026-12-14 (the trade strip's panels byte, format 4; the merchant bound 8 s; a log line at each merchant show)
 
 **Added** (`docs/specs/414-strip.md` section 8, "The panels byte"; agreed with the companion's lead session). HelloTrade

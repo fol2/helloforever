@@ -339,10 +339,13 @@ C_Spell = { GetSpellName = function(id) return "Spell" .. id end }
 
 local encCalls = 0
 local rejectLevel, levelCalls = false, 0
+local compressCalls, failCompressAt = 0, nil   -- O10: the call number that fails (nil: none)
 C_EncodingUtil = {
   SerializeJSON = function(v) encCalls = encCalls + 1 return ML.json(v) end,
   CompressString = function(s, m, level)
     assert(m == 0, "expected Deflate")
+    compressCalls = compressCalls + 1
+    if failCompressAt and compressCalls == failCompressAt then error("mock: compression failed") end
     if level ~= nil then
       if rejectLevel then error("mock: compression level not supported") end
       assert(level == 2, "expected OptimizeForSize")
@@ -355,6 +358,29 @@ C_EncodingUtil = {
   DecodeBase64 = function(s) return ML.b64dec(s) end,
   DeserializeJSON = function(s) return ML.unjson(s) end,
 }
+-- The client's `bit` library (#449, the outbox's SHA-256). LuaJIT has its own, with signed results; PUC Lua 5.1 in
+-- CI has none, so this double gives unsigned results. The add-on must work with both.
+if type(bit) ~= "table" then
+  local M32 = 4294967296
+  local function op(a, b, both, one)
+    a, b = a % M32, b % M32
+    local r, p = 0, 1
+    for _ = 1, 32 do
+      local x, y = a % 2, b % 2
+      if (x + y == 2 and both) or (x + y == 1 and one) then r = r + p end
+      a, b, p = (a - x) / 2, (b - y) / 2, p * 2
+    end
+    return r
+  end
+  bit = {
+    band = function(a, b) return op(a, b, true, false) end,
+    bor = function(a, b) return op(a, b, true, true) end,
+    bxor = function(a, b) return op(a, b, false, true) end,
+    bnot = function(a) return M32 - 1 - a % M32 end,
+    lshift = function(a, n) return (a % M32) * 2 ^ n % M32 end,
+    rshift = function(a, n) return math.floor((a % M32) / 2 ^ n) end,
+  }
+end
 
 -- ---------------- C_DamageMeter mock ----------------
 local NEVER_SECRET = { classFilename = true, isLocalPlayer = true, deathRecapID = true, classification = true, unitClassFilename = true }
@@ -1809,6 +1835,155 @@ do
   slash("afkreload on")
   check("/hello afkreload says why it is gone", printed[#printed]:find("needs a key press", 1, true) ~= nil and reloads == 0)
   UnitIsAFK, ReloadUI = nil, nil
+end
+
+realprint("== 31. the outbox for the strip (#449, docs/plans/449.md step (a), O1 to O8)")
+do
+  local function box() return rawget(_G, "HelloForeverOutbox") end
+  local function counts() return C().fightStrip or {} end
+  local function put(...) if ns.OutboxPut then return ns.OutboxPut(...) end end
+  local function entryOf(key)
+    local b, e, n = box(), nil, 0
+    if type(b) ~= "table" then return nil, 0 end
+    for i = 1, #b do if b[i].key == key then e, n = b[i], n + 1 end end
+    return e, n
+  end
+  local function blobOf(key)
+    local fl = C().fightLog
+    local b = fl.days[fl.index[key] or ""]
+    if not b then return nil end
+    for i, k in ipairs(b.keys) do if k == key then return b.data[i] end end
+  end
+
+  -- O1: the table, and an entry as the store leaves it
+  check("O1: the outbox is a plain global table since the login; its counts are the saved fightStrip",
+    type(box()) == "table" and type(C().fightStrip) == "table" and box().counts == C().fightStrip)
+  local t0 = time()
+  fightOnce(951, "Outbox Boar", 9, {})
+  local key = lastSummary().key
+  local e, n = entryOf(key)
+  check("O1: a stored record's entry: its blob, rev 1, sends 0, nextAt = storedAt = time() of the store",
+    n == 1 and type(e.data) == "string" and e.data:sub(1, 3) == "d1:" and e.data == blobOf(key) and e.rev == 1
+    and e.sends == 0 and e.storedAt == e.nextAt and e.storedAt >= t0 and e.storedAt <= time() and e.storedAt % 1 == 0)
+  local st = counts().stored
+  local last = type(st) == "table" and st[#st]
+  check("O1: fightStrip.stored gets its key, rev and storedAt",
+    last and e and last.key == key and last.rev == 1 and last.storedAt == e.storedAt)
+
+  -- O2: only a higher rev replaces, and the replaced entry starts its sends again
+  if e then e.sends, e.nextAt = 2, e.nextAt + 300 end   -- as HelloLink leaves it after two sends
+  pull(951, "Outbox Boar", 15, { extraSpells = 2 }, { sameSession = true }); leave(false); advance(0.5)
+  local e2, n2 = entryOf(key)
+  check("O2: a higher rev replaces the entry of its key: one entry, rev 2, the new blob, sends 0, nextAt = storedAt",
+    lastSummary().rev == 2 and n2 == 1 and e2.rev == 2 and e2.data == blobOf(key) and e2.sends == 0
+    and e2.nextAt == e2.storedAt)
+  local data2 = e2 and e2.data
+  put(key, 2, "d1:AAAA", "deflate", "{}")
+  put(key, 1, "d1:BBBB", "deflate", "{}")
+  local e3, n3 = entryOf(key)
+  check("O2: an equal or a lower rev does not replace it", n3 == 1 and e3.rev == 2 and e3.data == data2)
+
+  -- O3: a gap record (storeGap) has no rev
+  pull(952, "Outbox Ambusher", 6, {})
+  leave(true); advance(0.3)
+  sessions = {}
+  fire("DAMAGE_METER_RESET")
+  local g = lastSummary()
+  local ge, gn = entryOf(g.key)
+  check("O3: a gap record's entry has no rev", g.gap == "reset" and gn == 1 and ge.rev == nil and ge.data == blobOf(g.key))
+
+  -- O5: a record stored as a Lua table (no JSON encoder) is not put, and is counted
+  local table0 = counts().table
+  local ser = C_EncodingUtil.SerializeJSON
+  C_EncodingUtil.SerializeJSON = nil
+  fightOnce(953, "Outbox Table", 7, {})
+  C_EncodingUtil.SerializeJSON = ser
+  local tk = lastSummary().key
+  local _, tn = entryOf(tk)
+  check("O5: a Lua-table record is not put; fightStrip.table counts it",
+    type(blobOf(tk)) == "table" and type(box()) == "table" and tn == 0 and table0 ~= nil and counts().table == table0 + 1)
+
+  -- O4: at most 300 entries; the oldest sent once leaves first, else the oldest (counted in `left`)
+  local b = box()
+  if type(b) == "table" then for i = #b, 1, -1 do b[i] = nil end end
+  local left0 = counts().left
+  local function k(i) return ("hf1-0000000a-1797260000-%d-1"):format(i) end
+  for i = 1, 300 do put(k(i), 1, "d1:x" .. i, "deflate", "{}") end
+  check("O4: 300 entries fit", type(b) == "table" and #b == 300)
+  if type(b) == "table" and b[5] then b[5].sends = 1 end
+  put(k(301), 1, "d1:x301", "deflate", "{}")
+  check("O4: at 301 the oldest entry sent once leaves; nothing is counted",
+    type(b) == "table" and #b == 300 and entryOf(k(5)) == nil and entryOf(k(1)) ~= nil and b[#b].key == k(301)
+    and left0 ~= nil and counts().left == left0)
+  put(k(302), 1, "d1:x302", "deflate", "{}")
+  check("O4: with none sent, the oldest leaves, counted in left",
+    type(b) == "table" and #b == 300 and entryOf(k(1)) == nil and entryOf(k(2)) ~= nil and b[#b].key == k(302)
+    and left0 ~= nil and counts().left == left0 + 1)
+
+  -- O6: fightStrip.stored is cleared at login, at most 2,000 (the newest)
+  local n0 = type(counts().stored) == "table" and #counts().stored or 0
+  local leftNow = counts().left
+  fire("PLAYER_LOGIN")
+  check("O6: fightStrip.stored is cleared at login; the counts stay",
+    n0 > 0 and type(counts().stored) == "table" and #counts().stored == 0 and leftNow ~= nil and counts().left == leftNow)
+  for i = 1, 2001 do put(k(1000 + i), 1, "d1:y" .. i, "deflate", "{}") end
+  local s6 = counts().stored
+  check("O6: fightStrip.stored keeps the newest 2,000",
+    type(s6) == "table" and #s6 == 2000 and s6[1].key == k(1002) and s6[2000].key == k(3001))
+
+  -- O7: /hello fights test big
+  slash("fights test big")
+  b = box()
+  local big = type(b) == "table" and b[#b]
+  local raw = big and type(big.data) == "string" and big.data:sub(1, 3) == "d1:" and ML.b64dec(big.data:sub(4))
+  check("O7: big puts a record of 4,010 to 4,029 deflated bytes (64 chunks of 63 bytes hold it)",
+    raw and #raw >= 4010 and #raw <= 4029)
+  local brec = raw and ML.unjson(ML.inflateStored(raw))
+  check("O7: ...a test record with its own fight key, rev 1, not in the fight log",
+    brec and brec.test ~= nil and brec.key == big.key and brec.rev == 1 and big.rev == 1
+    and ns.ParseFightKey(big.key) ~= nil and C().fightLog.index[big.key] == nil)
+
+  -- O9: big in combat: nothing compressed, nothing put (review of #753)
+  local n9, c9 = #box(), compressCalls
+  inCombat = true; restrictState = 2
+  local ok9 = pcall(slash, "fights test big")
+  inCombat = false; restrictState = 0
+  check("O9: big in combat: no compression, no entry, no error", ok9 and compressCalls == c9 and #box() == n9)
+
+  -- O10: big whose last compression fails: no entry, no error (review of #753)
+  local c10 = compressCalls   -- count the calls of one run, then fail the last one of the next run
+  pcall(slash, "fights test big")
+  local per = compressCalls - c10
+  local n10 = #box()
+  failCompressAt = compressCalls + per
+  local ok10, err10 = pcall(slash, "fights test big")
+  failCompressAt = nil
+  check("O10: big whose last compression fails: no new entry and no Lua error",
+    per > 1 and ok10 and #box() == n10, tostring(err10))
+
+  -- O8: the test switch prints key, rev and the SHA-256 of the JSON text
+  local sha = ns.Sha256
+  check("O8: SHA-256 of \"abc\" (FIPS 180-2)",
+    sha and sha("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+  check("O8: SHA-256 of the empty string",
+    sha and sha("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+  check("O8: SHA-256 of FIPS 180-2's two-block message",
+    sha and sha("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+      == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+  slash("fights test on")
+  local p0 = #printed
+  fightOnce(954, "Outbox Wolf", 8, {})
+  local k8 = lastSummary().key
+  local line
+  for i = p0 + 1, #printed do if printed[i]:find(k8, 1, true) then line = printed[i] end end
+  check("O8: test on: a stored record prints its key, rev and the SHA-256 of its JSON text",
+    line and sha and line:find("rev 1", 1, true) ~= nil and line:find(sha(decode(k8)), 1, true) ~= nil)
+  slash("fights test off")
+  p0 = #printed
+  fightOnce(955, "Outbox Wolf", 8, {})
+  local k9, quiet = lastSummary().key, true
+  for i = p0 + 1, #printed do if printed[i]:find(k9, 1, true) then quiet = false end end
+  check("O8: test off: nothing is printed", line ~= nil and quiet)
 end
 
 realprint("== 30. logout")

@@ -93,6 +93,7 @@ the tests a row names prove that the capability works.
 | O-start | reader | the start: looks at the listed game's window back to back until one sees the row, then one stream of the window to live, narrowed by `band` lines (#651) | reader/hellolink/tests/processes/follow.rs | manual:the `start:` note, the first decided state under 1 s after the strip's first frame |
 | F-snapshot | HelloForever | the character snapshot | tests/fights_harness_v4.lua tests/id_freshness.lua | sv:HelloForever:snapshot |
 | F-fights | HelloForever | fights, resets and the fight log | tests/fights_harness_v4.lua tests/fights_harness_more.lua | sv:HelloForever:fightLog |
+| F-outbox | HelloForever | the strip's outbox: each stored record handed on for HelloLink, its saved counts, `/hello fights test` (#449) | tests/fights_harness_v4.lua | sv:HelloForever:fightStrip |
 | F-auction | HelloForever | the auction house's depth | tests/auction_test.lua | sv:HelloForever:auction |
 | F-calendar | HelloForever | the realm's calendar | tests/calendar_test.lua | sv:HelloForever:calendar |
 | F-merchants | HelloForever | each merchant's whole list | tests/merchant_test.lua | sv:HelloForever:merchants |

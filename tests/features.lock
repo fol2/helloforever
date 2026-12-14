@@ -67,6 +67,7 @@ O-names
 O-start
 F-snapshot
 F-fights
+F-outbox
 F-auction
 F-calendar
 F-merchants
