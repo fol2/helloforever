@@ -380,6 +380,7 @@ fn l2_a_missed_first_send_is_written_by_the_second() {
     assert_eq!(all.len(), 1);
     let line: Value = serde_json::from_str(&all[0]).unwrap();
     let late = line["w"].as_f64().unwrap() - stored;
-    assert!(late >= 30.0 && late > 10.0, "w - storedAt = {late}");
+    // 30 s or more: a sample over 10 s
+    assert!(late >= 30.0, "w - storedAt = {late}");
     fs::remove_dir_all(&dir).unwrap();
 }
