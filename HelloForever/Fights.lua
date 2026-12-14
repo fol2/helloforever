@@ -589,6 +589,11 @@ local function deflatedBytes(blob)
 end
 
 function ns.FightsTestBig()
+    local why = fightsBlocked()   -- up to 15 compressions: never in combat or under its restriction (#753 review)
+    if why then
+        _G.print(ns.PREFIX .. ": no test record now (" .. why .. "): try again out of combat.")
+        return
+    end
     if not bigPad then
         local x, out = 20261214, {}
         for i = 1, BIG_PAD_MAX do
@@ -619,6 +624,10 @@ function ns.FightsTestBig()
         if got and got >= BIG_BYTES then hi = mid else lo = mid + 1 end
     end
     local bytes, blob, how, json = encodeWith(hi)
+    if not bytes or bytes < BIG_BYTES then   -- the last compression failed or fell short: put nothing (#753 review)
+        _G.print(ns.PREFIX .. ": no test record: the last compression failed.")
+        return
+    end
     ns.OutboxPut(rec.key, rec.rev, blob, how, json)
     _G.print(("%s: test record %s, %d deflated bytes, in the outbox."):format(ns.PREFIX, rec.key, bytes))
 end
