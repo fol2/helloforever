@@ -37,8 +37,9 @@ exist yet holds no file.
 
 For each record, in this order: its day line, then the set in memory, then `{"key":"...","rev":N}` in
 `DIR/index.jsonl`. Index lines are appended one at a time, and each one written is kept, so a try again writes
-only the lines still missing. An index that cannot be read is no empty index: no index line is appended until it
-reads. An index line that fails waits; it is tried again at the next record or 5 s later. It never holds a
+only the lines still missing. After an index append fails, the index is read again before the next try, so a line
+written whole whose newline failed counts as written (the next append puts the newline first). An index that cannot
+be read is no empty index: no index line is appended until it reads. An index line that fails waits; it is tried again at the next record or 5 s later. It never holds a
 record back or drops one.
 
 All file work runs on one writer thread. The capture loop only hands a record over, and never waits for a file.
@@ -52,7 +53,7 @@ After each line, the reader says and tells (`--serve`'s `/events`) one event:
 ```
 
 `line` is the line's number in `file`, from 1. The line is in the file before the event comes: the writer thread
-sends the event after its append, and the capture loop says it at its next turn (at the reader's end, after the
+sends the event right after its day line, before its index line, and the capture loop says it at its next turn (at the reader's end, after the
 writer has written what was handed to it). Object 30 is never an `object` or `stale-object` event and is not in
 `/state`.
 

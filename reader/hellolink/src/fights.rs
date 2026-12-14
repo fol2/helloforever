@@ -188,6 +188,15 @@ impl Writer {
     /// Writes a record at Unix time `now`: its day line, then its index line. True when its line is in the day file
     /// (now or before); false when it must be tried again. An index line that fails waits in `unindexed`.
     pub fn write(&mut self, r: &Record, now: f64, said: &mut Said) -> bool {
+        if !self.write_day(r, now, said) {
+            return false;
+        }
+        self.tend(said);
+        true
+    }
+
+    /// `write` without its index line: the day line and its event only.
+    fn write_day(&mut self, r: &Record, now: f64, said: &mut Said) -> bool {
         if !self.ready(said) {
             return false;
         }
@@ -220,7 +229,6 @@ impl Writer {
             }
         }
         self.pending = None;
-        self.tend(said);
         true
     }
 
@@ -263,7 +271,12 @@ impl Writer {
         self.unindexed.retain(|p| !have.contains(p));
         match failed {
             None => self.index_failing = false,
-            Some(e) => self.index_fail(said, &format!("the index was not written: {e}")),
+            Some(e) => {
+                // the append may have written its line and not its newline: read the index again before the next try
+                // (a whole line with no newline counts; the next append puts the newline first)
+                self.index = None;
+                self.index_fail(said, &format!("the index was not written: {e}"));
+            }
         }
     }
 
@@ -460,13 +473,18 @@ pub struct Fights {
 impl Fights {
     /// Starts the writer's thread for `dir`. `clock` gives each line's `w`, the Unix time of its write.
     pub fn start(dir: &Path, clock: fn() -> f64) -> Fights {
+        Fights::start_writer(Writer::open(dir), clock)
+    }
+
+    /// Starts the writer's thread with `writer` (a test gives it its own index append).
+    pub fn start_writer(writer: Writer, clock: fn() -> f64) -> Fights {
+        let dir = writer.dir.clone();
         let (records, inbox) = mpsc::sync_channel(QUEUE);
         let (stop, stopped) = mpsc::channel();
         let (out, said) = mpsc::channel();
         let (ended, done) = mpsc::channel::<()>();
         let written = Arc::new(AtomicU64::new(0));
         let count = Arc::clone(&written);
-        let writer = Writer::open(dir);
         // a thread that cannot start closes the records' channel: each record is then dropped and said
         let thread = thread::Builder::new()
             .name("fights".into())
@@ -477,7 +495,7 @@ impl Fights {
             })
             .ok();
         Fights {
-            dir: dir.to_path_buf(),
+            dir,
             records,
             stop,
             said,
@@ -655,7 +673,7 @@ fn run(
             }
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        while !writer.write(&record, clock(), &mut said) {
+        while !writer.write_day(&record, clock(), &mut said) {
             if !said.is_empty() && out.send(std::mem::take(&mut said)).is_err() {
                 return;
             }
@@ -664,6 +682,11 @@ fn run(
                 return;
             }
         }
+        // the record is written: count it and send its event before any index work, which may stall
         written.fetch_add(1, Ordering::SeqCst);
+        if !said.is_empty() && out.send(std::mem::take(&mut said)).is_err() {
+            return;
+        }
+        writer.tend(&mut said);
     }
 }
