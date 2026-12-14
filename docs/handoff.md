@@ -2,7 +2,7 @@
 
 The state a new lead session needs to take over this repository. It restates no rule: each rule line points to the record that governs it, and each state line names its source. A PR that changes what is installed, what is open or what comes next updates this file in the same PR. History goes to `docs/handoff-history.md`, `CHANGELOG.md`, `plan/README.md` (Installed now) or `docs/solutions/`, never here.
 
-Last updated: 13 Dec 2026, about 22:00 London.
+Last updated: 14 Dec 2026, about 15:00 London.
 
 The lanes' common rules are in the companion's handoff index on this Mac (`docs/handoff/README.md` in the companion's private repository under `~/Coding`; the local memory names it). Read it first. Talk to the owner in Hong Kong Cantonese; write all repo text in UK English, ASD-STE100 style.
 
@@ -15,7 +15,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## Rules that govern the work now
 
 - The owner's grant of 13 Dec 2026: `docs/owner-decisions.md`, "2026-12-13: Every lane may do every task that helps the goal, without asking the owner".
-- The add-on merge and install order on the trading Mac: `LESSONS.md`, the entry "Merge an add-on first, install it on the trading Mac after".
+- The add-on merge and install order on the trading Mac: `LESSONS.md`, the entry "Merge an add-on or reader change only in the swap that installs it".
 - Builds and the suite beside a live reader: `docs/code-standards.md`, hard rule 13 and rule 9.
 - Review rounds and the merge: `REVIEW.md`; the commands: `docs/code-standards.md`, Commands.
 - Installs on the mini and the handshake: `docs/handoff-history.md`, Standing rules (the reader install handshake; While the game runs).
@@ -24,7 +24,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## State now
 
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
-- **Installed on the mini** (`plan/README.md`, Installed now, its 14 Dec 14:30 line): HelloCast 0.1.0, HelloForever 0.23.8, HelloLink 0.23.1.20, HelloTrade 0.4.45, reader 22857098 (14:30), HelloForever 0.23.9 (14:48:03, the lead session's incident run). Since 14 Dec: an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). `installed-vs-main.sh` after 14:48: all GREEN. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The probe: the 14:48 slot. The next swap: `docs/code-standards.md`, This machine.
+- **Installed on the mini** (`plan/README.md`, Installed now, its 14 Dec lines): HelloCast 0.1.0, HelloForever 0.23.9 (14:48:03, the lead session's incident run), HelloLink 0.23.1.20, HelloTrade 0.4.45 and reader 22857098 (14:30). `installed-vs-main.sh` after 14:48: all GREEN. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the probe: the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
 
 ## Open items
 
@@ -35,7 +35,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **#489** (RA3): step 2 done (#738 the spec, #743 the code: strip object 34 `sheet`, the pet in object 26; HelloLink 0.23.1.20, installed 21:36:51). #449 (object 30, fight records) after it.
 - **The add-on data bus** (RA16): done (#736, object 33 `stores`, Syndicator's bank and mail; installed 18:15:20).
 - **The saved trade log** (RA20): done (#737, HelloTrade 0.4.41, installed 17:26:42). The live check that settles what one buyout buys: `plan/06` L51 (with the trading session).
-- **The sale to the NPC** (the owner, 13 Dec 2026, 21:02: top priority): the 19:18 slot's `vendor` (seq 11249) refused why 31; the 20:48 slot's (seq 11400) ended why 25, no merchant within 3 s (#748's PR body, from the trading session's report); whether the merchant showed later is not known. The icon match is proved live (`plan/06` L35). Installed: HelloTrade 0.4.42 (each option's fields; a why 31 logs the count of options) and 0.4.43 (`trade.gossip` in `/state`: the menu shown with n options; the trading session's batch waits on it). Next swap: #748 (0.4.44: the merchant bound 8 s, the companion's own; a log line at each merchant show; live check L53). Open: whether `SelectOption` works outside the slash command (spec 414 section 15.19 guesses it is not protected; L35 proves a select from the slash command only). If it does, HelloTrade could wait for the options itself; that needs this live check first.
+- **The sale to the NPC** (the owner, 13 Dec 2026, 21:02: top priority): the 19:18 slot's `vendor` (seq 11249) refused why 31; the 20:48 slot's (seq 11400) ended why 25, no merchant within 3 s (#748's PR body, from the trading session's report); whether the merchant showed later is not known. The icon match is proved live (`plan/06` L35). Installed: HelloTrade 0.4.42 (each option's fields; a why 31 logs the count of options) and 0.4.43 (`trade.gossip` in `/state`: the menu shown with n options; the trading session's batch waits on it). Installed 14 Dec 14:30: HelloTrade 0.4.45 (#750 with #748: the merchant bound 8 s, the companion's own; a log line at each merchant show); its live check, L53, waits for a `vendor` run. Open: whether `SelectOption` works outside the slash command (spec 414 section 15.19 guesses it is not protected; L35 proves a select from the slash command only). If it does, HelloTrade could wait for the options itself; that needs this live check first.
 - **Hard rule 12's hook** (#739): a Bash hook denies the usual writes to a code file; review stays the control. Open (P2 of its last round): one more test, `out=$(printf "a \")" | tee x.rs)`.
 - **#475** (RA5): closed on 13 Dec 2026. Its last open point (can a scaled window stream read the trade area) is met by #725, proved live on the mini (the issue's closing comment).
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
@@ -52,7 +52,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 ## Next steps
 
 1. Installed 14 Dec 14:30 (#750: HelloTrade 0.4.45 and the reader of format 4); its probe is the 15:18 slot (14:48 refused: HelloForever 0.23.9 merged and not installed). Then its live checks, `plan/06` L53 and L54; L55 needs why 1.
-2. #449 (RA3) by `docs/plans/449.md` (#752): step a merged and installed (#753, HelloForever 0.23.9); step b (#754, HelloLink object 30) and step c (the reader) stay on their branches until one swap installs both, the reader first; then c (the reader), d (live), e (the app). Then: RA15 (reader frames by default for live walks); RA6, RA7, RA9.
+2. #449 (RA3) by `docs/plans/449.md` (#752): step a merged and installed (#753, HelloForever 0.23.9); step b (#754, HelloLink object 30) and step c (the reader) stay on their branches until one swap installs both, the reader first; then d (live) and e (the app). Then: RA15 (reader frames by default for live walks); RA6, RA7, RA9.
 3. Done on 13 Dec 2026: RA2 (#731), RA16 (#736), RA20 (#737), RA23 (#733), #489's spec (#738), hard rule 12's hook (#739); RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 
 ## How the new session starts
