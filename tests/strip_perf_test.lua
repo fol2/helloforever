@@ -609,16 +609,29 @@ do
   print(("format 3, a party of five out of combat: %.1f KB, %.2f ms, %.0f squares painted a second")
     :format(calm, calmMs, calmPaints))
   bars("a party of five out of combat", calm, calmPaints, true)
-  -- #449 step (b) (docs/plans/449.md, section 3 (b)): object 30, HelloForever's fight records, with a p95 record
-  -- (1,788 object bytes: 14 chunks of 128) stored every 40 s of play, as HelloForever's outbox holds it (a `j1:`
-  -- blob, object format 0). The play of the drawn row above, from its own warm-up.
+  -- #449 step (b) (docs/plans/449.md, section 3 (b)): object 30, HelloForever's fight records, a p95 record (1,788
+  -- object bytes: 14 chunks of 128) stored every 40 s of play, in the drawn row's play with its party of five, from its
+  -- own warm-up. The record is stored as `d1:` (deflated, then base64): its object bytes are high-entropy, as deflate
+  -- gives, made here by Park-Miller from a fixed seed (as HelloForever/Fights.lua's test record). Squares are painted
+  -- only where a colour changes (Strip.lua's `paint`), so a record of one repeated byte would paint too few (review
+  -- of #754, round 1). The stub's base64 decode gives its input back: the blob after `d1:` is the deflated bytes.
+  -- This bounds the strip's paint work only; "play not slowed" is the game's own frame rate, measured live in step
+  -- (d) (GetFramerate).
   local box = loadfile("HelloLink/Outbox.lua")
   check("#449: HelloLink/Outbox.lua is there (object 30's cursor)", box ~= nil)
   if box then
     box("HelloLink", ns)
-    local p95 = "j1:" .. ('{"v":4,"pad":"%s"}'):format(("x"):rep(1785 - 16))
+    local raw, x = {}, 449
+    for i = 1, 1785 do   -- the content: the object is the format byte, these 1,785 bytes and 2 check bytes
+      x = x * 16807 % 2147483647   -- Park-Miller: exact in a double, the same bytes in every Lua
+      raw[i] = string.char(x % 256)
+    end
+    local p95 = "d1:" .. table.concat(raw)
+    C_EncodingUtil.DecodeBase64 = function(s) return s end
+    UnitExists = function(u) return party[u] or realExists(u) end
+    UnitHealthPercent = function(u, a, curve) return realPercent(party[u] and "player" or u, a, curve) end
     HelloForeverOutbox = { counts = { left = 0, table = 0, tooLarge = 0, bad = 0, stored = {} } }
-    local realNext, nextPut, puts, sent = ns.Strip2.nextSend, 0, 0, 0
+    local realNext, nextPut, puts, sent, shifts = ns.Strip2.nextSend, 0, 0, 0, 0
     ns.Strip2.nextSend = function(...)
       if now >= nextPut then   -- a record stored every 40 s (HelloForever's put, not its code)
         nextPut, puts = now + 40, puts + 1
@@ -626,21 +639,44 @@ do
         b[#b + 1] = { key = "hf1-test-" .. puts, rev = 1, data = p95, storedAt = wall, sends = 0, nextAt = wall }
       end
       local s = realNext(...)
-      if s and s.id == 30 then sent = sent + 1 end
+      if s and s.id == 30 then
+        sent = sent + 1
+        -- object 30 comes into the directory with a send's first chunk and leaves it after the last
+        if s.index == 1 then shifts = shifts + 1 end
+        if s.index == s.count then shifts = shifts + 1 end
+      end
       return s
     end
-    local kb, ms, paints = measure(620 * FPS, function() sent = 0 end)
-    ns.Strip2.nextSend = realNext
-    print(("format 3 with a p95 fight record every 40 s: %.1f KB, %.2f ms, %.0f squares painted a second, %d chunks of object 30")
-      :format(kb, ms, paints, sent))
+    local realFrame3, longest = ns.Strip2.frame3, 0
+    ns.Strip2.frame3 = function(...)
+      local n = realFrame3(...)
+      if n > longest then longest = n end
+      return n
+    end
+    local kb, ms, paints = measure(620 * FPS, function() sent, shifts, longest = 0, 0, 0 end)
+    ns.Strip2.nextSend, ns.Strip2.frame3 = realNext, realFrame3
+    UnitExists, UnitHealthPercent, C_EncodingUtil.DecodeBase64 = realExists, realPercent, nil
+    -- The bound, from the frame's layout. A row paints 3 bytes as 4 squares, in groups from the frame's first byte,
+    -- and only a group whose bytes changed; B bytes in a row touch at most ceil(B / 3) + 1 groups.
+    -- - Each chunk of object 30, twice (put up, then cleared or painted over by the next frame): its section, the
+    --   chunk's head (6 bytes: id, version, index, count, size), its bytes (the chunk length) and its check (2):
+    --   4 * (ceil((8 + len) / 3) + 1) squares. Once: the seq (bytes 5 and 6: one group) and the fixed check (2 bytes:
+    --   two groups) of a frame that would else be the same: 12 squares.
+    -- - Each send's start and end: object 30's 3 bytes come into or leave the directory, which moves every byte after
+    --   it. The directory starts after the head (8) and the fast section (2 + 67): every group from byte 78 to the
+    --   longest frame of the run, 4 * (ceil((longest - 77) / 3) + 1) squares. The directory's length byte is in it.
+    -- Rule 4's bar holds the other objects' work.
+    local len = ns.Fights.room
+    local perChunk = 2 * 4 * (math.ceil((8 + len) / 3) + 1) + 12
+    local perShift = 4 * (math.ceil((longest - 77) / 3) + 1)
+    local bar = SQUARES + (sent * perChunk + shifts * perShift) / SECONDS
+    print(("format 3 with a p95 fight record (d1:, high-entropy) every 40 s, party of five: %.1f KB, %.2f ms, %.0f squares painted a second, %d chunks of object 30 (chunks of %d), %d directory changes, longest frame %d bytes; bound %d + (%d x %d + %d x %d) / %d = %.0f")
+      :format(kb, ms, paints, sent, len, shifts, longest, SQUARES, sent, perChunk, shifts, perShift, SECONDS, bar))
     check(("#449: object 30's chunks go in the measured time (%d)"):format(sent), sent >= 14)
     check(("#449: with a p95 fight record every 40 s a second asks for at most %.1f KB (rule 4)"):format(MEMORY_KB),
       kb <= MEMORY_KB, ("%.1f KB"):format(kb))
-    -- the squares: rule 4's bar for the others' work, plus object 30's own chunks, each at most the 171 squares of
-    -- 128 bytes at 6 bits: a record's chunks are its cost; the other objects' share stays inside the bar
-    local bar = SQUARES + 171 * sent / SECONDS
-    check(("#449: with a p95 fight record every 40 s at most %d squares a second, plus 171 for each chunk of object 30 (%.0f)")
-      :format(SQUARES, bar), paints <= bar, ("%.0f"):format(paints))
+    check(("#449: with a p95 fight record every 40 s at most %.0f squares a second: %d, and object 30's own from the frame's layout")
+      :format(bar, SQUARES), paints <= bar, ("%.0f"):format(paints))
   end
 end
 if arg[1] == "print" then print("PICTURE = " .. sum) end

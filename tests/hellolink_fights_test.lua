@@ -344,6 +344,73 @@ part("S4", function()
   check("S4: the send at the new length counts once it ends (sends 1)", e.sends == 1, e.sends)
 end)
 
+-- ---------------- S4 (room 0): a cut send leaves the directory until a new send starts ----------------
+-- (review of #754, round 1) A row laid out with no room for a chunk cuts the send: object 30's version leaves the
+-- directory at once, and comes back as the next version with the new send's first chunk.
+part("S4 room 0", function()
+  local F = fresh()
+  newBox()
+  local e = put("hf1-s4-room0", blob(1788))
+  F = start(F, 0)
+  local got = quiet(F, 5)
+  local v = got[5] and got[5].version
+  local _, before = wire(nil)
+  S2.laidOut(0)   -- the row laid out again with no byte for a chunk
+  local _, cut = wire(nil)
+  local cutVersion = F.version()
+  local none = quiet(F, 3)
+  local _, still = wire(nil)
+  S2.laidOut(128)
+  local after = quiet(F, 1)[1]
+  local _, again = wire(nil)
+  check(("S4 room 0: the send's version is in the directory while it runs (%s)"):format(before),
+    v ~= nil and before:find("30:" .. v, 1, true) ~= nil)
+  check(("S4 room 0: at the cut the directory names no object 30, nor while the row has no room (%s; %s; %d chunks)")
+    :format(cut, still, #none), not cut:find("30:", 1, true) and not still:find("30:", 1, true) and #none == 0
+    and cutVersion == nil)
+  check(("S4 room 0: room again: chunk 1 of the next version, in the directory (%s.%s; %s)"):format(
+    tostring(after and after.version), tostring(after and after.index), again),
+    after and after.index == 1 and after.version == (v + 1) % 65536
+    and again:find("30:" .. after.version, 1, true) ~= nil and e.sends == 0)
+end)
+
+-- ---------------- S11: the row started afresh mid-send ----------------
+-- (review of #754, round 1) S2.resetSending (a new size, place, depth or scale): the send starts again at chunk 1 as
+-- a new version; `sends` stays; the old version leaves the directory at once.
+part("S11", function()
+  local F = fresh()
+  newBox()
+  local e = put("hf1-s11", blob(1788))
+  F = start(F, 0)
+  local got = quiet(F, 5)
+  local v = got[5] and got[5].version
+  S2.resetSending()
+  local _, cut = wire(nil)
+  local after = quiet(F, 1)[1]
+  check(("S11: after resetSending mid-send: chunk 1 of a new version, of the same count (%s.%s of %s after %s.5)")
+    :format(tostring(after and after.version), tostring(after and after.index), tostring(after and after.count),
+    tostring(v)), after and after.index == 1 and after.version == (v + 1) % 65536 and after.count == 14)
+  check(("S11: the old version leaves the directory at the reset (%s)"):format(cut), not cut:find("30:", 1, true))
+  check("S11: the cut send does not count (sends 0)", e.sends == 0, e.sends)
+  quiet(F, 14)
+  check("S11: the new send counts once it ends (sends 1)", e.sends == 1, e.sends)
+end)
+
+-- ---------------- S12: the version wraps from 65535 to 0 ----------------
+part("S12", function()
+  newBox()
+  put("hf1-s12-a", blob(500))   -- 4 chunks each
+  put("hf1-s12-b", blob(500))
+  local F = start(true, 0)
+  local realRandom = math.random
+  math.random = function() return 65534 end   -- luacheck: ignore 122 (the load's random start: 65534, so 65535)
+  local got = quiet(F, 8)
+  math.random = realRandom                    -- luacheck: ignore 122
+  check(("S12: the version after 65535 is 0 (%s, %s)"):format(tostring(got[1] and got[1].version),
+    tostring(got[5] and got[5].version)), #got == 8 and got[1].version == 65535 and got[4].version == 65535
+    and got[5].version == 0 and got[5].index == 1)
+end)
+
 -- ---------------- S5: a higher rev cuts the send; a newer due entry waits ----------------
 part("S5", function()
   local F = fresh()
