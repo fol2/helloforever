@@ -30,6 +30,20 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **14 Dec 2026, 16:31:11 to 16:31:12: reader c09b116a and HelloLink 0.23.1.21 on the mini** (#756, main f2aa1794:
+    #449 steps b and c; HelloLink sends HelloForever's fight records as strip object 30, up to 64 chunks; the reader
+    writes them with `--fights DIR`, `docs/FIGHTS.md`). In the gap the companion lead session opened after its own app
+    install (app 589f98e6 at 16:30:37, "app closed (mini)" at 16:30:45, next game open 16:45). In time order: the
+    reader of c09b116a (#756's approved head, #754 joined into it) built from 15:59:05 (the game closed at 15:57:19,
+    idle 124 s) to 16:00:21. #756 merged at 16:31:04 as f2aa1794; its `reader/` and `tools/strip_capture.swift` equal
+    c09b116a's. `install-reader.sh mini c09b116a... --prebuilt` at 16:31:11: VERSION read back c09b116a; the earlier
+    reader kept in `reader-previous-45`. HelloLink at 16:31:12, the whole folder: every file's SHA-256 equal to
+    f2aa1794's; the old folder in `backups/before-HelloLink-20261214T163112`. `installed-vs-main.sh` at 16:31:17
+    against f2aa1794: exit 0, all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.21, HelloTrade 0.4.45,
+    reader c09b116a). The lead session's `reader-check.sh` from 16:31:25 to 16:32:51: PASS (the strip's first frame
+    at 46.33 s, the first decided state at 46.45 s; 9 looks, 0 failed; its add-on line "installed-vs-main exit 0");
+    register 50 green, 0 red. `trade-path-mark.sh` at 16:33:16. The probe, the 16:48 slot (the slot log, read with `slot-result.sh`): its scan proved at 16:48:43 and its features gate passed at 16:49:24; it ran no orders, by plan. The next slot with orders, 18:18, ended DONE at 18:26:07. Not checked live yet:
+    a fight record on the strip and in a `--fights` file (plan 449, step d).
   - **14 Dec 2026, 14:48:03: HelloForever 0.23.9 on the mini** (main b41fcad4, #753: the outbox of #449 step a), by
     the companion lead session's incident run, not by this lane. The 14:48 slot refused at its add-on check: "RED
     HelloForever: installed 0.23.8, main 0.23.9". This lane had merged #753 at about 14:21 and left it out of the
