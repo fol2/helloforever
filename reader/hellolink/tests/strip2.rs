@@ -282,11 +282,9 @@ fn sixty_four_chunks_of_object_30_join_with_other_objects_between() {
     let mut plates = vec![0];
     plates.extend(br#"{"nameplates":[]}"#);
     plates.extend(check(&plates));
-    let (a, b, c): (Vec<&[u8]>, Vec<&[u8]>, Vec<&[u8]>) = (
-        thirty.chunks(10).collect(),
-        five.chunks(3).collect(),
-        plates.chunks(8).collect(),
-    );
+    let a: Vec<&[u8]> = thirty.chunks(10).collect();
+    let b: Vec<&[u8]> = five.chunks(3).collect();
+    let c: Vec<&[u8]> = plates.chunks(8).collect();
     assert_eq!((a.len(), b.len(), c.len()), (64, 2, 3));
     let mut j = Joiner::default();
     j.strict = true; // format 3
