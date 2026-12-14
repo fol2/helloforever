@@ -42,7 +42,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     against f2aa1794: exit 0, all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.21, HelloTrade 0.4.45,
     reader c09b116a). The lead session's `reader-check.sh` from 16:31:25 to 16:32:51: PASS (the strip's first frame
     at 46.33 s, the first decided state at 46.45 s; 9 looks, 0 failed; its add-on line "installed-vs-main exit 0");
-    register 50 green, 0 red. `trade-path-mark.sh` at 16:33:16. The probe: the 16:48 slot. Not checked live yet:
+    register 50 green, 0 red. `trade-path-mark.sh` at 16:33:16. The probe, the 16:48 slot (the slot log, read with `slot-result.sh`): its scan proved at 16:48:43 and its features gate passed at 16:49:24; it ran no orders, by plan. The next slot with orders, 18:18, ended DONE at 18:26:07. Not checked live yet:
     a fight record on the strip and in a `--fights` file (plan 449, step d).
   - **14 Dec 2026, 14:48:03: HelloForever 0.23.9 on the mini** (main b41fcad4, #753: the outbox of #449 step a), by
     the companion lead session's incident run, not by this lane. The 14:48 slot refused at its add-on check: "RED
