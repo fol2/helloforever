@@ -24,7 +24,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## State now
 
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
-- **Installed on the mini** (`plan/README.md`, Installed now, its 21:36 line): HelloCast 0.1.0, HelloForever 0.23.8, HelloLink 0.23.1.20, HelloTrade 0.4.43, reader c9bfe2cc. `installed-vs-main.sh` at 21:36:52: every line GREEN against main c9bfe2cc. "probe passed": the 21:48 slot (the 18:15:20 install's probe passed at the 18:48 slot). The next swap: `docs/code-standards.md`, This machine; next in line, #748 (HelloTrade 0.4.44: the vendor's merchant bound 8 s, a log line at each merchant show).
+- **Installed on the mini** (`plan/README.md`, Installed now, its 14 Dec 14:30 line): HelloCast 0.1.0, HelloForever 0.23.8, HelloLink 0.23.1.20, HelloTrade 0.4.45, reader 22857098. HelloForever 0.23.9 (#753, the outbox) is on main and held back until HelloLink's #449 step b ships with it. `installed-vs-main.sh` at 14:30:28: GREEN but HelloForever (by plan). HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The probe: the 14:48 slot. The next swap: `docs/code-standards.md`, This machine.
 
 ## Open items
 
@@ -51,8 +51,8 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 
 ## Next steps
 
-1. #750 (HelloTrade 0.4.45 with #748, and the reader of format 4) in the next swap on the mini (`docs/code-standards.md`, This machine). Then its live checks, `plan/06` L53 and L54.
-2. Then: #449 (RA3); RA15 (reader frames by default for live walks); RA6, RA7, RA9.
+1. Installed 14 Dec 14:30 (#750: HelloTrade 0.4.45 and the reader of format 4); its probe is the 14:48 slot. Then its live checks, `plan/06` L53 and L54; L55 needs why 1.
+2. #449 (RA3) by `docs/plans/449.md` (#752): step a merged (#753, HelloForever 0.23.9); step b (HelloLink object 30) in progress; then c (the reader), d (live), e (the app). Then: RA15 (reader frames by default for live walks); RA6, RA7, RA9.
 3. Done on 13 Dec 2026: RA2 (#731), RA16 (#736), RA20 (#737), RA23 (#733), #489's spec (#738), hard rule 12's hook (#739); RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 
 ## How the new session starts
