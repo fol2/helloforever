@@ -351,7 +351,7 @@ check("... 12 wide pieces fit the 128-byte message reserve", #(E.message({ n = 1
   copper = 2 ^ 40, postage = 360, items = { 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000,
   2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000, 2 ^ 21, 1000 } }) or string.rep("x", 999)) <= 128)
 
--- 10. vendor: the gossip option with the vendor icon, then the merchant within 8 s (3 s before 0.4.44).
+-- 10. vendor: the gossip option with the vendor icon, then the merchant within 8 s (3 s before 0.4.45).
 fresh()
 check("vendor with no gossip open: closed", res(ht("vendor")) == "closed")
 fire("GOSSIP_SHOW")
@@ -395,7 +395,7 @@ check("vendor: a gossip with no options yet: refused, why 31, and exactly one li
 options = { option(12, 132060) }
 s = ht("vendor")
 advance(5)
-check("vendor: no merchant: pending at 5 s (0.4.44: the bound is 8 s, the companion's own)", res(s) == "pending")
+check("vendor: no merchant: pending at 5 s (0.4.45: the bound is 8 s, the companion's own)", res(s) == "pending")
 fire("MERCHANT_SHOW")
 check("vendor: a merchant at 5 s (between the old 3 s and 8 s): ok, and its line names the seq", res(s) == "ok"
   and logHas(("merchant show: vendor %d"):format(s)))
@@ -405,12 +405,12 @@ advance(7.95)
 check("vendor: no merchant: pending at 7.95 s", res(s) == "pending")
 advance(0.1)
 check("... failed by 8.05 s, not done verb 9 why 25", res(s) == "failed" and notDoneOf(s) == "9:25:0")
--- 0.4.44: a merchant that shows after the 8 s: one log line with no running vendor; the result stays failed
+-- 0.4.45: a merchant that shows after the 8 s: one log line with no running vendor; the result stays failed
 fire("MERCHANT_SHOW")
 check("vendor: a merchant after the why 25: the line 'merchant show: no vendor running', the result still failed",
   logHas("merchant show: no vendor running") and res(s) == "failed")
 fire("MERCHANT_CLOSED")
-local selects = count("^select")   -- the vendor commands above selected too (0.4.44: two of them)
+local selects = count("^select")   -- the vendor commands above selected too (0.4.45: two of them)
 g.gfail = true
 s = ht("vendor")
 check("vendor: the options' read raises: failed, nothing selected", res(s) == "failed"

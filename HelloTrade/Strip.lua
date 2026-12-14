@@ -44,6 +44,7 @@ local KINDS = {
     ownkeys = { 19, "seq", "item", "total", "list" },   -- 414 section 15.12; the list: its count, then auction id, level, suffix each
     invoice = { 20, "seq", "type", "item", "count", "bid", "buyout", "deposit", "cut", "text" },   -- 414 section 15.16
     sent = { 21, "seq", "copper", "postage", "items" },   -- 414 section 15.19; the items: their count, then item id, count each
+    ["mail left"] = { 22, "seq", "left", "why", "free", "pieces" },   -- 414 section 15.21 (0.4.44); not `items`: a group
 }
 
 ----------------------------------------------------------------------

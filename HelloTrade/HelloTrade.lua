@@ -33,7 +33,7 @@ local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
 -- options name no kind since 10.0, so the icon is the only sign); the merchant's end (s).
 local SEND_MAX, POSTAGE, SEND_WAIT, SUBJECT = 12, 30, 5, "HelloTrade"
 local SEND_SLOTS = 12   -- the client's ATTACHMENTS_MAX_SEND (Blizzard_MailFrame): the send form's attachment slots
-local VENDOR_ICON, VENDOR_WAIT = 132060, 8   -- 0.4.44: 8 s, the companion's own wait for the merchant (was 3)
+local VENDOR_ICON, VENDOR_WAIT = 132060, 8   -- 0.4.45: 8 s, the companion's own wait for the merchant (was 3)
 local FPS_MAX = 240                                     -- per-minute frame-rate records kept (4 h of mode on)
 local LIST_MAX, U32, U48 = 1000, 2 ^ 32 - 1, 2 ^ 48 - 1 -- the owned list's rows and its number limits (14.3)
 -- The answers a post or unpost can get during its own call (14.3, step 5): held until the call returns.
@@ -462,6 +462,14 @@ local function finish(result, m)
         mailTaken(c)
         mailMoney(c, GetTime(), true)
         for id, n in pairs(c.expect) do log("mail %d: item %d x%d not seen in the bags", c.seq, id, n) end   -- 0.4.22
+        if c.room and result == "ok" and not m.stop then m.stop = "full" end   -- 0.4.44: a mail was left for room
+        -- 0.4.44: the mails the client still shows, before the result (none after a close: the inbox shows nothing)
+        local left = not c.closed and (GetInboxNumItems()) or 0
+        if left > 0 then
+            local why = c.room and 1 or c.first and c.taken >= c.first and 2 or 3
+            post({ kind = "mail left", seq = c.seq, left = left, why = why, free = c.room and c.room.free or 0,
+                pieces = c.room and c.room.items or 0 })
+        end
     end
     if c.verb == "sell" then settle(c, true) end
     if c.verb == "bid" then   -- a bid whose call was made; one refused before it: run
@@ -1103,12 +1111,13 @@ local function mailTick()
     if money > 0 and canReply and not hooks.set.TakeMailMoney then   -- 0.4.5: its Accept dialog's end cannot be seen
         log("mail %d: mail %d (a player's, money %d) left for a person: its Accept dialog cannot be followed", c.seq, c.i,
             money)
-    elseif money > 0 or (items or 0) > 0 then
+    elseif (items or 0) > 0 and items > generalFree() then   -- 0.4.15: no take the bags cannot hold
+        -- 0.4.44: that mail stays and the next goes on (live, 14 Dec 2026: one purchase of 9 stacks stopped every
+        -- later take, sale money among them); the first such mail's room goes in the `mail left` message
         local free = generalFree()
-        if (items or 0) > free then   -- 0.4.15: no take the bags cannot hold; the rest stay
-            log("mail %d: no room for mail %d's %d item(s) (free %d): it stops", c.seq, c.i, items, free)
-            return finish("ok", { stop = "full" })
-        end
+        log("mail %d: no room for mail %d's %d item(s) (free %d): left; goes on", c.seq, c.i, items, free)
+        c.room = c.room or { free = free, items = items }
+    elseif money > 0 or (items or 0) > 0 then
         local invoice = not canReply and invoiceOf(c, c.i, link, items)
         -- 0.4.37: this take's own items, one of which must show (an effect); 0.4.39: their units still to show, all of
         -- which the next take waits for
@@ -1966,7 +1975,7 @@ ON = {
     -- 15.19: a `vendor` ends `ok` once the merchant shows (its gate: no merchant open before its select)
     MERCHANT_SHOW = function()
         S.merchant = true
-        local v = cmd and cmd.verb == "vendor" and cmd.seq   -- 0.4.44: each show's own time in the log (plan/06 L35)
+        local v = cmd and cmd.verb == "vendor" and cmd.seq   -- 0.4.45: each show's own time in the log (plan/06 L35)
         if v then log("merchant show: vendor %d", v) else log("merchant show: no vendor running") end
         if v then finish("ok") end
     end,

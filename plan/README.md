@@ -30,6 +30,20 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **13 Dec 2026, 21:36:25 to 21:36:51: reader c9bfe2cc, HelloLink 0.23.1.20 and HelloTrade 0.4.43 on the mini**
+    (main c9bfe2cc: #732 the aura reader, #743 strip object 34 `sheet` and the pet in object 26, #746 HelloTrade
+    0.4.42's vendor log, #747 HelloTrade 0.4.43 and the trade strip's format 3, the `gossip` byte). Why now: the
+    companion lead session paused the slots from 21:18 (the owner, 21:02: fix the sale to the NPC first) and sent
+    "gap open". Squash merging left each next PR in conflict on CHANGELOG and a `.toc`: main was merged into each,
+    every new head's tree checked against the approved head's (equal, or main's docs only), and a merge check
+    approved each new head. `build-reader-mini.sh` from 21:12:17 (game closed, idle 283 s) to 21:35:20. The app
+    closed at 21:35:46; the game check (lib.sh) said closed before each step. `install-reader.sh mini c9bfe2cc...
+    --prebuilt` at 21:36:25: VERSION read back c9bfe2cc. HelloLink and HelloTrade at 21:36:51, whole folders:
+    every file's SHA-256 equal to the commit's; the old folders in `backups/before-HelloLink-20261213T213651` and
+    `backups/before-HelloTrade-20261213T213651`. `installed-vs-main.sh` at 21:36:52: every line GREEN. The
+    companion's first start after it (21:37:08) showed a capture stream that gave no frame until its restart (the
+    first frame fed at 60.57 s, `reader.log`); the same symptom ("the capture stream does not answer (no frame in 5 s)") is in the 18:18 start on e67d1a3c (`reader.log`, the start of 18:18:41, at 1628.88 s); a common cause is not shown. The probe: the
+    21:48 slot, "features gate passed (1.60.1.71346 145bdf8fa448)" at 21:50:39 ("probe passed").
   - **13 Dec 2026, 18:15:20: reader e67d1a3c and HelloLink 0.23.1.18 on the mini** (main e67d1a3c: #736, strip
     object 33 `stores`, Syndicator's bank and mail, and the reader's stale count of 32 objects, 115.2 s; then #738,
     docs only, so `git diff e1db3796 e67d1a3c -- reader HelloLink` is empty). Why now: #736 merged at about 17:43; the

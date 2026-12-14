@@ -70,7 +70,7 @@ another add-on, so these rows are maybe done, with the state that may have chang
 ## 2. Why numbers
 
 Two namespaces carry a why: kind 11 `not done` (with a verb) and kind 7 `refused` (no verb). They overlap at 1, 2
-and 3 with different meanings.
+and 3 with different meanings. Kind 22 `mail left` (414 section 15.21) carries a why of its own, in its own field: 1 a mail was left for room, 2 the cap of `mail first N`, 3 another cause; it is not in the table below.
 
 | Why | Kind | Meaning | Verbs (code) |
 |---|---|---|---|
@@ -101,7 +101,7 @@ and 3 with different meanings.
 | 22 | 11 | The place (bag slot or empty slot) filled during the pickup | bag, empty |
 | 23 | 11 | The client raised | bag, empty, send (failed before `SendMail`, noanswer inside it), vendor |
 | 24 | 11 | The put-down did not take | bag, empty, send |
-| 25 | 11 | The end did not see the move or the proof (bag, empty: the move; send: no proof, noanswer; vendor: no merchant in 8 s, 3 s before 0.4.44) | bag, empty, send, vendor |
+| 25 | 11 | The end did not see the move or the proof (bag, empty: the move; send: no proof, noanswer; vendor: no merchant in 8 s, 3 s before 0.4.45) | bag, empty, send, vendor |
 | 26 | 11 | The client asks to bind the bag | bag |
 | 27 | 11 | Gear-form search of a commodity | search |
 | 28 | 7 | No unlocked piece of that key | send |
@@ -207,8 +207,9 @@ The table holds the code's behaviour. Each item is open until the spec is decide
    `destroy` can find another stack with the same key and count.
 9. A `/reload`, logout or disconnect gives no result (section 8, last column), so no row; for a buy after its
    confirm, a bid, a post, an unpost or a send it is maybe done and never sent again.
-10. `mail ok` with `stop` "cod" or "full": the strip has no stop field, so the table has one `mail ok` row. The app
-    tells the cases apart only by the header's free bag slots and a later `mail`.
+10. `mail ok` with `stop` "cod" or "full": the strip has no stop field, so the table has one `mail ok` row. From
+    HelloTrade 0.4.44 "full" means a mail was left for room and the command went on; the app tells the cases apart by
+    the `mail left` message before the result (414 section 15.21: why 1 room, 2 the cap, 3 another cause).
 11. `cancel` during a `mail` whose mailbox closed: the mail ends `closed` (L424) but the cancel's own answer is
     `cancelled` (L527-528). Both are in the table; the pair is not one row.
 12. `owned busy` for a command's snapshot that waits: `H.commandWaits()` is in `Strip.lua` L259 and was not traced
