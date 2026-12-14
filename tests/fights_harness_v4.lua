@@ -339,10 +339,13 @@ C_Spell = { GetSpellName = function(id) return "Spell" .. id end }
 
 local encCalls = 0
 local rejectLevel, levelCalls = false, 0
+local compressCalls, failCompressAt = 0, nil   -- O10: the call number that fails (nil: none)
 C_EncodingUtil = {
   SerializeJSON = function(v) encCalls = encCalls + 1 return ML.json(v) end,
   CompressString = function(s, m, level)
     assert(m == 0, "expected Deflate")
+    compressCalls = compressCalls + 1
+    if failCompressAt and compressCalls == failCompressAt then error("mock: compression failed") end
     if level ~= nil then
       if rejectLevel then error("mock: compression level not supported") end
       assert(level == 2, "expected OptimizeForSize")
@@ -1939,6 +1942,24 @@ do
   check("O7: ...a test record with its own fight key, rev 1, not in the fight log",
     brec and brec.test ~= nil and brec.key == big.key and brec.rev == 1 and big.rev == 1
     and ns.ParseFightKey(big.key) ~= nil and C().fightLog.index[big.key] == nil)
+
+  -- O9: big in combat: nothing compressed, nothing put (review of #753)
+  local n9, c9 = #box(), compressCalls
+  inCombat = true; restrictState = 2
+  local ok9 = pcall(slash, "fights test big")
+  inCombat = false; restrictState = 0
+  check("O9: big in combat: no compression, no entry, no error", ok9 and compressCalls == c9 and #box() == n9)
+
+  -- O10: big whose last compression fails: no entry, no error (review of #753)
+  local c10 = compressCalls   -- count the calls of one run, then fail the last one of the next run
+  pcall(slash, "fights test big")
+  local per = compressCalls - c10
+  local n10 = #box()
+  failCompressAt = compressCalls + per
+  local ok10, err10 = pcall(slash, "fights test big")
+  failCompressAt = nil
+  check("O10: big whose last compression fails: no new entry and no Lua error",
+    per > 1 and ok10 and #box() == n10, tostring(err10))
 
   -- O8: the test switch prints key, rev and the SHA-256 of the JSON text
   local sha = ns.Sha256
