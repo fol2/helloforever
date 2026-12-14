@@ -48,6 +48,26 @@ local ml = msg("mail left", s) or {}
 check("... a `mail left` message: 2 mails left, why 1 (no room), free 0 and 1 item at the first that did not fit",
   ml.left == 2 and ml.why == 1 and ml.free == 0 and ml.pieces == 1)
 check("... before the result", pos("mail left", s) and pos("mail left", s) < pos("result", s))
+local function howMany(kind, seq)
+  local n = 0
+  for _, m in ipairs(HelloTrade.messages) do if m.kind == kind and m.seq == seq then n = n + 1 end end
+  return n
+end
+check("... exactly one `mail left` (review of #751)", howMany("mail left", s) == 1)
+-- On the strip: kind 22, its five fields as varints in order (seq, left, why, free, pieces).
+local bytes = HelloTrade.strip.message({ n = 7, kind = "mail left", seq = 300, left = 2, why = 1, free = 0, pieces = 9 })
+check("... on the strip: number 7 (big-endian), kind 22, 6 body bytes: seq 300 (172 2), 2, 1, 0, 9",
+  bytes == string.char(0, 7, 22, 6, 172, 2, 2, 1, 0, 9),
+  bytes and table.concat({ bytes:byte(1, -1) }, " "))
+
+-- A close ends the command `closed`: the inbox then shows nothing to tell, so no `mail left` (review of #751).
+s = start({ gear(100), gear(101), gear(102) })
+free = 0
+advance(0.4)
+fire("MAIL_CLOSED")
+advance(0.4 * 2)
+check("mail: a close with mails left for room: closed, no `mail left`", res(s) == "closed"
+  and howMany("mail left", s) == 0)
 
 -- 0.4.44: a mail that does not fit is left; the later mails are taken: one that fits, and money (no room needed).
 s = start({ { money = 300, invoice = true }, gear(101), { items = 2, count = 1, id = 102, invoice = true } })

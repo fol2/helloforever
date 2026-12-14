@@ -70,7 +70,7 @@ another add-on, so these rows are maybe done, with the state that may have chang
 ## 2. Why numbers
 
 Two namespaces carry a why: kind 11 `not done` (with a verb) and kind 7 `refused` (no verb). They overlap at 1, 2
-and 3 with different meanings.
+and 3 with different meanings. Kind 22 `mail left` (414 section 15.21) carries a why of its own, in its own field: 1 a mail was left for room, 2 the cap of `mail first N`, 3 another cause; it is not in the table below.
 
 | Why | Kind | Meaning | Verbs (code) |
 |---|---|---|---|
