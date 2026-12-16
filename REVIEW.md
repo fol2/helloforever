@@ -5,7 +5,8 @@ What the independent reviewer checks on every PR. The reviewer reads this file f
 ## Reviewer
 
 - Primary: codex (OpenAI), model gpt-6.3-astra at reasoning effort medium (owner decision, 11 Dec 2026): `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null`; read-only: no file edits, no state-changing git commands, no network writes.
-- Fall-backs when the primary gives no verdict (its quota is spent, or its sign-in is revoked), in order: grok, cursor. Grok runs read-only, as the primary does: `grok -p "<prompt>" --cwd <checkout> -m grok-4.7 --reasoning-effort medium --permission-mode plan --sandbox read-only --no-memory --disable-web-search </dev/null`. The posted verdict ends with a line `Reviewer: ...` that names the reviewer and, for a fall-back, why.
+- Fall-backs when the primary gives no verdict, for any cause, in order: grok, cursor. Examples of a cause: the primary's quota is spent; its sign-in is revoked. Grok runs read-only, as the primary does: `grok -p "<prompt with 'Never run Python'>" --cwd <checkout> -m grok-4.7 --reasoning-effort medium --permission-mode plan --sandbox read-only --no-memory --disable-web-search </dev/null`. Plan mode removes the edit tools and the sandbox keeps the checkout read-only. A run that ends with no `VERDICT:` line is no verdict, and the next fall-back runs.
+- The posted verdict ends with a line `Reviewer: ...`. The line names the reviewer. For a fall-back, the line also says why the primary gave no verdict.
 - Last resort: a Claude subagent in a fresh context. The PR says so, and the task type cannot merge above level 2 on that review.
 
 Findings P0–P3, each with `file:line`, posted on the PR as a comment with `VERDICT:` and `Reviewed head: <sha>` lines. Re-reviews cover only the fix diff.
