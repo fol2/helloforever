@@ -908,12 +908,13 @@ one, on the mini, at the swap that installs it: a game start between slots (`rea
 
 - [x] After the login: the reader's `/state` has `objects["10"]` with the character's `guid` within the open's wait.
       17 Dec 2026, the 15:48 slot's open: the slot log's "GUID ok" at 15:46:07.
-- [x] In the reader's record of that start (read with `record-chunks 10`, not `hellolink replay`): object 10 comes
-      again, about every 5 s, for the first 60 s after the login, and not after. 17 Dec 2026, record
+- [ ] In the reader's record of that start (read with `record-chunks 10`, not `hellolink replay`): object 10 comes
+      again, about every 5 s, for the first 60 s after the login, and not after. Partly seen, the window not proved:
+      the login's time is not measured, so neither the window's start nor its end is. 17 Dec 2026, record
       `2026-12-17-1533.jsonl`: one version (7d42), 3 chunks, sent whole 15 times (each of 1/3, 2/3 and 3/3 read 15
       times). The login's own time is not in the record; the nearest measured time is the strip's first frame,
       15:46:02.5 (the reader's `start:` note in its log). The sends' first chunks, by the record's `t`: 15:46:06,
-      15:46:14, :17, :19, :21, then 15:46:26, :31, :36, :41, :46, :51, :57 (5 s apart), then 15:47:20, 15:48:13 and
+      15:46:14, :17, :19, :21, then 15:46:26, :31, :36, :41, :46, :51, :57 (5 to 6 s apart), then 15:47:20, 15:48:13 and
       15:49:08 (about 53 to 55 s apart, the refresh round's pace). Which rule began each of the four sends from
       15:46:14 to 15:46:21 is not measured. No send came at the 5 s pace after 15:46:57, 54.5 s after the strip's first
       frame. Cost: 3 chunks, 0.3 s a send at the default dwell (smaller than the 5-chunk estimate of `docs/STRIP.md`,
@@ -924,5 +925,5 @@ one, on the mini, at the swap that installs it: a game start between slots (`rea
       `screenframeCount`, one line about every 5 s) for its one capture session: 1 frame a line to 15:46:03, then 220
       to 287 a line (154 once, at 15:48:28) to 15:49:23; the slot log's "game closed" at 15:49:35.
 
-Result: the 5 s pace and its end are seen live (17 Dec 2026, 15:46:26 to 15:46:57). The stall case stays open until
-a stall comes after a login.
+Result: a 5 to 6 s pace is seen live (17 Dec 2026, 15:46:26 to 15:46:57), then none. The 60 s window needs the
+login's own time (not in the record or the reader's log); the stall case stays open until a stall comes after a login.
