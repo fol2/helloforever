@@ -915,8 +915,8 @@ one, on the mini, at the swap that installs it: a game start between slots (`rea
       times). The login's own time is not in the record; the nearest measured time is the strip's first frame,
       15:46:02.5 (the reader's `start:` note in its log). The sends' first chunks, by the record's `t`: 15:46:06,
       15:46:14, :17, :19, :21, then 15:46:26, :31, :36, :41, :46, :51, :57 (5 to 6 s apart), then 15:47:20, 15:48:13 and
-      15:49:08 (53 s, then 55 s apart). Which rule began each send other than the
-      5 to 6 s ones is not measured. No send came at the 5 s pace after 15:46:57, 54.5 s after the strip's first
+      15:49:08 (53 s, then 55 s apart). Which rule began each send is not
+      measured; the record holds the times only. No send came at the 5 s pace after 15:46:57, 54.5 s after the strip's first
       frame. Cost: 3 chunks, 0.3 s a send at the default dwell (smaller than the 5-chunk estimate of `docs/STRIP.md`,
       row 10, for a 583-byte object 10).
 - [ ] The next stall of the capture after a login, if one comes: the GUID within about 5 s of the stream's first frame
