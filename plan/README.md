@@ -30,6 +30,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **17 Dec 2026, 15:30:17: HelloLink 0.23.1.22 on the mini** (#760, main 3b6e71fe: after a login or a reload,
+    object 10 goes whole once again every 5 s for 60 s). In the gap after the 15:18 slot: its "game closed" line at
+    15:30:07 (the slot log); `pgrep -x "World of Warcraft"` empty at 15:30:12; #760 merged (its head e87a6e19); the
+    whole folder installed at 15:30:17, every file's SHA-256 equal to 3b6e71fe's, the old folder in
+    `backups/before-HelloLink-20261217T153017`. `installed-vs-main.sh` at 15:30:19: exit 0, all GREEN (HelloCast
+    0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.22, HelloTrade 0.4.45, reader c09b116). The lead session wrote the
+    trade-path mark, restarted macOS's capture service (replayd, up since 12 Dec 14:13:38, killed at 15:30:26) and
+    installed its app in the same gap. The probe, the 15:48 slot: GUID ok at 15:46:07, scan proved at 15:48:37,
+    features gate passed at 15:49:20, no orders by plan. The live result: `plan/01`, section 37.
   - **14 Dec 2026, 16:31:11 to 16:31:12: reader c09b116a and HelloLink 0.23.1.21 on the mini** (#756, main f2aa1794:
     #449 steps b and c; HelloLink sends HelloForever's fight records as strip object 30, up to 64 chunks; the reader
     writes them with `--fights DIR`, `docs/FIGHTS.md`). In the gap the companion lead session opened after its own app

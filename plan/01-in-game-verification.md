@@ -906,10 +906,18 @@ What the mock client proved: `tests/strip1_addon_test.lua`, the checks "after a 
 every 5 s for 60 s" and the ones after it (a reload, an unsent version, a stall and a reset). This check is the live
 one, on the mini, at the swap that installs it: a game start between slots (`reader-check.sh`).
 
-- [ ] After the login: the reader's `/state` has `objects["10"]` with the character's `guid` within the open's wait.
-- [ ] In the reader's record of that start, replayed (`hellolink replay`): object 10 comes again, about every 5 s,
-      for the first 60 s after the login, and not after.
+- [x] After the login: the reader's `/state` has `objects["10"]` with the character's `guid` within the open's wait.
+      17 Dec 2026, the 15:48 slot's open: the slot log's "GUID ok" at 15:46:07.
+- [x] In the reader's record of that start, replayed (`hellolink replay`): object 10 comes again, about every 5 s,
+      for the first 60 s after the login, and not after. 17 Dec 2026, record `2026-12-17-1533.jsonl`, read with
+      `record-chunks 10`: one version (7d42), 3 chunks, sent whole 15 times, every chunk 1/3, 2/3 and 3/3 read.
+      The first send at 15:46:06 (record `t` 27.586). During the load, 15:46:14, :17, :19 and :21 (the 1 s send once
+      again and the stall rule). From 15:46:26 to 15:46:57 every 5 s (the new rule; the window ends about 60 s after
+      the login). After it only the refresh round: 15:47:20, 15:48:13, 15:49:08. Cost: 3 chunks, 0.3 s a send at the
+      default dwell (smaller than the 5-chunk estimate of `docs/STRIP.md`, row 10, for a 583-byte object 10).
 - [ ] The next stall of the capture after a login, if one comes: the GUID within about 5 s of the stream's first frame
-      fed (the reader's `start:` note), not a round later.
+      fed (the reader's `start:` note), not a round later. Not seen yet: this open had no stall. macOS's capture
+      service (replayd) was restarted at 15:30:26, and its one session gave about 57 frames a second from the load's
+      end (15:46:08) to the close.
 
-Result: not run yet.
+Result: the rule works live (17 Dec 2026, 15:46). The stall case stays open until a stall comes after a login.

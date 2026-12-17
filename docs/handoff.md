@@ -24,7 +24,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## State now
 
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
-- **Installed on the mini** (`plan/README.md`, Installed now, its 14 Dec lines): HelloCast 0.1.0, HelloForever 0.23.9 (14:48:03, the lead session's incident run), HelloTrade 0.4.45 (14:30), reader c09b116a and HelloLink 0.23.1.21 (16:31, #756). `installed-vs-main.sh` at 16:31:17: exit 0, all GREEN; probe: the 16:48 slot. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the 14:30 swap's probe was the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
+- **Installed on the mini** (`plan/README.md`, Installed now, its 14 and 17 Dec lines): HelloCast 0.1.0, HelloForever 0.23.9 (14:48:03, the lead session's incident run), HelloTrade 0.4.45 (14:30), reader c09b116a (16:31, #756), HelloLink 0.23.1.22 (17 Dec 15:30:17, #760). `installed-vs-main.sh` at 17 Dec 15:30:19: exit 0, all GREEN; probe: the 15:48 slot, passed; live result in `plan/01`, section 37. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the 14:30 swap's probe was the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
 
 ## Open items
 
