@@ -906,10 +906,24 @@ What the mock client proved: `tests/strip1_addon_test.lua`, the checks "after a 
 every 5 s for 60 s" and the ones after it (a reload, an unsent version, a stall and a reset). This check is the live
 one, on the mini, at the swap that installs it: a game start between slots (`reader-check.sh`).
 
-- [ ] After the login: the reader's `/state` has `objects["10"]` with the character's `guid` within the open's wait.
-- [ ] In the reader's record of that start, replayed (`hellolink replay`): object 10 comes again, about every 5 s,
-      for the first 60 s after the login, and not after.
+- [x] After the login: the reader's `/state` has `objects["10"]` with the character's `guid` within the open's wait.
+      17 Dec 2026, the 15:48 slot's open: the slot log's "GUID ok" at 15:46:07.
+- [ ] In the reader's record of that start (read with `record-chunks 10`, not `hellolink replay`): object 10 comes
+      again, about every 5 s, for the first 60 s after the login, and not after. Partly seen, the window not proved:
+      the login's time is not measured, so neither the window's start nor its end is. 17 Dec 2026, record
+      `2026-12-17-1533.jsonl`: one version (7d42), 3 chunks, sent whole 15 times (each of 1/3, 2/3 and 3/3 read 15
+      times). The login's own time is not in the record; the nearest measured time is the strip's first frame,
+      15:46:02.5 (the reader's `start:` note in its log). The sends' first chunks, by the record's `t`: 15:46:06,
+      15:46:14, :17, :19, :21, then 15:46:26, :31, :36, :41, :46, :51, :57 (5 to 6 s apart), then 15:47:20, 15:48:13 and
+      15:49:08 (53 s, then 55 s apart). Which rule began each send is not
+      measured; the record holds the times only. No send came at the 5 s pace after 15:46:57, 54.5 s after the strip's first
+      frame. Cost: 3 chunks, 0.3 s a send at the default dwell (smaller than the 5-chunk estimate of `docs/STRIP.md`,
+      row 10, for a 583-byte object 10).
 - [ ] The next stall of the capture after a login, if one comes: the GUID within about 5 s of the stream's first frame
-      fed (the reader's `start:` note), not a round later.
+      fed (the reader's `start:` note), not a round later. Not seen yet: this open had no stall. macOS's capture
+      service (replayd) was restarted at 15:30:26 (the lead session's record). Its Health lines (`log show`,
+      `screenframeCount`, one line about every 5 s) for its one capture session: 1 frame a line to 15:46:03, then 220
+      to 287 a line (154 once, at 15:48:28) to 15:49:23; the slot log's "game closed" at 15:49:35.
 
-Result: not run yet.
+Result: a 5 to 6 s pace is seen live (17 Dec 2026, 15:46:26 to 15:46:57), then none. The 60 s window needs the
+login's own time (not in the record or the reader's log); the stall case stays open until a stall comes after a login.
