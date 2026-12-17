@@ -100,6 +100,14 @@ do
     S2.carousel = S
     local current = {}   -- the table handed back for a chunk; Strip.lua keeps it as `sending`
 
+    -- After a login or a reload, object 10 (the character, its GUID) goes whole once again every LOGIN_EVERY s for
+    -- LOGIN_FOR s. A reader whose capture gave no frame for a while after the first one (about 20 s, 15 to 17 Dec 2026)
+    -- lost the login's new send and its send once again, and had the GUID only at the next round (60 to 100 s). The
+    -- window is the carousel's state but not its send's: resetSending does not end it. Each send costs object 10's
+    -- chunks times the dwell.
+    S2.LOGIN_FOR, S2.LOGIN_EVERY = 60, 5
+    function S2.login(now) S.loginUntil, S.loginNext = now + S2.LOGIN_FOR, now + S2.LOGIN_EVERY end
+
     function S2.resetSending()
         S.idle, S.nextAt, S.rid, S.rk, S.rver, S.scan, S.tick, S.look = 0, 0, 0, 0, nil, 0, 0, 0
         S.car, S.since = nil, 0
@@ -163,6 +171,15 @@ do
             local o = objects[id]
             if o and o.dirty and not (sending and sending.new and sending.id == id and sending.index < #sending.chunks) then
                 refresh(id, now)
+            end
+        end
+        -- the login's window (S2.login): object 10's version as it is, asked to go once again; a send once again
+        -- already asked for this version is not asked twice
+        local o10 = ids >= 10 and objects[10]
+        if S.loginUntil and now < S.loginUntil and now >= S.loginNext and o10 and o10.obj then
+            S.loginNext = now + S2.LOGIN_EVERY
+            if not (o10.againAt and o10.againVer == o10.version) then
+                o10.againAt, o10.againVer, o10.againSince = now, o10.version, now
             end
         end
         local o2 = ids >= 2 and objects[2]
@@ -4841,6 +4858,7 @@ local EVENTS = {
         if plain(isLogin) == true or plain(isReload) == true then
             mark(19)
             recordSeen()
+            ns.Strip2.login(clock())
         end
         -- #201: the GUID back after a reload with none: its seen entry from the cache, once (review of #298)
         local g = ns.MyGuid()
