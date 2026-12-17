@@ -489,6 +489,14 @@ end
 -- compact, its keys sorted (docs/specs/232.md, part E; docs/STRIP.md, section 3).
 local function bin(id, json) return ('[%d, 2, "%s"]'):format(id, (json:gsub('[\\"]', '\\%0'))) end
 events.OnEvent(events, "PLAYER_ENTERING_WORLD", true, false)   -- the login, as the client sends it after the UI loads: object 19 is read then
+do
+  local C = ns.Strip2.carousel
+  local loginUntil = C.loginUntil
+  events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)   -- an instance's loading screen: no new window
+  check(("a login opens object 10's window of sends once again, an instance's loading screen does not (%s, %s)")
+    :format(tostring(loginUntil), tostring(C.loginUntil)),
+    loginUntil and math.abs(loginUntil - (now + 60)) < 1e-6 and C.loginUntil == loginUntil)
+end
 local round = watch(50)   -- a round of the twenty-two objects 2 to 23, and some of the next
 check("the target object, with the creature's id and its reaction to the player (#82)",
   has(round, bin(2, '{"class":"normal","id":1984,"level":23,"name":"Wetlands Crocolisk","reaction":4,"type":"Beast"}')))
@@ -3107,6 +3115,37 @@ do
     end
     check("format 3: a stop during a send once again is sent once more (" .. tostring(again) .. ")", first and again ~= nil)
     S2.resetSending()
+  end
+
+  -- After a login or a reload, object 10 (the character, its GUID) goes whole once again every LOGIN_EVERY s for
+  -- LOGIN_FOR s (15 to 17 Dec 2026: a capture stream that gave no frame for about 20 s after the strip's first frame
+  -- lost the login's sends of object 10, and the reader had the GUID only at the next round, about 60 to 100 s later).
+  do
+    local function resends(login)
+      local objs = { [10] = { obj = "x", version = 3, sent = 3 } }
+      local function chunksOf() return { { 1 }, { 2 }, { 3 } } end
+      local function refresh() end
+      S2.three = true
+      S2.resetSending()
+      S2.carousel.loginUntil, S2.carousel.loginNext = nil, nil
+      if login then S2.login(100) end
+      local starts, sending = {}, nil
+      for k = 1, 900 do                                -- 90 s at a dwell of 0.1 s
+        local t = 100 + k * 0.1
+        sending = S2.nextSend(sending, 27, objs, refresh, chunksOf, t, 0.1)
+        if sending and sending.id == 10 and sending.again and sending.index == 1 then starts[#starts + 1] = t end
+      end
+      S2.resetSending()
+      return starts
+    end
+    local starts, apart, late = resends(true), true, 0
+    for k = 2, #starts do if starts[k] - starts[k - 1] < (S2.LOGIN_EVERY or 0) - 1e-6 then apart = false end end
+    for _, t in ipairs(starts) do if t >= 100 + (S2.LOGIN_FOR or 0) + 1 then late = late + 1 end end
+    check(("format 3: after a login, object 10 goes whole once again every %s s for %s s (%d sends, %d after)")
+      :format(tostring(S2.LOGIN_EVERY), tostring(S2.LOGIN_FOR), #starts, late),
+      S2.LOGIN_EVERY == 5 and S2.LOGIN_FOR == 60 and #starts >= 11 and #starts <= 12 and apart and late == 0
+      and starts[1] and starts[1] <= 105.2)
+    check(("format 3: with no login, object 10 is not sent once again (%d sends)"):format(#resends(false)), #resends(false) == 0)
   end
 
   -- A lost target (7 Dec 2026, review of #634): object 2 is built while another object's 12 chunks go, not after them,
