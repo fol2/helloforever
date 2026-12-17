@@ -899,3 +899,17 @@ the add-on alone, after the install (`Outbox.lua` is a new file: the game closed
       counts; after the reload, `/hello fights test` shows `stored this session 0`.
 
 Result: not run yet.
+
+## 37. Object 10 again after a login (HelloLink 0.23.1.22)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks "after a login, object 10 goes whole once again
+every 5 s for 60 s" and the ones after it (a reload, an unsent version, a stall and a reset). This check is the live
+one, on the mini, at the swap that installs it: a game start between slots (`reader-check.sh`).
+
+- [ ] After the login: the reader's `/state` has `objects["10"]` with the character's `guid` within the open's wait.
+- [ ] In the reader's record of that start, replayed (`hellolink replay`): object 10 comes again, about every 5 s,
+      for the first 60 s after the login, and not after.
+- [ ] The next stall of the capture after a login, if one comes: the GUID within about 5 s of the stream's first frame
+      fed (the reader's `start:` note), not a round later.
+
+Result: not run yet.

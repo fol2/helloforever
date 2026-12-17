@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.22 — 2026-12-17 (object 10 again after a login: the GUID within about 5 s of a capture stall)
+
+**Changed** (`docs/STRIP.md` section 6, row 10). After a login or a reload, object 10 (the character, its GUID)
+goes whole once again every 5 s for 60 s, as it is. On 15 to 17 Dec 2026 the reader's capture gave no frame for
+about 20 s after the strip's first frame, so it missed the login's new send of object 10 and its send once again, and
+had the GUID only at the next round (60 to 100 s): later than the open's wait for it. Each such send costs object 10's
+chunks times the dwell: 5 chunks, 0.5 s at the default dwell, at a full-width row; about 5.5 s of the 60 s. An
+instance's loading screen opens no new window.
+
 ## The reader — 2026-12-14 (`watch --fights DIR`: the fight records of strip object 30, #449 step c)
 
 **Added** (`docs/FIGHTS.md`; `docs/plans/449.md` step (c)). `hellolink watch --fights DIR` appends one JSON line to
