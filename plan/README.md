@@ -30,6 +30,20 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **19 Dec 2026, 18:25:09: the reader 29359ebd on the mini** (#762: `/state` ends with `started` and `beatAge`, a
+    sign of life for the app's supervisor, `docs/STRIP.md` section 10). Two gaps, named by the lead session. Gap A:
+    the slot log's "17:48 game closed" line at 17:54:30, with "17:48 DONE" in the log's end; the game check of
+    `lib.sh` "closed" at 17:54:31; #762 merged (its head d5a4630d), main 29359ebd at 17:54:38. The build script's
+    first try at 17:54:38 refused: human input 20 s before (its 120 s idle gate). Its second try built from 17:56:24
+    to 18:07:02 (its own checks at 17:56:24: the game closed, 125 s with no input). Gap B: by the lead session's message, its app closed at
+    18:25:03 (no reader, the game closed); the game check "closed" and no `hellolink watch` process (`pgrep -fl`, the
+    same check matched the live reader, pid 48215, between 18:07:05 and the install) at 18:25:09; `install-reader.sh mini 29359ebd
+    --prebuilt` at 18:25:09 (the earlier reader in `reader-previous-46`). `installed-vs-main.sh` at 18:25:11: exit 0,
+    all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.22, HelloTrade 0.4.45, reader 29359eb). The
+    reader started again at 18:25:21 (`ps`, pid 31615). Live check of #762 here, with the game closed: `/state` at
+    18:27:47 and 18:27:50 gave `started` 1797704721.39 (18:25:21, as `ps`) and `beatAge` 0.16 and 1.16, `condition`
+    `waiting`. By the lead session's messages: its reader check passed at 18:28 (exit 0), and the 18:48 slot, the
+    probe, passed (the features gate at 18:49:35, the game closed at 18:49:50).
   - **17 Dec 2026, 15:30:17: HelloLink 0.23.1.22 on the mini** (#760, main 3b6e71fe: after a login or a reload,
     object 10 goes whole once again every 5 s for 60 s). In the gap after the 15:18 slot: its "game closed" line at
     15:30:07 (the slot log); `pgrep -x "World of Warcraft"` empty at 15:30:12; #760 merged (its head e87a6e19); the
