@@ -4,7 +4,8 @@
 //! ```text
 //! GET /state    the present: the last state, the last levels, the last of each object,
 //!               the row's condition and the age of the state in seconds
-//!               (and `trade`, the trade block, once a trade frame came)
+//!               (and `trade`, the trade block, once a trade frame came), and last the reader's
+//!               start and the age of the follow loop's last beat (`Api::beat`)
 //! GET /events   server-sent events, `data: <JSON>` and an empty line: first the present
 //!               (`{"kind": "snapshot", ...}`, what /state gives), then every event after
 //!               it, the JSON that `watch --json` prints; nothing is missed in between
@@ -332,6 +333,7 @@ pub struct Api {
     /// The order for frames of the game's window, which `follow` carries out.
     pub orders: Arc<Orders>,
     notes: Arc<Notes>,
+    life: Arc<Life>,
     stop: Arc<AtomicBool>,
     server: Option<JoinHandle<()>>,
     pub port: u16,
@@ -343,6 +345,53 @@ impl std::fmt::Debug for Api {
         f.debug_struct("Api")
             .field("port", &self.port)
             .finish_non_exhaustive()
+    }
+}
+
+/// The reader's sign of life for a supervisor (docs/STRIP.md, section 10): when the API started
+/// (with the reader), and when the follow loop last read its clock (`Api::beat`). A process that
+/// runs but whose loop stopped still answers /state (the server has threads of its own); its beat
+/// grows old.
+struct Life {
+    born: Instant,
+    /// Unix seconds at `born`.
+    started: f64,
+    /// Milliseconds from `born` to the last beat, plus 1; 0: no beat yet.
+    beat: AtomicU64,
+}
+
+impl Life {
+    fn new() -> Life {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        Life {
+            born: Instant::now(),
+            started,
+            beat: AtomicU64::new(0),
+        }
+    }
+
+    fn beat(&self) {
+        let ms = u64::try_from(self.born.elapsed().as_millis()).unwrap_or(u64::MAX - 1);
+        self.beat.store(ms + 1, Ordering::Relaxed);
+    }
+
+    /// `started` and `beatAge` (null before the first beat), as /state's body writes them.
+    fn fields(&self) -> String {
+        let round = |s: f64| (s * 100.0).round() / 100.0;
+        let age = match self.beat.load(Ordering::Relaxed) {
+            0 => Value::Null,
+            ms => {
+                let at = Duration::from_millis(ms - 1);
+                json!(round(self.born.elapsed().saturating_sub(at).as_secs_f64()))
+            }
+        };
+        format!(
+            ", \"started\": {}, \"beatAge\": {}",
+            dumps(&json!(round(self.started))),
+            dumps(&age)
+        )
     }
 }
 
@@ -374,21 +423,28 @@ impl Api {
         let stop = Arc::new(AtomicBool::new(false));
         let orders = Arc::new(Orders::default());
         let notes = Arc::new(Notes::new(notes));
-        let (p, s, o, n) = (
+        let life = Arc::new(Life::new());
+        let (p, s, o, n, l) = (
             Arc::clone(&present),
             Arc::clone(&stop),
             Arc::clone(&orders),
             Arc::clone(&notes),
+            Arc::clone(&life),
         );
         let server = thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        let (p, o, n) = (Arc::clone(&p), Arc::clone(&o), Arc::clone(&n));
+                        let (p, o, n, l) = (
+                            Arc::clone(&p),
+                            Arc::clone(&o),
+                            Arc::clone(&n),
+                            Arc::clone(&l),
+                        );
                         // no thread for it (the system has none to give): the connection is
                         // closed, and the API stays up
                         let _ = thread::Builder::new().spawn(move || {
-                            let _ = serve(stream, &p, &o, &n, port, send_wait); // a client that left
+                            let _ = serve(stream, &p, &o, &n, &l, port, send_wait); // a client that left
                         });
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -402,10 +458,16 @@ impl Api {
             present,
             orders,
             notes,
+            life,
             stop,
             server: Some(server),
             port,
         })
+    }
+
+    /// The follow loop went round (it read its clock): /state's `beatAge` starts again at 0.
+    pub fn beat(&self) {
+        self.life.beat();
     }
 
     /// /events clients now.
@@ -619,7 +681,8 @@ fn key(id: &Value) -> String {
 /// /state's body as Python's json.dumps without sort_keys writes it: the top and each
 /// object in Python's order (the objects as first seen), the events as they came (their
 /// keys sorted, as the reader makes them).
-fn state_body(objects: &[(String, Value)], p: &Map<String, Value>) -> String {
+/// The reader's sign of life comes last, in /state only: the snapshot of /events is as it was.
+fn state_body(objects: &[(String, Value)], p: &Map<String, Value>, life: &Life) -> String {
     let objects: Vec<String> = objects
         .iter()
         .map(|(k, v)| {
@@ -647,6 +710,7 @@ fn state_body(objects: &[(String, Value)], p: &Map<String, Value>) -> String {
     if let Some(auras) = p.get("auras") {
         key_age += &format!(", \"auras\": {}", dumps(auras));
     }
+    key_age += &life.fields();
     format!(
         "{{\"state\": {}, \"levels\": {}, \"objects\": {{{}}}, \"condition\": {}, \"age\": {}{}}}\n",
         dumps(&p["state"]),
@@ -723,6 +787,7 @@ fn serve(
     present: &Mutex<Present>,
     orders: &Orders,
     notes: &Notes,
+    life: &Life,
     port: u16,
     wait: Duration,
 ) -> io::Result<()> {
@@ -797,7 +862,7 @@ fn serve(
             let p = lock(present);
             (p.objects.clone(), p.value())
         };
-        let body = state_body(&objects, &p); // written after the lock: `tell` does not wait
+        let body = state_body(&objects, &p, life); // written after the lock: `tell` does not wait
         return answer(&mut out, 200, "application/json", body.as_bytes());
     }
     if route == "/trade/owned" {

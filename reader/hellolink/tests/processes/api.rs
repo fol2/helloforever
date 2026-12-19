@@ -637,11 +637,17 @@ fn the_start_and_the_beat_in_state() {
         started >= before - 0.01 && started <= after + 0.01,
         "`started` is the Unix time of the start: {before} <= {started} <= {after}"
     );
-    assert_eq!(first["beatAge"], Value::Null, "no beat before the loop's first");
+    assert_eq!(
+        first["beatAge"],
+        Value::Null,
+        "no beat before the loop's first"
+    );
     rs.beat();
     thread::sleep(Duration::from_millis(300));
     let late = present(rs.port);
-    let age = late["beatAge"].as_f64().expect("`beatAge`: a number after a beat");
+    let age = late["beatAge"]
+        .as_f64()
+        .expect("`beatAge`: a number after a beat");
     assert!((0.25..2.0).contains(&age), "the beat's age goes on: {age}");
     assert_eq!(late["started"], first["started"], "`started` stays");
     rs.beat();
