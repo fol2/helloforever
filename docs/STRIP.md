@@ -1196,7 +1196,7 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
 | Request | Answer |
 |---|---|
 | `GET http://127.0.0.1:8787/state` | The present, as one JSON object (below). |
-| `GET http://127.0.0.1:8787/events` | Server-sent events: a line `data: <JSON>` and an empty line for each. The first is the present, `{"kind": "snapshot", ...}` with the keys of `/state`. Then comes every event after it, the JSON that `watch --json` prints. Nothing is missed between the two. A line that starts with `:` is a sign of life, sent after 15 s without an event. |
+| `GET http://127.0.0.1:8787/events` | Server-sent events: a line `data: <JSON>` and an empty line for each. The first is the present, `{"kind": "snapshot", ...}` with the keys of `/state` except two: it has no `started` and no `beatAge`. Then comes every event after it, the JSON that `watch --json` prints. Nothing is missed between the two. A line that starts with `:` is a sign of life, sent after 15 s without an event. |
 | `GET http://127.0.0.1:8787/clients` | The `/events` clients now, in the order they joined: `{"clients": [{"age": 812.43, "behind": 0, "id": 3, "written": 6123}]}`. `id` counts from 1 in each run of the reader. `age` is seconds since the client joined. `written` counts the events written to it, the snapshot too. `behind` counts the events in its queue and in its write. |
 
 `/state`:
@@ -1205,7 +1205,9 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
      "levels": {"health": 76, ...},
      "objects": {"4": {"format": 1, "text": "{\"free\": 12, ...}", "stale": false}},
      "condition": "live",
-     "age": 0.12}
+     "age": 0.12,
+     "started": 1797771600.25,
+     "beatAge": 0.31}
 
 - `state` is the last state read, or `null` before the first. `age` is how many seconds ago
   it was read. `levels` is the last reading of the level squares (section 4). With a row of
@@ -1219,6 +1221,30 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
   of another session comes.
 - `condition`: `live` after a state; `stale`, `lost` or `waiting` after the reader's event of
   that name. The last state stays in the answer: judge it by `condition` and `age`.
+- `started` and `beatAge` are the reader's sign of life, for a program that runs the reader (a
+  supervisor). They come last, in `/state` only. `started` is the Unix time of the reader's
+  start (seconds). `beatAge` is the seconds since the reader's loop last read its clock, on the
+  reader's monotonic clock; `null` before the first read, which comes as the loop starts, before
+  the capture tool is built. The API answers on threads of its own, so a reader whose loop
+  stopped still answers `/state`: its `beatAge` grows. `condition` and `age` cannot show this,
+  because they change only on an event.
+- While a capture stream runs, the loop reads its clock at each frame, and at least every 0.5 s
+  with no frame (the stream's idle turn). The longest waits between two reads, from the code's
+  limits (not measured):
+  - the longest: a failed stream's pause (at most 30 s), then a search by one-frame looks, with
+    no clock read between them (without `--record`, also none at a frame of the search). The
+    search: a game check (at most 2 s); the game's window listed (at most 15 s); its two frames;
+    a game check; the displays listed (at most 15 s); two frames of each display; a game check.
+    Each frame is a game check (2 s), the frame (15 s) and the stop of its capture (2 s): at
+    most 19 s. With D displays: 30 + 2 + 15 + 38 + 2 + 15 + 38 × D + 2 = 104 + 38 × D s (142 s
+    with one display, 256 s with four);
+  - only at a start whose capture tool must be built (the first start after an install that
+    changed it): the build, at most 300 s, before the first stream.
+- A supervisor may take the reader as stopped, and start it again, when `beatAge` (or, while it
+  is `null`, the time since `/state` first answered) passes 150 + 40 × D s (190 s with one
+  display), or 450 + 40 × D s before the reader's first `live` of the run (the build, then a
+  search). A reader that does not answer `/state` at
+  all has not opened its port, or has ended.
 
 A program that follows the state listens to `/events` only: the snapshot it gets first and
 the events after it leave no gap, so it has no need of `/state`. `/state` is for a program

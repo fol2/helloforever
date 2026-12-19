@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-19 (`/state`'s `started` and `beatAge`: a sign of life for a supervisor)
+
+**Added** (`docs/STRIP.md` section 10). `/state` now ends with `started` (the Unix time of the reader's start) and
+`beatAge` (seconds since the reader's loop last read its clock; `null` before the first read). The API answers on
+threads of its own, so a reader whose loop stopped still answered `/state`, and a program that runs the reader could
+not tell it from a slow start. Its `beatAge` now grows. The snapshot of `/events` is as it was. The section states
+the longest waits between two beats, from the code's limits, and a limit for a supervisor.
+
 ## HelloLink 0.23.1.22 — 2026-12-17 (object 10 again after a login: the GUID within about 5 s of a capture stall)
 
 **Changed** (`docs/STRIP.md` section 6, row 10). After a login or a reload, object 10 (the character, its GUID)

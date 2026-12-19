@@ -202,6 +202,14 @@ fn run(args: &[String]) -> Result<(), String> {
                     Box::new(move |trade, scan, owned| told.tell_trade(trade, scan, owned));
                 let told = Arc::clone(&api);
                 world.auras = Box::new(move |auras| told.tell_auras(auras));
+                // each clock read of the follow loop is its beat in /state (docs/STRIP.md,
+                // section 10): a supervisor tells a loop that stopped from a slow start
+                let told = Arc::clone(&api);
+                let mut now = std::mem::replace(&mut world.now, Box::new(|| 0.0));
+                world.now = Box::new(move || {
+                    told.beat();
+                    now()
+                });
                 Some(api)
             }
         };
