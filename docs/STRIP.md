@@ -1231,15 +1231,19 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
 - While a capture stream runs, the loop reads its clock at each frame, and at least every 0.5 s
   with no frame (the stream's idle turn). The longest waits between two reads, from the code's
   limits (not measured):
-  - a pause before a failed stream is tried again: at most 30 s;
-  - a search by one-frame looks (the game's window, then the displays): each listing and each
-    frame at most 15 s, at most two frames a source: 90 s with one display, 30 s more for each
-    further display;
+  - the longest: a failed stream's pause (at most 30 s), then a search by one-frame looks, with
+    no clock read between them (without `--record`, also none at a frame of the search). The
+    search: a game check (at most 2 s); the game's window listed (at most 15 s); its two frames;
+    a game check; the displays listed (at most 15 s); two frames of each display; a game check.
+    Each frame is a game check (2 s), the frame (15 s) and the stop of its capture (2 s): at
+    most 19 s. With D displays: 30 + 2 + 15 + 38 + 2 + 15 + 38 × D + 2 = 104 + 38 × D s (142 s
+    with one display, 256 s with four);
   - only at a start whose capture tool must be built (the first start after an install that
-    changed it): the build, at most 300 s.
+    changed it): the build, at most 300 s, before the first stream.
 - A supervisor may take the reader as stopped, and start it again, when `beatAge` (or, while it
-  is `null`, the time since `/state` first answered) passes 180 s, or 480 s before the reader's
-  first `live` of the run (the build and a search). A reader that does not answer `/state` at
+  is `null`, the time since `/state` first answered) passes 150 + 40 × D s (190 s with one
+  display), or 450 + 40 × D s before the reader's first `live` of the run (the build, then a
+  search). A reader that does not answer `/state` at
   all has not opened its port, or has ended.
 
 A program that follows the state listens to `/events` only: the snapshot it gets first and
