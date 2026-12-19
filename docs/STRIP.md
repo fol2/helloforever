@@ -1196,7 +1196,7 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
 | Request | Answer |
 |---|---|
 | `GET http://127.0.0.1:8787/state` | The present, as one JSON object (below). |
-| `GET http://127.0.0.1:8787/events` | Server-sent events: a line `data: <JSON>` and an empty line for each. The first is the present, `{"kind": "snapshot", ...}` with the keys of `/state` but `started` and `beatAge`. Then comes every event after it, the JSON that `watch --json` prints. Nothing is missed between the two. A line that starts with `:` is a sign of life, sent after 15 s without an event. |
+| `GET http://127.0.0.1:8787/events` | Server-sent events: a line `data: <JSON>` and an empty line for each. The first is the present, `{"kind": "snapshot", ...}` with the keys of `/state` except two: it has no `started` and no `beatAge`. Then comes every event after it, the JSON that `watch --json` prints. Nothing is missed between the two. A line that starts with `:` is a sign of life, sent after 15 s without an event. |
 | `GET http://127.0.0.1:8787/clients` | The `/events` clients now, in the order they joined: `{"clients": [{"age": 812.43, "behind": 0, "id": 3, "written": 6123}]}`. `id` counts from 1 in each run of the reader. `age` is seconds since the client joined. `written` counts the events written to it, the snapshot too. `behind` counts the events in its queue and in its write. |
 
 `/state`:

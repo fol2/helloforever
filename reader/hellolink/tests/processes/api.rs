@@ -177,6 +177,9 @@ fn the_checks_of_the_python_api_test() {
     let mut late = events_of(&mut f2, 1).remove(0);
     let (mut expected, late_age) = (now.clone(), late["age"].take());
     expected["age"] = Value::Null;
+    // the reader's sign of life is in /state only, not in the snapshot
+    let life = expected.as_object_mut().unwrap();
+    assert!(life.remove("started").is_some() && life.remove("beatAge").is_some());
     late.as_object_mut().unwrap().remove("kind");
     assert!(
         late == expected && late_age.is_number(),
