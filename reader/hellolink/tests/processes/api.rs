@@ -100,7 +100,10 @@ fn the_checks_of_the_python_api_test() {
     let mut api = Api::start(0, wait()).unwrap();
     let port = api.port;
     let (status, head, body) = get(port, "/state", None, "GET");
-    let first: Value = serde_json::from_str(&body).unwrap();
+    let mut first: Value = serde_json::from_str(&body).unwrap();
+    // the reader's sign of life (the_start_and_the_beat_in_state): /state only, not the snapshot
+    let life = first.as_object_mut().unwrap();
+    assert!(life.remove("started").is_some() && life.remove("beatAge").is_some());
     assert!(
         status == 200
             && head.contains("content-type: application/json")
@@ -610,6 +613,46 @@ fn the_aura_block_in_state() {
     assert!(
         present(rs.port).get("auras").is_none(),
         "no manifest now (a UI load): no aura block"
+    );
+}
+
+// --- the reader's sign of life for a supervisor (docs/STRIP.md, section 10) ---
+
+/// The Unix time now, in seconds.
+fn unix() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+}
+
+#[test]
+fn the_start_and_the_beat_in_state() {
+    let before = unix();
+    let rs = Api::start(0, wait()).unwrap();
+    let after = unix();
+    let first = present(rs.port);
+    let started = first["started"].as_f64().expect("`started`: a number");
+    assert!(
+        started >= before - 0.01 && started <= after + 0.01,
+        "`started` is the Unix time of the start: {before} <= {started} <= {after}"
+    );
+    assert_eq!(first["beatAge"], Value::Null, "no beat before the loop's first");
+    rs.beat();
+    thread::sleep(Duration::from_millis(300));
+    let late = present(rs.port);
+    let age = late["beatAge"].as_f64().expect("`beatAge`: a number after a beat");
+    assert!((0.25..2.0).contains(&age), "the beat's age goes on: {age}");
+    assert_eq!(late["started"], first["started"], "`started` stays");
+    rs.beat();
+    let age = present(rs.port)["beatAge"].as_f64().unwrap();
+    assert!(age < 0.25, "a new beat: its age starts again ({age})");
+    // /state only: the snapshot of /events is as it was (the Python server's answers)
+    let (mut f, _) = listen(rs.port);
+    let snapshot = &events_of(&mut f, 1)[0];
+    assert!(
+        snapshot.get("started").is_none() && snapshot.get("beatAge").is_none(),
+        "no sign of life in the snapshot: {snapshot}"
     );
 }
 
