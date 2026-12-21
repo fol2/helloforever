@@ -6960,7 +6960,7 @@ do
   -- how many characters the newest copy of object 36 in `text` has, all in the order wanted; else what came
   local function count(text, format)
     local got
-    for t in text:gmatch(('%%[36, %d, "(.-)"%%]\n'):format(format)) do got = t end
+    for t in text:gmatch(('\n%%[36, %d, "([^\n]*)"%%]'):format(format)) do got = t end   -- `watch`'s own lines only
     local k = 0
     for guid in (got or ""):gmatch('guid\\": \\"(Player%-1%-%x+)') do
       k = k + 1
@@ -6970,11 +6970,11 @@ do
   end
   C_EncodingUtil = { CompressString = rawDeflate }
   events.OnEvent(events, "BN_INFO_CHANGED")
-  local twenty = count(watch(20) .. "\n", 1)
+  local twenty = count(watch(20), 1)
   check("object 36: a long register is the 20 characters seen last, the latest first", twenty == 20, twenty)
   C_EncodingUtil = nil
   events.OnEvent(events, "BN_INFO_CHANGED")
-  local five = count(watch(20) .. "\n", 0)
+  local five = count(watch(20), 0)
   check("object 36: with no compressor 20 and 10 are too large for 12 chunks: the 5 seen last, never format 254",
     five == 5, five)
 
