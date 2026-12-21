@@ -1,0 +1,79 @@
+# The reader and its capture tool, built for an install that needs no compiler on the game machine.
+#
+# It runs on every push to `main` and to a `swap/` branch (the branch that collects the changes of one install). No
+# path filter: on 21 Dec 2026 a new branch whose commit GitHub already had got no run with one. A push, not a pull
+# request: the commit that is built is then a real commit of the branch, and a fork's code never gets the signing
+# permission below.
+# Each file gets a signed build provenance (actions/attest): which repository, workflow and commit made it.
+# `tools/reader-artifact.sh` fetches the files of a commit, checks that provenance and lays them out for the install.
+#
+# Runner: `xcode-27` (arm64), macOS 27 with the macOS 27 SDK, as the game machine has. A tool linked with an older
+# SDK can get older behaviour from ScreenCaptureKit.
+name: Reader artifact
+
+on:
+  push:
+    branches: [main, 'swap/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: reader-artifact-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the reader
+        # The toolchain and the command of an install build (docs/code-standards.md, Commands). No cache: a signed
+        # build takes nothing from another run.
+        env:
+          RUSTUP_TOOLCHAIN: 1.98.1
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          mkdir -p "$RUNNER_TEMP/out"
+          (cd reader && cargo build --release --locked)
+          cp reader/target/release/hellolink "$RUNNER_TEMP/out/hellolink"
+      - name: Build the capture tool, by the reader itself
+        # `watch` builds the tool before anything else, into the home folder's cache, under a name that holds the
+        # source's digest (capture.rs, build_capture). So the flags and the name are the reader's own. HOME is a
+        # new folder; with no game the reader then only waits, and it is stopped.
+        run: |
+          home=$RUNNER_TEMP/home; cache=$home/Library/Caches/HelloLink; mkdir -p "$home"
+          HOME=$home "$RUNNER_TEMP/out/hellolink" watch > "$RUNNER_TEMP/watch.log" 2>&1 &
+          reader=$!
+          i=0
+          until ls "$cache"/strip_capture-* > /dev/null 2>&1; do
+            i=$((i + 1))
+            if [ $i -gt 120 ] || ! kill -0 $reader 2> /dev/null; then
+              cat "$RUNNER_TEMP/watch.log"; kill $reader 2> /dev/null; echo "::error::no capture tool"; exit 1
+            fi
+            sleep 1
+          done
+          kill $reader; wait $reader || true
+          cp "$cache"/strip_capture-* "$RUNNER_TEMP/out/"
+          ls -l "$RUNNER_TEMP/out"
+      - name: Both programs run
+        run: |
+          "$RUNNER_TEMP/out/hellolink" built-from
+          set +e
+          "$RUNNER_TEMP"/out/strip_capture-* --shots stream 0 0 0 10 4 60 2> "$RUNNER_TEMP/err"
+          code=$?
+          cat "$RUNNER_TEMP/err"
+          [ "$code" = 1 ] && grep -q '^usage:' "$RUNNER_TEMP/err"
+      - uses: actions/attest@v4
+        with:
+          subject-path: ${{ runner.temp }}/out/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reader
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 90
