@@ -363,7 +363,7 @@ fn cell(
             return unknown;
         };
         sum += share * v;
-        lit += share * ((v - level::GREY) / (level::WHITE - level::GREY)).min(1.0);
+        lit += share * ((v - level::GREY) / (level::WHITE - level::GREY)).clamp(0.0, 1.0);
         x += 1.0;
     }
     let span = b - a;

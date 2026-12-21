@@ -400,8 +400,8 @@ fn the_cells_read_with_the_grey_that_the_mini_gives() {
 #[test]
 fn a_captured_area_of_the_mini_reads_six_black_cells_by_its_own_layout_only() {
     // tests/auras/area_mini.bmp: a capture of the game's window on the mini, 13 Dec 2026,
-    // 16:27:28 (2560 x 1440, 1 pixel a game pixel, HelloLink 0.23.1.16 or later, a class with no
-    // cells of its own, no aura on). Its lines 12 to 21 and columns 0 to 631 only, turned from the
+    // 16:27:28 (2560 x 1440, 1 pixel a game pixel, HelloLink 0.23.1.16, a class with no cells of
+    // its own, no aura on). Its lines 12 to 21 and columns 0 to 631 only, turned from the
     // display's colours to sRGB, the stream's. The row is not in it: its finder is drawn here.
     let p = Place {
         side: 1,
