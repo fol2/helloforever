@@ -4991,9 +4991,6 @@ end
 -- At the end of the run: their reads take watches that would move the timing of the checks above.
 do
   local function q(json) return (json:gsub('"', '\\"')) end   -- as the reader prints an object's text
-  -- object 35 (0.23.1.23) reads C_Traits' nodes too: set aside here, so these checks count object 10's reads only
-  local realTreeText = ns.Strip2.treeText
-  ns.Strip2.treeText = function() return "null", false end
   -- 2.2.0: the talents, read as HelloForever reads them on this client (C_SpecializationInfo's
   -- combat config, C_Traits' groups); a tab with nothing spent is left out by the client
   C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end,
@@ -5023,7 +5020,6 @@ do
   C_Traits.GetTreeNodes = function(t) return t == 9 and { 101, 102, 103, 104, 105, 106, 107, 108, 109 } or nil end
   C_Traits.GetNodeInfo = function(c, id)
     nodeReads = nodeReads + 1
-    if DEBUG_NODES then DEBUG_NODES[#DEBUG_NODES + 1] = tostring(id) .. " " .. debug.traceback("", 2):sub(1, 600) end
     local n = c == 77 and NODES[id]
     if not n then return nil end
     return { ID = id, activeRank = n.active, ranksPurchased = n.bought or n.active, maxRanks = n.most,
@@ -5048,12 +5044,8 @@ do
   local realTotal, treeReads = C_Traits.GetTreeCurrencyInfo, 0
   C_Traits.GetTreeCurrencyInfo = function(...) treeReads = treeReads + 1 return realTotal(...) end
   nodeReads = 0
-  DEBUG_NODES = {}
   events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)   -- marks object 10, as the safety net does each 30 s
   local quiet = watch(40)
-  print_real("DEBUG talentsChanged=" .. tostring(ns.talentsChanged) .. " kept=" .. tostring(ns.nodesKept and ns.nodesKept.key))
-  for _, s in ipairs(DEBUG_NODES) do print_real("DEBUG " .. s:gsub("\n", " | ")) end
-  DEBUG_NODES = nil
   check(("2.4.0: the nodes are not read again with no talent event and the same points (object 10 built %d times, "
     .. "%d node reads)"):format(treeReads, nodeReads), treeReads >= 1 and nodeReads == 0 and has(quiet, q(NODES_JSON)))
   local realGroups = C_Traits.GetGroupCurrencyInfo
@@ -5155,7 +5147,6 @@ do
   events.OnEvent(events, "CHARACTER_POINTS_CHANGED")
   check("2.2.0: with no spec group and no active config, talents null (not group 1)", has(watch(40), q('"talents": null, "spells": null}')), "group 1")
   C_SpecializationInfo, C_Traits = nil, nil
-  ns.Strip2.treeText = realTreeText
 end
 
 -- ---------------- the current step's lines in object 11 (2.3.0) ----------------
@@ -6739,10 +6730,15 @@ end
 -- each entry (an override's, as object 10), its edges out and its conditions, the conditions (GetConditionInfo) and the
 -- tree's gates (GetTreeInfo). Read once a UI session: a later mark reads nothing; a null is not kept. The doubles follow
 -- the documentation's fields; what the client really gives is the live check's (plan/01, section 38).
+-- A UI session of its own (a load, as a /reload gives): the object's state is the session's, and the checks read that
+-- load's namespace, not the first load's.
 do
   local function q(json) return (json:gsub('"', '\\"')) end
   local function obj(json) return ('[35, 0, "%s"]'):format(q(json)) end
-  check("object 35: HelloLink sends 35 objects", ns.Strip2.IDS == 35, ns.Strip2.IDS)
+  local keptRow, keptEvents = row, events
+  local ns35, events35, row35 = load()
+  row, events = row35, events35
+  check("object 35: HelloLink sends 35 objects", ns35.Strip2.IDS == 35, ns35.Strip2.IDS)
   C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end,
     GetCombatConfigIDForSpecGroup = function(g) return g == 1 and 77 or nil end }
   local NODES = {
@@ -6803,7 +6799,7 @@ do
 
   -- before its first whole read object 35 is absent, as objects 31 to 33: no directory entry, HEAD3 as it was; a failed
   -- read is not kept, so the next mark reads the tree again
-  local S2 = ns.Strip2
+  local S2 = ns35.Strip2
   local head = S2.HEAD3
   local realCond = C_Traits.GetConditionInfo
   C_Traits.GetConditionInfo = function() error("no such condition") end
@@ -6832,7 +6828,7 @@ do
   local realSecret, asked = issecretvalue, 0
   issecretvalue = function(v) if v == SECRET then asked = asked + 1 end return realSecret(v) end
   NODES[103].posX = SECRET
-  ns.treeKept = nil
+  ns35.treeKept = nil
   events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
   check("object 35: once present, a secret node value gives null, and the secret was asked about",
     has(watch(40), obj("null")) and asked >= 1, "asked " .. asked)
@@ -6847,6 +6843,8 @@ do
   C_Traits.GetTreeNodes = realNodes
   events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
   check("object 35: the tree again after those", has(watch(40), obj(TREE)), "again")
+  C_SpecializationInfo, C_Traits = nil, nil
+  row, events = keptRow, keptEvents
 end
 
 print_real(("== %d checks, %d failed"):format(n, fails))

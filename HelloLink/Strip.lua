@@ -3744,6 +3744,18 @@ end
 -- `treeHead` takes the 3 bytes, lays the row out again and marks object 35, which is then built from the kept text.
 -- After that, a read that fails gives "null" with the object present.
 local function treeRead(config, tree)
+    -- the tree's gates first: one call, so a client without GetTreeInfo costs no node reads
+    local okInfo, info = read("C_Traits.GetTreeInfo", config, tree)
+    local okGates, gates = field(info, "gates")
+    if not okInfo or not okGates or not usable(gates) then return "null" end
+    local gateList, gateConds = {}, {}
+    for i = 1, min(#gates, 20) do
+        local okG, g = field(gates, i)
+        local okTop, top = field(g, "topLeftNodeID")
+        local okCond, cond = field(g, "conditionID")
+        if not (okG and okTop and finite(top) and okCond and finite(cond)) then return "null" end
+        gateList[i], gateConds[i] = ("[%s, %s]"):format(jsonNumber(top), jsonNumber(cond)), cond
+    end
     local okShown, shown = read("C_Traits.GetGroupDisplayInfoByTreeID", tree)
     if not okShown or not usable(shown) then return "null" end
     local tabs, tabOf, groupIds = {}, {}, {}
@@ -3780,16 +3792,7 @@ local function treeRead(config, tree)
         nodes[i] = okId and finite(id) and treeNode(config, id, tabOf, all)
         if not nodes[i] then return "null" end
     end
-    local okInfo, info = read("C_Traits.GetTreeInfo", config, tree)
-    local okGates, gates = field(info, "gates")
-    if not okInfo or not okGates or not usable(gates) then return "null" end
-    local gateList = {}
-    for i = 1, min(#gates, 20) do
-        local okG, g = field(gates, i)
-        local okTop, top = field(g, "topLeftNodeID")
-        local okCond, cond = field(g, "conditionID")
-        if not (okG and okTop and finite(top) and okCond and finite(cond)) then return "null" end
-        gateList[i] = ("[%s, %s]"):format(jsonNumber(top), jsonNumber(cond))
+    for _, cond in ipairs(gateConds) do   -- the gates' conditions after the nodes'
         if not all.seen[cond] and #all < 100 then all.seen[cond], all[#all + 1] = true, cond end
     end
     local conds = {}
