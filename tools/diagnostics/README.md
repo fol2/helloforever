@@ -56,8 +56,15 @@ When the tool answers nothing from your shell (on 11 Dec 2026 on the mini, `list
 
 The reader says `the game's window gives no frame (...)`, or the look-dump trigger above stays unused while the game is in the world. On 12 Dec 2026 on the mini this was macOS's capture service: replayd (up since 10 Dec, before a change of the displays) gave every capture 0 frames.
 
+Since #770 the reader restarts the service by itself, with no person: after 3 captures in a row that gave nothing (a stream that failed, or a look with no frame), while the game runs, at most once for each game process, and at least 10 minutes after the last restart in its run. Its log says each one, in one line. Read that line first (`grep '^capture service: ' reader.log`):
+
+- `capture service: restarted (3 failed captures in a row, the last: <why>)`: the service was stopped, and macOS starts it at the next capture. When the strip is live after it, there is nothing to do.
+- `capture service: not restarted: <reason> (...)`: it could not be stopped. The reader goes on with its retries.
+
+By hand, only when the reader did not restart it, or when it did and the window still gives no frame:
+
 1. Read its own words, read-only: `log show --last 2m --style compact --predicate 'process == "replayd" AND (eventMessage CONTAINS "Health" OR eventMessage CONTAINS "invalid remoteQueue")'`. `screenframeCount=0` for each session, with many `Cannot Enqueue on an invalid remoteQueue`, is this case. Note replayd's start: `ps -o pid=,lstart= -p $(pgrep -x replayd)`.
-2. With the owner's yes (every screen capture on that Mac stops for about a second): `kill <replayd pid>`. launchd starts it again at the next capture; `launchctl kickstart` is refused under System Integrity Protection.
+2. With the owner's yes (the decision of #770 is for the reader's own gate only; every screen capture on that Mac stops for about a second): `kill <replayd pid>`. launchd starts it again at the next capture; `launchctl kickstart` is refused under System Integrity Protection.
 3. The reader's next look reads the row: `/state` goes `live`.
 
 ### An object's health, as the reader judged it (#395)

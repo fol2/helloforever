@@ -6191,7 +6191,7 @@ fn a_new_game_process_gets_its_restart_10_minutes_after_the_last_one() {
 }
 
 #[test]
-fn a_refused_row_band_is_no_failure_of_the_capture_service() {
+fn a_refused_band_is_no_failure_of_the_capture_service() {
     // the tool refused the row's band (a window of another size): the window is listed again, and
     // the capture service did its work
     let rig = service_rig();
@@ -6212,6 +6212,24 @@ fn a_refused_row_band_is_no_failure_of_the_capture_service() {
     assert!(
         starts_before(&rig, 5.0) >= 4 && restarts.is_empty(),
         "4 or more refused bands, and no restart ({restarts:?})"
+    );
+    // the tool refused the whole window's rectangle before its first frame, at each start
+    let rig = service_rig();
+    rig.hands.tape.borrow_mut().exit = Some(1);
+    let h = rig.hands.clone();
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, _| {
+        if h.now() > 5.0 {
+            return stop();
+        }
+        h.advance(0.1);
+        Some(Err(Halt::Failed(
+            "shots: band outside window (exit 1)".into(),
+        )))
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        starts_before(&rig, 5.0) >= 4 && restarts.is_empty(),
+        "4 or more refused windows, and no restart ({restarts:?})"
     );
 }
 
