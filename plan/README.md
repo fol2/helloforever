@@ -30,6 +30,24 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **21 Dec 2026, 15:28:03 to 15:28:04: the reader 8620fc0f and HelloLink 0.23.1.23 on the mini** (#764: strip
+    object 35, the talent tree's shape). The build: `build-reader-mini.sh` of #764's head 20f1f0a8, run in the PR's
+    worktree (`HF_REPO`), with the main checkout's build folder cloned into it (`cp -c`). Its first try, from 14:30:46
+    (the game closed, 268 s with no input), stopped at its own 14:43 bound; the game check "closed" at 14:44:07.
+    `slot-wait.sh 14:48` read "14:48 MISSED" at its 15:00:01 end; its cause is not measured here. The second try built
+    from 15:00:01 (the game closed, 876 s with no input) to 15:11:04, and "ready" went to the lead session. By its
+    message, the app closed at 15:27:48 (the 15:18 slot's DONE at 15:27:18, the game closed). At 15:27:54 the game
+    check "closed" and no `hellolink watch` process; #764 merged (its head 20f1f0a8), main 8620fc0f, whose tree equals
+    20f1f0a8's (`git diff --quiet`), so the built program's source digest holds for it. `install-reader.sh mini
+    8620fc0f --prebuilt` at 15:28:03 (the earlier reader in `reader-previous-47`). HelloLink at 15:28:04:
+    `Strip.lua` by `install-hf-lua.sh` (backup `before-HelloLink-0.23.1.23-lua-20261221T152804`) and the `.toc` with
+    the game closed (backup `before-HelloLink-toc-20261221T152804`), each file's SHA-256 equal to 8620fc0f's.
+    `installed-vs-main.sh` at 15:28:04: exit 0, all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink
+    0.23.1.23, HelloTrade 0.4.45, reader 8620fc0). By the lead session's messages: the app reopened at 15:28:26, its
+    reader check exit 0 at 15:30:06 (the strip's first frame 78.29 s after the reader's start; its register 52
+    green, 0 red); the probe, the 15:48 slot, passed (GUID ok 15:46:08, scan proved 15:48:40, the features gate
+    passed at 15:49:51 on client 1.60.1.71542, the game closed at 15:53:45). Object 35's live check: `plan/01`,
+    section 38.
   - **19 Dec 2026, 18:25:09: the reader 29359ebd on the mini** (#762: `/state` ends with `started` and `beatAge`, a
     sign of life for the app's supervisor, `docs/STRIP.md` section 10). Two gaps, named by the lead session. Gap A:
     the slot log's "17:48 game closed" line at 17:54:30, with "17:48 DONE" in the log's end; the game check of
