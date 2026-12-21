@@ -86,7 +86,7 @@ fn the_python_watchers_events_and_record() {
         let mut record = Recorder::new(&path, Some(STARTED), Colour::Srgb).unwrap();
         let mut w = Watcher::default();
         // Python wrote these sequences with twenty-three objects in a round (82.8 s to stale);
-        // the addon sends thirty-four since object 35, the talent tree (docs/STRIP.md, section 6).
+        // the addon sends thirty-five since object 36, the account (docs/STRIP.md, section 6).
         w.object_ids = 23;
         let mut got = String::new();
         for (i, line) in steps.lines().enumerate() {

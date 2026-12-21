@@ -813,7 +813,16 @@ The add-on half of #719. The reader does not read the cells yet; these steps mea
    0 mod 256) and cells again. A frame that decodes with the old marker and the new geometry is a P1: open a follow-up
    (void the marker before the first frame of the new size, or have the reader refuse such a frame).
 
-Result: not run yet.
+Result: not run yet as a whole. Read on 21 Dec 2026 from seven saved captures of the mini's game window (13 Dec 2026, 16:02 to
+16:27 with HelloLink 0.23.1.16, 21:05 and 21:07 with 0.23.1.18; 2560 x 1440, 1 pixel a game pixel, a class with no cells of its own):
+
+- Step 1, the part on the mini: seen in all seven. The marker is 12 pixels below the row's top at the left (white, grey, then
+  layout 1), and six black cells lie from line 18, each 100 pixels long with 4 between.
+- Step 4, a part: the marker's grey is 108 of 255 in the file, which has the display's own colours. In sRGB, the
+  colours of the reader's window stream, it is 119: 0.47 on the finder's black (0) and white (255). That is a conversion,
+  not a frame of the reader's stream. The bar's own grey and white were not seen, so `level::GREY` stays 0.5: a bar's plain grey
+  adds nothing to the fill at either value (`reader/hellolink/tests/auras.rs`).
+- Not seen: an aura on, a fight, the bar's direction and scale, the 4/3 scale, the MacBook Pro. Steps 2, 3 and 5 to 11 are open.
 
 ## 33. The fight section: pet dead, target interact answer, threat against the target (HelloLink 0.23.1.17, strip section 15)
 
@@ -975,3 +984,44 @@ talent point spent.
       chunk dropped.
 - [x] The caps: tabs 3 (cap 8); each node one tab, at most 1 spell, 1 edge and 1 condition id (caps 8, 4, 8, 8);
       conditions 18 (cap 100); gates 0 (cap 20); nodes 53 (cap 200). Nothing is left out.
+
+## 39. The account and its characters (object 36, HelloLink 0.23.1.24)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks "object 36: ..." (the BattleTag null, then read
+again at the client's events and the safety net; the register from old and new entries; a level up; a secret or failing
+read; a long register cut to fit). `BNGetInfo` and its two events are from the client's own friends window (the
+forever-branch mirror `Ketho/wow-ui-source-forever` at 28a0b34); `BNGetInfo` answered in the game on 22 Nov 2026
+(`plan/05`, section 28). When it first answers after a login is this check's. On the mini, at the swap that installs
+it: a game start between slots, the reader's `/state` read after the login.
+
+Never write the BattleTag, a character's name or a GUID here: write "as the account's" or "not", and counts.
+
+- [ ] `objects["36"]` is there and not stale; `tag` equals the account's BattleTag. Record how long after the login
+      the first `tag` that is not `null` came, and whether a version with `null` came before it.
+- [ ] `characters[0]` is the character in the game: its `guid` equals object 10's, and `class`, `race`, `level` and
+      `faction` are right; `at` is this login's time.
+- [ ] The other characters: the count against the game account's entries under a GUID in `HelloLinkDB.seen`. One not
+      logged in since 0.23.1.24 has `null` for its class, race, level and faction.
+- [ ] A second character of the account logged in: it comes first, and the one before it keeps its values.
+- [ ] A level up, when one happens: `level` and `at` change, without a `/reload`.
+- [ ] The saved `HelloLinkDB` after a `/reload` or a logout does not have the BattleTag (search the file for it).
+- [ ] The size: the object's chunk count in the reader's record (`record-chunks 36`), at most 12.
+
+Result: not run yet.
+
+## 40. Prices of the stored bank and mail (object 22, HelloLink 0.23.1.24)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks "object 22: ..." of #769 (the stored items
+priced at Syndicator's update; a fault in its record or no Syndicator gives the prices of the bags and the gear; too
+many stored items are cut, never the bags' or the gear's). On the mini, at the same swap as section 39, with
+Auctionator and Syndicator loaded and the bank closed.
+
+Never write a character's name or the stock here: write counts.
+
+- [ ] Each item id of `objects["33"]` (bank and mail) has a row in `objects["22"]`. Record both counts. If some are
+      left out, they are the highest ids, and no id of object 4 or object 14 is among them.
+- [ ] `objects["22"]` is format 1, not 254. Record its chunk count (`record-chunks 22`), at most 12.
+- [ ] After the bank or the mail changed (a move at the bank, a mail taken), object 22 has a new version with the new
+      item within about 10 s.
+
+Result: not run yet.

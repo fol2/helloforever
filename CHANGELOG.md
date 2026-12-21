@@ -2,6 +2,21 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.24 and the reader — 2026-12-22 (object 36: the account and its characters; prices of the stored items)
+
+**Added** (`docs/STRIP.md` section 6, object 36; #768). Object 36 holds the account's BattleTag and a register of the
+game account's characters: each one's GUID, name, class, race, level, faction and when it was last seen, the latest
+first, at most 20. The local program can so tell accounts and characters apart while the game runs. The BattleTag is on
+the strip only, never in the saved data. It is `null` until the client has it; the client's own events for it make the
+object be read again. The register is `HelloLinkDB.seen` (section 11), which now also keeps the class, the race, the
+level and the faction, and is written at a level up too; older entries stay valid. The reader counts thirty-five
+objects for the stale time (126 s at the default dwell).
+
+**Changed** (`docs/STRIP.md` section 6, object 22; #769). Object 22, Auctionator's last scanned prices, also covers the
+items of object 33: the bank and the mail as Syndicator last saw them, also while they are closed. So the local program
+can value them at any time. The items of the bags, the open bank and the gear come first; stored items that do not fit
+are left out, the highest ids first. Without Syndicator, or when its record cannot be read, object 22 is as before.
+
 ## HelloLink 0.23.1.23 and the reader — 2026-12-21 (object 35: the talent tree's shape)
 
 **Added** (`docs/STRIP.md` section 6, object 35). Object 35 holds the shape of the class's talent tree, every node
