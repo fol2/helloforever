@@ -6122,6 +6122,34 @@ fn no_restart_of_the_capture_service_when_the_game_ended() {
 }
 
 #[test]
+fn a_new_game_process_seen_right_before_the_restart_starts_its_own_count() {
+    // the third failure is the old process's; the check right before the act answers another
+    // process, with no end of the game seen between them
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 20.0 {
+            return stop();
+        }
+        if !restarts.borrow().is_empty() {
+            return good(&h, &seq, tool);
+        }
+        h.advance(1.0);
+        if tool == 2 {
+            h.restart.set(h.now());
+        }
+        interrupted()
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 6,
+        "none for the old process's three failures; one at the new process's own third \
+         ({restarts:?}, {:?})",
+        rig.hands.tape.borrow().starts
+    );
+}
+
+#[test]
 fn one_restart_for_a_game_process_and_a_refused_one_changes_nothing() {
     // each stream fails with the two lines that the capture tool left; the note is one line
     let run = |refused: Option<&str>| {
