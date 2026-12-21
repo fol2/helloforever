@@ -4,8 +4,10 @@
 # Usage: sh tools/reader-artifact.sh COMMIT OUT_DIR
 #   Then, with the reader stopped and the checkout at COMMIT:
 #   OUT_DIR/hellolink install-reader --checkout <this checkout>
-# Which build: the newest whose commit has the same reader files as COMMIT (reader/ and tools/strip_capture.swift,
-# compared by git). So the build of a swap branch's last commit serves the squash commit that main gets from it.
+# Which build: the newest whose commit has the same files as COMMIT that make the reader ($inputs, compared by git): its
+# sources, and what decides the build (the workflow itself, a cargo setting at the repository's root). The provenance
+# names the workflow's path and the commit, not what that commit's workflow did. So the build of a swap branch's last
+# commit serves the squash commit that main gets from it.
 # The checks, each before any file leaves the temporary folder: GitHub's signed provenance says that this
 # repository's workflow made both files from that commit on a GitHub runner; there are these two files and no other;
 # the reader starts here and says what it was built from.
@@ -20,14 +22,15 @@ repo=$(cd "$(dirname "$0")/.." && pwd) || fail "no checkout"
 cache=${CACHE:-"$HOME/Library/Caches/HelloLink"}
 slug=fol2/helloforever
 workflow=reader-artifact.yml
+inputs="reader tools/strip_capture.swift .github/workflows/$workflow .cargo rust-toolchain rust-toolchain.toml"
 cd "$repo" || fail "no checkout"
 commit=$(git rev-parse --verify -q "$1^{commit}") || fail "no commit $1 in this checkout"
-runs=$(gh run list --repo $slug --workflow $workflow --status success --limit 50 \
+runs=$(gh run list --repo $slug --workflow $workflow --status success --limit 200 \
     --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"') || fail "gh run list failed"
 run='' built=''
 while read -r id sha; do
     [ -n "$sha" ] && git cat-file -e "$sha^{commit}" 2> /dev/null || continue   # not fetched here: cannot compare
-    if git diff --quiet "$sha" "$commit" -- reader tools/strip_capture.swift; then run=$id built=$sha; break; fi
+    if git diff --quiet "$sha" "$commit" -- $inputs; then run=$id built=$sha; break; fi
 done <<END
 $runs
 END
@@ -47,12 +50,12 @@ for f in hellolink "$tool"; do
 done
 from=$("$tmp/got/hellolink" built-from) || fail "the reader does not start on this Mac"
 mkdir -p "$out" "$cache" || fail "no folder $out or $cache"
+cp "$tmp/got/hellolink" "$out/.hellolink.new" && mv "$out/.hellolink.new" "$out/hellolink" || fail "the reader: copy"
 if [ -e "$cache/$tool" ]; then kept="kept, it was there"
 else
     # under another name first: the reader takes the tool by its name as soon as it is there
     cp "$tmp/got/$tool" "$cache/.$tool.new" && mv "$cache/.$tool.new" "$cache/$tool" || fail "the capture tool: copy"
     kept="new"
 fi
-cp "$tmp/got/hellolink" "$out/.hellolink.new" && mv "$out/.hellolink.new" "$out/hellolink" || fail "the reader: copy"
 echo "reader of $commit: run $run, built from $built ($from), provenance verified: $out/hellolink"
 echo "capture tool $cache/$tool ($kept)"

@@ -17,7 +17,10 @@ echo one > "$T/r/reader/source"; echo one > "$T/r/tools/strip_capture.swift"; bu
 echo text > "$T/r/README.md"; same=$(save docs)
 echo two > "$T/r/reader/source"; reader=$(save reader)
 G checkout -q "$same"; echo two > "$T/r/tools/strip_capture.swift"; capture=$(save capture)
-[ -n "$built" ] && [ -n "$same" ] && [ -n "$reader" ] && [ -n "$capture" ] || { echo "FAIL no test repository"; exit 1; }
+G checkout -q "$same"; mkdir -p "$T/r/.github/workflows"; echo other > "$T/r/.github/workflows/reader-artifact.yml"; flow=$(save workflow)
+G checkout -q "$same"; mkdir "$T/r/.cargo"; echo other > "$T/r/.cargo/config.toml"; cargo=$(save cargo)
+[ -n "$built" ] && [ -n "$same" ] && [ -n "$reader" ] && [ -n "$capture" ] && [ -n "$flow" ] && [ -n "$cargo" ] ||
+    { echo "FAIL no test repository"; exit 1; }
 
 # gh: `run list` gives $T/runs; `run download` copies $T/files; `attestation verify` writes down what it was asked
 # and refuses the file named in $T/refuse.
@@ -59,6 +62,9 @@ holds "both files were verified, each for this repository, workflow and commit, 
 
 fresh; check "another reader file: no build" 1 "^STOP: no CI build" "$reader"; nothing "another reader file"
 fresh; check "another capture source: no build" 1 "^STOP: no CI build" "$capture"; nothing "another capture source"
+# a build of equal sources by another workflow, or with a cargo setting of its own: signed, and not what COMMIT makes
+fresh; echo "7 $flow" > "$T/runs"; check "a build by another workflow file" 1 "^STOP: no CI build" "$same"; nothing "a build by another workflow file"
+fresh; echo "7 $cargo" > "$T/runs"; check "a build with a cargo setting" 1 "^STOP: no CI build" "$same"; nothing "a build with a cargo setting"
 fresh; printf '9 %s\n8 %s\n7 %s\n' 1111111111111111111111111111111111111111 "$reader" "$built" > "$T/runs"
 check "a build of an unknown commit, or of other files, is passed over" 0 "run 7," "$same"
 fresh; : > "$T/runs"; check "no build at all" 1 "^STOP: no CI build" "$same"; nothing "no build at all"
