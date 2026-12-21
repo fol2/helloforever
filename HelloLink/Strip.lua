@@ -335,7 +335,7 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 34      -- the object ids, 1 to this (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+    S2.IDS = 34      -- the object ids, 1 to this (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
                      -- 30: the fight records, #449, sent by their own cursor, HelloLink/Outbox.lua; 31: HelloCast's
                      -- manifest, #685; 32: the aura area's manifest, #719; 33: Syndicator's bank and mail, #735;
                      -- 34: the sheet, #489)
@@ -3641,6 +3641,177 @@ function ns.TalentNodes(config, tree, spent, key)
     return text
 end
 
+-- `config, tree`: the active spec group's combat config and its talent tree, or nil when a read fails or is secret.
+-- When the group cannot be read, the active config, not group 1 (a second spec would give the first one's points;
+-- review of #323). Objects 10 and 35 read their config and tree here.
+function ns.TalentTree()
+    local okGroup, group = read("C_SpecializationInfo.GetActiveSpecGroup")
+    local ok, config = false, nil
+    if okGroup and finite(group) then ok, config = read("C_SpecializationInfo.GetCombatConfigIDForSpecGroup", group) end
+    if not ok or not finite(config) then ok, config = read("C_ClassTalents.GetActiveConfigID") end
+    if not ok or not finite(config) then return nil end
+    local okInfo, info = read("C_Traits.GetConfigInfo", config)
+    local okTrees, trees = field(info, "treeIDs")
+    local okTree, tree = field(trees, 1)
+    if not okInfo or not okTrees or not okTree or not finite(tree) then return nil end
+    return config, tree
+end
+
+-- Object 35's helpers in a block of their own: the main chunk has no local to spare.
+do
+-- A number of the client's or "null" for nil; `false` when the value is there and is no finite number.
+local function treeNumber(v)
+    if v == nil then return "null" end
+    return finite(v) and jsonNumber(v) or false
+end
+
+-- The ids of a list of the client's (a node's or an entry's `conditionIDs`) into `cs`, once each, and each new one into
+-- `all` (`all.seen` holds them). False when the list or an id cannot be read.
+local function treeConds(list, cs, all)
+    if not usable(list) then return false end
+    for i = 1, min(#list, 8) do
+        local ok, id = field(list, i)
+        if not ok or not finite(id) then return false end
+        if not cs.seen[id] then cs.seen[id], cs[#cs + 1] = true, jsonNumber(id) end
+        if not all.seen[id] and #all < 100 then all.seen[id], all[#all + 1] = true, id end
+    end
+    return true
+end
+
+-- The text of one node of the tree (object 35, below), or nil when a read fails or is secret: `[node, tab, x, y, most,
+-- [spell of each entry], [[target, edge type] of each edge out], [condition ids of the node and its entries]]`.
+local function treeNode(config, id, tabOf, all)
+    local okN, n = read("C_Traits.GetNodeInfo", config, id)
+    local okX, x = field(n, "posX")
+    local okY, y = field(n, "posY")
+    local okMost, most = field(n, "maxRanks")
+    local okGroups, groups = field(n, "groupIDs")
+    local okEdges, edges = field(n, "visibleEdges")
+    local okConds, conds = field(n, "conditionIDs")
+    local okEntries, entries = field(n, "entryIDs")
+    if not (okN and okX and finite(x) and okY and finite(y) and okMost and finite(most) and okGroups and usable(groups)
+        and okEdges and usable(edges) and okEntries and usable(entries) and okConds) then return nil end
+    local tab = 0   -- 0: in no tab the tree shows
+    for g = 1, min(#groups, 8) do
+        local okG, gid = field(groups, g)
+        if not okG then return nil end
+        if tabOf[gid] then tab = tabOf[gid] break end
+    end
+    local cs = { seen = {} }
+    if not treeConds(conds, cs, all) then return nil end
+    local spells = {}
+    for e = 1, min(#entries, 4) do
+        local okE, eid = field(entries, e)
+        local okEi, ei = false, nil
+        if okE and finite(eid) then okEi, ei = read("C_Traits.GetEntryInfo", config, eid) end
+        local okDefId, defId = field(ei, "definitionID")
+        local okEc, ec = field(ei, "conditionIDs")
+        if not (okEi and okDefId and okEc) or not treeConds(ec, cs, all) then return nil end
+        local spell = "null"   -- no definition (a sub-tree's choice): no spell
+        if defId ~= nil then
+            local okDef, def = false, nil
+            if finite(defId) then okDef, def = read("C_Traits.GetDefinitionInfo", defId) end
+            local okOver, over = field(def, "overriddenSpellID")
+            local okSpell, s = field(def, "spellID")
+            if not (okDef and okOver and okSpell) then return nil end
+            -- the spell as object 10's nodes give it (an override's, else the definition's), so the two join by spell
+            spell = treeNumber(over ~= nil and over or s)
+            if not spell then return nil end
+        end
+        spells[e] = spell
+    end
+    local to = {}
+    for k = 1, min(#edges, 8) do
+        local okEd, ed = field(edges, k)
+        local okT, target = field(ed, "targetNode")
+        local okTy, ty = field(ed, "type")
+        if not (okEd and okT and finite(target) and okTy and finite(ty)) then return nil end
+        to[k] = ("[%s, %s]"):format(jsonNumber(target), jsonNumber(ty))
+    end
+    return ("[%s, %s, %s, %s, %s, [%s], [%s], [%s]]"):format(jsonNumber(id), jsonNumber(tab), jsonNumber(x), jsonNumber(y),
+        jsonNumber(most), concat(spells, ", "), concat(to, ", "), concat(cs, ", "))
+end
+
+-- Object 35, the talent tree's shape (HelloLink 0.23.1.23, for the local program's talent advice): every node of the
+-- class's tree, bought or not, as this client's C_Traits gives it, with the tabs, the conditions the nodes name and the
+-- tree's gates. The calls and fields are those of the client's API documentation and its Camelot talent frame (the
+-- forever-branch UI source mirror `Ketho/wow-ui-source-forever` at 28a0b34, "1.60.1 (71427)"); the ranks bought are
+-- object 10's (`nodes`, by spell). The shape changes only with the client's data, at a patch, which needs a new UI
+-- session: so it is read once for each tree in a UI session (some 250 calls), not again at the 30 s safety net or a
+-- talent event. "null" when a read fails or is secret, or the tree has more than 200 nodes; a null is not kept.
+function ns.Strip2.treeText()
+    local config, tree = ns.TalentTree()
+    if not config then return "null" end
+    local kept = ns.treeKept
+    if kept and kept.tree == tree then return kept.text end
+    local okShown, shown = read("C_Traits.GetGroupDisplayInfoByTreeID", tree)
+    if not okShown or not usable(shown) then return "null" end
+    local tabs, tabOf, groupIds = {}, {}, {}
+    for i = 1, min(#shown, 8) do
+        local okRow, row = field(shown, i)
+        local okId, gid = field(row, "groupID")
+        local okName, name = field(row, "displayName")
+        if not okRow or not okId or not finite(gid) or not okName then return "null" end
+        name = guideText(name, 40)
+        tabs[i], tabOf[gid], groupIds[i] = { gid, name and jsonString(name) or "null", "null" }, i, gid
+    end
+    -- each tab's currency, where the client gives one: it leaves out a group with nothing spent (seen in object 10)
+    if #groupIds > 0 then
+        local okSpent, spent = read("C_Traits.GetGroupCurrencyInfo", config, groupIds)
+        if not okSpent or not usable(spent) then return "null" end
+        for i = 1, min(#spent, 8) do
+            local okRow, row = field(spent, i)
+            local okId, gid = field(row, "traitNodeGroupID")
+            local okInfos, infos = field(row, "currencyInfos")
+            local okFirst, first = field(infos, 1)
+            local okCur, cur = field(first, "traitCurrencyID")
+            if not (okRow and okId and okInfos and okFirst and okCur) then return "null" end
+            cur = treeNumber(cur)
+            if not cur then return "null" end
+            if tabOf[gid] then tabs[tabOf[gid]][3] = cur end
+        end
+    end
+    for i, t in ipairs(tabs) do tabs[i] = "[" .. concat(t, ", ") .. "]" end
+    local okIds, ids = read("C_Traits.GetTreeNodes", tree)
+    if not okIds or not usable(ids) or #ids > 200 then return "null" end
+    local all, nodes = { seen = {} }, {}
+    for i = 1, #ids do
+        local okId, id = field(ids, i)
+        nodes[i] = okId and finite(id) and treeNode(config, id, tabOf, all)
+        if not nodes[i] then return "null" end
+    end
+    local okInfo, info = read("C_Traits.GetTreeInfo", config, tree)
+    local okGates, gates = field(info, "gates")
+    if not okInfo or not okGates or not usable(gates) then return "null" end
+    local gateList = {}
+    for i = 1, min(#gates, 20) do
+        local okG, g = field(gates, i)
+        local okTop, top = field(g, "topLeftNodeID")
+        local okCond, cond = field(g, "conditionID")
+        if not (okG and okTop and finite(top) and okCond and finite(cond)) then return "null" end
+        gateList[i] = ("[%s, %s]"):format(jsonNumber(top), jsonNumber(cond))
+        if not all.seen[cond] and #all < 100 then all.seen[cond], all[#all + 1] = true, cond end
+    end
+    local conds = {}
+    for i, cid in ipairs(all) do
+        local okC, c = read("C_Traits.GetConditionInfo", config, cid)
+        local okType, ty = field(c, "type")
+        local okCur, cur = field(c, "traitCurrencyID")
+        local okSpent, spent = field(c, "spentAmountRequired")
+        local okLevel, level = field(c, "playerLevel")
+        local okGate, gate = field(c, "isGate")
+        if not (okC and okType and okCur and okSpent and okLevel and okGate) or type(gate) ~= "boolean" then return "null" end
+        ty, cur, spent, level = treeNumber(ty), treeNumber(cur), treeNumber(spent), treeNumber(level)
+        if not (ty and ty ~= "null" and cur and spent and level) then return "null" end
+        conds[i] = ("[%s, %s, %s, %s, %s, %s]"):format(jsonNumber(cid), ty, cur, spent, level, gate and "true" or "false")
+    end
+    local text = ('{"tree": %s, "tabs": [%s], "nodes": [%s], "conds": [%s], "gates": [%s]}'):format(jsonNumber(tree),
+        concat(tabs, ", "), concat(nodes, ", "), concat(conds, ", "), concat(gateList, ", "))
+    ns.treeKept = { tree = tree, text = text }
+    return text
+end
+end
+
 -- The character's talents (HelloLink 2.2.0, for the local program's gear score; spec 232, part D
 -- 5): the points spent and unspent, and the points of each tab (a tree's group: "Beast Mastery",
 -- ...), as HelloForever's snapshot reads them on this client (C_SpecializationInfo's combat config,
@@ -3648,17 +3819,8 @@ end
 -- three tabs, none unspent). The old calls (GetNumTalentTabs) are absent here. "null" when any read
 -- fails or is secret, or when the points do not add up to the tabs.
 local function talentsJson()
-    -- the active spec group's combat config; when the group cannot be read, the active config, not
-    -- group 1 (a second spec would give the first one's points; review of #323)
-    local okGroup, group = read("C_SpecializationInfo.GetActiveSpecGroup")
-    local ok, config = false, nil
-    if okGroup and finite(group) then ok, config = read("C_SpecializationInfo.GetCombatConfigIDForSpecGroup", group) end
-    if not ok or not finite(config) then ok, config = read("C_ClassTalents.GetActiveConfigID") end
-    if not ok or not finite(config) then return "null" end
-    local okInfo, info = read("C_Traits.GetConfigInfo", config)
-    local okTrees, trees = field(info, "treeIDs")
-    local okTree, tree = field(trees, 1)
-    if not okInfo or not okTrees or not okTree or not finite(tree) then return "null" end
+    local config, tree = ns.TalentTree()
+    if not config then return "null" end
     local okShown, shown = read("C_Traits.GetGroupDisplayInfoByTreeID", tree)
     if not okShown or not usable(shown) then return "null" end
     local tabs, ids, at = {}, {}, {}
@@ -4845,7 +5007,8 @@ local EVENTS = {
         look(false, true)
     end,
     -- the talents in object 10 (2.2.0): a trait config or the talent points changed
-    TRAIT_CONFIG_UPDATED = function() mark(10) ns.talentsChanged = true end,
+    -- and object 35 (the tree's shape): read at once if it is not yet read whole, else nothing is read
+    TRAIT_CONFIG_UPDATED = function() mark(10) mark(35) ns.talentsChanged = true end,
     PLAYER_TALENT_UPDATE = function() mark(10) ns.talentsChanged = true end,
     CHARACTER_POINTS_CHANGED = function() mark(10) ns.talentsChanged = true end,
     ACTIVE_TALENT_GROUP_CHANGED = function() mark(10) ns.talentsChanged = true end,   -- a dual-spec switch (2.4.0)
@@ -4853,7 +5016,7 @@ local EVENTS = {
     LEARNED_SPELL_IN_SKILL_LINE = function() mark(10) ns.bookChanged = true end,   -- as the client's spellbook listens
     LEARNED_SPELL_IN_TAB = function() mark(10) ns.bookChanged = true end,
     PLAYER_ENTERING_WORLD = function(isLogin, isReload)   -- after every loading screen: an instance too
-        mark(3) mark(10) mark(20) mark(21)
+        mark(3) mark(10) mark(20) mark(21) mark(35)
         -- the completed quests and the login's record only at a login or a reload, not at each instance
         if plain(isLogin) == true or plain(isReload) == true then
             mark(19)
@@ -5008,6 +5171,9 @@ local function start()
         -- 34: the sheet (docs/specs/489.md), present from the load; built at the next decision when marked (as 33), not
         -- again while its newest version has not gone whole (`waitSent`)
         [34] = { text = function() return ns.Strip2.sheetText() end, every = 1, dirty = true, waitSent = true },
+        -- 35: the talent tree's shape, built as the feeds (marked by a login, a talent event and the safety net); its
+        -- text is kept for the UI session once read whole, so a mark after that reads nothing
+        [35] = { text = function() return ns.Strip2.treeText() end, every = 2, dirty = true },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")
