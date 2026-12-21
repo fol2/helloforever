@@ -947,4 +947,31 @@ mini, at the swap that installs it: a game start between slots, the reader's `/s
 - [ ] The caps: the tabs (at most 8), each node's groups (8), entries (4), edges (8) and condition ids on one list (8),
       the conditions (100) and the gates (20) are under the caps of docs/STRIP.md row 35, so nothing is left out.
 
-Result: not run yet.
+Result, 21 Dec 2026 (partly run). The mini, reader 8620fc0f and HelloLink 0.23.1.23 (installed 15:28:03 to
+15:28:04), client 1.60.1.71542. No game start between slots: the reader's `/state` was read at 16:18:52, during
+the 16:18 slot, right after its scan was proved (16:18:36, `slot-wait.sh`; the game started at 16:15:14, `ps`).
+The record `records/2026-12-21-1528.jsonl` was read with `record-chunks 35`. The character is a warrior with no
+talent point spent.
+
+- [x] `objects["35"]` (format 1, not stale): `tree` 1117. The tabs are `[11650, "Arms", null]`, `[11657, "Fury",
+      null]` and `[11670, "Protection", null]`: no tab gives a currency. Nodes: 53 (tab 1 17, tab 2 18, tab 3 18).
+      Each node has one spell, and no spell is `null`. The sum of `most` is 143. Not compared with the class's
+      talent frame: no look at the frame in this check.
+- [ ] The join with object 10 is not tested: object 10's `talents` gave `spent` 0 and no `nodes`. It needs a
+      character with talents bought.
+- [x] The places. `y` has 7 values in each tab, 2130 to 5730, a step of 600 (a tier). `x` has 4 values in each
+      tab, a step of 600 (a column): tab 1 1020 to 2820, tab 2 5020 to 6820, tab 3 9080 to 10880. A tab's columns
+      start at a new offset, so the column in a tab is `(x − the tab's least x) / 600`. The least x is measured
+      only on this class.
+- [x] The edges: 8 (tab 1 four, tab 2 two, tab 3 two), each of `type` 2. Each goes from a node to a lower node
+      in the same column: 2 edges go 1 tier down, 6 go 2 tiers down. Not compared with the frame's arrows. That
+      `type` 2 is a prerequisite is shown by this layout only.
+- [x] The gates: `gates` is `[]`. Each node of tiers 2 to 7 names one condition, and tier 1 nodes name none (8
+      nodes: 3, 2 and 3 a tab). Each tab has its own 6 conditions, all `[id, 0, 3820, spent, null, false]`, with
+      `spent` 5, 10, 15, 20, 25 and 30 for tiers 2 to 7: 5 points a tier, from the client's data, not from the
+      frame. All 18 conditions name currency 3820, the same in each tab. Whether that `spent` counts the tab's
+      points or the whole tree's is not shown by these data.
+- [x] The size: 7 chunks (six of 128 bytes and one of 54), at most 12. Three versions in this record, no
+      chunk dropped.
+- [x] The caps: tabs 3 (cap 8); each node one tab, at most 1 spell, 1 edge and 1 condition id (caps 8, 4, 8, 8);
+      conditions 18 (cap 100); gates 0 (cap 20); nodes 53 (cap 200). Nothing is left out.
