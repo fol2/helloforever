@@ -5023,6 +5023,7 @@ do
   C_Traits.GetTreeNodes = function(t) return t == 9 and { 101, 102, 103, 104, 105, 106, 107, 108, 109 } or nil end
   C_Traits.GetNodeInfo = function(c, id)
     nodeReads = nodeReads + 1
+    if DEBUG_NODES then DEBUG_NODES[#DEBUG_NODES + 1] = tostring(id) .. " " .. debug.traceback("", 2):sub(1, 600) end
     local n = c == 77 and NODES[id]
     if not n then return nil end
     return { ID = id, activeRank = n.active, ranksPurchased = n.bought or n.active, maxRanks = n.most,
@@ -5047,8 +5048,12 @@ do
   local realTotal, treeReads = C_Traits.GetTreeCurrencyInfo, 0
   C_Traits.GetTreeCurrencyInfo = function(...) treeReads = treeReads + 1 return realTotal(...) end
   nodeReads = 0
+  DEBUG_NODES = {}
   events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)   -- marks object 10, as the safety net does each 30 s
   local quiet = watch(40)
+  print_real("DEBUG talentsChanged=" .. tostring(ns.talentsChanged) .. " kept=" .. tostring(ns.nodesKept and ns.nodesKept.key))
+  for _, s in ipairs(DEBUG_NODES) do print_real("DEBUG " .. s:gsub("\n", " | ")) end
+  DEBUG_NODES = nil
   check(("2.4.0: the nodes are not read again with no talent event and the same points (object 10 built %d times, "
     .. "%d node reads)"):format(treeReads, nodeReads), treeReads >= 1 and nodeReads == 0 and has(quiet, q(NODES_JSON)))
   local realGroups = C_Traits.GetGroupCurrencyInfo
