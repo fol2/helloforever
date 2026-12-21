@@ -998,6 +998,21 @@ fn object_34_reaches_state() {
     );
 }
 
+// --- object 35 (HelloLink 0.23.1.23): the talent tree's shape, a JSON object as any other ---
+
+#[test]
+fn object_35_reaches_state() {
+    let rs = Api::start(0, wait()).unwrap();
+    rs.tell(&json!({"kind": "state", "seq": 5, "session": 4}));
+    let text = r#"{"tree": 9, "tabs": [[11372, "Beast Mastery", 901], [11373, "Marksmanship", null]], "nodes": [[101, 1, 600, 1200, 5, [19552], [[102, 2]], [501]], [103, 2, 3600, 1200, 2, [19300, null], [], []]], "conds": [[501, 1, 901, 5, null, false]], "gates": [[102, 503]]}"#;
+    rs.tell(&json!({"kind": "object", "id": 35, "format": 1, "text": text}));
+    assert_eq!(
+        present(rs.port)["objects"]["35"],
+        json!({"format": 1, "text": text, "stale": false}),
+        "/state has object 35's text as it came"
+    );
+}
+
 // --- the /events clients: `GET /clients`, and a note when each joins and ends ---
 
 /// The API's notes, kept in memory: the test's stand-in for stderr.
