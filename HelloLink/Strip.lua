@@ -4034,9 +4034,10 @@ end
 
 -- Object 22: what Auctionator last saw the player's items sell for (the owner approved this
 -- feed, 18 Nov 2026). The items are those of the bags (0 to 5), of the bank while it is open, and
--- of the worn gear (slots 0 to 19), each once, by id. Auctionator is asked through its public
+-- of the worn gear (slots 0 to 19), each once, by id; then those of the bank and the mail as
+-- Syndicator last saw them (object 33's read, #769), as many as fit. Auctionator is asked through its public
 -- interface (Auctionator.API.v1) and told once to say when its prices change. "null" without
--- Auctionator; a failed or secret read of the items: nil.
+-- Auctionator; a failed or secret read of the bags, the open bank or the gear: nil.
 local ahRegistered = false
 
 -- Adds the item ids of a container to `ids`; false when it cannot be read.
@@ -4055,7 +4056,7 @@ local function itemsOf(bag, ids)
     return true
 end
 
-local function ahText()
+local function ahText(o)
     local api = rawField(rawField(rawget(_G, "Auctionator"), "API"), "v1")
     local price, age = rawField(api, "GetAuctionPriceByItemID"), rawField(api, "GetAuctionAgeByItemID")
     if type(price) ~= "function" or type(age) ~= "function" then return "null" end
@@ -4080,15 +4081,35 @@ local function ahText()
         if not ok or (id ~= nil and not num(id)) then return nil end
         if id then ids[id] = true end
     end
-    local list = {}
-    for id in pairs(ids) do list[#list + 1] = id end
-    table.sort(list)
-    for i, id in ipairs(list) do
+    -- the items of the stored bank and mail (object 33's own read, #769) that are not in the above; none when that
+    -- read fails, so that a fault there leaves the prices as they were
+    local okStored, stored = pcall(ns.Strip2.storedIds)
+    local more, rows = {}, {}
+    for id in pairs(okStored and stored or {}) do
+        if not ids[id] then more[#more + 1] = id end
+    end
+    table.sort(more)
+    local function row(id)
         local okP, p = pcall(price, "HelloLink", id)
         local okA, a = pcall(age, "HelloLink", id)
         p, a = okP and plain(p), okA and plain(a)
-        list[i] = ("[%s, %s, %s]"):format(jsonNumber(id), jsonAmount(p, true), jsonAmount(a, true))
+        rows[id] = ("[%s, %s, %s]"):format(jsonNumber(id), jsonAmount(p, true), jsonAmount(a, true))
     end
+    for id in pairs(ids) do row(id) end
+    for _, id in ipairs(more) do row(id) end
+    o.ids, o.more, o.rows = ids, more, rows
+    return ns.Strip2.ahPrices(o, 0)
+end
+
+-- Object 22's text from the last read. `cut` (refresh's lite, 1 to 4): so many quarters of the stored items left out, the
+-- highest ids first, until it fits the row's chunks; 4 is the items of the bags, the open bank and the gear alone.
+-- ponytail: up to four more deflates a build while the stock is too large; a count kept from the last build if it costs
+function ns.Strip2.ahPrices(o, cut)
+    local list = {}
+    for id in pairs(o.ids) do list[#list + 1] = id end
+    for i = 1, floor(#o.more * (4 - cut) / 4) do list[#list + 1] = o.more[i] end
+    table.sort(list)
+    for i, id in ipairs(list) do list[i] = o.rows[id] end
     return ('{"source": "Auctionator", "prices": [%s]}'):format(concat(list, ", "))
 end
 
@@ -4096,7 +4117,7 @@ end
 -- docs/specs/735.md). Read through its public interface only (API/Main.lua): GetCurrentCharacter gives the
 -- key, GetByCharacterFullName the record. Each list is [item id, count], summed by id and sorted, as object 4.
 -- Absent (key false, no 3 bytes in HEAD3) without Syndicator, as objects 31 and 32 (review of #689); a failed,
--- secret or non-plain read: nil (format 255), never part of the data. Told once to mark 33 on its
+-- secret or non-plain read: nil (format 255), never part of the data. Told once to mark 33 (and 22, their prices) on its
 -- BagCacheUpdate and MailCacheUpdate for the current character (an event whose registration failed: again at
 -- the next build). In ns.Strip2, not main-chunk locals: that chunk
 -- is at Lua's 200 locals.
@@ -4142,8 +4163,9 @@ do
         return true
     end
 
-    -- The sums as [[id, count], ...], sorted by id.
+    -- The sums as [[id, count], ...], sorted by id; "null" for none kept.
     local function sumsJson(sums)
+        if not sums then return "null" end
         local ids = {}
         for id in pairs(sums) do ids[#ids + 1] = id end
         table.sort(ids)
@@ -4151,29 +4173,62 @@ do
         return "[" .. concat(ids, ", ") .. "]"
     end
 
-    -- The bank of a record: bankTabs[i].slots when any tab has a slot, else `bank`'s bags; "null" with neither.
+    -- `ok, sums`: the bank of a record: bankTabs[i].slots when any tab has a slot, else `bank`'s bags; no sums with neither.
     local function storedBank(record)
         local okTabs, tabs = rawRead(record, "bankTabs")
         local okBags, bags = rawRead(record, "bank")
         if not okTabs or not okBags or (tabs ~= nil and not usable(tabs)) or (bags ~= nil and not usable(bags)) then
-            return nil
+            return false
         end
         local lists = {}
         for _, tab in next, tabs or {} do
-            if not usable(tab) then return nil end
+            if not usable(tab) then return false end
             local okSlots, slots = rawRead(tab, "slots")
-            if not okSlots or (slots ~= nil and not usable(slots)) then return nil end
+            if not okSlots or (slots ~= nil and not usable(slots)) then return false end
             if slots and next(slots) ~= nil then lists[#lists + 1] = slots end
         end
         if #lists == 0 then
-            if bags == nil then return "null" end
+            if bags == nil then return true end
             for _, bag in next, bags do lists[#lists + 1] = bag end
         end
         local sums = {}
         for _, slots in ipairs(lists) do
-            if not addSlots(slots, sums) then return nil end
+            if not addSlots(slots, sums) then return false end
         end
-        return sumsJson(sums)
+        return true, sums
+    end
+
+    -- `ok, bank, mail`: the current character's stored bank and mail as sums, each nil when there is none kept (or no
+    -- character yet); not ok for a failed, secret or non-plain read. The one read of Syndicator's record: objects 33 and 22.
+    local function storedSums(current, byName)
+        local okKey, key = pcall(current)
+        if not okKey or secret(key) then return false end
+        if key == nil then return true end   -- Syndicator knows no character yet
+        if type(key) ~= "string" then return false end
+        local okRecord, record = pcall(byName, key)
+        if not okRecord or secret(record) then return false end
+        if record == nil then return true end
+        if not usable(record) then return false end
+        local okBank, bank = storedBank(record)
+        local okMail, mail = rawRead(record, "mail")
+        if not okBank or not okMail then return false end
+        if mail ~= nil then
+            local sums = {}
+            if not addSlots(mail, sums) then return false end
+            mail = sums
+        end
+        return true, bank, mail
+    end
+
+    -- The item ids of the stored bank and mail, as a set, for object 22; empty without Syndicator or a readable record.
+    ns.Strip2.storedIds = function()
+        local current, byName = syndicatorApi()
+        local ids = {}
+        if not current then return ids end
+        local ok, bank, mail = storedSums(current, byName)
+        for id in pairs(ok and bank or {}) do ids[id] = true end
+        for id in pairs(ok and mail or {}) do ids[id] = true end
+        return ids
     end
 
     ns.Strip2.storesText = function()
@@ -4189,31 +4244,16 @@ do
                 local function changed(_, character)
                     local ok, key = pcall(current)
                     key, character = ok and plain(key), plain(character)
-                    if type(key) == "string" and key == character then mark(33) end
+                    if type(key) == "string" and key == character then mark(33) mark(22) end   -- 22: their prices
                 end
                 for _, event in ipairs({ "BagCacheUpdate", "MailCacheUpdate" }) do
                     if not registered[event] then registered[event] = pcall(register, registry, event, changed, owner) end
                 end
             end
         end
-        local NONE = '{"source": "Syndicator", "bank": null, "mail": null}'
-        local okKey, key = pcall(current)
-        if not okKey or secret(key) then return nil end
-        if key == nil then return NONE end   -- Syndicator knows no character yet
-        if type(key) ~= "string" then return nil end
-        local okRecord, record = pcall(byName, key)
-        if not okRecord or secret(record) then return nil end
-        if record == nil then return NONE end
-        if not usable(record) then return nil end
-        local bank = storedBank(record)
-        local okMail, mail = rawRead(record, "mail")
-        if not bank or not okMail then return nil end
-        if mail ~= nil then
-            local sums = {}
-            if not addSlots(mail, sums) then return nil end
-            mail = sumsJson(sums)
-        end
-        return ('{"source": "Syndicator", "bank": %s, "mail": %s}'):format(bank, mail or "null")
+        local ok, bank, mail = storedSums(current, byName)
+        if not ok then return nil end
+        return ('{"source": "Syndicator", "bank": %s, "mail": %s}'):format(sumsJson(bank), sumsJson(mail))
     end
 
     -- HEAD3 takes object 33's 3 directory bytes from the first frame with Syndicator's interface, as object 31's
@@ -5239,7 +5279,7 @@ local function start()
         [19] = { text = doneText, every = 2 },   -- not read until PLAYER_ENTERING_WORLD marks it
         [20] = { text = corpseText, every = 1, dirty = true },
         [21] = { text = repText, every = 2, gap = 2, dirty = true },
-        [22] = { text = ahText, every = 2, gap = 2, dirty = true },
+        [22] = { text = ahText, lite = function(o, cut) return ns.Strip2.ahPrices(o, cut) end, lites = 4, every = 2, gap = 2, dirty = true },
         [23] = { text = petText, every = 1, dirty = true },
         -- objects 24 to 27 (docs/specs/213.md, section 7)
         [24] = { bin = function(b, k) return ns.Strip2.unitsBin(b, k) end, binFormat = 6, every = 0.5, dirty = true },
