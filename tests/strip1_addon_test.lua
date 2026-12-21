@@ -4991,6 +4991,9 @@ end
 -- At the end of the run: their reads take watches that would move the timing of the checks above.
 do
   local function q(json) return (json:gsub('"', '\\"')) end   -- as the reader prints an object's text
+  -- object 35 (0.23.1.23) reads C_Traits' nodes too: set aside here, so these checks count object 10's reads only
+  local realTreeText = ns.Strip2.treeText
+  ns.Strip2.treeText = function() return "null", false end
   -- 2.2.0: the talents, read as HelloForever reads them on this client (C_SpecializationInfo's
   -- combat config, C_Traits' groups); a tab with nothing spent is left out by the client
   C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end,
@@ -5147,6 +5150,7 @@ do
   events.OnEvent(events, "CHARACTER_POINTS_CHANGED")
   check("2.2.0: with no spec group and no active config, talents null (not group 1)", has(watch(40), q('"talents": null, "spells": null}')), "group 1")
   C_SpecializationInfo, C_Traits = nil, nil
+  ns.Strip2.treeText = realTreeText
 end
 
 -- ---------------- the current step's lines in object 11 (2.3.0) ----------------
@@ -6792,18 +6796,22 @@ do
     .. '"conds": [[501, 1, 901, 5, null, false], [502, 0, null, null, 10, false], [503, 1, 901, 10, null, true]], '
     .. '"gates": [[102, 503]]}'
 
-  -- a failed read gives null, and it is not kept: the next mark reads the tree again
+  -- before its first whole read object 35 is absent, as objects 31 to 33: no directory entry, HEAD3 as it was; a failed
+  -- read is not kept, so the next mark reads the tree again
+  local S2 = ns.Strip2
+  local head = S2.HEAD3
   local realCond = C_Traits.GetConditionInfo
   C_Traits.GetConditionInfo = function() error("no such condition") end
   events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)
-  check("object 35: a read that fails gives null", has(watch(40), obj("null")), "failed read")
+  check("object 35: absent while its read fails (no object, HEAD3 as it was)",
+    not has(watch(40), "[35, ") and S2.HEAD3 == head, S2.HEAD3 - head)
   C_Traits.GetConditionInfo = realCond
   events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
   local sent = watch(40)
   check("object 35: after a failed read, a talent event reads the tree again: each tab with its currency (null when the "
     .. "client gives none), each node [node, tab, x, y, most, [spells], [[target, type]], [conditions]] (tab 0 for none; an "
-    .. "override's spell; null for an entry with no definition), the conditions the nodes and the gates name, the gates",
-    has(sent, obj(TREE)), sent:sub(-900))
+    .. "override's spell; null for an entry with no definition), the conditions the nodes and the gates name, the gates; "
+    .. "HEAD3 takes its 3 directory bytes", has(sent, obj(TREE)) and S2.HEAD3 == head + 3, sent:sub(-900))
 
   -- read once a UI session: a login, a talent event and the safety net read nothing
   treeReads = 0
@@ -6814,13 +6822,14 @@ do
   check("object 35: kept for the UI session: no read after a login, a talent event or the safety net (" .. treeReads
     .. " reads)", treeReads == 0 and has(sent, obj(TREE)), treeReads)
 
-  -- a secret value gives null (the guard is asked); checked on a session's first read, so the kept text is set aside
+  -- a secret value gives null (the guard is asked): the kept text is set aside, as for another tree; the object, present
+  -- since its first whole read, goes as null
   local realSecret, asked = issecretvalue, 0
   issecretvalue = function(v) if v == SECRET then asked = asked + 1 end return realSecret(v) end
   NODES[103].posX = SECRET
   ns.treeKept = nil
   events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
-  check("object 35: a secret node value gives null, and the secret was asked about",
+  check("object 35: once present, a secret node value gives null, and the secret was asked about",
     has(watch(40), obj("null")) and asked >= 1, "asked " .. asked)
   NODES[103].posX = 3600
   issecretvalue = realSecret

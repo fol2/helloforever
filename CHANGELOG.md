@@ -7,7 +7,7 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Added** (`docs/STRIP.md` section 6, object 35). Object 35 holds the shape of the class's talent tree, every node
 bought or not, as the client's `C_Traits` gives it: the tabs with their currency, each node's place, most ranks, the
 spell of each entry, its edges out and its conditions, the conditions with their amounts, and the tree's gates. The
-ranks bought stay in object 10, by spell. It is read once for each tree in a UI session. The reader counts
+ranks bought stay in object 10, by spell. It is read once for each tree in a UI session, and is absent until that read is whole (as objects 31 to 33). The reader counts
 thirty-four objects for the stale time (122.4 s at the default dwell). This client gives one spell a node at every
 rank, so no later rank's spell is sent. How the places make tiers and columns, which edge types are prerequisites and
 which condition is the points-in-tab gate are measured at the live check (`plan/01`, section 38).

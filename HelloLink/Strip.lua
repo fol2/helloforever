@@ -3739,11 +3739,11 @@ end
 -- object 10's (`nodes`, by spell). The shape changes only with the client's data, at a patch, which needs a new UI
 -- session: so it is read once for each tree in a UI session (some 250 calls), not again at the 30 s safety net or a
 -- talent event. "null" when a read fails or is secret, or the tree has more than 200 nodes; a null is not kept.
-function ns.Strip2.treeText()
-    local config, tree = ns.TalentTree()
-    if not config then return "null" end
-    local kept = ns.treeKept
-    if kept and kept.tree == tree then return kept.text end
+-- Object 35 is absent (no directory entry, no chunks) until its first whole read in this UI session, as objects 31 to
+-- 33: in that read's frame the head does not yet hold its 3 directory bytes. The read is kept; at the next frame
+-- `treeHead` takes the 3 bytes, lays the row out again and marks object 35, which is then built from the kept text.
+-- After that, a read that fails gives "null" with the object present.
+local function treeRead(config, tree)
     local okShown, shown = read("C_Traits.GetGroupDisplayInfoByTreeID", tree)
     if not okShown or not usable(shown) then return "null" end
     local tabs, tabOf, groupIds = {}, {}, {}
@@ -3805,10 +3805,34 @@ function ns.Strip2.treeText()
         if not (ty and ty ~= "null" and cur and spent and level) then return "null" end
         conds[i] = ("[%s, %s, %s, %s, %s, %s]"):format(jsonNumber(cid), ty, cur, spent, level, gate and "true" or "false")
     end
-    local text = ('{"tree": %s, "tabs": [%s], "nodes": [%s], "conds": [%s], "gates": [%s]}'):format(jsonNumber(tree),
+    return ('{"tree": %s, "tabs": [%s], "nodes": [%s], "conds": [%s], "gates": [%s]}'):format(jsonNumber(tree),
         concat(tabs, ", "), concat(nodes, ", "), concat(conds, ", "), concat(gateList, ", "))
-    ns.treeKept = { tree = tree, text = text }
-    return text
+end
+
+-- The text and the key for object 35's build: key false keeps it absent (refresh: no change from its first key)
+function ns.Strip2.treeText()
+    local S2 = ns.Strip2
+    local absent = nil
+    if not S2.treeHeaded then absent = false end
+    local config, tree = ns.TalentTree()
+    if not config then return "null", absent end
+    local kept = ns.treeKept
+    if not (kept and kept.tree == tree) then
+        local text = treeRead(config, tree)
+        if text == "null" then return "null", absent end
+        kept = { tree = tree, text = text }
+        ns.treeKept = kept
+    end
+    if not S2.treeHeaded then return "null", false end   -- the head takes the 3 bytes first (treeHead)
+    return kept.text
+end
+
+-- HEAD3 takes object 35's 3 directory bytes once a whole read is kept, as object 31's (S2.castHead): true at that change
+function ns.Strip2.treeHead()
+    local S2 = ns.Strip2
+    if S2.treeHeaded or not ns.treeKept then return false end
+    S2.treeHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
+    return true
 end
 end
 
@@ -4879,6 +4903,7 @@ local function onUpdate(_, elapsed)
         if S2.auraHead() then layout() end   -- the aura area's first manifest: object 32's 3 bytes, the same way
         if S2.storesHead() then layout() end   -- Syndicator's interface there: object 33's 3 bytes, the same way
         if S2.fightHead() then layout() end   -- HelloForever's outbox there: object 30's 3 bytes, the same way (#449)
+        if S2.treeHead() then layout() mark(35) end   -- the talent tree read whole: object 35's 3 bytes, then its build
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -5172,8 +5197,9 @@ local function start()
         -- again while its newest version has not gone whole (`waitSent`)
         [34] = { text = function() return ns.Strip2.sheetText() end, every = 1, dirty = true, waitSent = true },
         -- 35: the talent tree's shape, built as the feeds (marked by a login, a talent event and the safety net); its
-        -- text is kept for the UI session once read whole, so a mark after that reads nothing
-        [35] = { text = function() return ns.Strip2.treeText() end, every = 2, dirty = true },
+        -- text is kept for the UI session once read whole, so a mark after that reads nothing. Absent (key false) until
+        -- that first whole read, as 31 to 33 (S2.treeHead)
+        [35] = { text = function() return ns.Strip2.treeText() end, every = 2, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")
