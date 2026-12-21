@@ -24,7 +24,7 @@ const THERE: f64 = 0.25;
 const NOT_THERE: f64 = 0.1;
 /// A marker square is white from this level, grey from `MARK_GREY` to it, else no marker.
 const MARK_WHITE: f64 = 0.75;
-const MARK_GREY: f64 = 0.48;
+const MARK_GREY: f64 = 0.25;
 /// The marker's squares: white, grey, then 8 bits of the layout (section 3).
 const MARK: u32 = 10;
 /// The finder's white must be this far above its black (of 255) for a level to mean anything.
@@ -363,7 +363,7 @@ fn cell(
             return unknown;
         };
         sum += share * v;
-        lit += share * ((v - level::GREY) / (level::WHITE - level::GREY)).clamp(0.0, 1.0);
+        lit += share * ((v - level::GREY) / (level::WHITE - level::GREY)).min(1.0);
         x += 1.0;
     }
     let span = b - a;
