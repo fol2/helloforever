@@ -6723,5 +6723,117 @@ do
   end
 end
 
+-- ---------------- object 35: the talent tree's shape (HelloLink 0.23.1.23) ----------------
+-- Every node of the class's tree, bought or not, as the client's C_Traits gives it (its API documentation at the
+-- forever-branch mirror 28a0b34): the config and tree as object 10 reads them, the tabs (GetGroupDisplayInfoByTreeID,
+-- each tab's currency from GetGroupCurrencyInfo where the client gives one), each node's place, most ranks, the spell of
+-- each entry (an override's, as object 10), its edges out and its conditions, the conditions (GetConditionInfo) and the
+-- tree's gates (GetTreeInfo). Read once a UI session: a later mark reads nothing; a null is not kept. The doubles follow
+-- the documentation's fields; what the client really gives is the live check's (plan/01, section 38).
+do
+  local function q(json) return (json:gsub('"', '\\"')) end
+  local function obj(json) return ('[35, 0, "%s"]'):format(q(json)) end
+  check("object 35: HelloLink sends 35 objects", ns.Strip2.IDS == 35, ns.Strip2.IDS)
+  C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end,
+    GetCombatConfigIDForSpecGroup = function(g) return g == 1 and 77 or nil end }
+  local NODES = {
+    [101] = { posX = 600, posY = 1200, maxRanks = 5, groupIDs = { 11372 }, visibleEdges = { { targetNode = 102, type = 2 } },
+      conditionIDs = { 501 }, entryIDs = { 1001 } },
+    -- a tab group that is not the node's first group; its entry's conditions, one of them the node's own already
+    [102] = { posX = 1200, posY = 1800, maxRanks = 1, groupIDs = { 7, 11372 }, visibleEdges = {}, conditionIDs = {},
+      entryIDs = { 1002 } },
+    -- a choice of two entries: an override's spell, and an entry with no definition
+    [103] = { posX = 3600, posY = 1200, maxRanks = 2, groupIDs = { 11374 }, visibleEdges = {}, conditionIDs = {},
+      entryIDs = { 1003, 1004 } },
+    [104] = { posX = 0, posY = 0, maxRanks = 1, groupIDs = {}, visibleEdges = {}, conditionIDs = {}, entryIDs = { 1005 } },   -- in no tab
+  }
+  local ENTRIES = { [1001] = { def = 5001, conds = {} }, [1002] = { def = 5002, conds = { 502, 501 } },
+    [1003] = { def = 5003, conds = {} }, [1004] = { conds = {} }, [1005] = { def = 5005, conds = {} } }
+  local DEFS = { [5001] = { spellID = 19552 }, [5002] = { spellID = 19590 }, [5003] = { spellID = 19283, overriddenSpellID = 19300 },
+    [5005] = { spellID = 1293241 } }
+  local CONDS = { [501] = { condID = 501, type = 1, traitCurrencyID = 901, spentAmountRequired = 5, isGate = false },
+    [502] = { condID = 502, type = 0, playerLevel = 10, isGate = false },
+    [503] = { condID = 503, type = 1, traitCurrencyID = 901, spentAmountRequired = 10, isGate = true } }
+  local treeReads = 0
+  C_Traits = {
+    GetConfigInfo = function(c) return c == 77 and { treeIDs = { 9 } } or nil end,
+    GetGroupDisplayInfoByTreeID = function(t)
+      return t == 9 and { { groupID = 11372, displayName = "Beast Mastery" }, { groupID = 11373, displayName = "Marksmanship" },
+        { groupID = 11374, displayName = "Survival" } } or nil
+    end,
+    -- a group with nothing spent is left out by the client: Marksmanship's currency is not known
+    GetGroupCurrencyInfo = function(c, ids)
+      return c == 77 and #ids == 3 and { { traitNodeGroupID = 11372, currencyInfos = { { traitCurrencyID = 901, spent = 21 } } },
+        { traitNodeGroupID = 11374, currencyInfos = { { traitCurrencyID = 903, spent = 9 } } } } or nil
+    end,
+    GetTreeCurrencyInfo = function(c, t) return c == 77 and t == 9 and { { spent = 30, quantity = 1 } } or nil end,
+    GetTreeNodes = function(t) return t == 9 and { 101, 102, 103, 104 } or nil end,
+    GetNodeInfo = function(c, id)
+      local n = c == 77 and NODES[id]
+      if not n then return nil end
+      local out = { ID = id, activeRank = 0, ranksPurchased = 0 }
+      for k, v in pairs(n) do out[k] = v end
+      return out
+    end,
+    GetEntryInfo = function(c, e)
+      local en = c == 77 and ENTRIES[e]
+      return en and { definitionID = en.def, conditionIDs = en.conds, maxRanks = 1 } or nil
+    end,
+    GetDefinitionInfo = function(d) return DEFS[d] end,
+    GetConditionInfo = function(c, id) return c == 77 and CONDS[id] or nil end,
+    GetTreeInfo = function(c, t)
+      treeReads = treeReads + 1
+      return c == 77 and t == 9 and { ID = 9, gates = { { topLeftNodeID = 102, conditionID = 503 } } } or nil
+    end,
+  }
+  local TREE = '{"tree": 9, "tabs": [[11372, "Beast Mastery", 901], [11373, "Marksmanship", null], [11374, "Survival", 903]], '
+    .. '"nodes": [[101, 1, 600, 1200, 5, [19552], [[102, 2]], [501]], [102, 1, 1200, 1800, 1, [19590], [], [502, 501]], '
+    .. '[103, 3, 3600, 1200, 2, [19300, null], [], []], [104, 0, 0, 0, 1, [1293241], [], []]], '
+    .. '"conds": [[501, 1, 901, 5, null, false], [502, 0, null, null, 10, false], [503, 1, 901, 10, null, true]], '
+    .. '"gates": [[102, 503]]}'
+
+  -- a failed read gives null, and it is not kept: the next mark reads the tree again
+  local realCond = C_Traits.GetConditionInfo
+  C_Traits.GetConditionInfo = function() error("no such condition") end
+  events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)
+  check("object 35: a read that fails gives null", has(watch(40), obj("null")), "failed read")
+  C_Traits.GetConditionInfo = realCond
+  events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
+  local sent = watch(40)
+  check("object 35: after a failed read, a talent event reads the tree again: each tab with its currency (null when the "
+    .. "client gives none), each node [node, tab, x, y, most, [spells], [[target, type]], [conditions]] (tab 0 for none; an "
+    .. "override's spell; null for an entry with no definition), the conditions the nodes and the gates name, the gates",
+    has(sent, obj(TREE)), sent:sub(-900))
+
+  -- read once a UI session: a login, a talent event and the safety net read nothing
+  treeReads = 0
+  events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)
+  events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
+  for _ = 1, 320 do tick(0.1) end   -- past one safety net (30 s)
+  sent = watch(40)
+  check("object 35: kept for the UI session: no read after a login, a talent event or the safety net (" .. treeReads
+    .. " reads)", treeReads == 0 and has(sent, obj(TREE)), treeReads)
+
+  -- a secret value gives null (the guard is asked); checked on a session's first read, so the kept text is set aside
+  local realSecret, asked = issecretvalue, 0
+  issecretvalue = function(v) if v == SECRET then asked = asked + 1 end return realSecret(v) end
+  NODES[103].posX = SECRET
+  ns.treeKept = nil
+  events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
+  check("object 35: a secret node value gives null, and the secret was asked about",
+    has(watch(40), obj("null")) and asked >= 1, "asked " .. asked)
+  NODES[103].posX = 3600
+  issecretvalue = realSecret
+
+  -- a tree of more than 200 nodes: null
+  local realNodes = C_Traits.GetTreeNodes
+  C_Traits.GetTreeNodes = function() local t = {} for i = 1, 201 do t[i] = 101 end return t end
+  events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
+  check("object 35: more than 200 nodes give null", has(watch(40), obj("null")), "201 nodes")
+  C_Traits.GetTreeNodes = realNodes
+  events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
+  check("object 35: the tree again after those", has(watch(40), obj(TREE)), "again")
+end
+
 print_real(("== %d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)
