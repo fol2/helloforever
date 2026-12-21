@@ -189,9 +189,7 @@ pub fn game_runs_for(program: Option<&Path>) -> Result<bool, String> {
 /// in rising order and wraps only after 99,998, so a new game with the old id needs all the ids
 /// used between two checks of the reader (at most 30 s apart while the game runs).
 pub fn game_process_for(program: Option<&Path>) -> Result<Option<u32>, String> {
-    if let Ok(pattern) = std::env::var("HELLOLINK_GAME_PROCESS")
-        && !pattern.is_empty()
-    {
+    if let Some(pattern) = stand_in_game() {
         return first_process(&pattern);
     }
     let end = Instant::now() + Duration::from_secs_f64(GAME_CHECK_WAIT);
@@ -201,6 +199,32 @@ pub fn game_process_for(program: Option<&Path>) -> Result<Option<u32>, String> {
         }
     }
     Ok(None)
+}
+
+/// The pattern of a test's stand-in for the game (`game_runs_for`), when one is given.
+fn stand_in_game() -> Option<String> {
+    let pattern = std::env::var("HELLOLINK_GAME_PROCESS").ok()?;
+    (!pattern.is_empty()).then_some(pattern)
+}
+
+/// Stops this user's `replayd`, macOS's capture service (#770), within GAME_CHECK_WAIT s: launchd
+/// starts it again at the next capture. Every screen capture on the Mac stops for about a second.
+/// `killall` with no option sends SIGTERM to the caller's own processes of exactly this name. Err:
+/// it was not stopped, with the reason. With a test's stand-in for the game, never: no test stops
+/// the Mac's own service.
+pub fn restart_capture_service() -> Result<(), String> {
+    if stand_in_game().is_some() {
+        return Err("a stand-in game (HELLOLINK_GAME_PROCESS)".into());
+    }
+    if !cfg!(target_os = "macos") {
+        return Err("only macOS has it".into());
+    }
+    let command = ["/usr/bin/killall", "replayd"].map(String::from);
+    let end = Instant::now() + Duration::from_secs_f64(GAME_CHECK_WAIT);
+    match limited("killall", &command, end)? {
+        (0, _) => Ok(()),
+        (code, _) => Err(format!("killall exit {code}")),
+    }
 }
 
 /// Whether a process whose command line matches `pattern` (an extended regex) runs: `pgrep -f`.

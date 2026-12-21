@@ -23,9 +23,9 @@ One crate, `hellolink`: a library and a binary.
   `one_frame`, `locate` (`displays` and `look`), `Stream` (`stream_frames`) and
   `Screencapture` (`screencapture_frames`).
 - `src/follow.rs`: `watch`. What it does outside itself goes through a `World` (the clock,
-  sleeps, the capture tool, the look, the stream, the fall-back, the output), so that a test
-  gives its own. A stream is a `Capture`: frames, and `close`, which says whether the capture
-  failed.
+  sleeps, the capture tool, the look, the stream, the fall-back, the output, the restart of
+  macOS's capture service), so that a test gives its own. A stream is a `Capture`: frames, and
+  `close`, which says whether the capture failed.
 - `src/api.rs`: the local HTTP API of `--serve`: `GET /state`, `GET /events` (server-sent
   events), on 127.0.0.1 only, on `std::net`.
 - `src/slots.rs`: the slot writer, `write`: the slot file's three parts (the text, the

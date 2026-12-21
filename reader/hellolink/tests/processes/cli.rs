@@ -526,6 +526,28 @@ fn history_reads_the_saved_file_and_assist_stops_on_one_it_cannot_read() {
 }
 
 #[test]
+fn the_program_restarts_no_capture_service_for_a_stand_in_game() {
+    // #770: three failed streams ask for a restart of macOS's capture service. With a test's
+    // stand-in for the game (HELLOLINK_GAME_PROCESS), the program itself refuses it, on every
+    // system: no test stops the Mac's own replayd. The watch goes on.
+    let script = "list 0 2560 4\nstream 1\nstream err=gone exit=7\n".repeat(3);
+    let mut w = Watch::start("service", &script);
+    w.until("the game's window is not listed yet", 30.0)
+        .unwrap(); // past the script's end
+    let end = Instant::now() + Duration::from_secs(5); // stderr has a writer thread of its own
+    let mut err = String::new();
+    while Instant::now() < end && !err.contains("capture service: ") {
+        thread::sleep(Duration::from_millis(50));
+        err = fs::read_to_string(w.state.join("err")).unwrap_or_default();
+    }
+    assert!(
+        err.contains("capture service: not restarted: a stand-in game (HELLOLINK_GAME_PROCESS)")
+            && !err.contains("capture service: restarted"),
+        "the program refuses the restart, with one line ({err})"
+    );
+}
+
+#[test]
 fn with_no_game_the_program_runs_no_capture() {
     // #348, the owner, 24 Nov 2026: "if game is not on don't bother to read the screen". The
     // program's own check (pgrep), on a pattern no process has: no list, no stream.

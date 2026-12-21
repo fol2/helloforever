@@ -822,6 +822,8 @@ Result: not run yet as a whole. Read on 21 Dec 2026 from seven saved captures of
   colours of the reader's window stream, it is 119: 0.47 on the finder's black (0) and white (255). That is a conversion,
   not a frame of the reader's stream. The bar's own grey and white were not seen, so `level::GREY` stays 0.5: a bar's plain grey
   adds nothing to the fill at either value (`reader/hellolink/tests/auras.rs`).
+- Step 8, a part: the two captures of 21:05 and 21:07 show the trade area on lines 8 and 9, and the aura area from line 12.
+  No cell and no marker is on a line of the trade area. The row stood still; the moves of step 8 are open.
 - Not seen: an aura on, a fight, the bar's direction and scale, the 4/3 scale, the MacBook Pro. Steps 2, 3 and 5 to 11 are open.
 
 ## 33. The fight section: pet dead, target interact answer, threat against the target (HelloLink 0.23.1.17, strip section 15)

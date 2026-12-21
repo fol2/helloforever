@@ -74,7 +74,15 @@ pixels high and starts at the game's top-left corner by default; the player can 
      (macOS starts it again at once), 5 of 6 first frames came in 1.06 to 2.03 s, and 1 of 6
      gave none in 40 s. What made the starts slow is not known. A restart is cheap to try;
      in that run the reference reader took its stream again by itself. After three failed
-     starts in a row the reference reader says so on stderr, once a run (#113).
+     starts in a row the reference reader says so on stderr, once a run (#113). Since #770 it
+     also restarts the service by itself. It does so after 3 captures in a row that gave nothing:
+     a failed stream, or a look at the game's window with no frame. A frame of a stream ends the
+     count. A frame of a look ends only the count of the looks: the window's own stream starts
+     only after a look that saw the row. A rectangle that the tool refused is not counted. The
+     game must run, checked right before the restart. One restart comes for each process of the
+     game, and 10 minutes at least lie between two in a run. A refused restart counts as one, and
+     changes nothing else. Each is one line on stderr that starts with `capture service: `
+     (`restarted`, or `not restarted` with the reason).
    - Stop your stream before your program leaves, and ask a capture process to stop (SIGTERM)
      before you kill it. This is good manners towards the service, not a proven cure.
 
@@ -873,7 +881,7 @@ window first, the row is found by a look at the window, and then read by the win
    Ctrl-C, no frame in its wait) is a failure: the next listing comes after `STREAM_PAUSES[0]`
    (2 s), a fixed pause with no growth, so that a capture that fails at once does not loop the
    looks as fast as processes start. The pause can delay the start: a failed look can miss a row
-   that already shows, and the row can appear during the pause (review of #666). A look with no row says `waiting` with `no row in the game's window yet`; a look with no frame says `the game's window gives no frame (...)` (12 Dec 2026: macOS's capture service, replayd, gave every capture 0 frames on the mini for hours; restart it as in `tools/diagnostics/README.md`)
+   that already shows, and the row can appear during the pause (review of #666). A look with no row says `waiting` with `no row in the game's window yet`; a look with no frame says `the game's window gives no frame (...)` (12 Dec 2026: macOS's capture service, replayd, gave every capture 0 frames on the mini for hours; since #770 the reader restarts it after 3 such looks, section 1; by hand as in `tools/diagnostics/README.md`)
    when that `why` is new, and again after 60 s, as each `waiting` is said. Before each capture
    after a wait (the listing, or the capture before it), the look asks whether the game runs, and
    it takes its time left after that check. No process starts after Ctrl-C (a capture, a listing,

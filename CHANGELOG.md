@@ -17,6 +17,10 @@ items of object 33: the bank and the mail as Syndicator last saw them, also whil
 can value them at any time. The items of the bags, the open bank and the gear come first; stored items that do not fit
 are left out, the highest ids first. Without Syndicator, or when its record cannot be read, object 22 is as before.
 
+**Added** (the reader, `docs/STRIP.md` section 1; #770). The reader restarts macOS's capture service (`replayd`) by itself
+after 3 captures in a row that gave nothing, once for each game process and at least 10 minutes apart. One
+`capture service:` line in its log says each. `/state` does not change.
+
 ## HelloLink 0.23.1.23 and the reader — 2026-12-21 (object 35: the talent tree's shape)
 
 **Added** (`docs/STRIP.md` section 6, object 35). Object 35 holds the shape of the class's talent tree, every node
