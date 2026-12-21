@@ -1204,10 +1204,7 @@ impl Reader<'_> {
     fn service_failed(&mut self, why: &str) -> Result<(), Halt> {
         let now = self.now();
         // the game checked right before the act: a new process starts its own count (`game_seen`)
-        if !self.service.due(self.game, now)
-            || self.no_game().is_some()
-            || !self.service.due(self.game, now)
-        {
+        if !self.service.due(self.game, now) || self.no_game().is_some() {
             return Ok(());
         }
         self.service.last = Some((self.game, now));
