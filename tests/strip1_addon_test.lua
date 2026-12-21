@@ -6982,5 +6982,74 @@ do
   row, events = keptRow, keptEvents
 end
 
+-- ---------------- object 22 with object 33's items: prices of the stored bank and mail (#769) ----------------
+-- Syndicator's record for the character gives more items to price, by object 33's own reading of it. The items of the
+-- bags and the gear come first: the stored ones fill what is left of the 12 chunks. A UI session of its own, as object
+-- 36's; the first two watches end before its first safety net (30 s), so there only Syndicator's callback marks.
+do
+  local keptRow, keptEvents = row, events
+  local KEY = "FakeHunter-TestRealm"
+  local record, callbacks
+  Syndicator = { API = { GetCurrentCharacter = function() return KEY end, GetByCharacterFullName = function() return record end } }
+  Syndicator.CallbackRegistry = { RegisterCallback = function(_, event, fn, owner)
+    callbacks = callbacks or {}
+    callbacks[event] = function(character) fn(owner, character) end
+  end }
+  Auctionator = { API = { v1 = {
+    GetAuctionPriceByItemID = function(_, id) return id > 20000 and id or nil end,
+    GetAuctionAgeByItemID = function(_, id) return id > 20000 and 1 or nil end } } }
+  local _, eventsNew, rowNew = load()
+  row, events = rowNew, eventsNew
+  -- the rows of object 22's newest copy, as one text; else what came
+  local function prices()
+    local got
+    for t in watch(40):gmatch('\n%[22, 0, "([^\n]*)"%]') do got = t end
+    return got and got:match('^{\\"source\\": \\"Auctionator\\", \\"prices\\": %[(.*)%]}$') or "no prices"
+  end
+  local function changed() if callbacks and callbacks.BagCacheUpdate then callbacks.BagCacheUpdate(KEY) end end
+  local base = prices()
+  record = { bank = { { { itemID = 30002, itemCount = 14 }, {}, { itemID = 30001, itemCount = 3 } }, { { itemID = 30002, itemCount = 7 } } },
+    mail = { { itemID = 30003, itemCount = 1 }, { itemID = 2318, itemCount = 2 } } }
+  changed()
+  local withStored, STORED = prices(), "[30001, 30001, 1], [30002, 30002, 1], [30003, 30003, 1]"
+  check("object 22: Syndicator's update prices the stored bank and mail too: each item once, by id, those of the bags and "
+    .. "the gear as before", base:find("^%[%d") and has(base, "[2318, ") and withStored == base .. ", " .. STORED, withStored)
+
+  -- a fault in Syndicator's record: exactly the prices of the bags and the gear. Each starts from the stored items.
+  local function fault(name, break_, mend)
+    changed()
+    local before = prices()
+    break_()
+    changed()
+    local after = prices()
+    mend()
+    check("object 22: " .. name .. ": exactly as without stored items", has(before, STORED) and after == base, after)
+  end
+  local good, api = record, Syndicator.API
+  local realByName = api.GetByCharacterFullName
+  fault("a count of the mail that is no number", function()
+    record = { bank = good.bank, mail = { { itemID = 30003, itemCount = "1" } } }
+  end, function() record = good end)
+  fault("a call to Syndicator that fails", function() api.GetByCharacterFullName = function() error("not now") end end,
+    function() api.GetByCharacterFullName = realByName end)
+  fault("no Syndicator", function() Syndicator.API = nil end, function() Syndicator.API = api end)
+
+  -- more stored items than fit: with no compressor 12 chunks hold some 70 rows
+  local function fill(n)
+    local bag, rows = {}, {}
+    for i = 1, n do bag[i] = { itemID = 40000 + i, itemCount = 1 } rows[i] = ("[%d, %d, 1]"):format(40000 + i, 40000 + i) end
+    record = { bank = { bag } }
+    changed()
+    return prices(), rows
+  end
+  local got, rows = fill(110)
+  check("object 22: 110 stored items, more than fit: the bags' and the gear's items all stay, then the first 55 stored by "
+    .. "id, never format 254", got == base .. ", " .. table.concat(rows, ", ", 1, 55), got)
+  check("object 22: when not even a quarter of the stored items fit: the prices of the bags and the gear, as before",
+    fill(400) == base and has(got, "[40055, "))
+  Syndicator, Auctionator = nil, nil
+  row, events = keptRow, keptEvents
+end
+
 print_real(("== %d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)

@@ -999,3 +999,20 @@ Never write the BattleTag, a character's name or a GUID here: write "as the acco
 - [ ] The size: the object's chunk count in the reader's record (`record-chunks 36`), at most 12.
 
 Result: not run yet.
+
+## 40. Prices of the stored bank and mail (object 22, HelloLink 0.23.1.24)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks "object 22: ..." of #769 (the stored items
+priced at Syndicator's update; a fault in its record or no Syndicator gives the prices of the bags and the gear; too
+many stored items are cut, never the bags' or the gear's). On the mini, at the same swap as section 39, with
+Auctionator and Syndicator loaded and the bank closed.
+
+Never write a character's name or the stock here: write counts.
+
+- [ ] Each item id of `objects["33"]` (bank and mail) has a row in `objects["22"]`. Record both counts. If some are
+      left out, they are the highest ids, and no id of object 4 or object 14 is among them.
+- [ ] `objects["22"]` is format 1, not 254. Record its chunk count (`record-chunks 22`), at most 12.
+- [ ] After the bank or the mail changed (a move at the bank, a mail taken), object 22 has a new version with the new
+      item within about 10 s.
+
+Result: not run yet.
