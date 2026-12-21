@@ -97,6 +97,7 @@ step addon "Live-state strip, its picture over a run and its memory a second" "l
 step rest "The assistant's way in (what HelloLink takes from the slot file's assist part)" "lua5.1 tests/hellolink_assist_test.lua"
 step rest "The capture tool's rules (#409: swiftc -D STRIP_RULES_TEST, the tool's control, saver and checks)" "swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o '$T/strip_rules' && '$T/strip_rules'"
 step rest "The regression gate's live tools, offline (installed-vs-main.sh, live-features.pl)" "sh tests/diagnostics_test.sh"
+step rest "The reader that CI built: which build is taken, and nothing in place when a check fails (tools/reader-artifact.sh)" "sh tests/reader_artifact_test.sh"
 step rest "The feature register is whole: every verb, section, route and command has a row; its tests run (docs/FEATURES.md)" "lua5.1 tests/features_gate.lua"
 step rest "Lint" "luacheck HelloForever HelloLink HelloTrade HelloCast tests"
 step addon "Release checks (versions agree, changelog entry, TOC files exist)" "reader/target/release/hellolink package --check --no-tests"
