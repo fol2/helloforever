@@ -944,7 +944,7 @@ mini, at the swap that installs it: a game start between slots, the reader's `/s
 - [ ] The gates: which of `conds` (a node's, or `gates`') holds the points needed in the tab (`spent` with the tab's
       `currency`), against the frame's tiers (the points a tier on this client are not measured: record them from the frame).
 - [ ] The size: the object's chunk count in the reader's record (`record-chunks 35`), at most 12.
-- [ ] The caps: the tabs (at most 8), each node's entries (4) and edges (8), the conditions (100) and the gates (20)
-      are under the caps of docs/STRIP.md row 35, so nothing is left out.
+- [ ] The caps: the tabs (at most 8), each node's groups (8), entries (4), edges (8) and condition ids on one list (8),
+      the conditions (100) and the gates (20) are under the caps of docs/STRIP.md row 35, so nothing is left out.
 
 Result: not run yet.
