@@ -14,8 +14,8 @@ const SESSION_AT: usize = 21;
 const PALETTE_AT: usize = 27;
 pub const MAX_CHUNKS: u8 = 12;
 pub const MAX_CHUNK: usize = 255;
-/// The objects the addon sends in turn (docs/STRIP.md, section 6): ids 1 to 29 and 31 to 34.
-pub const OBJECT_IDS: u32 = 33;
+/// The objects the addon sends in turn (docs/STRIP.md, section 6): ids 1 to 29 and 31 to 35.
+pub const OBJECT_IDS: u32 = 34;
 /// Pixels a square in the capture, below which a reader refuses the row.
 const MIN_SQUARE: f64 = 2.0;
 /// Two colours less than this apart (the largest channel difference) count as too close.

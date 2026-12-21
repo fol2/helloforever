@@ -335,7 +335,7 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 34      -- the object ids, 1 to this (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+    S2.IDS = 35      -- the object ids, 1 to this (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
                      -- 30: the fight records, #449, sent by their own cursor, HelloLink/Outbox.lua; 31: HelloCast's
                      -- manifest, #685; 32: the aura area's manifest, #719; 33: Syndicator's bank and mail, #735;
                      -- 34: the sheet, #489)

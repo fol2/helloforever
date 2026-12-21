@@ -927,3 +927,22 @@ one, on the mini, at the swap that installs it: a game start between slots (`rea
 
 Result: a 5 to 6 s pace is seen live (17 Dec 2026, 15:46:26 to 15:46:57), then none. The 60 s window needs the
 login's own time (not in the record or the reader's log); the stall case stays open until a stall comes after a login.
+
+## 38. The talent tree's shape (object 35, HelloLink 0.23.1.23)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks "object 35: ..." (the text from a double of
+the fields of the client's API documentation, a failed or secret read null and not kept, one read a UI session, null
+past 200 nodes). The doubles follow the documentation, not this client: what it really gives is this check's. On the
+mini, at the swap that installs it: a game start between slots, the reader's `/state` read after the login.
+
+- [ ] `objects["35"]` holds `tree`, the three tabs with their names, and a node for each talent of the class: the
+      count of nodes against the class's talent frame.
+- [ ] Each bought node of object 10 (`nodes`, by spell) has a node in object 35 with the same spell and `most`.
+- [ ] The places: the distinct `y` of the nodes and their step (a tier), and the distinct `x` within a tab (a column).
+      Record both steps here; a reader's tier and column come from them.
+- [ ] The edges: each node with an edge, its `type`, against the frame's arrows (a prerequisite talent).
+- [ ] The gates: which of `conds` (a node's, or `gates`') holds the points needed in the tab (`spent` with the tab's
+      `currency`), against the frame's tiers (5 points a tier in the classic trees).
+- [ ] The size: the object's chunk count in the reader's record (`record-chunks 35`), at most 12.
+
+Result: not run yet.
