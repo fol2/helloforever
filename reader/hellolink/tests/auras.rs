@@ -370,8 +370,9 @@ fn the_levels_are_the_finder_s_in_the_same_capture() {
 
 #[test]
 fn the_cells_read_with_the_grey_that_the_mini_gives() {
-    // the client's grey of 128 is 119 in the mini's captures, its black 0 and its white 255
-    // (the captured area below): a level under the spec's 0.5, which must add nothing to the fill
+    // measured on the marker of the captured area below: its grey is 108 of 255 in the capture file,
+    // and 119 after the conversion to sRGB (black 0, white 255). The bar's grey is taken to be the
+    // same: a level under the spec's 0.5, which must add nothing to the fill
     fn mini(c: [u8; 3]) -> [u8; 3] {
         if c == GREY { [119; 3] } else { c }
     }
