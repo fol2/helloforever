@@ -492,7 +492,12 @@ impl World {
                     Err(e) => Err(Halt::Failed(e)),
                 }
             }),
-            restart_service: Box::new(|| Err(Halt::Failed("not built yet (#770)".into()))),
+            restart_service: Box::new(|| {
+                capture::restart_capture_service().map_err(|e| match interrupted() {
+                    true => Halt::Stop,
+                    false => Halt::Failed(e),
+                })
+            }),
             find: window == SearchFrom::Window,
         }
     }
@@ -535,6 +540,9 @@ const NO_ROW_YET: &str = "no row in the game's window yet";
 /// said NO_ROW_YET).
 const NO_FRAME_YET: &str = "the game's window gives no frame (a capture error, or macOS's capture \
                             service, replayd, gives none: tools/diagnostics/README.md)";
+
+/// Captures in a row that gave nothing before the reader restarts macOS's capture service (#770).
+const SERVICE_FAILS: usize = 3;
 
 /// One look in this many of a game start also reads the whole window, for a row that the player
 /// moved down; the others read the top 64 lines (the owner, 12 Dec 2026: a 4K window is 59 MB).
@@ -688,6 +696,15 @@ struct Start {
     /// Every look at the game's window of this start, counted or not: each WHOLE_WINDOW_EVERY-th
     /// reads the whole window.
     all_looks: usize,
+}
+
+/// The captures in a row that gave nothing (#770).
+#[derive(Default)]
+struct Service {
+    /// Failed streams.
+    streams: usize,
+    /// Looks at the game's window with no frame.
+    looks: usize,
 }
 
 /// What a look at the game's window gave (#651, review of #665).
@@ -999,6 +1016,8 @@ struct Reader<'a> {
     tries: usize,
     /// The note about replayd was given (once a run, #113).
     hinted: bool,
+    /// What decides a restart of macOS's capture service (#770, `service_failed`).
+    service: Service,
     /// The stream of the game's window in use: its rectangle and the window's width (None: a
     /// display's stream, where no trade area is read; docs/plans/414-T2.md, step 1).
     view: Option<([i64; 5], i64)>,
@@ -1145,6 +1164,26 @@ impl Reader<'_> {
         self.game = game;
         self.start = Start::default();
         self.band = None;
+    }
+
+    /// A capture gave nothing, counted in `service`; `why` is the last one's reason. A failed
+    /// stream and a look with no frame both come here: with no frame in any look, no stream starts
+    /// and none fails (12 Dec 2026).
+    fn service_failed(&mut self, why: &str) -> Result<(), Halt> {
+        let n = self.service.streams + self.service.looks;
+        if n < SERVICE_FAILS {
+            return Ok(());
+        }
+        // one line for the log, also when the tool left more
+        let why = why.lines().collect::<Vec<_>>().join("; ");
+        let why = format!("({n} failed captures in a row, the last: {why})");
+        match (self.world.restart_service)() {
+            Ok(()) => self.note(&format!("capture service: restarted {why}")),
+            Err(Halt::Failed(e)) => {
+                self.note(&format!("capture service: not restarted: {e} {why}"))
+            }
+            Err(halt) => Err(halt),
+        }
     }
 
     /// The first state of a game start (C), once the strip's first frame (B) is known: the
@@ -1939,6 +1978,8 @@ impl Reader<'_> {
             };
             self.no_row(why, events, now)?;
             if looked == Looked::NoFrame {
+                self.service.looks += 1;
+                self.service_failed("a look at the game's window gave no frame")?;
                 (self.world.sleep)(STREAM_PAUSES[0] as f64)?;
             }
         };
@@ -2871,6 +2912,8 @@ impl Reader<'_> {
             let now = self.now();
             let events = self.watcher.idle(now);
             self.no_row(&why, events, now)?;
+            self.service.streams += 1;
+            self.service_failed(&why)?;
             // the window's own stream: the looks at the window again at once, with no count and
             // no pause (#651, `find_place`); any other stream after its pause
             if !own {
@@ -2934,6 +2977,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         said: None,
         tries: 0,
         hinted: false,
+        service: Service::default(),
         view: None,
         band: None,
         resize: None,
