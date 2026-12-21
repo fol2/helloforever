@@ -335,7 +335,7 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 35      -- the object ids, 1 to this (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+    S2.IDS = 36      -- the object ids, 1 to this (36: the account and its characters, #768) (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
                      -- 30: the fight records, #449, sent by their own cursor, HelloLink/Outbox.lua; 31: HelloCast's
                      -- manifest, #685; 32: the aura area's manifest, #719; 33: Syndicator's bank and mail, #735;
                      -- 34: the sheet, #489)
@@ -2219,9 +2219,12 @@ local function refresh(id, now)
         if not same then
             bytes, fn, method = objectBytes(text)
             -- an object with a lighter form (11: the steps without their lines, 2.3.0) takes it when the
-            -- full one would not fit its chunks: format 254 would lose the whole object (review of #325)
-            if o.lite and chunkLen > 0 and #bytes > MAX_CHUNKS * chunkLen then
-                local okLite, lite = pcall(o.lite, o)
+            -- full one would not fit its chunks: format 254 would lose the whole object (review of #325); `lites`
+            -- (default 1): how many lighter forms it has, each asked for by its number until one fits (#768)
+            local cut = 0
+            while o.lite and cut < (o.lites or 1) and chunkLen > 0 and #bytes > MAX_CHUNKS * chunkLen do
+                cut = cut + 1
+                local okLite, lite = pcall(o.lite, o, cut)
                 text, key = okLite and lite or nil, nil
                 bytes, fn, method = objectBytes(text)
                 same = sameBytes(bytes, o.obj)
@@ -4318,15 +4321,71 @@ local function petText()
 end
 
 -- Saved, not on the strip (docs/STRIP.md, section 11): which characters were in the game, so a
--- program knows which account folder holds the live character. One entry for each character.
-local function recordSeen()
+-- program knows which account folder holds the live character. One entry for each character. Object 36 sends
+-- the entries under a GUID. `newLevel`: PLAYER_LEVEL_UP's own, which UnitLevel may not give yet.
+local function recordSeen(newLevel)
     local name, realm = whoNames()
     if not name then return end
     if type(db.seen) ~= "table" then db.seen = {} end
     -- under the GUID from 1.18.0 (spec 276); "Name-Realm" only while the client gives none
     local guid = ns.MyGuid()
+    -- what the client does not give now keeps the same character's last value (#768)
+    local old = guid and db.seen[guid]
+    if type(old) ~= "table" then old = {} end
+    local _, class = readAll("UnitClass", "player")
+    local _, race = readAll("UnitRace", "player")
     db.seen[guid or (name .. "-" .. realm)] = { name = name, realm = realm, guid = guid, at = num(get("time")),
-        fullName = ns.SavedFullName(name) }
+        fullName = ns.SavedFullName(name),
+        class = class and guideText(class[2], 30) or old.class, race = race and guideText(race[2], 30) or old.race,
+        level = newLevel or num(get("UnitLevel", "player")) or old.level,
+        faction = guideText(get("UnitFactionGroup", "player"), 30) or old.faction }
+    mark(36)
+end
+
+-- Object 36: the account's BattleTag and the register of its characters (#768). The BattleTag is BNGetInfo's second
+-- value (its first, the presence, was nil in the game on 22 Nov 2026); null until the client has it, and for a failed or
+-- secret read, so that the register still goes. It is private: on the strip only, never in the saved data or a log. The
+-- register is the entries of `seen` under a GUID (an older one under a name may be the same character again), the
+-- latest seen first. Read again when marked: the client's BN_CONNECTED and BN_INFO_CHANGED, each write of an entry
+-- (recordSeen) and the 30 s safety net. Absent (key false, no 3 bytes in HEAD3) on a client with no BNGetInfo.
+do
+    local MOST = 20   -- the characters sent at most
+
+    local function text(v, limit)
+        v = guideText(v, limit)
+        return v and jsonString(v) or "null"
+    end
+
+    -- `cut`: how often the list was halved to fit the row's chunks (refresh's lite): 20, 10, 5, 2, 1
+    function ns.Strip2.accountText(cut)
+        if type(lookup("BNGetInfo")) ~= "function" then return "null", false end
+        local ok, info = readAll("BNGetInfo")
+        local seen, list = type(db.seen) == "table" and db.seen or {}, {}
+        for guid, s in pairs(seen) do
+            if type(s) == "table" and type(guid) == "string" and guid:find("^Player%-%d+%-%x+$") then list[#list + 1] = guid end
+        end
+        local function at(guid) return finite(seen[guid].at) and seen[guid].at or 0 end
+        table.sort(list, function(a, b)
+            if at(a) ~= at(b) then return at(a) > at(b) end
+            return a < b
+        end)
+        local out = {}
+        for i = 1, math.min(#list, floor(MOST / 2 ^ (cut or 0))) do
+            local s = seen[list[i]]
+            out[i] = ('{"guid": %s, "name": %s, "fullName": %s, "class": %s, "race": %s, "level": %s, "faction": %s, "at": %s}')
+                :format(jsonString(list[i]), text(s.name, 60), text(s.fullName, 80), text(s.class, 30), text(s.race, 30),
+                    jsonAmount(s.level, true), text(s.faction, 30), jsonAmount(s.at, true))
+        end
+        return ('{"tag": %s, "characters": [%s]}'):format(text(ok and info[2], 60), concat(out, ", "))
+    end
+
+    -- HEAD3 takes object 36's 3 directory bytes at the first frame of a client with BNGetInfo, as object 33's
+    function ns.Strip2.accountHead()
+        local S2 = ns.Strip2
+        if S2.accountHeaded or type(lookup("BNGetInfo")) ~= "function" then return false end
+        S2.accountHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
+        return true
+    end
 end
 
 local function yesNo(path, ...)
@@ -4907,6 +4966,7 @@ local function onUpdate(_, elapsed)
         if S2.storesHead() then layout() end   -- Syndicator's interface there: object 33's 3 bytes, the same way
         if S2.fightHead() then layout() end   -- HelloForever's outbox there: object 30's 3 bytes, the same way (#449)
         if S2.treeHead() then layout() mark(35) end   -- the talent tree read whole: object 35's 3 bytes, then its build
+        if S2.accountHead() then layout() end   -- a client with BNGetInfo: object 36's 3 bytes, the same way (#768)
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -5032,8 +5092,13 @@ local EVENTS = {
             if ns.Strip2.levelUp then ns.Strip2.happen(nil, 6, ns.Strip2.levelUp) end
             ns.Strip2.levelUp = level
         end
+        recordSeen(level)
         look(false, true)
     end,
+    -- the account (36, #768): the client may give the BattleTag only some time after the login; its own friends window
+    -- reads it again at these two
+    BN_CONNECTED = function() mark(36) end,
+    BN_INFO_CHANGED = function() mark(36) end,
     -- the talents in object 10 (2.2.0): a trait config or the talent points changed
     -- and object 35 (the tree's shape): read at once if it is not yet read whole, else nothing is read
     TRAIT_CONFIG_UPDATED = function() mark(10) mark(35) ns.talentsChanged = true end,
@@ -5203,6 +5268,10 @@ local function start()
         -- text is kept for the UI session once read whole, so a mark after that reads nothing. Absent (key false) until
         -- that first whole read, as 31 to 33 (S2.treeHead)
         [35] = { text = function() return ns.Strip2.treeText() end, every = 2, dirty = true, key = false },
+        -- 36: the account and the register of its characters (#768); absent (key false) with no BNGetInfo; four lighter
+        -- forms, each half the characters of the one before
+        [36] = { text = function() return ns.Strip2.accountText() end, lite = function(_, cut) return ns.Strip2.accountText(cut) end,
+            lites = 4, every = 2, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

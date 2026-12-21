@@ -6738,7 +6738,7 @@ do
   local keptRow, keptEvents = row, events
   local ns35, events35, row35 = load()
   row, events = row35, events35
-  check("object 35: HelloLink sends 35 objects", ns35.Strip2.IDS == 35, ns35.Strip2.IDS)
+  check("object 35: its id is in the carousel", ns35.Strip2.IDS >= 35, ns35.Strip2.IDS)
   C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end,
     GetCombatConfigIDForSpecGroup = function(g) return g == 1 and 77 or nil end }
   local NODES = {
@@ -6844,6 +6844,141 @@ do
   events.OnEvent(events, "TRAIT_CONFIG_UPDATED")
   check("object 35: the tree again after those", has(watch(40), obj(TREE)), "again")
   C_SpecializationInfo, C_Traits = nil, nil
+  row, events = keptRow, keptEvents
+end
+
+-- ---------------- object 36: the account and the register of its characters (#768) ----------------
+-- The BattleTag is BNGetInfo's second value (its first was nil in the game, 22 Nov 2026). The register is
+-- HelloLinkDB.seen, one file for each game account: its entries under a GUID, the latest seen first. The values here
+-- are invented. A UI session of its own, as object 35's; the watches are short, so that the 30 s safety net falls only
+-- where a check waits for it.
+do
+  local function q(json) return (json:gsub('"', '\\"')) end
+  local function obj(json) return ('[36, 0, "%s"]'):format(q(json)) end
+  local keptRow, keptEvents, keptTime, keptLevel, keptClass = row, events, time, UnitLevel, UnitClass
+  local ME, OLD = "Player-1-0000ABCD", "Player-1-0000BBBB"
+  local wall = 1794516378
+  time = function() return wall end
+  UnitFactionGroup = function() return "Alliance", "Allianz" end
+  -- the saved data of an older HelloLink: an entry with no class, race, level or faction, one from before 1.18.0 with no
+  -- GUID, and one that is no table
+  HelloLinkDB.fullNames = nil
+  HelloLinkDB.seen = {
+    [OLD] = { name = "FakeWarrior", realm = "TestRealm", guid = OLD, at = 1794510000 },
+    ["FakeHunter-TestRealm"] = { name = "FakeHunter", realm = "TestRealm", at = 1794590000 },
+    ["Player-1-0000CCCC"] = "no table",
+  }
+  BNGetInfo = nil
+  local ns36, events36, row36 = load()
+  row, events = row36, events36
+  local S2 = ns36.Strip2
+  local head = S2.HEAD3
+  check("object 36: HelloLink sends 36 objects", S2.IDS == 36, S2.IDS)
+  events.OnEvent(events, "PLAYER_ENTERING_WORLD", true, false)
+  check("object 36: absent on a client with no BNGetInfo (no object, HEAD3 as it was)",
+    not has(watch(20), "[36, ") and S2.HEAD3 == head, S2.HEAD3 - head)
+  check("object 36: a login writes the class, the race, the level and the faction into the character's entry",
+    (function()
+      local s = HelloLinkDB.seen[ME] or {}
+      return s.class == "HUNTER" and s.race == "NightElf" and s.level == 29 and s.faction == "Alliance" and s.at == wall
+    end)())
+
+  -- the client has no BattleTag yet: null, and the register is there
+  local tag, asked = nil, 0
+  BNGetInfo = function() asked = asked + 1 return nil, tag, nil, "", false, false, false end
+  local function account(t, level, at)
+    return ('{"tag": %s, "characters": [{"guid": "%s", "name": "FakeHunter", "fullName": null, "class": "HUNTER", '
+      .. '"race": "NightElf", "level": %d, "faction": "Alliance", "at": %d}, {"guid": "%s", "name": "FakeWarrior", '
+      .. '"fullName": null, "class": null, "race": null, "level": null, "faction": null, "at": 1794510000}]}'):format(
+      t and ('"' .. t .. '"') or "null", ME, level, at, OLD)
+  end
+  events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, true)
+  local sent = watch(20)
+  check("object 36: before the client knows the BattleTag it is null; the characters by GUID, the latest seen first; an "
+    .. "older entry's missing fields are null; an entry with no GUID and one that is no table are left out; HEAD3 takes "
+    .. "its 3 directory bytes", has(sent, obj(account(nil, 29, wall))) and S2.HEAD3 == head + 3, sent:sub(-900))
+  tag = "Tester#0000"
+  events.OnEvent(events, "BN_INFO_CHANGED")
+  check("object 36: BN_INFO_CHANGED makes the BattleTag be read again", has(watch(10), obj(account(tag, 29, wall))))
+  tag = nil
+  events.OnEvent(events, "BN_CONNECTED")
+  check("object 36: ...and so does BN_CONNECTED", has(watch(10), obj(account(nil, 29, wall))))
+  tag = "Tester#0000"
+  for _ = 1, 90 do tick(0.1) end   -- no event: past this session's first safety net (30 s; 22 s went by above)
+  check("object 36: with no event the 30 s safety net reads it again", has(watch(10), obj(account(tag, 29, wall))))
+
+  -- a level up: the event's level, also while UnitLevel still gives the old one
+  wall = wall + 100
+  events.OnEvent(events, "PLAYER_LEVEL_UP", 30)
+  check("object 36: a level up writes the event's level and the time into the entry, and the object goes again",
+    HelloLinkDB.seen[ME].level == 30 and has(watch(10), obj(account(tag, 30, wall))), tostring(HelloLinkDB.seen[ME].level))
+
+  -- a class and a level the client does not give at a later login: what the entry had stays
+  UnitClass = function() return SECRET, SECRET, SECRET end
+  UnitLevel = function() error("not now") end
+  events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, true)
+  UnitClass, UnitLevel = keptClass, keptLevel
+  check("object 36: a class and a level that cannot be read keep the entry's own",
+    HelloLinkDB.seen[ME].class == "HUNTER" and HelloLinkDB.seen[ME].level == 30)
+
+  -- A secret BattleTag is a text, so only the secret check can refuse it; `guard` counts the check's answers.
+  local realSecret, guard = issecretvalue, 0
+  issecretvalue = function(v)
+    if v == "Tester#0000" then guard = guard + 1 return true end
+    return realSecret(v)
+  end
+  events.OnEvent(events, "BN_INFO_CHANGED")
+  local okSecret, secretSent = pcall(watch, 10)
+  issecretvalue = realSecret
+  check("object 36: a secret BattleTag is null, never the text (guard asked " .. guard .. "x); the register stays",
+    okSecret and guard > 0 and has(secretSent, obj(account(nil, 30, wall))))
+  events.OnEvent(events, "BN_INFO_CHANGED")
+  check("object 36: ...and it is there again", has(watch(10), obj(account(tag, 30, wall))))
+  local realInfo = BNGetInfo
+  BNGetInfo = function() error("not now") end
+  events.OnEvent(events, "BN_INFO_CHANGED")
+  check("object 36: a BNGetInfo that fails is null; the register stays", has(watch(10), obj(account(nil, 30, wall))))
+  BNGetInfo = realInfo
+
+  -- the BattleTag is private: on the strip only, nowhere in the saved data
+  local function holds(t)
+    for k, v in pairs(t) do
+      if k == "Tester#0000" or v == "Tester#0000" or type(v) == "table" and holds(v) then return true end
+    end
+    return false
+  end
+  check("object 36: the BattleTag is not in the saved data (asked " .. asked .. "x)", asked > 0 and not holds(HelloLinkDB))
+
+  -- a long register: 25 more characters, each seen before the one in the game
+  local want = { ME }
+  for i = 25, 1, -1 do
+    local guid = ("Player-1-0001%04X"):format(i * 2221)
+    want[#want + 1] = guid
+    HelloLinkDB.seen[guid] = { name = "Fakename" .. i, realm = "", guid = guid, at = 1794511000 + i * 7, class = "MAGE",
+      race = "Gnome", level = 10 + i, faction = "Alliance" }
+  end
+  -- how many characters the newest copy of object 36 in `text` has, all in the order wanted; else what came
+  local function count(text, format)
+    local got
+    for t in text:gmatch(('\n%%[36, %d, "([^\n]*)"%%]'):format(format)) do got = t end   -- `watch`'s own lines only
+    local k = 0
+    for guid in (got or ""):gmatch('guid\\": \\"(Player%-1%-%x+)') do
+      k = k + 1
+      if guid ~= want[k] then return "place " .. k .. ": " .. guid end
+    end
+    return got and k or "no format " .. format
+  end
+  C_EncodingUtil = { CompressString = rawDeflate }
+  events.OnEvent(events, "BN_INFO_CHANGED")
+  local twenty = count(watch(20), 1)
+  check("object 36: a long register is the 20 characters seen last, the latest first", twenty == 20, twenty)
+  C_EncodingUtil = nil
+  events.OnEvent(events, "BN_INFO_CHANGED")
+  local five = count(watch(20), 0)
+  check("object 36: with no compressor 20 and 10 are too large for 12 chunks: the 5 seen last, never format 254",
+    five == 5, five)
+
+  BNGetInfo, UnitFactionGroup, time = nil, nil, keptTime
   row, events = keptRow, keptEvents
 end
 

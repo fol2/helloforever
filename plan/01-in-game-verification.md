@@ -975,3 +975,27 @@ talent point spent.
       chunk dropped.
 - [x] The caps: tabs 3 (cap 8); each node one tab, at most 1 spell, 1 edge and 1 condition id (caps 8, 4, 8, 8);
       conditions 18 (cap 100); gates 0 (cap 20); nodes 53 (cap 200). Nothing is left out.
+
+## 39. The account and its characters (object 36, HelloLink 0.23.1.24)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks "object 36: ..." (the BattleTag null, then read
+again at the client's events and the safety net; the register from old and new entries; a level up; a secret or failing
+read; a long register cut to fit). `BNGetInfo` and its two events are from the client's own friends window (the
+forever-branch mirror `Ketho/wow-ui-source-forever` at 28a0b34); `BNGetInfo` answered in the game on 22 Nov 2026
+(`plan/05`, section 28). When it first answers after a login is this check's. On the mini, at the swap that installs
+it: a game start between slots, the reader's `/state` read after the login.
+
+Never write the BattleTag, a character's name or a GUID here: write "as the account's" or "not", and counts.
+
+- [ ] `objects["36"]` is there and not stale; `tag` equals the account's BattleTag. Record how long after the login
+      the first `tag` that is not `null` came, and whether a version with `null` came before it.
+- [ ] `characters[0]` is the character in the game: its `guid` equals object 10's, and `class`, `race`, `level` and
+      `faction` are right; `at` is this login's time.
+- [ ] The other characters: the count against the game account's entries under a GUID in `HelloLinkDB.seen`. One not
+      logged in since 0.23.1.24 has `null` for its class, race, level and faction.
+- [ ] A second character of the account logged in: it comes first, and the one before it keeps its values.
+- [ ] A level up, when one happens: `level` and `at` change, without a `/reload`.
+- [ ] The saved `HelloLinkDB` after a `/reload` or a logout does not have the BattleTag (search the file for it).
+- [ ] The size: the object's chunk count in the reader's record (`record-chunks 36`), at most 12.
+
+Result: not run yet.
