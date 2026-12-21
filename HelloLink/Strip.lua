@@ -4084,32 +4084,33 @@ local function ahText(o)
     -- the items of the stored bank and mail (object 33's own read, #769) that are not in the above; none when that
     -- read fails, so that a fault there leaves the prices as they were
     local okStored, stored = pcall(ns.Strip2.storedIds)
-    local more, rows = {}, {}
-    for id in pairs(okStored and stored or {}) do
-        if not ids[id] then more[#more + 1] = id end
+    local more   -- no table without stored items: a build then asks for no more memory than before (rule 4)
+    if okStored and stored then
+        more = {}
+        for id in pairs(stored) do
+            if not ids[id] then more[#more + 1] = id end
+        end
+        table.sort(more)
     end
-    table.sort(more)
-    local function row(id)
-        local okP, p = pcall(price, "HelloLink", id)
-        local okA, a = pcall(age, "HelloLink", id)
-        p, a = okP and plain(p), okA and plain(a)
-        rows[id] = ("[%s, %s, %s]"):format(jsonNumber(id), jsonAmount(p, true), jsonAmount(a, true))
-    end
-    for id in pairs(ids) do row(id) end
-    for _, id in ipairs(more) do row(id) end
-    o.ids, o.more, o.rows = ids, more, rows
+    o.price, o.age, o.ids, o.more = price, age, ids, more
     return ns.Strip2.ahPrices(o, 0)
 end
 
--- Object 22's text from the last read. `cut` (refresh's lite, 1 to 4): so many quarters of the stored items left out, the
--- highest ids first, until it fits the row's chunks; 4 is the items of the bags, the open bank and the gear alone.
--- ponytail: up to four more deflates a build while the stock is too large; a count kept from the last build if it costs
+-- Object 22's text, the items of ahText's read priced. `cut` (refresh's lite, 1 to 4): so many quarters of the stored
+-- items left out, the highest ids first, until it fits the row's chunks; 4 is the items of the bags, the open bank and
+-- the gear alone. ponytail: up to four more pricings and deflates a build while the stock is too large; start at the last
+-- build's cut if it costs
 function ns.Strip2.ahPrices(o, cut)
     local list = {}
     for id in pairs(o.ids) do list[#list + 1] = id end
-    for i = 1, floor(#o.more * (4 - cut) / 4) do list[#list + 1] = o.more[i] end
+    for i = 1, o.more and floor(#o.more * (4 - cut) / 4) or 0 do list[#list + 1] = o.more[i] end
     table.sort(list)
-    for i, id in ipairs(list) do list[i] = o.rows[id] end
+    for i, id in ipairs(list) do
+        local okP, p = pcall(o.price, "HelloLink", id)
+        local okA, a = pcall(o.age, "HelloLink", id)
+        p, a = okP and plain(p), okA and plain(a)
+        list[i] = ("[%s, %s, %s]"):format(jsonNumber(id), jsonAmount(p, true), jsonAmount(a, true))
+    end
     return ('{"source": "Auctionator", "prices": [%s]}'):format(concat(list, ", "))
 end
 
@@ -4220,14 +4221,14 @@ do
         return true, bank, mail
     end
 
-    -- The item ids of the stored bank and mail, as a set, for object 22; empty without Syndicator or a readable record.
+    -- The items of the stored bank and mail, as a set of ids, for object 22; nil without Syndicator or a readable record.
     ns.Strip2.storedIds = function()
         local current, byName = syndicatorApi()
-        local ids = {}
-        if not current then return ids end
+        if not current then return nil end
         local ok, bank, mail = storedSums(current, byName)
-        for id in pairs(ok and bank or {}) do ids[id] = true end
-        for id in pairs(ok and mail or {}) do ids[id] = true end
+        if not ok then return nil end
+        local ids = bank or {}
+        for id in pairs(mail or {}) do ids[id] = true end
         return ids
     end
 
