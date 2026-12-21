@@ -1,8 +1,9 @@
 # The reader and its capture tool, built for an install that needs no compiler on the game machine.
 #
-# It runs on a push to `main` and to a `swap/` branch (the branch that collects the changes of one install), when
-# a file of the reader changed. A push, not a pull request: the commit that is built is then a real commit of the
-# branch, and a fork's code never gets the signing permission below.
+# It runs on every push to `main` and to a `swap/` branch (the branch that collects the changes of one install). No
+# path filter: on 21 Dec 2026 a new branch whose commit GitHub already had got no run with one. A push, not a pull
+# request: the commit that is built is then a real commit of the branch, and a fork's code never gets the signing
+# permission below.
 # Each file gets a signed build provenance (actions/attest): which repository, workflow and commit made it.
 # `tools/reader-artifact.sh` fetches the files of a commit, checks that provenance and lays them out for the install.
 #
@@ -13,10 +14,6 @@ name: Reader artifact
 on:
   push:
     branches: [main, 'swap/**']
-    paths:
-      - 'reader/**'
-      - 'tools/strip_capture.swift'
-      - '.github/workflows/reader-artifact.yml'
   workflow_dispatch:
 
 permissions:
