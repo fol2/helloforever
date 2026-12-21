@@ -336,6 +336,8 @@ pub type WindowLookFn =
 /// a listing that left a pipe's reader thread (review of #665); or any other failed listing, a
 /// time-out or the tool's own error, with its reason (#651: said while the reader waits).
 pub type SizeFn = Box<dyn FnMut(&Path) -> Result<Option<(i64, i64)>, Halt>>;
+/// Restarts macOS's capture service (#770).
+pub type RestartFn = Box<dyn FnMut() -> Result<(), Halt>>;
 /// Gets the trade block, the last complete scan and the complete owned lists (newest first).
 pub type TradeFn = Box<dyn FnMut(Value, Option<Arc<Scan>>, Vec<Arc<OwnedList>>)>;
 
@@ -381,6 +383,9 @@ pub struct World {
     /// Failed: the listing failed, with its reason: any failure, a time-out or the tool's own
     /// error (a window not listed, said while the reader waits, #651), unless `reader_left`.
     pub window_size: SizeFn,
+    /// Restarts macOS's capture service (#770; `Reader::capture_failed` decides when). Failed: it
+    /// was not restarted, with the reason; Stop: Ctrl-C.
+    pub restart_service: RestartFn,
     /// The row is found in the game's window by the window's own stream (#651): it starts on the
     /// whole window and narrows to the row's band in place. False: by `locate`'s one-frame looks,
     /// as before #651 (a run whose tool refuses `--shots` turns it off).
@@ -487,6 +492,7 @@ impl World {
                     Err(e) => Err(Halt::Failed(e)),
                 }
             }),
+            restart_service: Box::new(|| Err(Halt::Failed("not built yet (#770)".into()))),
             find: window == SearchFrom::Window,
         }
     }
