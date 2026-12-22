@@ -97,6 +97,7 @@ the tests a row names prove that the capability works.
 | F-snapshot | HelloForever | the character snapshot | tests/fights_harness_v4.lua tests/id_freshness.lua | sv:HelloForever:snapshot |
 | F-fights | HelloForever | fights, resets and the fight log | tests/fights_harness_v4.lua tests/fights_harness_more.lua | sv:HelloForever:fightLog |
 | F-outbox | HelloForever | the strip's outbox: each stored record handed on for HelloLink, its saved counts, `/hello fights test` (#449) | tests/fights_harness_v4.lua | sv:HelloForever:fightStrip |
+| F-sheet | HelloForever | the sheet and the auras a fight was pulled with: their saved states, their ids and read times in each fight record (#489) | tests/sheet_context_test.lua | manual:`/hello debug` out of combat names a sheet and an auras id with their age (`plan/01` section 45) |
 | F-auction | HelloForever | the auction house's depth | tests/auction_test.lua | sv:HelloForever:auction |
 | F-calendar | HelloForever | the realm's calendar | tests/calendar_test.lua | sv:HelloForever:calendar |
 | F-merchants | HelloForever | each merchant's whole list | tests/merchant_test.lua | sv:HelloForever:merchants |

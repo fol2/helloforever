@@ -112,6 +112,7 @@ Pattern for `installId`: `^[0-9a-f]{8}$`.
 | 6 (additive) | 0.10.0 | `/hello baseline reset` writes `baselineResetAt`. New setting `settings.baseline` (boolean). Nothing else changes. |
 | 6 (additive) | 0.12.0 | The assistant's settings and `characters[key].assist` (above). Nothing else changes. |
 | 6 (additive) | 0.23.9 | Optional `characters[key].fightStrip`, the strip outbox's counts ("The strip's outbox and its counts", below). Fight records do not change. |
+| 6 (additive) | 0.24.0 | Optional `sheet`, `sheetAt`, `sheetLate`, `auras`, `aurasAt`, `aurasLate` and `pending` in a fight's `context`, and context blobs of kind `sheet` and `auras`, whose `data` is a string ("The sheet and the auras before the pull", below). Nothing else changes. |
 
 Importers **must** branch on `schemaVersion` (and still accept records that
 only have `addonVersion`, as 0.5.0 files do).
@@ -360,7 +361,7 @@ Fights do **not** copy full gear. They store hashes captured at
 
 ```text
 record.context = { gear = "g-<8 hex>", talents = "t-<8 hex>", pet = "p-<8 hex>", approx? }
-characters[key].contextBlobs[id] = { kind, t, data }   -- cap 40, LRU
+characters[key].contextBlobs[id] = { kind, t, data }   -- gear, talents, pet: cap 40 together, LRU
 characters[key].contextIds = { gear, talents, pet }    -- latest
 characters[key].fightTrack.sessions[sid].ctx / .mh     -- the stamp of a session not read yet
 ```
@@ -387,6 +388,61 @@ sample is taken when it is read and marked `approx`.
 - the record is a different fight found on a recycled session id that the
   client never announced (`rekeyOf` is set and `startApprox` is true): it gets
   the stamp of the latest pull, which is most likely its own.
+
+### The sheet and the auras before the pull (0.24.0, optional)
+
+```text
+record.context.sheet  = "s-<8 hex>",  .sheetAt = <unix s>,  .sheetLate?  = true
+record.context.auras  = "a-<8 hex>",  .aurasAt = <unix s>,  .aurasLate?  = true
+record.context.pending? = true
+characters[key].contextBlobs[id] = { kind = "sheet" | "auras", t, data = "<JSON text>" }
+```
+
+Both are read out of combat only: at a change, at most about once a second, and 2 s after each fight. The fight names the
+newest read before it, and only then is that state saved.
+
+- `sheetAt`, `aurasAt`: the second of the read. The state's age at the pull is `record.start - sheetAt`. A state that did not
+  change keeps its id, and the time is that of its newest read.
+- `pending`: a change event came after that read (a fight that starts within the wait), the read after the last fight had not
+  come yet (a chain pull), or the newest aura read failed. The pull can then differ from the state. Absent: no change was seen
+  after the read.
+- `sheetLate`, `aurasLate`: the read is from after this record's own `start` (the add-on had no read before it, or never saw the
+  fight start). It is not the pre-pull state. A fight found on a reused session id has the latest pull's state, and its flags
+  go by its own estimated `start`.
+- A key is absent when nothing could be read. Absent means not known.
+- The strip's copy of a record (object 30) goes without all of these keys where they alone would make it too large
+  (`docs/specs/449.md` section 3 A, Size). The saved record has them.
+
+**`data` of a sheet** is the text of the strip's object 34 without `at` and `ms` (`docs/specs/489.md` section 2 has each field;
+line breaks here for reading only):
+
+```json
+{"secret":[],
+ "player":{"stat":[[21,26,5,0],[95,118,23,0],[60,75,15,0],[40,44,4,0],[45,50,5,0]],
+  "ap":[300,40,-5],"rap":[400,30,0],"crit":1250,"rcrit":1421,"hit":300,"dodge":512,"parry":0,"block":0,"armor":[900,1000]},
+ "pet":{"level":40,"stat":[[10,12,2,0],[50,60,10,0],[30,36,6,0],[40,48,8,0],[50,60,10,0]],"ap":[150,20,0],"armor":[1200,1300]}}
+```
+
+A `null` is a value that could not be read; its path is in `secret` when the client kept it secret. `"pet":null`: no pet, unless
+`"pet"` is in `secret` (the client kept secret whether there is one). A failing call gives `null` with no mark, as in object 34.
+
+**`data` of the auras**, for each unit the first 40 helpful and the first 40 harmful together, sorted by spell id. An aura past
+the 40th of its filter is left out with no mark, as in the strip's object 26:
+
+```json
+{"secret":[],"player":[[13165,0,"player",[20]],[19506,0,"party",[50,50]]],"pet":[[19506,0,"party",[50,50]]]}
+```
+
+Each aura is `[spell id, stacks, source, points]`. `stacks` is the client's own number (0 for an aura that does not stack).
+`source`: `"player"`, `"pet"`, `"party"` (a party or raid member, or a pet of one), or `null` (another unit, or not known).
+`points`: the aura's values to one decimal, `[]` when it has none, `null` when not readable. No duration is saved. `"pet":null`:
+no pet, or not known when `secret` is `["pet"]`.
+
+**The id** is the prefix and the 32-bit djb2 of `data`. So a reader that holds object 34 can compute a sheet's id from the
+object's text without `"at":…,"ms":…,`, and find a strip record's sheet without the saved file.
+
+**Caps**: 200 sheets and 200 aura states a character, each kind on its own, the least recently pulled with first out. They
+evict no gear, talents or pet blob. A record whose blob is gone keeps the id: treat the state as not known.
 
 ---
 

@@ -317,11 +317,14 @@ local function spellNames(rec)
     return n > 0 and names or nil
 end
 
--- The current gear / talents / pet hashes as a new table (a table copy, no API calls).
+-- The current gear / talents / pet hashes as a new table, with the newest read of the sheet and the
+-- auras (Sheet.lua). Table copies, and a blob put in the saved data when it is new: no API calls.
 local function contextNow(c)
     local ids = c.contextIds
     if type(ids) ~= "table" then return nil end
-    return { gear = ids.gear, talents = ids.talents, pet = ids.pet }
+    local ctx = { gear = ids.gear, talents = ids.talents, pet = ids.pet }
+    pcall(ns.StampState, c, ctx)   -- an extra, as the pull stats: a fault in it never costs the fight
+    return ctx
 end
 
 -- DAMAGE_METER_CURRENT_SESSION_UPDATED (Details treats it as "new session").
@@ -537,13 +540,42 @@ function ns.FightsPurge(days)
     return fights, #old
 end
 
+local function deflatedBytes(blob)
+    if type(blob) ~= "string" or blob:sub(1, 3) ~= "d1:" then return nil end
+    local b64 = blob:sub(4)
+    local pads = #(b64:match("=*$"))
+    return #b64 / 4 * 3 - pads
+end
+
+-- What the strip takes of one record, less the format byte and the 2-byte check: 64 chunks of 63 bytes, the shortest
+-- row that holds the largest record measured, and of 128, the full row (docs/specs/449.md section 3 A).
+local STRIP_FITS = { 64 * 63 - 3, 64 * 128 - 3 }
+
+local function contentBytes(blob) return deflatedBytes(blob) or #blob - 3 end
+
+-- The strip's copy of a stored record (Outbox.lua, #449): the same text; but where only the sheet and the auras (#489)
+-- push the record past a limit, a text without them, so a record that went before they came still goes.
+local function putStrip(rec, blob, how, json)
+    local ctx = rec.context
+    if type(blob) == "string" and ctx and (ctx.sheet or ctx.auras) and contentBytes(blob) > STRIP_FITS[1] then
+        local lean = {}
+        for k, v in pairs(rec) do lean[k] = v end
+        lean.context = { gear = ctx.gear, talents = ctx.talents, pet = ctx.pet, approx = ctx.approx }
+        local b, _, h, j = encodeRecord(lean)
+        for _, fit in ipairs(STRIP_FITS) do
+            if type(b) == "string" and contentBytes(blob) > fit and contentBytes(b) <= fit then blob, how, json = b, h, j end
+        end
+    end
+    ns.OutboxPut(rec.key, rec.rev, blob, how, json)
+end
+
 -- Put a record into its day bucket; replaces in place if the key already exists (newer rev).
 local function storeRecord(c, rec)
     local f = c.fightLog
     syncBytes(f)
     local blob, size, how, json = encodeRecord(rec)
     flStatus.encode = how
-    ns.OutboxPut(rec.key, rec.rev, blob, how, json)   -- the strip's copy (Outbox.lua, #449)
+    putStrip(rec, blob, how, json)
     local day = f.index[rec.key]
     local b, idx
     if day and f.days[day] then
@@ -580,13 +612,6 @@ local BIG_BYTES, BIG_PAD_MAX = 4010, 8192
 local BIG_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 local bigSeq = 0
 local bigPad
-
-local function deflatedBytes(blob)
-    if type(blob) ~= "string" or blob:sub(1, 3) ~= "d1:" then return nil end
-    local b64 = blob:sub(4)
-    local pads = #(b64:match("=*$"))
-    return #b64 / 4 * 3 - pads
-end
 
 function ns.FightsTestBig()
     local why = fightsBlocked()   -- up to 15 compressions: never in combat or under its restriction (#753 review)
@@ -1152,6 +1177,7 @@ local function newRecord(c, a)
         ctx = contextNow(c)
         if ctx then ctx.approx = true end
     end
+    if ctx then pcall(ns.LateState, c, ctx, start) end
     if not mh then
         mh = ns.SampleMH()
         mh.approx = true
@@ -1423,8 +1449,13 @@ local function finishRecord(c, rec, prev)
                     -- This fight was most likely the latest pull: use that stamp, marked approx.
                     rec.start = floor(now - (rec.dur or 0) + 0.5)
                     rec.startApprox = true
-                    local ctx = lastPull and lastPull.ctx or contextNow(c)
-                    if ctx then ctx = { gear = ctx.gear, talents = ctx.talents, pet = ctx.pet, approx = true } end
+                    local from, ctx = lastPull and lastPull.ctx or contextNow(c), nil
+                    if from then
+                        ctx = {}
+                        for k, v in pairs(from) do ctx[k] = v end
+                        ctx.approx = true
+                        pcall(ns.LateState, c, ctx, rec.start)   -- late by this fight's start, not by the pull's
+                    end
                     local mh = {}
                     for k, v in pairs(lastPull and lastPull.mh or ns.SampleMH()) do mh[k] = v end
                     mh.approx = true

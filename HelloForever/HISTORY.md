@@ -829,7 +829,18 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.23.11 — the one-time link probe goes (current)
+## v0.24.0 — the sheet and the auras a fight was pulled with (current)
+
+- `Sheet.lua` (new), `Fights.lua`, `Snapshot.lua`, `Commands.lua`: context blobs of kind `sheet` and `auras`, and in each
+  record's `context` their ids, the Unix second of each read, and `pending`, `sheetLate`, `aurasLate` (`docs/SCHEMA.md`, #489
+  step 3, `docs/plans/489.md`). The sheet's text is that of the strip's object 34 without its times; each add-on has its own code,
+  and `tests/sheet_context_test.lua` holds the two equal. Read out of combat on the client's change events, at most about once a
+  second. A blob is saved only when a fight names it; the strip's copy of a record goes without the new keys where
+  they alone make it too large (`docs/specs/449.md`, Size). 200 of each kind, apart from the 40 of gear, talents and pet.
+  `/hello debug` has a line with the newest ids and their age. Why: one number a stat for each export cannot tell a buff from a
+  gear change, and has no pet.
+
+## v0.23.11 — the one-time link probe goes
 
 - `LinkProbe.lua` (removed), `Snapshot.lua`, `Core.lua`: the probe of 0.23.10 is answered (#778, `plan/01` section 41), so the file
   and its call go, and `InitDB` clears `HelloForeverDB.auctionLinks`. Nothing else changes.
