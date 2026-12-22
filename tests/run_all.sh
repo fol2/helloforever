@@ -37,7 +37,6 @@ step rust "The Rust reader: format, lint, tests (group addon builds the release)
     "cd reader && cargo fmt --check && { ( export CARGO_TARGET_DIR=\$PWD/target/clippy; cargo clippy --workspace --all-targets --locked -q -- -D warnings && cd ../tools/diagnostics/record-tools && cargo clippy --all-targets --locked -q -- -D warnings ) & lint=\$!; RUST_TEST_THREADS=32 cargo test --locked -q --no-fail-fast; tests=\$?; wait \$lint && [ \$tests = 0 ]; }"
 step harness "Unit tests (fight ids, envelope, freshness, quest states)" "lua5.1 tests/id_freshness.lua"
 step harness "The auction-house depth (#368)" "lua5.1 tests/auction_test.lua"
-step harness "The one-time probe of the auction rows' links (#778)" "lua5.1 tests/linkprobe_test.lua"
 step harness "The realm's calendar (#466)" "lua5.1 tests/calendar_test.lua"
 step harness "Each merchant's whole list (#478)" "lua5.1 tests/merchant_test.lua"
 step harness "HelloTrade: commands, the lifecycle table, mail and sell, the channel (#414)" "lua5.1 tests/hellotrade_test.lua"

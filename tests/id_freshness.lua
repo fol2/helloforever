@@ -11,7 +11,7 @@ end
 time = function() return 1794211200 end
 GetTime = function() return 100.0 end
 function GetBuildInfo() return "1.60.1", "70862", "Nov 3 2026", 16001 end
-C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and "0.23.10" or nil end }
+C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and "0.23.11" or nil end }
 CreateFrame = function()
   local f = { scripts = {} }
   function f:SetScript(k, fn) self.scripts[k] = fn end
@@ -33,7 +33,7 @@ local ns = {}
 assert(loadfile("./HelloForever/Core.lua"))("HelloForever", ns)
 ns.InitDB()
 
-check("version 0.23.10", ns.version == "0.23.10" and ns.VERSION_FALLBACK == "0.23.10")
+check("version 0.23.11", ns.version == "0.23.11" and ns.VERSION_FALLBACK == "0.23.11")
 check("schemaVersion 6", ns.SCHEMA_VERSION == 6)
 check("installId 8 hex", ns.InstallId():match("^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$") ~= nil)
 check("install id does not reseed the shared RNG", reseeded == false)
@@ -79,7 +79,7 @@ local combined = ns.FIGHT_KEY_PCRE
 check("combined PCRE documented", type(combined) == "string" and combined:find("hf1", 1, true) ~= nil)
 
 local env = ns.ExportMeta({})
-check("envelope fields", env.addonVersion == "0.23.10" and env.sourceRevision == "0.23.10"
+check("envelope fields", env.addonVersion == "0.23.11" and env.sourceRevision == "0.23.11"
   and env.schemaVersion == 6 and env.gameBuild == "70862" and env.installId == id)
 
 check("ClassifyQuest ready from isComplete", ns.ClassifyQuest({ inLog = true, isComplete = 1 }) == "ready")
@@ -243,6 +243,10 @@ do
   HelloForeverDB.settings.combatLog = "off"
   ns.InitDB()
   check("combat log: off chosen after the switch stays off", HelloForeverDB.settings.combatLog == "off")
+  HelloForeverDB = { auctionLinks = { v = 1 }, auction = { at = 1 } }
+  ns.InitDB()
+  check("the one-time link probe's record goes at the load, the saved scan stays (#778)",
+    HelloForeverDB.auctionLinks == nil and HelloForeverDB.auction.at == 1)
   HelloForeverDB = nil
 end
 
