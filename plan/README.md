@@ -46,8 +46,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     The first game start on it, 05:15 (the reader's log and its record `2026-12-22-0500.jsonl`): the window first seen, not
     listed yet, at 05:15:21; the first state at 05:16:06, then stale after 1.5 s: the stream gave one frame and stopped, three
     times. At 05:16:33 `capture service: restarted (3 failed captures in a row, the last: the capture stream does not answer (no
-    frame in 5 s))`; replayd's start time went from 18 Dec 22:15:02 to 22 Dec 05:16:35 (`ps`). The strip live from 05:16:48 on (`/state`
-    live at each of 7 reads to 05:17:05). That is the first live proof of #770's restart, by its rule of 3 failed captures. The
+    frame in 5 s))`; replayd's start time went from 18 Dec 22:15:02 to 22 Dec 05:16:35 (`ps`). One more state at 05:16:48, stale at
+    05:16:50. The new stream's first frame at 05:16:52 (offset 973.04 s), and no `stale` or `waiting` line after it, to the log's last
+    line at 05:22:40 (offset 1321.04 s). That is the first live proof of #770's restart, by its rule of 3 failed captures. The
     rule of 2 looks (#777) was not used. Why the service stalled is not known.
     The probe, the 05:18 slot: `slot.end` at 05:22:53 with the end `PROBE` (the trading app's own slot record). Live checks: the
     rows' links, `plan/01` section 41; `mail list`, `plan/06` L56, not run yet.
