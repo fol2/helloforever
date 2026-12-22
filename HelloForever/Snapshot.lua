@@ -1023,10 +1023,11 @@ local function collectSnapshot(reason, prev)
 end
 
 ----------------------------------------------------------------------
--- Context blobs: cheap fight → gear/talents/pet links (hashes, not copies
--- per fight). Cap keeps SavedVariables slim.
+-- Context blobs: cheap fight → gear/talents/pet/sheet/auras links (hashes, not
+-- copies per fight). The caps keep SavedVariables slim.
 ----------------------------------------------------------------------
-local CONTEXT_CAP = 40
+local CONTEXT_CAP = 40                          -- gear, talents and pet together
+local OWN_CAP = { sheet = 200, auras = 200 }    -- a kind with a cap of its own (#489): it evicts no other kind
 
 local function compactTalents(tal)
     if type(tal) ~= "table" then return nil end
@@ -1042,8 +1043,9 @@ local function compactPet(pet)
 end
 
 -- Store the blob for `id` (or just touch it when it is already there) and evict the
--- least recently used blobs past the cap, never the ones currently in use.
+-- least recently used blobs of its group past the cap, never the ones currently in use.
 local function putBlob(c, kind, id, data)
+    if type(c.contextBlobs) ~= "table" then c.contextBlobs = {} end
     local blobs = c.contextBlobs
     local b = blobs[id]
     if b then
@@ -1051,13 +1053,17 @@ local function putBlob(c, kind, id, data)
         return id
     end
     blobs[id] = { kind = kind, t = time(), data = data }
-    local n = 0
-    for _ in pairs(blobs) do n = n + 1 end
+    local own, n = OWN_CAP[kind], 0
+    local function sameGroup(v)
+        if own then return v.kind == kind end
+        return not OWN_CAP[v.kind]
+    end
+    for _, v in pairs(blobs) do if sameGroup(v) then n = n + 1 end end
     local keep = c.contextIds
-    while n > CONTEXT_CAP do
+    while n > (own or CONTEXT_CAP) do
         local oldest, oldT
         for k, v in pairs(blobs) do
-            if k ~= id and not (keep and (k == keep.gear or k == keep.talents or k == keep.pet)) then
+            if k ~= id and sameGroup(v) and not (keep and (k == keep.gear or k == keep.talents or k == keep.pet)) then
                 if not oldT or (v.t or 0) < oldT then oldest, oldT = k, v.t or 0 end
             end
         end
@@ -1067,6 +1073,7 @@ local function putBlob(c, kind, id, data)
     end
     return id
 end
+ns.PutBlob = putBlob
 
 -- Refresh the gear / talents / pet hashes of the current snapshot. `only` names the one
 -- part that changed (a patch); without it all three are hashed (a full snapshot).
@@ -1074,7 +1081,6 @@ function ns.RememberContext(only)
     local c = ns.Char()
     local snap = c.snapshot
     if not snap then return nil end
-    if type(c.contextBlobs) ~= "table" then c.contextBlobs = {} end
     local ids = c.contextIds
     if type(ids) ~= "table" then
         ids, only = {}, nil

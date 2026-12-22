@@ -2,6 +2,38 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-22 (after a silence, the stream starts with no look)
+
+**Changed** (the reader, `docs/STRIP.md` section 10; #810). When a running stream of the game's window goes silent, the reader
+lists the window and starts the new stream at once. Before, it made a look first, so a slow capture service was paid twice: at
+04:16 on 22 Dec the look took 11 s and the stream after it 4 s. No row in the first frame, no frame, another game process or a
+window that is not listed: a look comes first again. When the capture service gives nothing at all after a silence, its restart
+comes one failure later than before (up to about 17 s).
+
+## The reader — 2026-12-22 (a slow stream is waited for)
+
+**Fixed** (the reader, `docs/STRIP.md` sections 1 and 10; #804). A new stream of the game's window gets 15 s for its first frame,
+as each other capture. Before, it got 5 s: when macOS's capture service was slow, the reader stopped streams that were about to
+start, and one gap of 22 Dec lasted 78 s. A stream that gives only layout records still fails after 5 s. The restart of the
+service keeps its gates. When no stream answers at all, that restart comes 30 s later than before (three waits, 10 s more each).
+
+## HelloTrade 0.4.48 — 2026-12-22 (the last result stays on the strip)
+
+**Fixed** (`docs/specs/414-strip.md` section 8, "Messages"; #811). In trader mode the newest message stays on the strip when it is
+a command's end, until a newer message comes. Before, it went after 3 frames (0.3 s): on 22 Dec at 16:20 the reader had no
+capture for 1.5 s, and the trading app saw a buy's "ok" with no units and no total. The frame rate, the scan's chunks and the
+messages' form do not change. Live check: `plan/06`, L58.
+
+## HelloForever 0.24.0 — 2026-12-22 (the sheet and the auras a fight was pulled with)
+
+**Added** (`HelloForever/Sheet.lua`, `docs/SCHEMA.md` "Fight context"; #489 step 3). Each fight record names the character
+sheet and the auras of the player and the pet as they were last read before the fight, with the second of that read. The
+sheet has each stat's base and buff apart, in the shape of the strip's object 34, so that a reader can tell a buff from a gear
+change. The states are saved once each: at most 200 sheets and 200 aura states a character. Read out of combat only. A record
+says when a change may not have been read yet (`pending`), and when only a read after the fight exists (`sheetLate`, `aurasLate`). Gear,
+talents and pet do not change, and the saved-data version stays 6. `Sheet.lua` is a new file in the `.toc`: install with the game
+closed. Not run in the game yet: `plan/01` section 45.
+
 ## The reader — 2026-12-22 (a line when the capture's frames come back)
 
 **Added** (the reader, `docs/STRIP.md` section 10; #792). After a capture failed, the first frame of a stream gives one line

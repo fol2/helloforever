@@ -124,8 +124,8 @@ end
 -- the source of truth at runtime (GetAddOnMetadata); the fallback is only
 -- used if metadata is missing (e.g. a truncated load).
 ----------------------------------------------------------------------
-ns.VERSION_FALLBACK = "0.23.11"
-ns.SOURCE_REVISION = "0.23.11" -- bump at each release; a constant is enough
+ns.VERSION_FALLBACK = "0.24.0"
+ns.SOURCE_REVISION = "0.24.0" -- bump at each release; a constant is enough
 ns.SCHEMA_VERSION = 6        -- SavedVariables / export envelope (see docs/SCHEMA.md)
 
 local VERSION_FALLBACK = ns.VERSION_FALLBACK
@@ -224,7 +224,7 @@ function ns.MakeFightKey(installId, start, sid, seq)
     )
 end
 
--- 32-bit djb2; used for gear/talent/pet context ids (not crypto).
+-- 32-bit djb2; used for the context ids (gear, talents, pet, sheet, auras) (not crypto).
 function ns.Hash(s)
     s = tostring(s or "")
     local h = 5381
