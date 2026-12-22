@@ -89,6 +89,8 @@ step rest "HelloLink's API probe (/hlink probe api)" "lua5.1 tests/hellolink_pro
 step rest "HelloLink's API probe: errors (secret, long)" "lua5.1 tests/hellolink_probe_errors_test.lua"
 step rest "HelloLink's paint probe (/hlink probe paint: secrets straight to squares and bars)" "lua5.1 tests/hellolink_paint_test.lua"
 step rest "HelloLink's where probe (/hlink probe where: the client's map pins, the nearest creature and object)" "lua5.1 tests/hellolink_where_test.lua"
+step rest "HelloLink's minimap probe (/hlink probe minimap: the marks by point, name and place)" "lua5.1 tests/hellolink_minimap_test.lua"
+step rest "HelloLink's waypoint from outside (#799: the client's own pin and arrow, what clears it, the answer)" "lua5.1 tests/hellolink_way_test.lua"
 step rest "HelloLink's aura probe (/hlink probe aura: the client's own aura container, its buttons and bars)" "lua5.1 tests/hellolink_aura_test.lua"
 step rest "HelloLink's aura area (#719: cells the client fills, the marker, object 32's manifest)" "lua5.1 tests/hellolink_auraarea_test.lua"
 step rest "HelloLink's object 30, the fight records (#449: the share with the carousel, the directory, the latency budget)" "lua5.1 tests/hellolink_fights_test.lua"

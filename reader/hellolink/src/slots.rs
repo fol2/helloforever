@@ -1,12 +1,13 @@
 //! The slot writer, as `write` in tools/hellolink.py (docs/specs/115.md, section 6).
 //!
-//! The slot file has three parts, each with one writer: the text (`seq`, `text`; `/hlink`),
-//! the reader's request to the strip (`strip`, docs/specs/29.md, section 3) and the
-//! assistant's set of cards (`assist`). A write replaces its own part and carries the others
-//! over; a write of `strip` or `assist` keeps the top `seq` and `text`, so `/hlink` does not
-//! show an old text as new. The parts live in `.parts.json` beside the first slot, which the
-//! game never reads; the Python tool reads and writes the same file, under the same lock.
-//! The slot files are byte for byte those of the Python tool.
+//! The slot file has four parts, each with one writer: the text (`seq`, `text`; `/hlink`),
+//! the reader's request to the strip (`strip`, docs/specs/29.md, section 3), the assistant's
+//! set of cards (`assist`) and a waypoint (`way`, docs/STRIP.md, section 12). A write replaces
+//! its own part and carries the others over; a write of another part keeps the top `seq` and
+//! `text`, so `/hlink` does not show an old text as new. The parts live in `.parts.json`
+//! beside the first slot, which the game never reads; the Python tool reads and writes the
+//! same file, under the same lock. The slot files are byte for byte those of the Python tool,
+//! which has no `way`.
 
 use serde_json::{Map, Value, json};
 use std::fs::{self, File, OpenOptions};
@@ -88,7 +89,53 @@ pub fn check_assist(a: &Value) -> Result<Value, String> {
     Ok(json!({"session": a["session"], "seq": a["seq"], "re": re, "cards": out}))
 }
 
-/// A whole number or a string as the Lua file has it.
+/// A request for a waypoint as the tool can write it (docs/STRIP.md, section 12): a place on a
+/// map with a name, or `clear`; other fields are left out. The addon checks it again.
+pub fn check_way(w: &Value) -> Result<Value, String> {
+    if !whole(w.get("session")) || !whole(w.get("seq")) {
+        return Err("the waypoint needs whole numbers session and seq".into());
+    }
+    match w.get("clear") {
+        None | Some(Value::Null) => {}
+        Some(Value::Bool(true)) => {
+            return Ok(json!({"session": w["session"], "seq": w["seq"], "clear": true}));
+        }
+        Some(_) => return Err("clear is true or absent".into()),
+    }
+    let within = |k: &str, low: i64, high: i64| {
+        w.get(k)
+            .and_then(Value::as_i64)
+            .is_some_and(|v| (low..=high).contains(&v))
+    };
+    if !within("map", 1, i64::from(i32::MAX)) {
+        return Err("map is a whole number, the client's map id".into());
+    }
+    if !within("x", 0, 100_000) || !within("y", 0, 100_000) {
+        return Err("x and y are whole numbers, 0 to 100000".into());
+    }
+    let name = w.get("name").and_then(Value::as_str).unwrap_or_default();
+    if name.is_empty() || name.len() > 60 || name.contains('\n') {
+        return Err("name is one line of 1 to 60 bytes".into());
+    }
+    Ok(
+        json!({"session": w["session"], "seq": w["seq"], "map": w["map"], "x": w["x"],
+        "y": w["y"], "name": name}),
+    )
+}
+
+/// The `way` part: a waypoint checked by check_way, with the time `t` of its write.
+fn way_lua(w: &Value) -> Vec<u8> {
+    let fields: Vec<Vec<u8>> = ["session", "seq", "t", "map", "x", "y", "name", "clear"]
+        .iter()
+        .filter_map(|k| {
+            w.get(k)
+                .map(|v| [format!("{k} = ").into_bytes(), lua_value(v)].concat())
+        })
+        .collect();
+    [b"{ ".to_vec(), fields.join(&b", "[..]), b" }".to_vec()].concat()
+}
+
+/// A whole number, a string or `true` as the Lua file has it.
 fn lua_value(v: &Value) -> Vec<u8> {
     match v {
         Value::String(s) => lua_string(s.as_bytes()),
@@ -144,6 +191,20 @@ pub fn inbox_file(
     assist: Option<&Value>,
     t: i64,
 ) -> Vec<u8> {
+    let mut out = inbox_head(seq, text, slots, strip, assist, t);
+    out.extend(b" }\n");
+    out
+}
+
+/// A slot's file up to its last part, without the closing brace.
+fn inbox_head(
+    seq: i64,
+    text: &str,
+    slots: usize,
+    strip: Option<(i64, u8)>,
+    assist: Option<&Value>,
+    t: i64,
+) -> Vec<u8> {
     let mut out = format!("HelloLink_Inbox = {{ seq = {seq}, text = ").into_bytes();
     out.extend(lua_string(text.as_bytes()));
     out.extend(format!(", slots = {slots}").bytes());
@@ -159,7 +220,6 @@ pub fn inbox_file(
         out.extend(b", assist = ");
         out.extend(assist_lua(a, t));
     }
-    out.extend(b" }\n");
     out
 }
 
@@ -391,6 +451,39 @@ pub fn write(
     strip: Option<(i64, u8)>,
     assist: Option<Value>,
 ) -> Result<Written, String> {
+    update(addons, |parts| {
+        if let Some(text) = text {
+            put_text(parts, text);
+        }
+        if strip.is_some() {
+            put_strip(parts, strip);
+        }
+        if let Some(assist) = assist {
+            parts.insert("assist".into(), assist);
+            parts.insert("t".into(), json!(now().as_secs() as i64));
+        }
+    })
+}
+
+/// Puts a waypoint checked by check_way into every slot, with the time of the write; the other
+/// parts are carried over.
+pub fn write_way(addons: &Path, mut way: Value) -> Result<Written, String> {
+    update(addons, |parts| {
+        way["t"] = json!(now().as_secs() as i64);
+        parts.insert("way".into(), way);
+    })
+}
+
+/// The text's part, with a new `seq`.
+fn put_text(parts: &mut Map<String, Value>, text: &str) {
+    // i64 milliseconds last 292 million years: the fall-back is never taken
+    let seq = i64::try_from(now().as_millis()).unwrap_or(i64::MAX);
+    parts.insert("seq".into(), json!(seq));
+    parts.insert("text".into(), json!(text));
+}
+
+/// Reads the parts, has `change` replace its own, and writes every slot, one writer at a time.
+fn update(addons: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Result<Written, String> {
     let found = slots(addons);
     let Some(first) = found.first() else {
         return Err(format!(
@@ -459,20 +552,11 @@ pub fn write(
             parts
         }
     };
-    if text.is_some() || !parts.contains_key("seq") {
-        // i64 milliseconds last 292 million years: the fall-back is never taken
-        let seq = i64::try_from(now().as_millis()).unwrap_or(i64::MAX);
-        parts.insert("seq".into(), json!(seq));
-        parts.insert("text".into(), json!(text.unwrap_or("")));
+    change(&mut parts);
+    if !parts.contains_key("seq") {
+        put_text(&mut parts, "");
     }
-    if strip.is_some() {
-        put_strip(&mut parts, strip);
-    }
-    if let Some(assist) = assist {
-        parts.insert("assist".into(), assist);
-        parts.insert("t".into(), json!(now().as_secs() as i64));
-    }
-    let data = inbox_file(
+    let mut data = inbox_head(
         parts["seq"].as_i64().unwrap_or(0),
         parts["text"].as_str().unwrap_or(""),
         found.len(),
@@ -486,6 +570,11 @@ pub fn write(
         parts.get("assist").filter(|v| !v.is_null()),
         parts.get("t").and_then(Value::as_i64).unwrap_or(0),
     );
+    if let Some(way) = parts.get("way") {
+        data.extend(b", way = ");
+        data.extend(way_lua(way));
+    }
+    data.extend(b" }\n");
     // As Python's json.dumps(parts): ", " and ": ", ASCII only; the keys sorted, where Python
     // keeps the order it read them in (JSON objects have no order; both tools read either).
     let raw = crate::rows::dumps_ascii(&Value::Object(parts.clone()));
