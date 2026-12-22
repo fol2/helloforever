@@ -41,7 +41,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
 - **#651's follow-ups** (RA7): `docs/plans/651.md`, Outcome, Open.
 - **The capture service restart** (RA8): the reader does it by itself, gated (#770, #777; `tools/diagnostics/README.md`). Proved live on 22 Dec 2026, 05:16:33, by the rule of 3 failed captures (`plan/README.md`, Installed now, its 05:00 line). Open: the rule of 2 looks, not seen live; the cause of the stall. Before: `docs/handoff-history.md`, Open items, the mini's window stream (9 Dec 2026).
-- **lua5.1 on the mini** (RA9): the suite needs a `lua5.1` on `PATH` (`docs/handoff-history.md`, Where, the suite). On 13 Dec 2026 the mini gave none: `command -v lua5.1` printed nothing at 16:00.
+- **lua5.1 on the mini** (RA9): done: with no `lua5.1` on `PATH`, `tests/run_all.sh` puts `luajit` there under that name for its own run. One light test by hand: `luajit tests/<test>.lua`. Hard rule 13 stays: no suite or group beside a live reader.
 - **Game checks at a slot** (RA10, RA11): `plan/06` L49; `plan/01` section 24; `docs/specs/414-strip.md` section 8 (the decode time).
 - **Game checks that need combat** (PK1): `plan/01` section 30 (#714); `plan/05` sections 30, 31, 33 and 34.
 - **The healer's live boxes** (PK2): `plan/01` sections 26 and 27.
