@@ -957,7 +957,10 @@ failure: the stream stays, with no limit, until it ends, fails, is refused or sh
 failed start of the window's own stream goes back to the looks with no pause; a failed stream of
 the search or of a display is tried again after its pause (`STREAM_PAUSES`). Its note is `the
 capture stream does not answer (<why>): it is started again at once, once a look at the game's
-window sees the row`. The reader never waits for a game event while the game runs (#660, the live
+window sees the row`. When a stream's frame comes after such a failure, or after a look with no frame, one line
+says so: `the capture stream answers again after N s (last error: <why>)`, one for each stall (#792). `N`
+counts from the last frame of a stream, or, with none since the game's start, from the first failure. A
+refused rectangle is no stall, and another process of the game starts with none. The reader never waits for a game event while the game runs (#660, the live
 fault of 8 Dec 2026 at 18:14 on the MacBook Pro).
 
 A game start or end is a change of the game's process id at a check that could see the process: a
