@@ -70,6 +70,7 @@ O-start
 O-service
 F-snapshot
 F-fights
+F-sheet
 F-outbox
 F-auction
 F-calendar

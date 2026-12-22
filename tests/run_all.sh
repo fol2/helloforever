@@ -39,6 +39,7 @@ step harness "Unit tests (fight ids, envelope, freshness, quest states)" "lua5.1
 step harness "The auction-house depth (#368)" "lua5.1 tests/auction_test.lua"
 step harness "The realm's calendar (#466)" "lua5.1 tests/calendar_test.lua"
 step harness "Each merchant's whole list (#478)" "lua5.1 tests/merchant_test.lua"
+step harness "The sheet and the auras a fight was pulled with (#489)" "lua5.1 tests/sheet_context_test.lua"
 step harness "HelloTrade: commands, the lifecycle table, mail and sell, the channel (#414)" "lua5.1 tests/hellotrade_test.lua"
 step harness "HelloTrade: cases after the main file, on its test double (#483, #485)" "lua5.1 tests/hellotrade_more_test.lua"
 step harness "HelloTrade 0.4.3: each mail's money by its own header (#501)" "lua5.1 tests/hellotrade_mail_test.lua"
