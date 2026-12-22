@@ -10,7 +10,7 @@ not answer, and not when it came back. No event, no `/state` field and no retry 
 
 ## The reader's capture tool — 2026-12-22 (what a silent stream still gave)
 
-**Added** (the capture tool's `--shots` stream, `tools/diagnostics/README.md`). A stream that the reader leaves after 4 s or more
+**Added** (the capture tool's `--shots` stream, `tools/diagnostics/README.md`). A stream that the reader leaves after 2 s or more
 with no picture gives one line in the reader's log: `the capture tool: quiet: no picture for N s (samples since: idle …, blank …,
 suspended …, other …); load …`. macOS can stop a stream's pictures while the stream stays open, and until now nothing told why. No
 event, no `/state` field, no wait and no retry changes.

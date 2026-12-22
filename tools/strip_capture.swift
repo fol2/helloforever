@@ -49,7 +49,7 @@
 // `not started with --shots`). A `band` line without four whole numbers is answered
 // `control: not understood: <line>`.
 // A `frames` line (#377, gone) is answered `control: frames is gone (#409)`.
-// With `--shots`, a tool that is asked to stop after 4 s or more with no picture says first what
+// With `--shots`, a tool that is asked to stop after 2 s or more with no picture says first what
 // came instead: `quiet: no picture for <s> s (samples since: idle <n>, blank <n>, suspended <n>,
 // other <n>); load <n>` (one line). The reader's log keeps it as `the capture tool: quiet: ...`.
 //
@@ -144,8 +144,8 @@ func nanoseconds(ticks: UInt64, numer: UInt64, denom: UInt64) -> UInt64 {
 }
 
 /// What a stream gave since its last whole picture. A stream can stop giving pictures while it
-/// stays open; the notices that still come tell a window with nothing new (idle) from one that
-/// macOS holds (blank, suspended), and none at all is a third case.
+/// stays open; the notices that still come (SCFrameStatus: idle, blank, suspended) tell those cases
+/// apart, and none at all is one more.
 struct Quiet {
     private var since: UInt64                 // uptime ns: the last picture, or the start
     private var notices = [0, 0, 0, 0]        // idle, blank, suspended, other
@@ -159,10 +159,10 @@ struct Quiet {
         notices[kind] += 1
     }
 
-    /// The line for the reader's log, once 4 s passed with no picture. `load`: the load average
-    /// of the last minute.
+    /// The line for the reader's log, once 2 s passed with no picture: the reader leaves a silent
+    /// row after 3 s (watch.rs, STALE_AFTER). `load`: the load average of the last minute.
     func line(now: UInt64, load: Double) -> String? {
-        guard now >= since, now - since >= 4_000_000_000 else { return nil }
+        guard now >= since, now - since >= 2_000_000_000 else { return nil }
         func tenths(_ n: UInt64) -> String { "\(n / 10).\(n % 10)" }
         return "quiet: no picture for \(tenths((now - since) / 100_000_000)) s (samples since: "
             + "idle \(notices[0]), blank \(notices[1]), suspended \(notices[2]), other \(notices[3])); "
