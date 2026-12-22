@@ -36,8 +36,8 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     script's log: at 16:24:17 the game closed and no reader running; #801 merged at 16:24:23, main c692dd5d; the reader in at
     16:24:24 (the earlier one in `reader-previous-49`); the three add-on folders in at 16:24:25, the game closed at that line
     too; `installed-vs-main.sh` after that: all GREEN. By git, main's tree equals the reviewed head c7581f62's. The reader is
-    CI's signed build of c7581f62 (`gh run list`: run 51059507772 of `reader-artifact.yml`). The script moved the earlier add-on
-    folders to `_forever_/Interface/<add-on>-before-swap4` (seen there at 17:00).
+    CI's signed build of c7581f62 (`gh run list`: run 51059507772 of `reader-artifact.yml`). The earlier add-on
+    folders stand in `_forever_/Interface/<add-on>-before-swap4` (`ls`, 17:00).
     The first slot on it, 16:48 (the reader's log and its record `2026-12-22-1624.jsonl`): the reader started at 16:24:37; the
     game's window listed at 16:45:35, the first state at 16:46:07; from then to the last capture at 16:51:19 one gap over 0.8 s
     (1.03 s, up to that last capture), no `stale` line for the state and no restart of the capture service. The trading app's
