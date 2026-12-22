@@ -1002,14 +1002,21 @@ Never write the BattleTag, a character's name or a GUID here: write "as the acco
       the first `tag` that is not `null` came, and whether a version with `null` came before it.
 - [ ] `characters[0]` is the character in the game: its `guid` equals object 10's, and `class`, `race`, `level` and
       `faction` are right; `at` is this login's time.
-- [ ] The other characters: the count against the game account's entries under a GUID in `HelloLinkDB.seen`. One not
+- [x] The other characters: the count against the game account's entries under a GUID in `HelloLinkDB.seen`. One not
       logged in since 0.23.1.24 has `null` for its class, race, level and faction.
 - [ ] A second character of the account logged in: it comes first, and the one before it keeps its values.
 - [ ] A level up, when one happens: `level` and `at` change, without a `/reload`.
-- [ ] The saved `HelloLinkDB` after a `/reload` or a logout does not have the BattleTag (search the file for it).
-- [ ] The size: the object's chunk count in the reader's record (`record-chunks 36`), at most 12.
+- [x] The saved `HelloLinkDB` after a `/reload` or a logout does not have the BattleTag (search the file for it).
+- [x] The size: the object's chunk count in the reader's record (`record-chunks 36`), at most 12.
 
-Result: not run yet.
+Result (22 Dec 2026, the 01:18 slot on the mini, the reader's record and `/state`; times in London): object 36 came
+whole at 01:16:24, 27 s after the login (its `at`, 01:15:57) and 22 s after the strip's first frame, with the tag set;
+the reader saw no earlier version with `null`. `characters[0]` has object 10's GUID, class and race, and `at` is the
+login's time. Two characters, as many as the account's entries under a GUID in the saved register; the one not logged in
+since 0.23.1.24 has `null` for its class, race, level and faction. The saved file of 01:22:55, after the logout, does not
+have the tag. 2 chunks. Not checked: the tag against a second source; `stale` was not recorded; `level` and `faction`
+against the game. Open: the first box (the tag, `stale`); the second (`level`, `faction`); a second character's
+login; a level up.
 
 ## 40. Prices of the stored bank and mail (object 22, HelloLink 0.23.1.24)
 
@@ -1022,11 +1029,14 @@ Never write a character's name or the stock here: write counts.
 
 - [ ] Each item id of `objects["33"]` (bank and mail) has a row in `objects["22"]`. Record both counts. If some are
       left out, they are the highest ids, and no id of object 4 or object 14 is among them.
-- [ ] `objects["22"]` is format 1, not 254. Record its chunk count (`record-chunks 22`), at most 12.
+- [x] `objects["22"]` is format 1, not 254. Record its chunk count (`record-chunks 22`), at most 12.
 - [ ] After the bank or the mail changed (a move at the bank, a mail taken), object 22 has a new version with the new
       item within about 10 s.
 
-Result: not run yet.
+Result (22 Dec 2026, the 01:18 slot on the mini, the reader's record; times in London): proved for the mail. The
+character's stored bank was empty. At first the stored mail was empty too, and object 22 had 44 rows. A new mail item
+reached object 33 at 01:22:03; 1.9 s later object 22 had 45 rows, the new one that item, with a price. The item was not
+in the bags. Format 1, 3 chunks. Open: the stored bank's items; a cut of the highest ids; a change at the bank.
 
 ## 41. The auction rows' links: level and suffix (HelloForever 0.23.10, a one-time probe, #778)
 
