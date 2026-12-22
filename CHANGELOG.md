@@ -2,13 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
-## The reader — not installed yet (the capture service restarted sooner)
+## The reader — 2026-12-22 (the capture service restarted sooner)
 
 **Changed** (the reader, `docs/STRIP.md` section 1; #777). Two looks in a row at the game's window with no frame are now enough
 for the reader to restart macOS's capture service. Before, it took three. Each look waits up to 15 s, so the restart comes about
 17 to 19 s sooner. Failed streams still need three. `/state` does not change.
 
-## HelloForever 0.23.10 — not installed yet (a one-time probe of the auction rows' links)
+## HelloForever 0.23.10 — 2026-12-22 (a one-time probe of the auction rows' links)
 
 **Added** (`docs/SCHEMA.md`, `HelloForeverDB.auctionLinks`; #778). After a saved scan with scan fast on, one read-only pass over
 the same list reads the link of each gear row. It counts how many links give the item level and the suffix, the two parts of
