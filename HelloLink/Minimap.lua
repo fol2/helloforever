@@ -107,7 +107,7 @@ function ns.ProbeMinimap(say)
     local ok, e = pcall(function()
         m.width, m.scale = map:GetWidth(), map:GetEffectiveScale()
         m.x, m.y = map:GetCenter()
-        assert(m.width * m.scale * m.x * m.y > 0, "the minimap has no place")
+        assert(m.width * m.scale > 0 and m.x + m.y, "the minimap has no place")   -- a secret or no number: an error here
     end)
     if not ok then return "probe minimap: " .. K.errtext(e) end
     if type(_G.HelloLinkDB) ~= "table" then _G.HelloLinkDB = {} end
