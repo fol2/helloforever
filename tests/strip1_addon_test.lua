@@ -29,7 +29,12 @@ local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end 
 issecretvalue = function(v) return v == SECRET end
 -- the client's UseAction and hooksecurefunc (#406): the hook runs after the original
 UseAction = function() end
-hooksecurefunc = function(name, hook) local f = _G[name]; _G[name] = function(...) f(...); hook(...) end end
+-- and its form with a table first (#787): hooksecurefunc(C_SummonInfo, "ConfirmSummon", hook)
+hooksecurefunc = function(at, name, hook)
+  if type(at) ~= "table" then at, name, hook = _G, at, name end
+  local f = at[name]; at[name] = function(...) f(...); hook(...) end
+end
+C_SummonInfo = { ConfirmSummon = function() end }
 GetPhysicalScreenSize = function() return 2560, 1440 end
 
 local textures, frames = {}, {}
@@ -1305,6 +1310,30 @@ do
   end
   check("#406: an action painted in the row comes back from the reader once, with its slot, type and id",
     said == 1, told:sub(-600))
+  -- #787: the four records of a session of play, the same way
+  paths = {}
+  for _ = 1, 2 do tick(0.1); paths[#paths + 1] = dump() end
+  events.OnEvent(events, "QUEST_TURNED_IN", 332, 550, 1200)
+  events.OnEvent(events, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 8690)
+  events.OnEvent(events, "LOADING_SCREEN_ENABLED")
+  C_DeathRecap = { HasRecapEvents = function() return true end, GetRecapEvents = function()
+    return { { timestamp = time(), sourceGUID = "Creature-0-6848-0-12-3518-0000ABCDEF" } } end }
+  events.OnEvent(events, "PLAYER_DEAD")
+  events.OnEvent(events, "PARTY_KILL", "Player-1-0000ABCD", "Creature-0-6848-0-12-1984-0000ABCDEF")
+  for _ = 1, 3 do tick(0.1); paths[#paths + 1] = dump() end
+  C_DeathRecap = nil
+  for _ = 1, 110 do tick(0.1) end   -- the others leave the ring; the kill waited for them
+  paths[#paths + 1] = dump()
+  told = replay(read(paths))
+  local counts = {}
+  for _, what in ipairs({ "quest", "loading", "death", "killer", "kill" }) do
+    counts[#counts + 1] = select(2, told:gsub('"what": "' .. what .. '"', ""))
+  end
+  check("#787: the four records painted in the row come back from the reader once each", table.concat(counts, " ") == "1 1 1 1 1",
+    table.concat(counts, " ") .. "\n" .. told:sub(-900))
+  check("#787: with their values", has(told, '"quest": 332') and has(told, '"spell": 8690') and has(told, '"summon": false')
+    and has(told, '"npc": 3518') and has(told, '"clock": ' .. time() % 65536) and has(told, '"npc": 1984')
+    and has(told, '"by": "player"') and has(told, '"count": 1'), told:sub(-900))
 end
 
 -- ---------------- compression by the client ----------------
@@ -3090,6 +3119,151 @@ do
     check("#406: then both leave from the head; the error after them stays", #kept == 1 and kept[1][2] == 2, acts())
     check("#406: the head reserved before a chunk holds a ring of 8 actions (234 bytes, objects 1 to 29 and 34; no HelloCast)",
       S2.HEAD3 == 234, S2.HEAD3)
+
+    -- ---- #787: a quest turned in (kind 9), a loading screen (10), a kill (11), the killer (12) ----
+    local function rows()   -- each event of the ring: its kind and its values
+      local t = {}
+      for i, e in ipairs(S2.ring) do
+        local r = { e[2] }
+        for k = 1, #S2.KINDS[e[2]] do r[k + 1] = e[k + 2] end
+        t[i] = table.concat(r, ":")
+      end
+      return table.concat(t, " ")
+    end
+    local function fire(...) events.OnEvent(events, ...) end
+    local longest = 0
+    for _, sizes in ipairs(S2.KINDS) do
+      local n = 1
+      for _, size in ipairs(sizes) do n = n + size end
+      longest = math.max(longest, n)
+    end
+    check("#787: no kind is longer than an action, 6 bytes, so the ring's room in the head does not grow", longest == 6, longest)
+
+    S2.ring = {}
+    fire("QUEST_TURNED_IN", 332, 550, 1200)
+    fire("QUEST_TURNED_IN", SECRET, 0, 0)
+    check("#787: a quest turned in says its id, 0 when it cannot be read", rows() == "9:332 9:0", rows())
+
+    -- the loading screen: the last spell the player cast, the whole seconds since, a summons accepted
+    local realNow = S2.frameNow
+    S2.ring, S2.castSpell, S2.castAt = {}, nil, nil
+    fire("LOADING_SCREEN_ENABLED")
+    S2.frameNow = 100
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 8690)
+    fire("UNIT_SPELLCAST_SUCCEEDED", "party1", "Cast-2", 133)
+    S2.frameNow = 103.9
+    fire("LOADING_SCREEN_ENABLED")
+    C_SummonInfo.ConfirmSummon()
+    S2.frameNow = 104
+    fire("LOADING_SCREEN_ENABLED")
+    S2.frameNow = 1000
+    fire("LOADING_SCREEN_ENABLED")
+    check("#787: a loading screen says the player's last cast, how long ago (at most 254 s) and a summons accepted, once",
+      rows() == "10:0:255:0 10:8690:3:0 10:8690:4:1 10:8690:254:0", rows())
+    S2.ring = {}
+    C_SummonInfo.ConfirmSummon()
+    S2.frameNow = 1031
+    fire("LOADING_SCREEN_ENABLED")
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3", SECRET)
+    fire("LOADING_SCREEN_ENABLED")
+    check("#787: a summons accepted over 30 s before is not this screen's; a secret spell is 0, its time known",
+      rows() == "10:8690:254:0 10:0:0:0", rows())
+    S2.frameNow = realNow
+
+    -- kills: counted for each NPC and killer, at most one event a second
+    local me, wolf = "Player-1-0000ABCD", "Creature-0-6848-0-12-1984-0000ABCDEF"
+    local boar, pet = "Creature-0-6848-0-12-3518-0000ABCDEF", "Pet-0-6848-0-12-165189-0100ABCDEF"
+    local realGuid = UnitGUID
+    UnitGUID = function(u) if u == "pet" then return pet end return realGuid(u) end
+    S2.ring, S2.kills, S2.killAt = {}, {}, nil
+    for _ = 1, 12 do fire("PARTY_KILL", me, wolf) end
+    fire("PARTY_KILL", pet, boar)
+    fire("PARTY_KILL", "Player-1-0000BEEF", boar)   -- another of the party
+    fire("PARTY_KILL", me, "Player-1-0000BEEF")     -- no NPC
+    fire("PARTY_KILL", SECRET, SECRET)
+    S2.ringNow(200)
+    check("#787: a burst of 12 kills is one event with a count", rows() == "11:1984:1:12", rows())
+    S2.ringNow(200.9)
+    check("#787: no second kill event in the same second", rows() == "11:1984:1:12", rows())
+    S2.ringNow(201)
+    S2.ringNow(202)
+    check("#787: then the pet's kill, then one not known; another's kill and a player killed are none",
+      rows() == "11:1984:1:12 11:3518:2:1 11:0:0:1" and #S2.kills == 0, rows())
+    for _ = 1, 300 do fire("PARTY_KILL", me, wolf) end
+    S2.ring = {}
+    S2.ringNow(300); S2.ringNow(301)
+    check("#787: a count over 255 goes in two events", rows() == "11:1984:1:255 11:1984:1:45", rows())
+
+    -- a kill waits while the ring is full, and while a level, a death, a quest, a loading screen or a killer is in it
+    for _, kind in ipairs({ 6, 7, 9, 10, 12 }) do
+      S2.ring, S2.kills, S2.killAt = {}, {}, nil
+      S2.happen(400, kind, 1, 1, 1)
+      fire("PARTY_KILL", me, wolf)
+      S2.ringNow(400.1)
+      local waits = #S2.ring == 1
+      S2.ringNow(410.2)
+      check("#787: a kill waits while kind " .. kind .. " is in the ring, then goes", waits and rows() == "11:1984:1:1", rows())
+    end
+    S2.ring, S2.kills, S2.killAt = {}, {}, nil
+    for k = 1, 8 do S2.happen(500, 2, k) end
+    fire("PARTY_KILL", me, wolf)
+    S2.ringNow(500.1)
+    check("#787: a kill never pushes an event out of a full ring", #S2.ring == 8 and S2.ring[1][3] == 1 and S2.ring[8][3] == 8, rows())
+    S2.kills = {}
+    UnitGUID = realGuid
+
+    -- the killer: read from the client's record of the death when it can be, tied to its death by the time
+    local DEAD = 1794516378   -- time(), as the test's clock gives it
+    local recap
+    C_DeathRecap = { HasRecapEvents = function(id) assert(id == nil) if recap == SECRET then return SECRET end return recap ~= nil end,
+      GetRecapEvents = function(id) assert(id == nil) return recap end }
+    S2.ring = {}
+    fire("PLAYER_DEAD")
+    S2.readKiller(600)
+    recap = { { timestamp = DEAD - 400, sourceGUID = boar } }   -- still the death before
+    S2.readKiller(601)
+    recap = SECRET
+    S2.readKiller(602)
+    recap = { { timestamp = DEAD + 0.4, sourceGUID = SECRET } }
+    S2.readKiller(603)
+    check("#787: no killer while the client's record is absent, of an earlier death, or secret", rows() == "7", rows())
+    recap = { { timestamp = DEAD + 0.4, sourceGUID = wolf }, { timestamp = DEAD - 1, sourceGUID = boar } }
+    S2.readKiller(603.5)
+    check("#787: the record is asked for at most once a second", rows() == "7", rows())
+    S2.readKiller(604)
+    S2.readKiller(605)
+    check("#787: the killer is the newest damage's NPC, once, with the time of its death",
+      rows() == "7 12:1984:" .. DEAD % 65536, rows())
+    -- a second death before the first one's record could be read: the first gets no killer, the second its own
+    S2.ring, recap = {}, nil
+    local realTime = time
+    fire("PLAYER_DEAD")
+    S2.readKiller(700)
+    time = function() return DEAD + 60 end
+    fire("PLAYER_DEAD")
+    recap = { { timestamp = DEAD, sourceGUID = wolf } }
+    S2.readKiller(701)
+    recap = { { timestamp = DEAD + 60, sourceGUID = boar } }
+    S2.readKiller(702)
+    time = realTime
+    check("#787: a second death never takes the first one's killer", rows() == "7 7 12:3518:" .. (DEAD + 60) % 65536, rows())
+    -- a fall, another player: a record with no NPC says 0
+    for _, guid in ipairs({ false, "Player-1-0000BEEF" }) do
+      S2.ring, recap = {}, { { timestamp = DEAD, sourceGUID = guid or nil } }
+      fire("PLAYER_DEAD")
+      S2.readKiller(800)
+      check("#787: a death with no NPC in its record says 0 (" .. tostring(guid) .. ")", rows() == "7 12:0:" .. DEAD % 65536, rows())
+    end
+    -- a record that never comes: the asking ends
+    recap = nil
+    fire("PLAYER_DEAD")
+    S2.readKiller(900); S2.readKiller(1201)
+    check("#787: after 300 s with no record it is asked for no more", S2.died == nil)
+    C_DeathRecap = nil
+    fire("PLAYER_DEAD")
+    check("#787: a client with no death record gives no killer and no error", pcall(S2.readKiller, 1300))
+    S2.died = nil
+
     S2.ring, S2.ringCount, S2.ringWas = ring, count, was
   end
 

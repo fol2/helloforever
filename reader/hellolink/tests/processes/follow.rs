@@ -6603,6 +6603,70 @@ fn fight_display(seq: u16, index: usize) -> Bitmap {
     Bitmap::new(&render(&cells, 1.0, 0, 0, 1280, 200).unwrap()).unwrap()
 }
 
+/// #787: the client events behind the ring's `quest`, `loading`, `kill` and `killer` are proved by no play yet. The
+/// reader's log has one line at the first of each in a run, with the Unix time and the event, and none at the next.
+#[test]
+fn the_first_of_each_journey_record_in_a_run_is_one_line_in_the_log() {
+    use hellolink_format::three::{self, DIRECTORY, FAST, RING};
+    let display = |seq: u16, ring: &[u8]| {
+        let fast = [0u8; 67];
+        let sections: [(u8, &[u8]); 3] = [(FAST, &fast), (DIRECTORY, &[]), (RING, ring)];
+        let frame = three::pack(4711, 10, seq, &sections, None).unwrap();
+        let cells: String = row_colours3(4711, &frame)
+            .iter()
+            .enumerate()
+            .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
+            .collect();
+        Bitmap::new(&render(&cells, 1.0, 0, 0, 1280, 200).unwrap()).unwrap()
+    };
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.capture_tool = Box::new(|_| Err("no tool".into()));
+    w.sleep = Box::new(|_| Ok(()));
+    let c = clock.clone();
+    // each ring's counter, then the event that is new in it: two quests, a death, a killer
+    let rings: [&[u8]; 5] = [
+        &[0],
+        &[1, 9, 0, 1, 76],
+        &[2, 9, 0, 1, 77],
+        &[3, 7],
+        &[4, 12, 0, 7, 0xC0, 0, 9],
+    ];
+    let mut turn = 0u16;
+    w.screencapture = Box::new(move |_| {
+        c.set(c.get() + 0.3);
+        if c.get() > 6.0 {
+            return Err(Halt::Stop);
+        }
+        let n = usize::from(turn / 2).min(rings.len() - 1);
+        turn += 1;
+        Ok(Some(display(n as u16 + 1, rings[n])))
+    });
+    follow(&args(&["--json"]), &mut w).unwrap();
+    let events = out.events();
+    assert_eq!(
+        events.iter().filter(|e| e["what"] == "quest").count(),
+        2,
+        "both quests are said ({events:?})"
+    );
+    let err = err.text();
+    let lines: Vec<&str> = err
+        .lines()
+        .filter(|l| l.starts_with("the first ring event "))
+        .collect();
+    assert_eq!(lines.len(), 2, "{err}");
+    assert!(
+        lines[0].starts_with("the first ring event `quest` of this run, at ")
+            && lines[0].contains("332"),
+        "{err}"
+    );
+    assert!(
+        lines[1].starts_with("the first ring event `killer` of this run, at ")
+            && lines[1].contains("1984"),
+        "{err}"
+    );
+}
+
 /// `watch --json --fights DIR` on the slow fall-back's captures: object 30's four chunks, each frame captured
 /// twice, sent twice. The record's line is written, then one `fight` event is said and told; no `object` event for
 /// 30.
