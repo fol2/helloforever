@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.46 — 2026-12-22 (`mail list`: what each mail holds, before any take; `mail kind K`)
+
+**Added** (`docs/specs/414.md` section 15.22; asked by the trading session; #783). `/ht <seq> mail list` takes nothing.
+It posts one `mail row` message, strip kind 23, for each mail the client shows: the mail's number, the sender kind, the
+COD amount, the money, whether the mail came back (an expired or a cancelled auction by the client's own subject, else
+the client's flag), and each attachment's item id and count. An attachment with no item id is id 0. It posts at most 16
+rows each 0.4 s, since the add-on and the reader keep the last 64 messages. No sender name is sent.
+
+**Added** (the same section). `/ht <seq> mail kind K` takes only the mails of one sender kind: 1 the auction house, 2 a
+player, 3 another. It passes the others and every COD mail. The other forms of `mail` do not change. The reader needs no
+change: it passes an unnamed kind's values on raw. Not checked in the game yet (`plan/06-hellotrade.md`, L56).
+
 ## HelloLink 0.23.1.24 and the reader — 2026-12-22 (object 36: the account and its characters; prices of the stored items)
 
 **Added** (`docs/STRIP.md` section 6, object 36; #768). Object 36 holds the account's BattleTag and a register of the

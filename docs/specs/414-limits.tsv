@@ -24,6 +24,7 @@ SEND_SLOTS	HelloTrade/HelloTrade.lua	12	slots	The send form's attachment slots t
 KEYS_MAX	HelloTrade/HelloTrade.lua	12	rows	The most rows a keys or ownkeys message lists (fewer when the bytes would pass RESERVE)	15.11; 15.12
 RESERVE	HelloTrade/HelloTrade.lua	128	bytes	The strip's message reserve: one message's most bytes	414-strip 8
 MSG_MAX	HelloTrade/HelloTrade.lua	64	messages	The messages HelloTrade.messages keeps	11
+LIST_ROWS	HelloTrade/HelloTrade.lua	16	messages	The mail row messages a mail list posts each tick	15.22
 LIST_MAX	HelloTrade/HelloTrade.lua	1000	rows	The owned list's most rows in a snapshot	14.3
 AH_GATE	HelloForever/Snapshot.lua	900	s	A visit opened less than this after the last request (a retry counts) skips its scan; the retry is not gated	docs/SCHEMA.md
 AH_RETRY	HelloForever/Snapshot.lua	30	s	No list after the request with the house open: the request is sent once more, once a visit	docs/SCHEMA.md
