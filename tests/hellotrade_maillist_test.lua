@@ -8,11 +8,13 @@ local cut = assert(src:find("\n-- 0. The test double refuses what the client doe
   "tests/hellotrade_test.lua: its first case is not where this test expects it")
 
 local cases = [==[
--- The double's header, with a mail's own subject and its "was returned" flag (the client's 10th value).
+-- The double's header, with a mail's own subject, its days left (the 7th value; the double's own: 30) and its "was
+-- returned" flag (the client's 10th value).
 local header = GetInboxHeaderInfo
 GetInboxHeaderInfo = checked("GetInboxHeaderInfo", function(i)
   local v = { header(i) }
   v[4], v[10] = inbox[i].subject or v[4], inbox[i].returned or false
+  v[7] = inbox[i].days or v[7]
   return unpack(v, 1, 15)
 end)
 -- An attachment slot may hold { id, count, currency }; { secret = id } gives an id that issecretvalue calls secret.
@@ -204,16 +206,27 @@ advance(0.4 * 20)
 check("mail kind 1: a mail with no room is left, as by `mail`: stop full", res(s) == "ok" and last(s).stop == "full"
   and calls[1] == "loot 1" and left(s).why == 1)
 
+-- 0.4.47: the hours left, from the client's days with their fraction, rounded down.
+s = start({ { money = 1 }, { money = 1, days = 6.99 }, { money = 1, days = 1 }, { money = 1, days = 0.02 } }, "mail list")
+advance(0.4)
+got = {}
+for _, m in ipairs(HelloTrade.messages) do
+  if m.kind == "mail row" and m.seq == s then got[#got + 1] = tostring(m.hours) end
+end
+check("mail list: 30 days are 720 hours, 6.99 are 167, 1 is 24, under an hour 0",
+  table.concat(got, " ") == "720 167 24 0" and res(s) == "ok", table.concat(got, " "))
+
 -- 8. On the strip: number (2 bytes, big-endian), kind 23, the body's length, then seq, row, sender kind, COD, money,
--- returned, the count of items and each one's id and count, as varints.
+-- returned, the count of items and each one's id and count, and (0.4.47, after the others) the hours left, as varints.
 local bytes = HelloTrade.strip.message({ n = 7, kind = "mail row", seq = 300, row = 4, sender = 2, cod = 5000, money = 0,
-  returned = 0, items = { 2592, 5, 0, 0 } })
-check("`mail row` on the strip", bytes == string.char(0, 7, 23, 14, 172, 2, 4, 2, 136, 39, 0, 0, 2, 160, 20, 5, 0, 0),
+  returned = 0, items = { 2592, 5, 0, 0 }, hours = 167 })
+check("`mail row` on the strip",
+  bytes == string.char(0, 7, 23, 16, 172, 2, 4, 2, 136, 39, 0, 0, 2, 160, 20, 5, 0, 0, 167, 1),
   bytes and table.concat({ bytes:byte(1, -1) }, " "))
 local full = {}
 for i = 1, 16 do full[2 * i - 1], full[2 * i] = 2 ^ 21 - 1, 200 end
 bytes = HelloTrade.strip.message({ n = 7, kind = "mail row", seq = 65535, row = 100, sender = 2, cod = 2 ^ 34,
-  money = 2 ^ 34, returned = 1, items = full })
+  money = 2 ^ 34, returned = 1, items = full, hours = 720 })
 check("... the largest row (16 items) fits the strip's 128-byte message reserve", bytes and #bytes <= 128,
   bytes and #bytes)
 

@@ -8,6 +8,12 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 in the reader's log: `the capture stream answers again after N s (last error: …)`. Before, the log said when the stream did
 not answer, and not when it came back. No event, no `/state` field and no retry changes.
 
+## HelloTrade 0.4.47 — 2026-12-22 (`mail list`: the hours left; `mail left`: the inbox's total)
+
+**Added** (`docs/specs/414.md` sections 15.21 and 15.22; #797). Each `mail row` (kind 23) ends with the hours until the client
+says the mail expires. Each `mail left` (kind 22) ends with the count of all mails in the inbox, so that a reader can tell that
+some are out of view. Both values come after the older ones, whose order stays. Read only. Live check: `plan/06`, L57.
+
 ## HelloLink 0.23.1.25 and the reader — 2026-12-22 (four records for a journey view; each start's time in a replay)
 
 **Fixed** (the reader, `docs/STRIP.md` section 10; #787). `hellolink replay` gives `at` in each run's `record` event: the Unix

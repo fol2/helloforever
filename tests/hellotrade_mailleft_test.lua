@@ -39,10 +39,24 @@ advance(0.4 * 2)
 check("mail: a close with mails left for room: closed, no `mail left`", res(s) == "closed"
   and howMany("mail left", s) == 0)
 
--- On the strip: number (2 bytes, big-endian), kind 22, the body's length, then seq, left, why, free, pieces as varints.
-local bytes = HelloTrade.strip.message({ n = 7, kind = "mail left", seq = 300, left = 2, why = 1, free = 0, pieces = 9 })
-check("`mail left` on the strip: 0 7, kind 22, 6 body bytes: seq 300 (172 2), 2, 1, 0, 9",
-  bytes == string.char(0, 7, 22, 6, 172, 2, 2, 1, 0, 9), bytes and table.concat({ bytes:byte(1, -1) }, " "))
+-- 0.4.47: the inbox's total beside the mails shown, at the end of a take and of a list.
+local mails = { gear(100), gear(101) }
+mails.hidden = 48
+s = start(mails, "mail list")
+advance(0.4)
+local ml = msg("mail left", s) or {}
+check("mail list: `mail left` says 2 shown and 50 in all", ml.left == 2 and ml.total == 50)
+s = start({ gear(100), gear(101) }, "mail first 1")
+advance(0.4 * 20)
+ml = msg("mail left", s) or {}
+check("mail first 1: with none out of view the total is the count shown", ml.left == 1 and ml.total == 1)
+
+-- On the strip: number (2 bytes, big-endian), kind 22, the body's length, then seq, left, why, free, pieces and
+-- (0.4.47, after the others) total as varints.
+local bytes = HelloTrade.strip.message({ n = 7, kind = "mail left", seq = 300, left = 2, why = 1, free = 0, pieces = 9,
+  total = 50 })
+check("`mail left` on the strip: 0 7, kind 22, 7 body bytes: seq 300 (172 2), 2, 1, 0, 9, 50",
+  bytes == string.char(0, 7, 22, 7, 172, 2, 2, 1, 0, 9, 50), bytes and table.concat({ bytes:byte(1, -1) }, " "))
 
 check("no addon error (mail left 0.4.44)", #errors == 0 and #violations == 0)
 out(("== %d checks, %d failed"):format(results, failed))

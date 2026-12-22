@@ -466,11 +466,11 @@ local function finish(result, m)
         for id, n in pairs(c.expect) do log("mail %d: item %d x%d not seen in the bags", c.seq, id, n) end   -- 0.4.22
         if c.room and result == "ok" and not m.stop then m.stop = "full" end   -- 0.4.44: a mail was left for room
         -- 0.4.44: the mails the client still shows, before the result (none after a close: the inbox shows nothing)
-        local left = not c.closed and (GetInboxNumItems()) or 0
-        if left > 0 then
+        local left, total = GetInboxNumItems()
+        if not c.closed and left > 0 then
             local why = c.room and 1 or c.first and c.taken >= c.first and 2 or 3
             post({ kind = "mail left", seq = c.seq, left = left, why = why, free = c.room and c.room.free or 0,
-                pieces = c.room and c.room.items or 0 })
+                pieces = c.room and c.room.items or 0, total = total or left })   -- 0.4.47: the total
         end
     end
     if c.verb == "sell" then settle(c, true) end
@@ -977,7 +977,7 @@ end
 local function mailRows(c)
     local rows, back, flagged = {}, 0, 0   -- back: our own auctions' mails, by their subject; flagged: those with the flag
     for i = 1, (GetInboxNumItems()) do
-        local _, _, _, subject, money, cod, _, n, _, flag, _, canReply = GetInboxHeaderInfo(i)
+        local _, _, _, subject, money, cod, days, n, _, flag, _, canReply = GetInboxHeaderInfo(i)
         local items = {}
         for a = 1, (n or 0) > 0 and ATTACHMENTS or 0 do
             local id, _, count, currency = attachment(i, a)
@@ -986,7 +986,7 @@ local function mailRows(c)
         while #items < 2 * (n or 0) do items[#items + 1] = 0 end
         local kind = senderKind(i, canReply)
         rows[i] = { kind = "mail row", seq = c.seq, row = i, sender = kind, cod = cod, money = money,
-            returned = cameBack(kind, subject, flag), items = items }
+            returned = cameBack(kind, subject, flag), items = items, hours = math.floor((days or 0) * 24) }   -- 0.4.47: hours
         if rows[i].returned > 1 then back, flagged = back + 1, flagged + (flag and 1 or 0) end
     end
     log("mail %d: lists %d mails; %d expired or cancelled auctions, %d of them with the client's returned flag", c.seq,
