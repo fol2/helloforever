@@ -1143,3 +1143,28 @@ the game does is open. The request and the answers: `docs/STRIP.md` section 12.
 - [ ] In an instance: a request is `refused`, `restricted`.
 
 Result: not run yet.
+
+## 45. The sheet and the auras a fight was pulled with (HelloForever 0.24.0, #489 step 3)
+
+`Sheet.lua` is a new file in the `.toc`: install with the game closed. What the mock client proved:
+`tests/sheet_context_test.lua`. The mock's events and getters follow the client's documentation, not a measurement: which
+events this client fires, and what it keeps secret, is open. The owner's hunter with its pet, by the owner's play. A `/reload` is
+no step: read the ids on the strip (object 30's records, `context`), and the blobs after the session's own logout.
+
+- [ ] `/hello selftest`: `C_UnitAuras.GetAuraDataByIndex` is there. No Lua error at login: record the text of any.
+- [ ] Out of combat, 5 s after login: `/hello debug` has `context sheet=s-… auras=a-…` with an age, and `pending=no`. An
+      `auras=-` or a `pending=yes` that stays is a fail: a read fails out of combat.
+- [ ] Take a buff, then `/hello debug` 2 s later: both ids changed when the buff changes a stat, only the auras' id when not.
+- [ ] Two fights with nothing changed between them: the same two ids, a later `sheetAt` and `aurasAt`, no `pending`. A new auras
+      id: compare the two texts, and record what differs (`points` or `source` that changes by itself makes blobs grow).
+- [ ] A fight right after a buff on the pet (more than 2 s): the record's sheet has the pet's attack power with the buff in its
+      own place, and the auras have the buff under `pet`. Compare it with the character sheet and the pet's tab.
+- [ ] A chain pull (the next fight less than 2 s after the last): `pending` is true.
+- [ ] A fight with the pet dismissed: `"pet":null` in both texts.
+- [ ] Join: for one fight, take the version of object 34 that the reader held at `sheetAt`, take `at` and `ms` out, and compute
+      the djb2. It equals `context.sheet`.
+- [ ] After the session's logout: the count of `sheet` and `auras` blobs beside the count of fights, and the saved file's size
+      beside the day before. Record both.
+- [ ] In a fight: no Lua error, and no drop in the game's frame rate that was not there on 0.23.11.
+
+Result: not run yet.

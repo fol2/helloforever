@@ -86,6 +86,9 @@ pixels high and starts at the game's top-left corner by default; the player can 
      (`restarted`, or `not restarted` with the reason).
    - Stop your stream before your program leaves, and ask a capture process to stop (SIGTERM)
      before you kill it. This is good manners towards the service, not a proven cure.
+   - Do not stop a slow start early (#804, measured on 22 Dec 2026). A program killed during its
+     start leaves its session in the service: the start still completes, and the session then
+     runs with no reader, at about 50 to 60 frames a second, until the service restarts.
 
 A capture can show the row at another scale than the game drew it; in the game the squares
 were seen exact to the pixel at a scale of 1.
@@ -894,7 +897,8 @@ window first, the row is found by a look at the window, and then read by the win
    it starts nothing: the new process's window is listed.
 3. The look sees the row: the reader starts one tool on the whole window: `--window Wow --shots
    stream 0 0 0 <width> <height> <fps>`, with `--frames` on or off (the frames are `HLC2`). No
-   stream of the game's window starts before a look has seen the row. The look's own row, when
+   stream of the game's window starts before a look has seen the row, but for the one after a
+   silence ("After a silence", below). The look's own row, when
    its frame decoded and gives a state, is the first decided state at once: the stream's start,
    its first frame and the row's band take seconds (C - B was 4.08 s and 2.39 s at two game
    starts on the mini on 9 Dec 2026, before this rule). A look whose frame did not decode gives no
@@ -932,6 +936,16 @@ row is the only sign of the load's end that the reader has. HYPOTHESIS, not prov
 started after a look saw the row is not interrupted. The live check that settles it is in
 `docs/plans/651.md` (Divergences).
 
+After a silence (#810). A stream that showed the row and then gave no frame for 1 s or more when it is left (nothing new for
+3 s) went silent. The first stream after it starts with no look: the window is listed, the game is checked, and the stream
+starts on the whole window. When the capture service is slow, each start costs seconds, a look's as a stream's: at 04:16 on
+22 Dec 2026 the look took 11 s and the stream after it 4 s. The place is not taken from before: the size comes from the new
+listing, and the stream's own frames find the row, so a window that moved or changed its size, and a row at another place, are
+found as before. The look comes first again when the stream's frame shows no row before a band is asked (the stream is left at
+that frame), when the stream fails (a failed start, counted as each other), when the window is not listed, for another game
+process, and for a row that went away while the frames came. The cost: when the service gives nothing at all, a failed stream
+takes the place of the first failed look, so the restart of the service comes at the third failure and not at the second look.
+
 The cost of the looks, from the code (not measured). Each command that the reader runs starts 2
 processes: the command and a keeper of its process group (`sleep`). A loop with a miss runs one
 listing, a game check, the capture of the top 64 lines, and a game check; one look in ten also
@@ -950,9 +964,10 @@ and is the window's width wide, so two bands of one size are the same band, and 
 whole window to the row's band, then to a larger band) changes the size. The trade area's larger
 band is a `band` line on the same stream; a refused one is not asked again on that stream. A
 refused row's band, or `shots: band outside window`, is a failed start at once, at the receive
-that brings the refusal: the next start lists the window again. A stream that ends, fails, or
-gives only layout records before its first frame with pixels (at most 5 s awaited, checked at each
-receive) is a failed start too, and the reader goes back to the looks at once (step 2). A still
+that brings the refusal: the next start lists the window again. A stream that ends or fails before
+its first frame with pixels is a failed start too, and the reader goes back to the looks at once
+(step 2). So is a stream that gives nothing for 15 s (`ONE_FRAME_WAIT`, as each other capture; 5 s
+before #804), or only layout records for 5 s (`LAYOUT_START_WAIT`), both checked at each receive. A still
 picture while the find runs (a login or loading screen: frames came, then no new sample) is no
 failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row. A
 failed start of the window's own stream goes back to the looks with no pause; a failed stream of

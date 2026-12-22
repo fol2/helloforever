@@ -1425,9 +1425,39 @@ do
   local m = kinds(r, 1, p)[1]
   check("a result is a message too: kind 1, seq, result, units, total",
     m and m.body[2] == 1 and m.body[3] == 0 and m.body[4] == 0 and r.lastSeq == p)
-  local inFrames = 1
-  for _ = 1, 3 do if #kinds(frameNow(), 1, p) > 0 then inFrames = inFrames + 1 end end
-  check("a message stays in 3 frames, then goes", inFrames == 3)
+  -- 0.4.48: the last result stays. Live, 22 Dec 2026, 16:20: the reader had no capture for 1.5 s, so it never saw the 3
+  -- frames with a buy's units and total; the header said only "ok".
+  local function frames(n, kind, s)   -- how many of the next n frames carry it, and whether the last one does
+    local had, last = 0, false
+    for _ = 1, n do last = #kinds(frameNow(), kind, s) > 0; had = had + (last and 1 or 0) end
+    return had, last
+  end
+  check("the last result stays in every frame", frames(30, 1, p) == 30)
+  local again = kinds(frameNow(), 1, p)[1]
+  check("... with its own number each time", again and again.n == m.n)
+  local q = ht("ping")
+  local both = frameNow()
+  check("... until a newer message comes: that frame has the newer one only",
+    #kinds(both, 1, p) == 0 and #kinds(both, 1, q) == 1)
+  local a, b = ht("ping"), ht("ping")
+  local had, last = frames(5, 1, a)
+  check("a result with a newer message behind it has its 3 frames, then goes", had == 3 and not last)
+  check("... and the newer one stays", select(2, frames(5, 1, b)))
+  local h = HelloTrade.messages   -- a hover is state, not an event: it does not push the result out
+  h[#h + 1] = { kind = "hover", n = h[#h].n + 0.5, seq = 0, what = 0, text = "" }
+  had = frames(10, 1, b)
+  check("... a hover does not end it", had == 10 and #kinds(frameNow(), 14) == 0)
+  fire("AUCTION_HOUSE_SHOW")
+  local s = ht("buy 1 3 10")
+  had, last = frames(6, 1, s)
+  check("`pending` is no end: 3 frames, then it goes", had == 3 and not last)
+  fire("COMMODITY_PRICE_UPDATED", 10, 30)
+  had, last = frames(6, 2, s)
+  check("another kind stays in 3 frames, then goes", had == 3 and not last)
+  fire("COMMODITY_PURCHASE_SUCCEEDED")
+  advance(2)   -- no frame read for 2 s, right at the result
+  m = kinds(readArea(), 1, s)[1]
+  check("a gap of 2 s at a buy's result: the first good frame after it has the units and the total", m and m.body[2] == 1 and m.body[3] == 3 and m.body[4] == 30)
   local session = HelloTradeDB.session
   load()
   ht("mode on")
