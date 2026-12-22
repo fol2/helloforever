@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 /// The run's end: the script is over.
 const DONE: &str = "fake: done";
+/// The line of a stream's first frame after a failure (#792).
+const ANSWERS: &str = "the capture stream answers again after ";
 /// The limit of a run.
 const RUN_WAIT: Duration = Duration::from_secs(60);
 
@@ -128,7 +130,13 @@ fn run(name: &str) {
         .unwrap_or(0)
         + 1;
     let mut err = Vec::new();
-    while err.iter().filter(|c| **c == b'\n').count() < want_lines {
+    // (a line of the frames that came back is one that the Python reader did not write either: not counted)
+    let lines = |err: &[u8]| {
+        err.split_inclusive(|c| *c == b'\n')
+            .filter(|line| line.ends_with(b"\n") && !line.starts_with(ANSWERS.as_bytes()))
+            .count()
+    };
+    while lines(&err) < want_lines {
         match err_rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
             Ok(chunk) => err.extend(chunk),
             Err(_) => break,
@@ -188,7 +196,28 @@ fn run(name: &str) {
         start.starts_with("started ") && start.contains(", hellolink "),
         "{name}: the first line names the start and the build: {start}"
     );
-    compare("err", Some(err[first..].to_vec()), want("err"));
+    // The frames that come back give a line (#792) that the Python reader did not write: it names the
+    // failure of the line before it, and it is taken off. Only the basics' script has one.
+    let (mut rest, mut answers) = (Vec::new(), 0);
+    for line in err[first..].split_inclusive(|c| *c == b'\n') {
+        if !line.starts_with(ANSWERS.as_bytes()) {
+            rest.push(String::from_utf8_lossy(line).into_owned());
+            continue;
+        }
+        answers += 1;
+        let line = String::from_utf8_lossy(line);
+        let error = line
+            .split_once("(last error: ")
+            .and_then(|(_, error)| error.trim_end().strip_suffix(')'))
+            .unwrap_or_else(|| panic!("{name}: no last error in {line}"));
+        let failure = rest.last().cloned().unwrap_or_default();
+        assert!(
+            failure.starts_with(&format!("the capture stream does not answer ({error}): ")),
+            "{name}: {line} comes after {failure}"
+        );
+    }
+    assert_eq!(answers, usize::from(name == "basics"), "{name}: {ANSWERS}");
+    compare("err", Some(rest.concat().into_bytes()), want("err"));
     compare("calls", fs::read(state.join("calls")).ok(), want("calls"));
     compare(
         "record",
