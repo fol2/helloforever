@@ -397,9 +397,10 @@ enum RulesTest {
     static func quietLine() {
         let second: UInt64 = 1_000_000_000
         var quiet = Quiet(since: 10 * second)
-        check(quiet.line(now: 10 * second + 3_999_999_999, load: 1) == nil, "quiet: no line under 4 s")
-        check(quiet.line(now: 14 * second, load: 88.65)
-              == "quiet: no picture for 4.0 s (samples since: idle 0, blank 0, suspended 0, other 0); load 88.6",
+        // the reader leaves a silent row after 3 s (watch.rs, STALE_AFTER): the limit is under that
+        check(quiet.line(now: 10 * second + 1_999_999_999, load: 1) == nil, "quiet: no line under 2 s")
+        check(quiet.line(now: 12 * second, load: 88.65)
+              == "quiet: no picture for 2.0 s (samples since: idle 0, blank 0, suspended 0, other 0); load 88.6",
               "quiet: a stream with no sample at all")
         for status in [1, 1, 1, 2, 3, 3, 4, 5, nil] as [Int?] { quiet.sample(status: status, now: 15 * second) }
         check(quiet.line(now: 17 * second + 150_000_000, load: 0)
