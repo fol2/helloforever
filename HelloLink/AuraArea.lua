@@ -60,7 +60,8 @@ local function myRows()
     if not class then return nil end
     rows = {}
     for _, r in ipairs(ns.AURA_CELLS or {}) do
-        if not r.class or r.class == class then rows[#rows + 1] = r end
+        local wanted = not r.value or store().fight   -- the fight cells (docs/specs/802.md): off by default
+        if wanted and (not r.class or r.class == class) then rows[#rows + 1] = r end
     end
     return rows
 end
@@ -126,6 +127,7 @@ end
 
 local function cellJson(row, cell)
     local parts = { '"unit":' .. jsonString(row.unit), '"filter":' .. jsonString(row.filter) }
+    if row.value then parts[#parts + 1] = '"value":' .. jsonString(row.value) end
     if row.dispel then parts[#parts + 1] = '"dispel":' .. jsonString(row.dispel) end
     if row.spell then
         local name = spellName(row.spell)
@@ -186,6 +188,27 @@ local function cellOptions(row, cell)
     return nil
 end
 
+-- An aura row's cell: a slot of the unit's container, and the bar that the client fills in it.
+local function slotCell(i, row, cell)
+    local c = container(row.unit)
+    if not c then cell.failed = unitError[row.unit] end
+    step(cell, "slot", function() cell.button = c:AddAuraSlot("cell" .. i, row.filter, cellOptions(row, cell)) end)
+    step(cell, "bar", function()
+        local b = _G.CreateFrame("StatusBar", nil, cell.button)
+        b:SetAllPoints(cell.button)
+        b:SetStatusBarTexture(WHITE)
+        b:SetStatusBarColor(1, 1, 1)
+        local back = b:CreateTexture(nil, "BACKGROUND")
+        back:SetAllPoints()
+        back:SetColorTexture(0.5, 0.5, 0.5, 1)
+        if row.bar == "stacks" then
+            cell.button:SetApplicationBar(b, { maxApplications = row.max })
+        else
+            cell.button:SetDurationBar(b, { direction = K.lookup("Enum.StatusBarTimerDirection.RemainingTime") })
+        end
+    end)
+end
+
 local function build()
     built = true
     area = _G.CreateFrame("Frame", nil, _G.UIParent)
@@ -203,23 +226,15 @@ local function build()
         cells[i] = cell
         cell.backdrop = area:CreateTexture(nil, "BACKGROUND")
         cell.backdrop:SetColorTexture(0, 0, 0, 1)
-        local c = container(row.unit)
-        if not c then cell.failed = unitError[row.unit] end
-        step(cell, "slot", function() cell.button = c:AddAuraSlot("cell" .. i, row.filter, cellOptions(row, cell)) end)
-        step(cell, "bar", function()
-            local b = _G.CreateFrame("StatusBar", nil, cell.button)
-            b:SetAllPoints(cell.button)
-            b:SetStatusBarTexture(WHITE)
-            b:SetStatusBarColor(1, 1, 1)
-            local back = b:CreateTexture(nil, "BACKGROUND")
-            back:SetAllPoints()
-            back:SetColorTexture(0.5, 0.5, 0.5, 1)
-            if row.bar == "stacks" then
-                cell.button:SetApplicationBar(b, { maxApplications = row.max })
-            else
-                cell.button:SetDurationBar(b, { direction = K.lookup("Enum.StatusBarTimerDirection.RemainingTime") })
-            end
-        end)
+        if row.value then
+            step(cell, "bar", function() ns.FightCells.make(area, row, cell) end)
+        else
+            slotCell(i, row, cell)
+        end
+    end
+    if store().fight then
+        store().fightSeen = {}
+        ns.FightCells.start(myRows() or {}, cells, store().fightSeen)
     end
 end
 
@@ -369,10 +384,13 @@ events:SetScript("OnEvent", function(_, event, who)
     end
 end)
 
--- /hlink auras on | off (saved; on by default).
+-- /hlink auras on | off (saved; on by default), and fight on | off (saved; off by default; the cells are made once).
 function A.command(arg)
-    local word = (arg or ""):lower():match("^%s*(%S*)")
-    if word == "off" then
+    local word, what = (arg or ""):lower():match("^%s*(%S*)%s*(%S*)")
+    if word == "fight" and (what == "on" or what == "off") then
+        store().fight = what == "on" or nil
+        return "auras: the fight cells are " .. what .. " from the next /reload."
+    elseif word == "off" then
         store().off = true
         relayout()
         return combat() and "auras: off; the area hides at the end of combat." or "auras: off."
@@ -381,5 +399,5 @@ function A.command(arg)
         relayout()
         return combat() and "auras: on; the area is laid out at the end of combat." or "auras: on."
     end
-    return "use /hlink auras on | off"
+    return "use /hlink auras on | off, or /hlink auras fight on | off"
 end

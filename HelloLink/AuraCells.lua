@@ -5,6 +5,9 @@
 --   dispel        a dispel type name: the slot admits only auras of that type
 --   spell         a rank 1 spell id: the slot admits every rank of that name in the player's spellbook
 --   class         the player's class file name; the row is made only for that class
+--   value         a fight cell (docs/specs/802.md): no aura, but a bar of HelloLink's own that shows this value of the
+--                 unit (FightCells.lua, VALUES); made only with /hlink auras fight on. Its filter is empty. `max` is
+--                 what a full bar means to a reader; `full` the bar's top in the client's unit, when it is another
 local _, ns = ...
 ns = ns or {}
 
@@ -20,3 +23,18 @@ ns.AURA_CELLS = {
     { unit = "player", filter = "HELPFUL|PLAYER", spell = 3045, bar = "time", class = "HUNTER" },   -- Rapid Fire
     { unit = "pet", filter = "HELPFUL|PLAYER", spell = 136, bar = "time", class = "HUNTER" },       -- Mend Pet
 }
+
+local function fight(unit, value, bar, max, full)
+    ns.AURA_CELLS[#ns.AURA_CELLS + 1] = { unit = unit, filter = "", value = value, bar = bar, max = max, full = full }
+end
+local function cast(unit)
+    fight(unit, "cast", "time")
+    fight(unit, "cast length", "stacks", 10000, 10)   -- milliseconds; the client gives seconds
+    fight(unit, "cast state", "stacks", 6)
+end
+cast("target")
+fight("target", "health missing", "stacks", 5000)   -- hit points
+fight("target", "health max", "stacks", 10000)      -- hit points
+fight("target", "health fine", "stacks", 100, 1)    -- the zigzag of docs/specs/802.md, section 5
+fight("pet", "health missing", "stacks", 5000)
+for i = 1, 4 do cast("nameplate" .. i) end

@@ -14,6 +14,15 @@ not answer, and not when it came back. No event, no `/state` field and no retry 
 says the mail expires. Each `mail left` (kind 22) ends with the count of all mails in the inbox, so that a reader can tell that
 some are out of view. Both values come after the older ones, whose order stays. Read only. Live check: `plan/06`, L57.
 
+## HelloLink 0.23.1.28 — 2026-12-22 (fight cells: an enemy's cast and health beside the strip, off by default)
+
+**Added** (`HelloLink/FightCells.lua`, `docs/specs/802.md`; #802). `/hlink auras fight on`, then a `/reload`, adds 19 cells to the aura
+area: the target's cast (how far, how long, its state and how it ended), its missing and maximum health in hit points and a finer
+health per cent, the pet's missing health, and the cast of the first four nameplate units. The client keeps these values secret, so it
+draws them on bars and the reader measures the bars. "No cast" and "not known" are two readings. The reader needs no change. The spell
+itself stays secret; the client's combat log names it after the fight. Off by default: with it off, the picture and object 32 are as
+before. `FightCells.lua` is a new file in the `.toc`: install with the game closed. Not run in the game yet: `plan/01` section 45.
+
 ## HelloLink 0.23.1.27 and the reader — 2026-12-22 (a waypoint from outside)
 
 **Added** (`HelloLink/Way.lua`, `docs/STRIP.md` section 12; #799). A program outside can ask for one point of the world by its map
