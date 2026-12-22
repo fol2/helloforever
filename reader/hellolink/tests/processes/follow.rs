@@ -4810,27 +4810,27 @@ fn a_refused_row_band_is_a_failed_start_and_the_window_is_listed_again() {
 }
 
 #[test]
-fn a_stream_with_no_first_frame_in_5_s_goes_back_to_the_looks_at_once() {
+fn a_stream_with_no_first_frame_in_15_s_goes_back_to_the_looks_at_once() {
     let rig = Rig::new();
     rig.find.set(true);
     rig.size.set((1280, 200));
-    // the game ends at 20 s and starts again at 24 s
-    rig.hands.gone.set(20.0);
-    rig.hands.back.set(24.0);
+    // the game ends at 50 s and starts again at 54 s
+    rig.hands.gone.set(50.0);
+    rig.hands.back.set(54.0);
     let h = rig.hands.clone();
     rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, _| {
-        if h.now() > 40.0 {
+        if h.now() > 70.0 {
             return stop();
         }
         h.advance(0.5);
         Some(Ok(None)) // no frame
     });
     let starts = rig.hands.tape.borrow().starts.clone();
-    let before: Vec<f64> = starts.iter().copied().filter(|&s| s < 20.0).collect();
+    let before: Vec<f64> = starts.iter().copied().filter(|&s| s < 50.0).collect();
     let gaps: Vec<f64> = before.windows(2).map(|w| w[1] - w[0]).collect();
     assert!(
-        before.len() >= 4 && gaps.iter().all(|g| (5.0..5.6).contains(g)),
-        "no first frame in 5 s: a look and a new start at once, no pause ({starts:?})"
+        before.len() >= 4 && gaps.iter().all(|g| (15.0..15.6).contains(g)),
+        "no first frame in 15 s: a look and a new start at once, no pause ({starts:?})"
     );
     // the live fault of 8 Dec 2026 (reader 6c90d83): after 3 failed starts the reader waited for
     // a game event and stayed blind while the game ran. #660 then searched by one-frame looks,
@@ -4849,8 +4849,177 @@ fn a_stream_with_no_first_frame_in_5_s_goes_back_to_the_looks_at_once() {
         starts
             .iter()
             .zip(&commands)
-            .any(|(&at, c)| (24.0..27.0).contains(&at) && c[1..] == WHOLE),
+            .any(|(&at, c)| (54.0..57.0).contains(&at) && c[1..] == WHOLE),
         "the game's next start streams the whole window again ({starts:?}, {commands:?})"
+    );
+}
+
+#[test]
+fn a_slow_start_after_a_silence_is_waited_for_and_starts_no_more_streams() {
+    // the mini, 22 Dec 2026, 07:17:50 to 07:19:08: the stream went silent, and macOS's capture
+    // service then needed 6 to 8 s for the first frame of each new stream. The reader gave each
+    // one 5 s: it stopped three streams just before their first frames, restarted the service, and
+    // was blind for 78 s.
+    let rig = service_rig();
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 60.0 {
+            return stop();
+        }
+        // the first tool: 1 s of frames, then silence; each later one: silent for 8 s
+        if (tool == 0 && n >= 60) || (tool > 0 && n < 16) {
+            h.advance(0.5);
+            return Some(Ok(None));
+        }
+        good(&h, &seq, tool)
+    });
+    let starts = rig.hands.tape.borrow().starts.clone();
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        starts.len() == 2 && restarts.is_empty(),
+        "one new stream after the silence, and no restart of the service ({starts:?}, \
+         {restarts:?})"
+    );
+    assert!(
+        live_after(&rig, starts[1] + 8.0) && answers(&rig).is_empty(),
+        "the new stream's first frame is live, and no failure came before it"
+    );
+}
+
+/// A run of 30 s whose first tool gives 1 s of frames and is then silent. `quiet` runs at
+/// each silent turn of it; `later(tool, n)` gives each later tool's items (None: a good frame).
+fn after_a_silence(
+    rig: &Rig,
+    quiet: impl Fn(&Hands) + 'static,
+    later: impl Fn(&Hands, usize, usize) -> Option<Item> + 'static,
+) {
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 30.0 {
+            return stop();
+        }
+        if tool == 0 && n >= 60 {
+            h.advance(0.5);
+            quiet(&h);
+            return Some(Ok(None));
+        }
+        let given = (tool > 0).then(|| later(&h, tool, n)).flatten();
+        given.unwrap_or_else(|| good(&h, &seq, tool))
+    });
+}
+
+/// The clock at each look at the game's window.
+fn looked_at(rig: &Rig) -> Vec<f64> {
+    rig.window_looks.borrow().iter().map(|l| l.0).collect()
+}
+
+#[test]
+fn after_a_silence_the_window_s_stream_starts_with_no_look() {
+    // the mini, 22 Dec 2026, 04:16:48 to 04:17:11: the stream went silent, the look before the new
+    // stream took 11 s, and the stream's own start 4 s more
+    let rig = service_rig();
+    after_a_silence(&rig, |_| {}, |_, _, _| None);
+    let (starts, looks) = (rig.hands.tape.borrow().starts.clone(), looked_at(&rig));
+    assert!(
+        starts.len() == 2 && looks.len() == 1 && looks[0] < starts[0] && rig.lists.get() == 2,
+        "one look, before the first stream; the second starts after its listing only ({starts:?}, \
+         looks {looks:?}, {} listings)",
+        rig.lists.get()
+    );
+    assert!(
+        rig.commands()[1][1..] == WHOLE && live_after(&rig, 25.0),
+        "it starts on the whole window, and stays live ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_stream_with_no_look_that_shows_no_row_gives_way_to_the_looks_at_its_first_frame() {
+    // the game loads another place, or shows its character screen: the same process, no row
+    let rig = service_rig();
+    after_a_silence(
+        &rig,
+        |_| {},
+        |h, tool, _| {
+            (tool == 1).then(|| {
+                h.advance(1.0 / 60.0);
+                Some(Ok(Some(window_cut(1, None, h.band(tool)))))
+            })
+        },
+    );
+    let (starts, looks) = (rig.hands.tape.borrow().starts.clone(), looked_at(&rig));
+    assert!(
+        starts.len() == 3
+            && looks.len() == 2
+            && looks[1] > starts[1]
+            && starts[2] - starts[1] < 0.5
+            && live_after(&rig, 25.0),
+        "left at its first frame, then a look and a stream ({starts:?}, looks {looks:?})"
+    );
+}
+
+#[test]
+fn a_stream_with_no_look_that_gives_no_frame_is_a_failed_start_and_a_look_comes_next() {
+    let rig = service_rig();
+    after_a_silence(
+        &rig,
+        |_| {},
+        |h, tool, _| {
+            (tool == 1).then(|| {
+                h.advance(0.5);
+                Some(Ok(None))
+            })
+        },
+    );
+    let (starts, looks) = (rig.hands.tape.borrow().starts.clone(), looked_at(&rig));
+    assert!(
+        starts.len() == 3
+            && looks.len() == 2
+            && looks[1] > starts[1] + 14.9
+            && rig.restarts.borrow().is_empty()
+            && live_after(&rig, 25.0),
+        "one failure, then a look and a stream; no restart of the service ({starts:?}, looks \
+         {looks:?})"
+    );
+    let said = answers(&rig);
+    assert!(
+        said.len() == 1 && said[0].1 == "no frame in 15 s",
+        "the failure is counted, and its end is said ({said:?})"
+    );
+}
+
+#[test]
+fn a_new_game_process_after_a_silence_gets_its_look_first() {
+    // the game is another process during the listing that follows the silence
+    let rig = service_rig();
+    rig.list_takes.set(1.0);
+    after_a_silence(&rig, |h| h.restart.set(h.now() + 0.6), |_, _, _| None);
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        starts.len() == 2
+            && starts[1] > rig.hands.restart.get()
+            && a_seeing_look_before_each_window_start(&rig),
+        "the new process's stream after a look of its own ({starts:?}, looks {:?})",
+        rig.window_looks.borrow()
+    );
+}
+
+#[test]
+fn a_row_that_is_gone_while_the_frames_come_gets_its_look_first() {
+    // no silence: the capture works, and the row went away
+    let rig = service_rig();
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (!(2.0..8.0).contains(&t)).then_some(0),
+        12.0,
+        |_, _, _| {},
+    );
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        starts.len() == 2 && starts[1] >= 8.0 && a_seeing_look_before_each_window_start(&rig),
+        "the looks wait for the row, as before ({starts:?}, looks {:?})",
+        rig.window_looks.borrow()
     );
 }
 
@@ -5958,12 +6127,12 @@ fn live_after(rig: &Rig, at: f64) -> bool {
 #[test]
 fn three_failed_streams_restart_the_capture_service_once_and_the_stream_comes_back() {
     // the mini, 9 Dec 2026, 16:59 to 17:11: each look saw the row, and the window's own stream
-    // then gave no frame in 5 s, until a person restarted replayd. The looks' rows between the
-    // failed streams do not clear the count: a stream starts only after such a look.
+    // then gave no frame in its wait (5 s then), until a person restarted replayd. The looks' rows
+    // between the failed streams do not clear the count: a stream starts only after such a look.
     let rig = service_rig();
     let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
     rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
-        if h.now() > 40.0 {
+        if h.now() > 70.0 {
             return stop();
         }
         if restarts.borrow().is_empty() {
@@ -5981,7 +6150,7 @@ fn three_failed_streams_restart_the_capture_service_once_and_the_stream_comes_ba
         service_lines(&rig),
         [
             "capture service: restarted (3 failed captures in a row, the last: the capture \
-             stream does not answer (no frame in 5 s))"
+             stream does not answer (no frame in 15 s))"
         ],
         "one line says it"
     );
@@ -6285,11 +6454,11 @@ fn answers(rig: &Rig) -> Vec<(u64, String)> {
 fn one_line_says_that_the_stream_answers_after_the_restart_of_the_capture_service() {
     // the mini, 22 Dec 2026, 05:16: each look saw the row, no stream gave a frame, and the log
     // did not say when the frames came. No stream of this start gave one before: the seconds
-    // count from the first failure (5 s), to a frame after the third (15 s).
+    // count from the first failure (15 s), to a frame after the third (45 s).
     let rig = service_rig();
     let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
     rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
-        if h.now() > 40.0 {
+        if h.now() > 70.0 {
             return stop();
         }
         if restarts.borrow().is_empty() {
@@ -6300,7 +6469,7 @@ fn one_line_says_that_the_stream_answers_after_the_restart_of_the_capture_servic
     });
     let said = answers(&rig);
     assert!(
-        said.len() == 1 && (9..=12).contains(&said[0].0) && said[0].1 == "no frame in 5 s",
+        said.len() == 1 && (29..=33).contains(&said[0].0) && said[0].1 == "no frame in 15 s",
         "one line, with the seconds and the last error ({said:?})"
     );
 }
