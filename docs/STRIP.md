@@ -777,7 +777,9 @@ place, the money, the bags, the name in object 10. It stays on this computer; ne
 To read a record back, `reader/target/release/hellolink replay <file>` feeds it through the
 same Watcher as `watch` (section 8) and prints each event that `watch --json` said, one JSON
 line each, with the capture's `t` added. Each run's header comes out as `{"kind": "record",
-"started": ..., "colour": ...}` (`colour` as in the header, `"srgb"` when it has none), and a
+"started": ..., "colour": ..., "at": ...}` (`colour` as in the header, `"srgb"` when it has none; `at`, #787,
+the Unix time of the run's first capture, its `t` = 0, left out when the record has none: `t` begins at 0 again at
+each start in one file, so an event's own time is `at` + `t`), and a
 new Watcher starts with it. A line with only `t` is the last good
 frame again. The record holds no picture, so the replay knows only what it holds: the
 session is the frame's, a capture with no frame keeps the last depth and levels (but a row of
@@ -1160,6 +1162,30 @@ not test it; on 22 Nov 2026 one frame of each was taken on this Mac: the two dif
 display frame passed the check, and a tool that expected sRGB in its place ended with exit 2.
 
 With a row of format 3 (`docs/specs/232.md`, section 6) and HelloLink 1.5.0, the frame's event ring gives `ring` events, each once, in order: `{"kind": "ring", "what": "loot", "item": 2589, "quantity": 3}`; `"what": "error"` with `error` (the UI error's number); `"money"` with `change` (copper, less than 0 for money lost); `"xp"` with `xp` (gained); `"level"` with `level` (the new level); `"death"`; and from HelloLink 0.21.0.3 `"action"`, an action used from an action bar, with `slot`, `type` (`"spell"`, `"item"`, `"macro"`) and `id` (a macro's spell), each `null` when not known (`docs/specs/406.md`). A reader before kind 8 refuses a frame with one: install the reader first. When more events came in a gap than the ring keeps (8, of the last 10 s), `{"kind": "ring-lost", "count": 5}` comes first. The events that came before the reader read its first frame of a UI load are not said. `/state` does not keep them.
+
+From HelloLink 0.23.1.25 the ring has four events more, for a journey view (#787). `null` is not known.
+
+| Event | From | Fields |
+|---|---|---|
+| `{"what": "quest", "quest": 332}` | `QUEST_TURNED_IN` | `quest`: the id of the quest turned in. |
+| `{"what": "loading", "spell": 8690, "ago": 3, "summon": false}` | `LOADING_SCREEN_ENABLED` | `spell`: the last spell that the player cast before the loading screen; `null` with no cast seen in this UI load, or when the client keeps it secret. `ago`: the whole seconds from that cast to the loading screen, by the strip's last frame; 254 is 254 or more; `null` with no cast seen. `summon`: `true` when a summons was accepted (the client's `ConfirmSummon`) in the 30 s before, `false` when not, `null` when the addon cannot see it. The event says what came before, not why the screen came: the reader of it decides. |
+| `{"what": "kill", "npc": 1984, "by": "player", "count": 4}` | `PARTY_KILL` | `npc`: the NPC's id. `by`: `"player"` or `"pet"`; `null` when the client does not say who. `count`: how many of this NPC by this killer since its last event. A kill by another player of the party, and a player killed, give no event. While the client keeps the GUID of the player's pet secret, a kill by any pet has `by` `null`. |
+| `{"what": "killer", "npc": 1984, "clock": 54321}` | the client's own record of the player's last death (`C_DeathRecap`) | `npc`: the NPC that the newest damage of the record came from; `null` when that was no NPC (a fall, a player). `clock`: the time of the death that it belongs to, as the fast block's `clock` (the computer's Unix time modulo 65536); the first frame drawn after that death has the same `clock` within 1 s, but for a death while the strip was off or not drawn, whose `death` comes later. |
+
+- **`killer` comes after `death`**, often by some seconds: the client can keep the record secret until the fight ends. The
+  addon asks once a second for at most 300 s, and takes only a record whose newest damage is within 5 s of the death. A
+  second death before the first one's record was read leaves the first with no `killer`. No `killer`: not known.
+- **Kills are counted**, since a fight can end many NPCs at once. At most one `kill` event goes in the ring a second,
+  one NPC and killer at a time, the oldest first. It waits while the ring is full, and while a `level`, `death`,
+  `quest`, `loading` or `killer` event is in it (at most 10 s after the last of them). So a `kill` never pushes an
+  event out, and nothing that a kill adds comes behind one of those five. A `kill` can so come seconds after the kill
+  itself; the counts stay right. Kills still waiting at a `/reload` or a logout are lost, with no `ring-lost`.
+- **A full ring**: as for every event, the oldest leaves, and `ring-lost` counts what the reader did not see.
+- **Not proved in play yet** (22 Dec 2026): that `QUEST_TURNED_IN`, `LOADING_SCREEN_ENABLED` and `PARTY_KILL` come as
+  the client's documents say. The reader's log has one line at the first of each of the four in a run: ``the first ring
+  event `quest` of this run, at <Unix time> (Unix): <the event>``. The death record's form is known from 54 saved
+  records (HelloForever): the newest damage first, 47 with an NPC's id, 5 of the surroundings, 2 of a player.
+- A reader before 0.23.1.25 refuses a frame with one of the four: install the reader first.
 
 To measure how many colours a square can carry on a display (#213, step 4), draw the rows of
 `/hlink probe depth <2 to 8 levels a channel> [1 to 8 pixels a square] [1 to 4 lines] [0 to 90 floor

@@ -2,6 +2,20 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.25 and the reader — 2026-12-22 (four records for a journey view; each start's time in a replay)
+
+**Fixed** (the reader, `docs/STRIP.md` section 10; #787). `hellolink replay` gives `at` in each run's `record` event: the Unix
+time of the run's first capture. A record file can hold more than one start, and `t` begins at 0 at each. Before, the time of a
+second start in a file was lost to a reader of the replay.
+
+**Added** (the event ring, `docs/STRIP.md` section 10; #787). Four new events: `quest` (the id of a quest turned in), `loading`
+(a loading screen, with the player's last cast, the seconds since it, and whether a summons was accepted), `kill` (an NPC's id,
+by the player or the pet, counted) and `killer` (the NPC of the player's death, tied to that death by its time). What the
+client does not give is `null`. Kills are counted and go in at most one event a second; they never push another event out of
+the ring. The reader's log says the first of each in a run, since no play has proved them yet (`plan/01` section 42). An event
+is at most 6 bytes, as before: no more chunks and no new object. A reader before this one refuses a frame with one of the four, so
+the reader goes in first.
+
 ## The reader — 2026-12-22 (the capture service restarted sooner)
 
 **Changed** (the reader, `docs/STRIP.md` section 1; #777). Two looks in a row at the game's window with no frame are now enough

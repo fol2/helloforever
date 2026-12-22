@@ -1052,3 +1052,20 @@ The end of the trial: the next version of HelloForever removes `LinkProbe.lua`, 
 The answer goes to #778: a scan by key, or why not.
 
 Result: not run yet.
+
+## 42. Four records for a journey view (the event ring, HelloLink 0.23.1.25, #787)
+
+What the mock client proved: `tests/strip1_addon_test.lua` (the values, the burst of kills, the record that comes late, two
+deaths). What the game sends is open. Needs live play by the owner; a trade slot can show only `loading`. No typed line is
+needed: read the reader's log for `the first ring event`, which gives the Unix time and the event. Never write a character's
+name here.
+
+- [ ] `quest`: a quest turned in gives one event with that quest's id.
+- [ ] `loading`: a loading screen gives one event. Write what came for a hearthstone, a portal or an instance's door, and a
+      summons (`summon` is `true`). Write also whether a login gives one.
+- [ ] `kill`: a kill gives `npc` and `by`. Write whether `by` or `npc` is `null` (the client kept it secret), and whether a kill
+      by another of the party gives none.
+- [ ] `killer`: a death by an NPC gives `death`, then `killer` with the NPC's id. `clock` is within 1 s of the fast block's `clock` at the
+      `death`. Write the seconds between the two.
+
+Result: not run yet.
