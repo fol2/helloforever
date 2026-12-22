@@ -600,45 +600,8 @@ HelloForeverDB.auctionVisits = {
   - `raised`: the listings whose read raised; they are passed over.
 - A saved value that is not a list of visits (a gap, or a value that is not a table) starts again empty.
 
-### The one-time probe of the rows' links (0.23.10, #778)
-
-The replicate list gives a row's item id, not the level and the suffix that the auction house's own item key has. This
-record says whether the row's link gives them. `LinkProbe.lua` writes it with scan fast on, after a scan was saved, until
-one pass is done, in at most 3 visits (one record, the newest). It reads the same list, about 20 ms of the client's CPU
-clock a frame, and ends for good at 3 s of it. No request, and the saved scan does not change. A later version removes
-the probe (`plan/01`, section 41); build nothing on this record.
-
-```lua
-HelloForeverDB.auctionLinks = {   -- example values
-  v = 1, tries = 1, at = 1797900100, scan = 1797900100, n = 391096, done = 1797900112, frames = 62, ms = 1200, maxMs = 21.4,
-  rows = 75554, keys = 21000, ids = 1620, suffixKeys = 20000, suffixRows = 60000, suffixIds = 1500, mixedIds = 3,
-  levelIds = 12, mostKeys = 90,
-  looks = { { at = 1797900100, noLink = 900, noLevel = 4, suffixed = 700 }, { at = 1797900107, noLink = 0, ... } },
-  samples = { { id = 10051, level = 35, suffix = 1210, low = 300, auctions = 2, name = "..." }, ... },
-  house = { ["10051:35:1210"] = { search = { n = 3, same = 3, differ = 0 }, own = { ... }, bag = { ... } }, ... },
-}
-```
-
-- `scan`: the saved scan's `at`. `n`: the list's count. `done`: the server time when every look was made. `cut` instead: the
-  list's count changed or the auction API was gone; the value is the row that look had reached. `over` instead: the 3 s of
-  CPU were used. None of them: a reload or logout ended the pass. A `cut` or `over` pass keeps the counts it has.
-- `ms`, `maxMs`: the CPU time of the whole pass and of its longest frame, in ms (`debugprofilestop`: the probe and the
-  client's calls in it). `frames`: the frames that read rows; one more frame makes the summary and is in `ms` and `maxMs`.
-- `rows`: the rows with a buyout whose item is a weapon or armour. Each that gives a level is counted by its key: item id,
-  level, suffix.
-- `looks`: the first reads the whole list. The second and the third read only the rows that had no key, 5 s after the look before; there is
-  none when no row is left. `noLink`: rows with no link that can be read. `noLevel`: a link, but no level. `suffixed`: of both,
-  the rows of an item id that has a suffix in another row.
-- `keys`, `ids`: the different keys and item ids. `suffixKeys`, `suffixRows`, `suffixIds`: those with a suffix other than 0.
-  `mixedIds`: ids with a suffix in one key and none in another. `levelIds`: ids with more than one level. `mostKeys`: the most
-  keys of one id.
-- `samples`: two keys of each of at most 12 ids, those whose second suffix has the most auctions: its lowest price for one
-  piece, its auctions, the name in the link. They are for a search by hand or by another program.
-- `house`: by the house's own item key (`id:level:suffix`), at most 200: the pieces for which the client gave that key and
-  a link. `search`: the results of a search that another program made, also in later visits (at most 50 a search); `own`: the
-  character's own auctions; `bag`: the gear in the bags. `n`: the pieces; `same`: the link gives that key; `differ`: it gives another
-  one, the last of them in `link`. A piece in neither had no link or no level. The look with the most pieces stays.
-- `raised`: rows whose read raised, passed over. `lists`: list events during the pass.
+HelloForever 0.23.10 also wrote `HelloForeverDB.auctionLinks`, the record of a one-time probe (#778). 0.23.11 removes it at the
+load. What it found: `plan/01`, section 41.
 
 ---
 

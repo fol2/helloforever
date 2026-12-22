@@ -124,8 +124,8 @@ end
 -- the source of truth at runtime (GetAddOnMetadata); the fallback is only
 -- used if metadata is missing (e.g. a truncated load).
 ----------------------------------------------------------------------
-ns.VERSION_FALLBACK = "0.23.10"
-ns.SOURCE_REVISION = "0.23.10" -- bump at each release; a constant is enough
+ns.VERSION_FALLBACK = "0.23.11"
+ns.SOURCE_REVISION = "0.23.11" -- bump at each release; a constant is enough
 ns.SCHEMA_VERSION = 6        -- SavedVariables / export envelope (see docs/SCHEMA.md)
 
 local VERSION_FALLBACK = ns.VERSION_FALLBACK
@@ -399,6 +399,7 @@ function ns.InitDB()
         s.combatLogOnce = true
     end
     if type(d.characters) ~= "table" then d.characters = {} end
+    d.auctionLinks = nil   -- the record of 0.23.10's one-time probe (#778)
     ns.db, ns.settings = d, s
     return d
 end

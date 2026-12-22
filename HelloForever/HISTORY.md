@@ -829,7 +829,12 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.23.10 — a one-time probe of the auction rows' links (current)
+## v0.23.11 — the one-time link probe goes (current)
+
+- `LinkProbe.lua` (removed), `Snapshot.lua`, `Core.lua`: the probe of 0.23.10 is answered (#778, `plan/01` section 41), so the file
+  and its call go, and `InitDB` clears `HelloForeverDB.auctionLinks`. Nothing else changes.
+
+## v0.23.10 — a one-time probe of the auction rows' links
 
 - `LinkProbe.lua` (new), `Snapshot.lua`: after a saved scan with scan fast on, one pass reads `GetReplicateItemLink` of each
   gear row and `GetDetailedItemLevelInfo` of each kind of link, and keeps counts and samples in
