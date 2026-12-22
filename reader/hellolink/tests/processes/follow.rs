@@ -4886,6 +4886,143 @@ fn a_slow_start_after_a_silence_is_waited_for_and_starts_no_more_streams() {
     );
 }
 
+/// A run of 30 s whose first tool gives 1 s of frames and is then silent. `quiet` runs at
+/// each silent turn of it; `later(tool, n)` gives each later tool's items (None: a good frame).
+fn after_a_silence(
+    rig: &Rig,
+    quiet: impl Fn(&Hands) + 'static,
+    later: impl Fn(&Hands, usize, usize) -> Option<Item> + 'static,
+) {
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 30.0 {
+            return stop();
+        }
+        if tool == 0 && n >= 60 {
+            h.advance(0.5);
+            quiet(&h);
+            return Some(Ok(None));
+        }
+        let given = (tool > 0).then(|| later(&h, tool, n)).flatten();
+        given.unwrap_or_else(|| good(&h, &seq, tool))
+    });
+}
+
+/// The clock at each look at the game's window.
+fn looked_at(rig: &Rig) -> Vec<f64> {
+    rig.window_looks.borrow().iter().map(|l| l.0).collect()
+}
+
+#[test]
+fn after_a_silence_the_window_s_stream_starts_with_no_look() {
+    // the mini, 22 Dec 2026, 04:16:48 to 04:17:11: the stream went silent, the look before the new
+    // stream took 11 s, and the stream's own start 4 s more
+    let rig = service_rig();
+    after_a_silence(&rig, |_| {}, |_, _, _| None);
+    let (starts, looks) = (rig.hands.tape.borrow().starts.clone(), looked_at(&rig));
+    assert!(
+        starts.len() == 2 && looks.len() == 1 && looks[0] < starts[0] && rig.lists.get() == 2,
+        "one look, before the first stream; the second starts after its listing only ({starts:?}, \
+         looks {looks:?}, {} listings)",
+        rig.lists.get()
+    );
+    assert!(
+        rig.commands()[1][1..] == WHOLE && live_after(&rig, 25.0),
+        "it starts on the whole window, and stays live ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_stream_with_no_look_that_shows_no_row_gives_way_to_the_looks_at_its_first_frame() {
+    // the game loads another place, or shows its character screen: the same process, no row
+    let rig = service_rig();
+    after_a_silence(
+        &rig,
+        |_| {},
+        |h, tool, _| {
+            (tool == 1).then(|| {
+                h.advance(1.0 / 60.0);
+                Some(Ok(Some(window_cut(1, None, h.band(tool)))))
+            })
+        },
+    );
+    let (starts, looks) = (rig.hands.tape.borrow().starts.clone(), looked_at(&rig));
+    assert!(
+        starts.len() == 3
+            && looks.len() == 2
+            && looks[1] > starts[1]
+            && starts[2] - starts[1] < 0.5
+            && live_after(&rig, 25.0),
+        "left at its first frame, then a look and a stream ({starts:?}, looks {looks:?})"
+    );
+}
+
+#[test]
+fn a_stream_with_no_look_that_gives_no_frame_is_a_failed_start_and_a_look_comes_next() {
+    let rig = service_rig();
+    after_a_silence(
+        &rig,
+        |_| {},
+        |h, tool, _| {
+            (tool == 1).then(|| {
+                h.advance(0.5);
+                Some(Ok(None))
+            })
+        },
+    );
+    let (starts, looks) = (rig.hands.tape.borrow().starts.clone(), looked_at(&rig));
+    assert!(
+        starts.len() == 3
+            && looks.len() == 2
+            && looks[1] > starts[1] + 14.9
+            && rig.restarts.borrow().is_empty()
+            && live_after(&rig, 25.0),
+        "one failure, then a look and a stream; no restart of the service ({starts:?}, looks \
+         {looks:?})"
+    );
+    let said = answers(&rig);
+    assert!(
+        said.len() == 1 && said[0].1 == "no frame in 15 s",
+        "the failure is counted, and its end is said ({said:?})"
+    );
+}
+
+#[test]
+fn a_new_game_process_after_a_silence_gets_its_look_first() {
+    // the game is another process during the listing that follows the silence
+    let rig = service_rig();
+    rig.list_takes.set(1.0);
+    after_a_silence(&rig, |h| h.restart.set(h.now() + 0.6), |_, _, _| None);
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        starts.len() == 2
+            && starts[1] > rig.hands.restart.get()
+            && a_seeing_look_before_each_window_start(&rig),
+        "the new process's stream after a look of its own ({starts:?}, looks {:?})",
+        rig.window_looks.borrow()
+    );
+}
+
+#[test]
+fn a_row_that_is_gone_while_the_frames_come_gets_its_look_first() {
+    // no silence: the capture works, and the row went away
+    let rig = service_rig();
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (!(2.0..8.0).contains(&t)).then_some(0),
+        12.0,
+        |_, _, _| {},
+    );
+    let starts = rig.hands.tape.borrow().starts.clone();
+    assert!(
+        starts.len() == 2 && starts[1] >= 8.0 && a_seeing_look_before_each_window_start(&rig),
+        "the looks wait for the row, as before ({starts:?}, looks {:?})",
+        rig.window_looks.borrow()
+    );
+}
+
 #[test]
 fn a_window_not_listed_yet_is_waited_for_and_then_streamed() {
     let rig = Rig::new();
