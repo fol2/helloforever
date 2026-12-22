@@ -38,7 +38,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     (run 51059507772 of `reader-artifact.yml`); the three add-on folders in at 16:24:25, the game closed at that line too (the
     earlier ones in `_forever_/Interface/<add-on>-before-swap4`); `installed-vs-main.sh` after that: all GREEN.
     The first slot on it, 16:48 (the reader's log and its record `2026-12-22-1624.jsonl`): the reader started at 16:24:37; the
-    game's window listed at 16:45:35, the first state at 16:46:07; from then to the last capture at 16:51:18 one gap over 0.8 s
+    game's window listed at 16:45:35, the first state at 16:46:07; from then to the last capture at 16:51:19 one gap over 0.8 s
     (1.03 s, at the game's end), no `stale` line and no restart of the capture service. The trading app's batch record: 16:48:55 to
     16:49:31, no stop, no trade command in it, so the mail messages' new values were not read. Live checks open: `plan/01`
     sections 42 to 44, `plan/06` L56 and L57.
