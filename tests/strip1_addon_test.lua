@@ -7055,7 +7055,7 @@ do
   row, events = row36, events36
   local S2 = ns36.Strip2
   local head = S2.HEAD3
-  check("object 36: HelloLink sends 36 objects", S2.IDS == 36, S2.IDS)
+  check("object 36: its id is in the carousel", S2.IDS >= 36, S2.IDS)
   events.OnEvent(events, "PLAYER_ENTERING_WORLD", true, false)
   check("object 36: absent on a client with no BNGetInfo (no object, HEAD3 as it was)",
     not has(watch(20), "[36, ") and S2.HEAD3 == head, S2.HEAD3 - head)
@@ -7161,6 +7161,58 @@ do
     five == 5, five)
 
   BNGetInfo, UnitFactionGroup, time = nil, nil, keptTime
+  row, events = keptRow, keptEvents
+end
+
+-- ---------------- object 37: the answer to a waypoint from outside, and the look at the world map (#799) --------
+-- Way.lua has its own test (tests/hellolink_way_test.lua); here its two functions are stand-ins. A UI session of its
+-- own, as object 36's.
+do
+  local keptRow, keptEvents, keptSlot, realLoad = row, events, slotFile, C_AddOns.LoadAddOn
+  local ns37, events37, row37 = load()
+  row, events = row37, events37
+  local S2, answer, took = ns37.Strip2, nil, {}
+  ns37.WayText = function() if answer then return answer end return nil, false end
+  ns37.WayTake = function(...) took = { ... } end
+  local looks = 0
+  C_AddOns.LoadAddOn = function(...) looks = looks + 1 return realLoad(...) end
+  local mapLook = ns37.MapLook or function() end
+  local head = S2.HEAD3
+  check("object 37: HelloLink sends 37 objects", S2.IDS == 37, S2.IDS)
+  events.OnEvent(events, "PLAYER_ENTERING_WORLD", true, false)
+  check("object 37: absent before a request (no object, HEAD3 as it was)",
+    not has(watch(10), "[37, ") and S2.HEAD3 == head, S2.HEAD3 - head)
+  answer = '{"seq": 12, "state": "shown", "why": null}'
+  check("object 37: the answer goes within seconds, with no event; HEAD3 takes its 3 directory bytes",
+    has(watch(40), '[37, 0, "' .. answer:gsub('"', '\\"') .. '"]') and S2.HEAD3 == head + 3, S2.HEAD3 - head)
+  answer = '{"seq": 12, "state": "arrived", "why": null}'
+  check("object 37: ...and so does a new one", has(watch(40), '\\"arrived\\"'))
+
+  slotFile = { seq = 9, text = "", slots = 200, way = { seq = 12 } }
+  local l0 = looks
+  tick(30); mapLook()
+  check("the world map opened: a look, whatever the strip's own looks do", looks >= l0 + 1)
+  check("...and the look hands the slot file, the session and the client's time to Way.lua",
+    took[1] == slotFile and took[2] == HelloLinkDB.session and took[3] == time(), tostring(took[2]))
+  l0 = looks
+  now = now + 19; mapLook()
+  check("opened again within 20 s of a look: none", looks == l0, looks - l0)
+  now = now + 1; mapLook()
+  check("...at 20 s: one", looks == l0 + 1, looks - l0)
+  l0, now = looks, now + 60
+  InCombatLockdown = function() return true end
+  mapLook()
+  InCombatLockdown = function() return false end
+  check("in a fight: none", looks == l0, looks - l0)
+  local realLeft = ns37.AssistLeft
+  ns37.AssistLeft = function() return 60 end
+  mapLook()
+  check("with 60 slots left: none, they stay for the other looks", looks == l0, looks - l0)
+  ns37.AssistLeft = function() return 61 end
+  mapLook()
+  check("...with 61: one", looks == l0 + 1, looks - l0)
+  ns37.AssistLeft = realLeft
+  C_AddOns.LoadAddOn, slotFile = realLoad, keptSlot
   row, events = keptRow, keptEvents
 end
 
