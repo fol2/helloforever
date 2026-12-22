@@ -6263,6 +6263,98 @@ fn a_refused_band_is_no_failure_of_the_capture_service() {
         starts_before(&rig, 5.0) >= 4 && restarts.is_empty(),
         "4 or more refused windows, and no restart ({restarts:?})"
     );
+    assert!(answers(&rig).is_empty(), "a refused window is no stall");
+}
+
+// --- #792: one line when a stream's frames come back ---
+
+/// The reader's lines about frames that came back: the seconds and the last error of each.
+fn answers(rig: &Rig) -> Vec<(u64, String)> {
+    let err = rig.err.text();
+    err.lines()
+        .filter_map(|l| l.strip_prefix("the capture stream answers again after "))
+        .map(|l| {
+            let (seconds, error) = l.split_once(" s (last error: ").unwrap();
+            let error = error.strip_suffix(')').unwrap();
+            (seconds.parse().unwrap(), error.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn one_line_says_that_the_stream_answers_after_the_restart_of_the_capture_service() {
+    // the mini, 22 Dec 2026, 05:16: each look saw the row, no stream gave a frame, and the log
+    // did not say when the frames came. No stream of this start gave one before: the seconds
+    // count from the first failure (5 s), to a frame after the third (15 s).
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 40.0 {
+            return stop();
+        }
+        if restarts.borrow().is_empty() {
+            h.advance(0.5);
+            return Some(Ok(None)); // no frame
+        }
+        good(&h, &seq, tool)
+    });
+    let said = answers(&rig);
+    assert!(
+        said.len() == 1 && (9..=12).contains(&said[0].0) && said[0].1 == "no frame in 5 s",
+        "one line, with the seconds and the last error ({said:?})"
+    );
+}
+
+#[test]
+fn a_stream_that_fails_in_a_session_counts_from_its_last_frame() {
+    let rig = service_rig();
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 20.0 {
+            return stop();
+        }
+        match tool {
+            0 if n < 60 => good(&h, &seq, tool), // 1 s of frames, then a failure
+            0 => interrupted(),
+            1 => {
+                h.advance(3.0);
+                Some(Err(Halt::Failed("the first line\nthe second line".into())))
+            }
+            _ => good(&h, &seq, tool),
+        }
+    });
+    let said = answers(&rig);
+    assert!(
+        said.len() == 1
+            && (3..=4).contains(&said[0].0)
+            && said[0].1 == "the first line; the second line",
+        "two failures are one stall, in one line ({said:?})"
+    );
+}
+
+#[test]
+fn a_new_game_process_has_no_frames_that_come_back() {
+    let rig = service_rig();
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 10.0 {
+            return stop();
+        }
+        if tool > 1 {
+            return good(&h, &seq, tool);
+        }
+        h.advance(1.0);
+        if tool == 1 {
+            h.restart.set(h.now());
+        }
+        interrupted()
+    });
+    assert!(first_state(&rig).is_some(), "the new process is live");
+    assert!(
+        answers(&rig).is_empty(),
+        "the old process's failures are not its own ({:?})",
+        answers(&rig)
+    );
 }
 
 #[test]
