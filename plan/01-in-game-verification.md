@@ -1143,3 +1143,34 @@ the game does is open. The request and the answers: `docs/STRIP.md` section 12.
 - [ ] In an instance: a request is `refused`, `restricted`.
 
 Result: not run yet.
+
+## 45. The fight cells: an enemy's cast and health as bars (HelloLink 0.23.1.28, `/hlink auras fight on`, #802)
+
+`FightCells.lua` is a new file in the `.toc`: install with the game closed. What the mock client proved:
+`tests/hellolink_fightcells_test.lua` (no secret used, the codes, "not known" apart from "no cast", a target change in a fight). What
+the client draws is open. The cells and their readings: `docs/specs/802.md`. Take pictures of the game's window by its id, or the
+reader's own frames (a frames order, `docs/STRIP.md` section 10).
+
+- [ ] Before `fight on`: object 32 has no `value`, and the area looks as before.
+- [ ] `/hlink auras fight on`, `/reload` out of combat. Object 32's `state` is `set`, with 19 more cells. A Lua error, or a cell with
+      `failed`, is a fail: record its text.
+- [ ] With no target: the target's cells are `there: false`. With a target that casts nothing: `cast state` 0, `cast` `there: false`.
+- [ ] A creature that casts a spell with a cast time, in a fight, in frames at `every` 1 for one whole cast. **Does the `cast` bar
+      run, and which way?** Write `fill` against `at`: it must rise from 0 to 1 in a straight line. If it falls, `fill` is the time left:
+      correct `docs/specs/802.md`. If it stands still, `SetTimerDuration` is not the way, and `cast` and its rows go.
+- [ ] `cast length` against the time from the first `cast state` 1 to the end, and against the log's `SPELL_CAST_START` and
+      `SPELL_CAST_SUCCESS`: within 100 ms.
+- [ ] Each end: a cast that lands (3), one that the player interrupts (4), one that ends by a stun or a death (5 or 6; write
+      which), a channel (2, then 5). Against the log's line of the same cast. A code that stays 1 with `fill` 1 after the end: write when.
+- [ ] A target change in a fight, to a creature in the middle of a cast and back: `cast state` follows, and no Lua error.
+- [ ] `health missing` and `health max` against the game's target frame, three values each, and the pet's: within 1 pixel (50 and
+      100 hit points). `health fine` by section 5's rule against the frame's per cent.
+- [ ] A creature's cast with its nameplate shown and another target: the `nameplate1` to `nameplate4` cells show it.
+- [ ] The dark level: on a frame with a cell that is not known (or on the plate of a unit with a refused read), the level in the
+      reader's frame is between 0.1 and 0.25. If none comes up, leave this open.
+- [ ] The clock: `auras.at` of the first 1 against the log's time of the same cast's start, for ten casts: the difference and its spread.
+- [ ] After `/reload`, read `HelloLinkDB.auraArea.fightSeen`: `spell secret` against `spell plain`; `end by id` against `end with no id`
+      and `end of another cast`; each refusal with its text. Write the counts in `docs/SECRETS.md` section 2 (the cast's rows).
+- [ ] The game's frame rate and the reader's CPU, five minutes with the cells on and five with them off, in play.
+
+Result: not run yet.
