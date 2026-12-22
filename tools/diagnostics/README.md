@@ -60,6 +60,7 @@ Since #770 the reader restarts the service by itself, with no person: after 3 ca
 
 - `capture service: restarted (<2 or 3> failed captures in a row, the last: <why>)`: the service was stopped, and macOS starts it at the next capture. When the strip is live after it, there is nothing to do.
 - `capture service: not restarted: <reason> (...)`: it could not be stopped. The reader goes on with its retries.
+- `the capture stream answers again after <N> s (last error: <why>)`: the frames are back (#792); one line for each stall, with or without a restart. `docs/STRIP.md` section 10 says what `N` counts.
 
 By hand, only when the reader did not restart it, or when it did and the window still gives no frame:
 

@@ -6263,6 +6263,98 @@ fn a_refused_band_is_no_failure_of_the_capture_service() {
         starts_before(&rig, 5.0) >= 4 && restarts.is_empty(),
         "4 or more refused windows, and no restart ({restarts:?})"
     );
+    assert!(answers(&rig).is_empty(), "a refused window is no stall");
+}
+
+// --- #792: one line when a stream's frames come back ---
+
+/// The reader's lines about frames that came back: the seconds and the last error of each.
+fn answers(rig: &Rig) -> Vec<(u64, String)> {
+    let err = rig.err.text();
+    err.lines()
+        .filter_map(|l| l.strip_prefix("the capture stream answers again after "))
+        .map(|l| {
+            let (seconds, error) = l.split_once(" s (last error: ").unwrap();
+            let error = error.strip_suffix(')').unwrap();
+            (seconds.parse().unwrap(), error.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn one_line_says_that_the_stream_answers_after_the_restart_of_the_capture_service() {
+    // the mini, 22 Dec 2026, 05:16: each look saw the row, no stream gave a frame, and the log
+    // did not say when the frames came. No stream of this start gave one before: the seconds
+    // count from the first failure (5 s), to a frame after the third (15 s).
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 40.0 {
+            return stop();
+        }
+        if restarts.borrow().is_empty() {
+            h.advance(0.5);
+            return Some(Ok(None)); // no frame
+        }
+        good(&h, &seq, tool)
+    });
+    let said = answers(&rig);
+    assert!(
+        said.len() == 1 && (9..=12).contains(&said[0].0) && said[0].1 == "no frame in 5 s",
+        "one line, with the seconds and the last error ({said:?})"
+    );
+}
+
+#[test]
+fn a_stream_that_fails_in_a_session_counts_from_its_last_frame() {
+    let rig = service_rig();
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 20.0 {
+            return stop();
+        }
+        match tool {
+            0 if n < 60 => good(&h, &seq, tool), // 1 s of frames, then a failure
+            0 => interrupted(),
+            1 => {
+                h.advance(3.0);
+                Some(Err(Halt::Failed("the first line\nthe second line".into())))
+            }
+            _ => good(&h, &seq, tool),
+        }
+    });
+    let said = answers(&rig);
+    assert!(
+        said.len() == 1
+            && (3..=4).contains(&said[0].0)
+            && said[0].1 == "the first line; the second line",
+        "two failures are one stall, in one line ({said:?})"
+    );
+}
+
+#[test]
+fn a_new_game_process_has_no_frames_that_come_back() {
+    let rig = service_rig();
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 10.0 {
+            return stop();
+        }
+        if tool > 1 {
+            return good(&h, &seq, tool);
+        }
+        h.advance(1.0);
+        if tool == 1 {
+            h.restart.set(h.now());
+        }
+        interrupted()
+    });
+    assert!(first_state(&rig).is_some(), "the new process is live");
+    assert!(
+        answers(&rig).is_empty(),
+        "the old process's failures are not its own ({:?})",
+        answers(&rig)
+    );
 }
 
 #[test]
@@ -6601,6 +6693,75 @@ fn fight_display(seq: u16, index: usize) -> Bitmap {
         .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
         .collect();
     Bitmap::new(&render(&cells, 1.0, 0, 0, 1280, 200).unwrap()).unwrap()
+}
+
+/// #787: the client events behind the ring's `quest`, `loading`, `kill` and `killer` are proved by no play yet. The
+/// reader's log has one line at the first of each in a run, with the Unix time and the event, and none at the next.
+#[test]
+fn the_first_of_each_journey_record_in_a_run_is_one_line_in_the_log() {
+    use hellolink_format::three::{self, DIRECTORY, FAST, RING};
+    let display = |seq: u16, ring: &[u8]| {
+        let fast = [0u8; 67];
+        let sections: [(u8, &[u8]); 3] = [(FAST, &fast), (DIRECTORY, &[]), (RING, ring)];
+        let frame = three::pack(4711, 10, seq, &sections, None).unwrap();
+        let cells: String = row_colours3(4711, &frame)
+            .iter()
+            .enumerate()
+            .map(|(i, [r, g, b])| format!("{} 0 2 2 {r:.6} {g:.6} {b:.6}\n", i * 2))
+            .collect();
+        Bitmap::new(&render(&cells, 1.0, 0, 0, 1280, 200).unwrap()).unwrap()
+    };
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.capture_tool = Box::new(|_| Err("no tool".into()));
+    w.sleep = Box::new(|_| Ok(()));
+    let c = clock.clone();
+    // each ring's counter, then the event that is new in it: two quests, a death, a killer, a loading screen, a kill
+    let rings: [&[u8]; 7] = [
+        &[0],
+        &[1, 9, 0, 1, 76],
+        &[2, 9, 0, 1, 77],
+        &[3, 7],
+        &[4, 12, 0, 7, 0xC0, 0, 9],
+        &[5, 10, 0, 0x21, 0xF2, 3, 0],
+        &[6, 11, 0, 0x0D, 0xBE, 1, 1],
+    ];
+    let mut turn = 0u16;
+    w.screencapture = Box::new(move |_| {
+        c.set(c.get() + 0.3);
+        if c.get() > 6.0 {
+            return Err(Halt::Stop);
+        }
+        let n = usize::from(turn / 2).min(rings.len() - 1);
+        turn += 1;
+        Ok(Some(display(n as u16 + 1, rings[n])))
+    });
+    follow(&args(&["--json"]), &mut w).unwrap();
+    let events = out.events();
+    assert_eq!(
+        events.iter().filter(|e| e["what"] == "quest").count(),
+        2,
+        "both quests are said ({events:?})"
+    );
+    let err = err.text();
+    let lines: Vec<&str> = err
+        .lines()
+        .filter(|l| l.starts_with("the first ring event "))
+        .collect();
+    let first = [
+        ("quest", "332"),
+        ("killer", "1984"),
+        ("loading", "8690"),
+        ("kill", "3518"),
+    ];
+    assert_eq!(lines.len(), first.len(), "{err}");
+    for (line, (what, id)) in lines.iter().zip(first) {
+        assert!(
+            line.starts_with(&format!("the first ring event `{what}` of this run, at "))
+                && line.contains(id),
+            "{err}"
+        );
+    }
 }
 
 /// `watch --json --fights DIR` on the slow fall-back's captures: object 30's four chunks, each frame captured

@@ -81,6 +81,8 @@ L-probe
 L-paint
 L-where
 L-aura
+L-minimap
+L-way
 L-auras
 L-send
 L-assist
@@ -91,6 +93,7 @@ L-sheet
 L-tree
 L-account
 L-prices
+L-journey
 L-pet-auras
 H-cast
 X-capture

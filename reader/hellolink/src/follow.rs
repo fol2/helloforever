@@ -719,6 +719,10 @@ struct Service {
     looks: usize,
     /// The game's process and the clock at the last restart, a refused one too.
     last: Option<(Option<u32>, f64)>,
+    /// The clock at a stream's last frame of this game.
+    frame: Option<f64>,
+    /// The stall that is open (#792): the clock it counts from, and the last failure's reason.
+    stall: Option<(f64, String)>,
 }
 
 impl Service {
@@ -735,10 +739,32 @@ impl Service {
                 .is_none_or(|(of, at)| of != game && now - at >= SERVICE_AGAIN)
     }
 
-    /// A frame, or another process of the game: the failures before it do not count.
-    fn clear(&mut self) {
-        (self.streams, self.looks) = (0, 0);
+    /// A capture failed at `now`. A stall counts from the last frame of a stream; with none of
+    /// this game, from its first failure (#792).
+    fn failed(&mut self, why: &str, now: f64) {
+        let since = self.stall.take().map(|(since, _)| since);
+        self.stall = Some((since.or(self.frame).unwrap_or(now), one_line(why)));
     }
+
+    /// A stream's frame: the failures before it do not count. Gives the stall that it ends.
+    fn answered(&mut self, now: f64) -> Option<(f64, String)> {
+        (self.streams, self.looks) = (0, 0);
+        self.frame = Some(now);
+        self.stall.take()
+    }
+
+    /// Another process of the game: only the last restart stays.
+    fn new_game(&mut self) {
+        *self = Service {
+            last: self.last,
+            ..Service::default()
+        };
+    }
+}
+
+/// A capture's reason in one line for the log, also when the tool left more.
+fn one_line(why: &str) -> String {
+    why.lines().collect::<Vec<_>>().join("; ")
 }
 
 /// What a look at the game's window gave (#651, review of #665).
@@ -1066,6 +1092,8 @@ struct Reader<'a> {
     /// and the session of the last state: a state of another session drops the manifest.
     auras: Option<Manifest>,
     aura_session: Value,
+    /// Those of `UNPROVED` said in the log in this run.
+    sighted: Vec<&'static str>,
     /// Looks at the window since its last frame (#475): the next look waits 10 s x 2^n, at most
     /// WINDOW_AGAIN; a frame from the window sets it to 0.
     window_fails: i32,
@@ -1140,6 +1168,8 @@ const BAND_OUTSIDE: &str = "shots: band outside window";
 /// Why an order ends when the game is a new process at `shots: ready`, or while that reply may
 /// still be queued (#409, section 4, step 3; review of #667).
 const NEW_PROCESS: &str = "the game is a new process";
+/// The ring's events that no play has proved yet (#787): the log has a line at the first of each in a run.
+const UNPROVED: [&str; 4] = ["quest", "loading", "kill", "killer"];
 
 impl Reader<'_> {
     fn now(&mut self) -> f64 {
@@ -1198,7 +1228,7 @@ impl Reader<'_> {
         self.game = game;
         self.start = Start::default();
         self.band = None;
-        self.service.clear();
+        self.service.new_game();
     }
 
     /// A capture gave nothing, counted in `service`; `why` is the last one's reason. A failed
@@ -1215,8 +1245,7 @@ impl Reader<'_> {
             return Ok(());
         }
         self.service.last = Some((self.game, now));
-        // one line for the log, also when the tool left more
-        let why = why.lines().collect::<Vec<_>>().join("; ");
+        let why = one_line(why);
         let n = self.service.fails();
         let why = format!("({n} failed captures in a row, the last: {why})");
         match (self.world.restart_service)() {
@@ -1417,6 +1446,16 @@ impl Reader<'_> {
                 ))?;
             }
             again |= event["kind"] == "relocate";
+            if event["kind"] == "ring"
+                && let Some(&what) = UNPROVED.iter().find(|&&w| event["what"] == w)
+                && !self.sighted.contains(&what)
+            {
+                self.sighted.push(what);
+                self.note(&format!(
+                    "the first ring event `{what}` of this run, at {now:.0} (Unix): {}",
+                    dumps(event)
+                ))?;
+            }
             if event["kind"] == "state" {
                 self.started_state()?;
             }
@@ -2023,8 +2062,10 @@ impl Reader<'_> {
             };
             self.no_row(why, events, now)?;
             if looked == Looked::NoFrame {
+                let why = "a look at the game's window gave no frame";
                 self.service.looks += 1;
-                self.service_failed("a look at the game's window gave no frame")?;
+                self.service.failed(why, now);
+                self.service_failed(why)?;
                 (self.world.sleep)(STREAM_PAUSES[0] as f64)?;
             }
         };
@@ -2587,7 +2628,13 @@ impl Reader<'_> {
                 }
             } else if frame.is_some() {
                 (strip_at, layouts) = (now, false);
-                self.service.clear(); // the capture service answers (#770)
+                // the capture service answers (#770), and a stall ends (#792)
+                if let Some((since, error)) = self.service.answered(now) {
+                    self.note(&format!(
+                        "the capture stream answers again after {:.0} s (last error: {error})",
+                        now - since
+                    ))?;
+                }
             }
             // the window's own stream: a frame of the find is read for the row only (#651)
             let came = frame.is_some();
@@ -2961,6 +3008,7 @@ impl Reader<'_> {
             // a refused rectangle is the window's size, not the capture service
             if !failure.contains(BAND_OUTSIDE) {
                 self.service.streams += 1;
+                self.service.failed(&failure, now);
                 self.service_failed(&why)?;
             }
             // the window's own stream: the looks at the window again at once, with no count and
@@ -3033,6 +3081,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         trade: TradeState::default(),
         auras: None,
         aura_session: Value::Null,
+        sighted: vec![],
         window_fails: 0,
         tool: Tool::default(),
         started_size: None,

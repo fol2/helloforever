@@ -2,7 +2,9 @@
 //! back through the Watcher, for measurement offline (#213, step 5). Each event `watch --json`
 //! said comes out as one JSON line with the capture's time `t` added; each run's header comes
 //! out as `{"kind": "record", "started": ..., "colour": ...}` (`"srgb"` when the header has no
-//! `colour`), and a new Watcher starts with it.
+//! `colour`), and a new Watcher starts with it. The event also has `at`, the Unix time of the
+//! run's first capture (its `t` = 0), when the record has it (#787): `t` begins at 0 again at each
+//! start in one file.
 //!
 //! The record holds what the Watcher needs but the picture: a frame's bytes when they changed,
 //! the depth and levels when they changed, `why` for a capture with no frame. A line with only
@@ -47,6 +49,9 @@ pub fn replay(input: impl BufRead, out: &mut impl Write) -> Result<(), String> {
     // format 2: the row's format (the last good frame's) and its further level triples
     let mut format: u8 = 1;
     let mut more: Vec<Option<i64>> = vec![];
+    // a header's event waits for the run's first capture, which has the run's `at`
+    let mut header: Option<Value> = None;
+    let mut say = |event: &Value| writeln!(out, "{}", dumps(event)).map_err(|e| e.to_string());
     for (n, line) in input.lines().enumerate() {
         let at = |why: &str| format!("line {}: {why}", n + 1);
         let line = line.map_err(|e| at(&e.to_string()))?;
@@ -64,11 +69,19 @@ pub fn replay(input: impl BufRead, out: &mut impl Write) -> Result<(), String> {
             (raw, depth, levels, session, far) = (None, None, [None; 4], None, None);
             (format, more, ramp) = (1, vec![], None);
             let event = json!({"kind": "record", "started": v["started"], "colour": colour});
-            writeln!(out, "{}", dumps(&event)).map_err(|e| e.to_string())?;
+            if let Some(before) = header.replace(event) {
+                say(&before)?; // a run with no capture
+            }
             continue;
         }
         let w = watcher.as_mut().ok_or_else(|| at("no header before it"))?;
         let t = v["t"].as_f64().ok_or_else(|| at("no time"))?;
+        if let Some(mut event) = header.take() {
+            if v["at"].is_number() {
+                event["at"] = v["at"].clone();
+            }
+            say(&event)?;
+        }
         if let Some(d) = v.get("depth") {
             depth = Some(
                 d.as_u64()
@@ -150,10 +163,13 @@ pub fn replay(input: impl BufRead, out: &mut impl Write) -> Result<(), String> {
         };
         for mut event in w.feed_row(row, t) {
             event["t"] = json!(t);
-            writeln!(out, "{}", dumps(&event)).map_err(|e| e.to_string())?;
+            say(&event)?;
         }
         // object 30, the fight records: replay has no `--fights` yet (docs/FIGHTS.md); drop them, so none are held
         w.take_fights();
+    }
+    if let Some(event) = header {
+        say(&event)?;
     }
     if watcher.is_none() {
         return Err("line 1: no header".into());

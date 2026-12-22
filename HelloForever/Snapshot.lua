@@ -2173,7 +2173,6 @@ local function readDepth(visit, i, n, acc)
     else
         saveDepth(visit, acc, n)
         startProbe(visit, "probe", true)
-        if ns.StartLinkProbe then ns.StartLinkProbe() end   -- LinkProbe.lua (#778): one time
     end
 end
 

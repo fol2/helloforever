@@ -44,8 +44,9 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     the same file, so it names both); `hellolink built-from` prints c7c322f114346ceb.
     By the lead session's message, its app opened again at 05:00:43.
     The first game start on it, 05:15 (the reader's log and its record `2026-12-22-0500.jsonl`): the window first seen, not
-    listed yet, at 05:15:21; the first state at 05:16:06, then stale after 1.5 s: the stream gave one frame and stopped, three
-    times. At 05:16:33 `capture service: restarted (3 failed captures in a row, the last: the capture stream does not answer (no
+    listed yet, at 05:15:21; the first state at 05:16:06, from a look at the window, then stale after 1.5 s, three times: no stream
+    gave a frame (the start note: the stream's first frame fed at 973.04 s). At 05:16:33
+    `capture service: restarted (3 failed captures in a row, the last: the capture stream does not answer (no
     frame in 5 s))`; replayd's start time went from 18 Dec 22:15:02 to 22 Dec 05:16:35 (`ps`). One more state at 05:16:48, stale at
     05:16:50. The new stream's first frame at 05:16:52 (offset 973.04 s), and no `stale` or `waiting` line after it, to the log's last
     line at 05:22:40 (offset 1321.04 s). That is the first live proof of #770's restart, by its rule of 3 failed captures. The

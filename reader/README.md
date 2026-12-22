@@ -53,6 +53,7 @@ hellolink render-rows --scale S [--step T] a.txt ...     # render each cells fil
 hellolink watch [--json] [--fps N] [--addons DIR] [--serve PORT] [--capture TOOL]
                 [--remember FILE] [--record FILE] [--pulls DIR] [--plates DIR]   # follow the row
 hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -]
+hellolink write ADDONS --way FILE | -
                                                          # the slot file, into every slot
 hellolink assist --addons DIR [--reader URL] [--log FILE] [--history HELLOFOREVER.LUA]
                                                          # the assistant program
@@ -350,10 +351,11 @@ pixels beyond, as the Python name does.
 | after three rounds of thirty-two objects (115.2 s) it is not yet stale: there are thirty-three (#489) | `what_time_makes_old` |
 | after three rounds of thirty-three objects (118.8 s) it is not yet stale: there are thirty-four (object 35, the talent tree) | `what_time_makes_old` |
 | after three rounds of thirty-four objects (122.4 s) it is not yet stale: there are thirty-five (object 36, the account, #768) | `what_time_makes_old` |
-| an object not seen whole for three largest rounds (126 s at a dwell of 0.1 s) is called stale, once | `what_time_makes_old` |
+| after three rounds of thirty-five objects (126 s) it is not yet stale: there are thirty-six (object 37, the waypoint's answer, #799) | `what_time_makes_old` |
+| an object not seen whole for three largest rounds (129.6 s at a dwell of 0.1 s) is called stale, once | `what_time_makes_old` |
 | seen whole again in the same version, it is called fresh, and can go stale again | `what_time_makes_old` |
-| at a dwell of 0.2 s the time doubles: not stale after 251.8 s ... | `what_time_makes_old` |
-| ... and stale after 252 s (3 x 35 x 12 x 0.2 s) | `what_time_makes_old` |
+| at a dwell of 0.2 s the time doubles: not stale after 259 s ... | `what_time_makes_old` |
+| ... and stale after 259.2 s (3 x 36 x 12 x 0.2 s) | `what_time_makes_old` |
 | a chunk that fails the object check, seen twice, does not make the old object fresh | `what_time_makes_old` |
 | with no frame ever decoded and no capture coming, a search is still asked for every 3 s, and nothing is called stale | `what_time_makes_old` |
 | frames that keep failing ask for the fall-back after 200, though the row was searched for again on the way | `one_watcher_for_the_whole_run` |

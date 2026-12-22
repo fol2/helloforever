@@ -692,12 +692,71 @@ fn an_action_says_its_slot_type_and_id_with_null_for_0() {
     );
 }
 
+/// #787: the four records of a session of play, kinds 9 to 12, with null for what is not known.
+#[test]
+fn the_journey_s_records_say_their_values_with_null_for_not_known() {
+    let events = replay_events(&[
+        line_ring(0.0, 4711, 1, &[1]),
+        line_ring(
+            0.1,
+            4711,
+            2,
+            &[
+                7, // six events more:
+                9, 0, 0x01, 0x4C, // quest 332
+                10, 0, 0x21, 0xF2, 3,
+                0, // a loading screen 3 s after spell 8690, no summons accepted
+                10, 0, 0, 0, 255, 1, // one with no cast seen, after a summons was accepted
+                11, 0, 0x07, 0xC0, 1, 4, // 4 of NPC 1984 by the player
+                11, 0, 0, 0, 0, 1, // a kill of which nothing is known
+                12, 0, 0x07, 0xC0, 0xD4, 0x31, // the killer of the death at 54321
+            ],
+        ),
+        line_ring(
+            0.2,
+            4711,
+            3,
+            &[
+                11, 9, 0, 0, 0, 10, 0, 0, 0, 255, 255, 11, 0, 0x07, 0xC0, 2, 1, 12, 0, 0, 0, 0, 9,
+            ],
+        ),
+    ]);
+    let said: Vec<Value> = events
+        .iter()
+        .filter(|e| e["kind"] == "ring")
+        .map(|e| {
+            let mut e = e.clone();
+            let m = e.as_object_mut().unwrap();
+            m.remove("t");
+            m.remove("kind");
+            e
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            json!({"what": "quest", "quest": 332}),
+            json!({"what": "loading", "spell": 8690, "ago": 3, "summon": false}),
+            json!({"what": "loading", "spell": null, "ago": null, "summon": true}),
+            json!({"what": "kill", "npc": 1984, "by": "player", "count": 4}),
+            json!({"what": "kill", "npc": null, "by": null, "count": 1}),
+            json!({"what": "killer", "npc": 1984, "clock": 54321}),
+            json!({"what": "quest", "quest": null}),
+            json!({"what": "loading", "spell": null, "ago": null, "summon": null}),
+            json!({"what": "kill", "npc": 1984, "by": "pet", "count": 1}),
+            json!({"what": "killer", "npc": null, "clock": 9}),
+        ]
+    );
+}
+
 #[test]
 fn a_ring_of_an_unknown_kind_or_cut_short_refuses_the_frame() {
     use hellolink_format::three::{self, DIRECTORY, FAST, RING};
     let fast = [0u8; 67];
     for (ring, why) in [
-        (&[1u8, 9][..], "an event of unknown kind 9"),
+        (&[1u8, 13][..], "an event of unknown kind 13"),
+        // the killer (kind 12, #787) needs 5 value bytes
+        (&[1, 12, 0, 7, 0xC0, 0][..], "an event cut short"),
         // an action (kind 8, docs/specs/406.md) needs 5 value bytes
         (&[1, 8, 12, 1, 0, 0][..], "an event cut short"),
         (&[1, 1, 0, 0][..], "an event cut short"),

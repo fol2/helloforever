@@ -409,6 +409,115 @@ fn the_assist_part() {
     );
 }
 
+/// A slot file's `way` part, to the file's end, with its `t` taken out.
+fn way_of(s: &str) -> String {
+    let (_, part) = s
+        .split_once(", way = ")
+        .unwrap_or_else(|| panic!("no way part: {s}"));
+    let (head, rest) = part.split_once(", t = ").unwrap();
+    let end = rest.find([',', ' ']).unwrap();
+    format!("{head}, t = T{}", &rest[end..])
+}
+
+#[test]
+fn a_waypoint_in_the_slots() {
+    // #799: the `way` part, a waypoint for HelloLink to show (docs/STRIP.md, section 12)
+    let addons = slots_in("way", 3);
+    let a = addons.to_str().unwrap();
+    let way = json!({"session": 4711, "seq": 12, "map": 1434, "x": 21823, "y": 7799,
+        "name": "Silverleaf \"patch\"", "extra": "dropped"});
+    rust(&[a, "a text"], None);
+    rust(&[a, "--strip-session", "4711"], None);
+    rust(&[a, "--assist", "-"], Some(&set().to_string()));
+    let before = slot(&addons, 1);
+    let done = rust(&[a, "--way", "-"], Some(&way.to_string()));
+    assert!(
+        done.status.success(),
+        "write --way exits 0: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let vector = fs::read_to_string(format!("{VECTORS}/way_inbox.lua")).unwrap();
+    assert!(
+        (1..=3).all(|i| way_of(&slot(&addons, i)) == way_of(&vector)),
+        "every slot has the part of the hand-made file: {}",
+        slot(&addons, 1)
+    );
+    assert!(
+        slot(&addons, 1).starts_with(before.strip_suffix(" }\n").unwrap()),
+        "...and the text, the request and the cards as they were"
+    );
+    let t: i64 = slot(&addons, 1)
+        .rsplit_once(", t = ")
+        .unwrap()
+        .1
+        .split(',')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert!((now - 60..=now).contains(&t), "t is the time of the write");
+    let whole = |s: &str| s.split_once(", way = ").unwrap().1.to_string();
+    let kept = whole(&slot(&addons, 1));
+    write(&addons, Some("later"), None, None).unwrap();
+    assert_eq!(
+        whole(&slot(&addons, 2)),
+        kept,
+        "a later write of another part keeps the waypoint and its t"
+    );
+
+    let good = slot(&addons, 1);
+    let with = |k: &str, v: Value| {
+        let mut w = way.clone();
+        w[k] = v;
+        w.to_string()
+    };
+    for (label, bad) in [
+        (
+            "a session that is no whole number",
+            with("session", json!(4.5)),
+        ),
+        ("no seq", with("seq", Value::Null)),
+        ("no map", with("map", Value::Null)),
+        ("an x that is part of 1", with("x", json!(0.21823))),
+        ("an x over 100000", with("x", json!(100001))),
+        ("a y under 0", with("y", json!(-1))),
+        ("a name that is a number", with("name", json!(7))),
+        ("an empty name", with("name", json!(""))),
+        ("a name of 61 bytes", with("name", json!("n".repeat(61)))),
+        ("a name of two lines", with("name", json!("a\nb"))),
+        ("clear that is no true", with("clear", json!(1))),
+        ("no object", "[]".into()),
+        ("not JSON", "{".into()),
+    ] {
+        let done = rust(&[a, "--way", "-"], Some(&bad));
+        assert!(
+            !done.status.success() && slot(&addons, 1) == good,
+            "refused, and nothing changed: {label}"
+        );
+    }
+    let done = rust(&[a, "a text", "--way", "-"], Some(&way.to_string()));
+    assert!(
+        !done.status.success() && slot(&addons, 1) == good,
+        "--way is written by itself"
+    );
+
+    let clear = json!({"session": 4711, "seq": 13, "clear": true, "map": 1434});
+    assert!(
+        rust(&[a, "--way", "-"], Some(&clear.to_string()))
+            .status
+            .success()
+    );
+    assert_eq!(
+        way_of(&slot(&addons, 3)),
+        "{ session = 4711, seq = 13, t = T, clear = true } }\n",
+        "a request to clear has no place and no name"
+    );
+}
+
 /// The slot files with the clock's numbers (the top seq, `t`) taken out.
 fn timeless(addons: &Path, n: usize) -> Vec<String> {
     (1..=n)

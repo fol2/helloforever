@@ -2,6 +2,56 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-22 (a line when the capture's frames come back)
+
+**Added** (the reader, `docs/STRIP.md` section 10; #792). After a capture failed, the first frame of a stream gives one line
+in the reader's log: `the capture stream answers again after N s (last error: …)`. Before, the log said when the stream did
+not answer, and not when it came back. No event, no `/state` field and no retry changes.
+
+## HelloTrade 0.4.47 — 2026-12-22 (`mail list`: the hours left; `mail left`: the inbox's total)
+
+**Added** (`docs/specs/414.md` sections 15.21 and 15.22; #797). Each `mail row` (kind 23) ends with the hours until the client
+says the mail expires. Each `mail left` (kind 22) ends with the count of all mails in the inbox, so that a reader can tell that
+some are out of view. Both values come after the older ones, whose order stays. Read only. Live check: `plan/06`, L57.
+
+## HelloLink 0.23.1.27 and the reader — 2026-12-22 (a waypoint from outside)
+
+**Added** (`HelloLink/Way.lua`, `docs/STRIP.md` section 12; #799). A program outside can ask for one point of the world by its map
+id, x, y and a short name: `hellolink write ADDONS --way FILE`. HelloLink sets the game's own waypoint, so the game draws the pin
+and the arrow, and shows the name at the top of the screen. A click on the name or the arrival clears it. In a fight, in an
+instance and where the client restricts add-ons, the arrow and the name are off. The player's own pin is never replaced. The new
+object 37 says what became of the request. Opening the world map makes HelloLink look at a slot, at most once in 20 s, while more
+than 60 slots are left. The reader counts thirty-six objects: an object is stale after 129.6 s, not 126 s. `Way.lua` is a new
+file in the `.toc`: install with the game closed. Not run in the game yet: `plan/01` section 44.
+
+## HelloLink 0.23.1.26 — 2026-12-22 (a probe of the minimap's marks)
+
+**Added** (`HelloLink/Minimap.lua`, `docs/SECRETS.md` section 4.4; #794). `/hlink probe minimap` asks the client what is at each
+point of a grid over the minimap, and keeps the answers in `HelloLinkDB.minimapProbe`. It settles whether HelloLink can read a
+mark's name and place with no pixels. The strip does not change. `Minimap.lua` is a new file in the `.toc`: install with the
+game closed. Not run in the game yet: `plan/01` section 43.
+
+## HelloLink 0.23.1.25 and the reader — 2026-12-22 (four records for a journey view; each start's time in a replay)
+
+**Fixed** (the reader, `docs/STRIP.md` section 10; #787). `hellolink replay` gives `at` in each run's `record` event: the Unix
+time of the run's first capture. A record file can hold more than one start, and `t` begins at 0 at each. Before, the time of a
+second start in a file was lost to a reader of the replay.
+
+**Added** (the event ring, `docs/STRIP.md` section 10; #787). Four new events: `quest` (the id of a quest turned in), `loading`
+(a loading screen, with the player's last cast, the seconds since it, and whether a summons was accepted), `kill` (an NPC's id,
+by the player or the pet, counted) and `killer` (the NPC of the player's death, tied to that death by its time). What the
+client does not give is `null`. Kills are counted and go in at most one event a second; they never push another event out of
+the ring. The reader's log says the first of each in a run, since no play has proved them yet (`plan/01` section 42). An event
+is at most 6 bytes, as before: no more chunks and no new object. A reader before this one refuses a frame with one of the four, so
+the reader goes in first.
+
+## HelloForever 0.23.11 — 2026-12-22 (the one-time probe of the auction rows' links goes)
+
+**Removed** (#778). The probe of 0.23.10 has its answer: the replicate list's links do not give the auction house's own item
+key. No link has a suffix in this client (a random enchant is a bonus id), and 20 % of the gear rows still had no link at the
+third look. So a scan can not price random-enchant gear by its exact kind. `LinkProbe.lua` goes, and
+`HelloForeverDB.auctionLinks` is cleared at the load. The numbers: `plan/01`, section 41.
+
 ## The reader — 2026-12-22 (the capture service restarted sooner)
 
 **Changed** (the reader, `docs/STRIP.md` section 1; #777). Two looks in a row at the game's window with no frame are now enough
