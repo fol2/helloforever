@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.10 — not installed yet (a one-time probe of the auction rows' links)
+
+**Added** (`docs/SCHEMA.md`, `HelloForeverDB.auctionLinks`; #778). After a saved scan with scan fast on, one read-only pass over
+the same list reads the link of each gear row. It counts how many links give the item level and the suffix, the two parts of
+the auction house's item key that the list itself does not give. The answer decides whether a scan can price random-enchant gear
+by its exact kind. It also compares the link of each search result, own auction and piece in the bags with the house's own key.
+It makes no request, does not change the saved scan, and stops for good after one whole pass (at most 3 visits, 3 s of CPU).
+A later version removes it.
+
 ## HelloLink 0.23.1.24 and the reader — 2026-12-22 (object 36: the account and its characters; prices of the stored items)
 
 **Added** (`docs/STRIP.md` section 6, object 36; #768). Object 36 holds the account's BattleTag and a register of the
