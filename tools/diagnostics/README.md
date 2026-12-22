@@ -44,7 +44,7 @@ Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/Hel
 
 The evidence that the window stream delivers something other than a screenshot shows. On the machine that runs the game; tell the companion's app session first.
 
-1. The tool and the arguments the live reader uses: `ps -axww -o args | grep strip_capture`. Note the tool's path and the `--window Wow stream 0 X Y W H ...` numbers. No such line: the reader is not streaming the window; stop.
+1. The tool and the arguments the live reader uses: `ps -axww -o args | grep strip_capture`. Note the tool's path and the `--window Wow --pid N --shots stream 0 X Y W H ...` numbers (a band-only stream has no `--shots`). The steps below work with no `--pid`. No such line: the reader is not streaming the window; stop.
 2. The window: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow list` must print `0 <width> <height>`.
 3. One frame into a new scratch file: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow stream 0 X Y W H 2 1 > <scratchpad>/f.raw`. Its size must be 12 + W x H x 4 bytes. Under load the tool may answer "capture failed: The user declined TCCs": that is no answer; try once more later.
 4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line has a number for `seq` (the frame was decoded); `"row": true` alone is not enough (a row of too small squares, or one that runs off the image, says it too, with `seq` null). Read `square` and `why`.

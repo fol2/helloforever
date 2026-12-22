@@ -4,13 +4,17 @@
 // standard output. It knows nothing of the strip's format: the reader reads the frames and does
 // the rest. Without `--shots` it keeps nothing: no file is written.
 //
-//   strip_capture [--colour srgb|display] [--window <application name>] [--shots] list | stream ...
+//   strip_capture [--colour srgb|display] [--window <application name> [--pid <process id>]] [--shots]
+//                 list | stream ...
 //       `--window`: the largest window of that application (the game: "Wow") at the normal window
 //       level (layer 0), not a display: a menu window of the game can be larger and is off the screen
 //       (4 Dec 2026, a layer-101 window of 2333 x 3057 points gave no frame). It
 //       is read as the game draws it, also while another window is over it (the owner, 23 Nov
 //       2026: the reader reads the game's window, not the screen). `list` then gives that window
 //       as display 0, and `stream 0 ...` takes the rectangle from the window's top-left corner.
+//       `--pid` (right after `--window <name>`): only the windows of that process count, the one
+//       that the reader checked. When it has none, all windows of that application count, as with
+//       no `--pid`, and one line on the standard error says which process's window was taken.
 //       `--colour display`: the pixels in the display's own colour space (docs/specs/232.md,
 //       part C), not in sRGB (the default). The stream then fails when a frame comes in
 //       another colour space.
@@ -166,6 +170,14 @@ func oneToOne(contentRect: (x: Double, y: Double, w: Double, h: Double), content
 /// No sum can overflow: the size less the band's width is compared, never the place plus the width.
 func bandInside(x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) -> Bool {
     x >= 0 && y >= 0 && w > 0 && h > 0 && w <= width && h <= height && x <= width - w && y <= height - h
+}
+
+/// The windows that process `pid` owns; all of `windows` when it owns none, or with no `pid`: a
+/// wrong process id never leaves the reader blind.
+func ofProcess<Window>(_ windows: [Window], pid: Int32?, owner: (Window) -> Int32?) -> [Window] {
+    guard let pid = pid else { return windows }
+    let own = windows.filter { owner($0) == pid }
+    return own.isEmpty ? windows : own
 }
 
 /// The 32-byte HLC2 header (docs/specs/409.md, section 5), little-endian.
@@ -1094,6 +1106,7 @@ var arguments = CommandLine.arguments
 var withShots = false
 var inDisplaySpace = false
 var windowOf: String?
+var processOf: Int32?
 var keep: [Any] = [] // the stream and its output must outlive the task that made them
 
 // Streams `numbers` (display, x, y, width, height, frames a second, [count]) of `filter`: the
@@ -1155,6 +1168,11 @@ func runTool() {
     if arguments.count >= 3, arguments[1] == "--window" {
         windowOf = arguments[2]
         arguments.removeSubrange(1...2)
+        // a value that is no number stays in the arguments: the usage error below
+        if arguments.count >= 3, arguments[1] == "--pid", let pid = Int32(arguments[2]) {
+            processOf = pid
+            arguments.removeSubrange(1...2)
+        }
     }
     if withShots, windowOf == nil || inDisplaySpace {
         fail("usage: --shots needs --window and the sRGB stream (docs/specs/409.md)")
@@ -1169,8 +1187,12 @@ func runTool() {
             if let name = windowOf {
                 if inDisplaySpace { fail("--window takes the sRGB stream only") }
                 let theirs = content.windows.filter { $0.owningApplication?.applicationName == name && $0.windowLayer == 0 && $0.frame.width > 0 && $0.frame.height > 0 }
-                guard let window = theirs.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
+                let own = ofProcess(theirs, pid: processOf) { $0.owningApplication?.processID }
+                guard let window = own.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
                     fail("no window of \(name) to capture", 3)
+                }
+                if let pid = processOf, let owner = window.owningApplication?.processID, owner != pid {
+                    say("window: process \(pid) has none; the window of process \(owner)")
                 }
                 let filter = SCContentFilter(desktopIndependentWindow: window)
                 let scale = CGFloat(filter.pointPixelScale)
@@ -1182,7 +1204,7 @@ func runTool() {
                 let numbers = arguments.dropFirst(2).compactMap { Int($0) }
                 guard arguments.count >= 8, arguments[1] == "stream", numbers.count >= 6, numbers.count == arguments.count - 2,
                       numbers[0] == 0, numbers[3] > 0, numbers[4] > 0, numbers[5] > 0 else {
-                    fail("usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
+                    fail("usage: strip_capture --window <application> [--pid <process id>] [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]")
                 }
                 var layout: ShotsLayout?
                 if withShots {
