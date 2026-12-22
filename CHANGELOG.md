@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.48 — 2026-12-22 (the last result stays on the strip)
+
+**Fixed** (`docs/specs/414-strip.md` section 8, "Messages"; #811). In trader mode the newest message stays on the strip when it is
+a command's end, until a newer message comes. Before, it went after 3 frames (0.3 s): on 22 Dec at 16:20 the reader had no
+capture for 1.5 s, and the trading app saw a buy's "ok" with no units and no total. The frame rate, the scan's chunks and the
+messages' form do not change. Live check: `plan/06`, L58.
+
 ## The reader — 2026-12-22 (a line when the capture's frames come back)
 
 **Added** (the reader, `docs/STRIP.md` section 10; #792). After a capture failed, the first frame of a stream gives one line
