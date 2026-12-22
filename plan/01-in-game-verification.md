@@ -1015,7 +1015,8 @@ the reader saw no earlier version with `null`. `characters[0]` has object 10's G
 login's time. Two characters, as many as the account's entries under a GUID in the saved register; the one not logged in
 since 0.23.1.24 has `null` for its class, race, level and faction. The saved file of 01:22:55, after the logout, does not
 have the tag. 2 chunks. Not checked: the tag against a second source; `stale` was not recorded; `level` and `faction`
-against the game. Open: the first box (those two); a second character's login; a level up.
+against the game. Open: the first box (the tag, `stale`); the second (`level`, `faction`); a second character's
+login; a level up.
 
 ## 40. Prices of the stored bank and mail (object 22, HelloLink 0.23.1.24)
 

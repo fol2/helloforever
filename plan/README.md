@@ -36,7 +36,7 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
     50935878164 of `reader-artifact.yml`, at commit 3a51f4bc, is in the installed file's provenance
     (`gh attestation verify`); `hellolink built-from` prints the source digest 87b2665dc8b9984c. By the lead session's
     message, its app closed at 00:57:39, after the 00:48 slot. The swap script's own lines: at 00:57:44 the game closed
-    and no reader running (`lib.sh`'s game check); #776 merged (GitHub: 00:57:48), main 7b3fca18, whose tree equals the
+    (`lib.sh`'s game check) and no reader running (`pgrep -f 'hellolink watch'`); #776 merged (GitHub: 00:57:48), main 7b3fca18, whose tree equals the
     reviewed head 3a51f4bc's; `install-reader.sh mini 7b3fca18 --prebuilt` done at 00:57:51 (the earlier reader in
     `reader-previous-48`); HelloLink's folder in at 00:57:51, from `git archive` of 3a51f4bc (the earlier one in
     `_forever_/Interface/HelloLink-before-0.23.1.24`), the game closed at that line too; `installed-vs-main.sh` at
