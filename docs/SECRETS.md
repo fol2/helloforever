@@ -184,4 +184,8 @@ as claims only.
 - The minimap draws tracked herbs and minerals (`C_Minimap.SetTracking`, `GetViewRadius`). A reader could find their
   marks on the minimap's pixels, as a bearing and a distance from the player: a reading of the client's own picture,
   not a strip value.
+  A way with no pixels, to probe first (#794): `Minimap:UpdateMouseoverAtPoint(pointX, pointY)` (`MinimapFrameAPIDocumentation.lua`,
+  SecretArguments AllowedWhenUntainted, no return) and `C_TooltipInfo.GetMinimapMouseover()` (MayReturnNothing, no secret mark).
+  The client's own UI calls the tooltip while the mouse is over the minimap and never calls the first. Not known: the point's
+  unit, whether an add-on's call is answered, and in combat. Probe: `/hlink probe minimap` (HelloLink 0.23.1.26, `plan/01` section 43).
 - The soft interact target (one object) is on the strip already (the soft section).

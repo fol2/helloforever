@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.26 — 2026-12-22 (a probe of the minimap's marks)
+
+**Added** (`HelloLink/Minimap.lua`, `docs/SECRETS.md` section 4.4; #794). `/hlink probe minimap` asks the client what is at each
+point of a grid over the minimap, and keeps the answers in `HelloLinkDB.minimapProbe`. It settles whether HelloLink can read a
+mark's name and place with no pixels. The strip does not change. `Minimap.lua` is a new file in the `.toc`: install with the
+game closed. Not run in the game yet: `plan/01` section 43.
+
 ## HelloLink 0.23.1.25 and the reader — 2026-12-22 (four records for a journey view; each start's time in a replay)
 
 **Fixed** (the reader, `docs/STRIP.md` section 10; #787). `hellolink replay` gives `at` in each run's `record` event: the Unix

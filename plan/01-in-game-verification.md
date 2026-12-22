@@ -1098,3 +1098,28 @@ name here.
       `death`. Write the seconds between the two.
 
 Result: not run yet.
+
+## 43. The minimap's marks by point (HelloLink 0.23.1.26, `/hlink probe minimap`, #794)
+
+`Minimap.lua` is a new file in the `.toc`: install with the game closed. What the mock client proved:
+`tests/hellolink_minimap_test.lua` (the grid, the four units, an answer at once or a frame late, secrets, a refusal). What the
+client answers is open. The outcomes: names and places in plain text, and HelloLink can give the marks with no pixels; or
+nothing, a refusal or secrets, and the reader's finder on the minimap's pixels is the way (roadmap line 25).
+
+The scan asks 1,396 points, one a frame (about 23 s at 60 frames a second), and ends by itself. Stand still, with a mark on the
+minimap: a tracked herb or mineral, or in a town a mailbox or another service with its tracking on. Keep the mouse off the
+minimap.
+
+- [ ] `/hlink probe minimap`, and one picture of the game's window by its id during the scan. A Lua error is a fail: record its text.
+- [ ] After "done": `/reload`, then read `HelloLinkDB.minimapProbe`. For each unit and read (`centre, now, out`): `asked`, `data`,
+      `nothing`, `secret`, `failed` with its first error.
+- [ ] The right unit is the one whose `hits` lie at the marks of the picture: a hit is `{right, up, text}` as parts of the
+      minimap's radius. Data in every unit at the same points, or at all points, is the mouse's own answer: no pass.
+- [ ] `now` against `after`: with the same hits in both, the client answers at once. When only `after` fits the picture, it
+      answers a frame later.
+- [ ] `radius` (yards) times a hit's distance, against a mark whose distance is known (walk to it, by the map point `x`, `y`).
+- [ ] The same in combat (`in`).
+
+Write counts and the marks' kinds here, never a player's name: a hit's text can hold one.
+
+Result: not run yet.
