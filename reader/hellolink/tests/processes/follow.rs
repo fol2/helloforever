@@ -5995,22 +5995,23 @@ fn three_failed_streams_restart_the_capture_service_once_and_the_stream_comes_ba
 }
 
 #[test]
-fn three_looks_with_no_frame_restart_the_capture_service_once_and_the_strip_is_live() {
+fn two_looks_with_no_frame_restart_the_capture_service_once_and_the_strip_is_live() {
     // the mini, 12 Dec 2026: the service gave every look 0 frames for hours. No look saw the row,
-    // so no stream started, and no stream failed.
+    // so no stream started, and no stream failed. A look waits 15 s for its frame, so two are
+    // enough (#777).
     let rig = service_rig();
     let r = rig.restarts.clone();
     *rig.look_fails.borrow_mut() = Rc::new(move |_| r.borrow().is_empty());
     find_run(&rig, &["--json"], |_| Some(0), 12.0, |_, _, _| {});
     let restarts = rig.restarts.borrow().clone();
     assert!(
-        restarts.len() == 1 && (3.9..4.1).contains(&restarts[0]),
-        "one restart, at the third look with no frame: 0, 2 and 4 s ({restarts:?})"
+        restarts.len() == 1 && (1.9..2.1).contains(&restarts[0]),
+        "one restart, at the second look with no frame: 0 and 2 s ({restarts:?})"
     );
     assert_eq!(
         service_lines(&rig),
         [
-            "capture service: restarted (3 failed captures in a row, the last: a look at the \
+            "capture service: restarted (2 failed captures in a row, the last: a look at the \
              game's window gave no frame)"
         ],
         "one line says it"
@@ -6018,22 +6019,23 @@ fn three_looks_with_no_frame_restart_the_capture_service_once_and_the_strip_is_l
     assert!(
         starts_before(&rig, restarts[0]) == 0
             && rig.commands().len() == 1
-            && first_state(&rig).is_some_and(|at| at < 7.0),
+            && first_state(&rig).is_some_and(|at| at < 5.0),
         "no stream before it; then the next look sees the row and its stream follows"
     );
 }
 
 #[test]
-fn a_failed_stream_and_two_looks_with_no_frame_count_together() {
+fn two_failed_streams_and_a_look_with_no_frame_count_together() {
+    // one look with no frame is not enough alone: here it is the third failure in a row
     let rig = service_rig();
     let r = rig.restarts.clone();
-    *rig.look_fails.borrow_mut() = Rc::new(move |t| t > 1.0 && r.borrow().is_empty());
+    *rig.look_fails.borrow_mut() = Rc::new(move |t| t > 2.1 && r.borrow().is_empty());
     let (h, seq) = (rig.hands.clone(), Cell::new(0));
     rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
         if h.now() > 12.0 {
             return stop();
         }
-        if tool == 0 {
+        if tool < 2 {
             h.advance(1.0);
             return interrupted();
         }
@@ -6041,8 +6043,10 @@ fn a_failed_stream_and_two_looks_with_no_frame_count_together() {
     });
     let restarts = rig.restarts.borrow().clone();
     assert!(
-        restarts.len() == 1 && (3.0..3.3).contains(&restarts[0]),
-        "a stream that failed at 1.1 s, looks with no frame at 1.1 and 3.1 s ({restarts:?})"
+        restarts.len() == 1
+            && (2.1..2.6).contains(&restarts[0])
+            && starts_before(&rig, restarts[0]) == 2,
+        "streams that failed at about 1.1 and 2.2 s, then a look with no frame ({restarts:?})"
     );
     assert!(live_after(&rig, restarts[0]), "and the strip is live");
 }
@@ -6076,7 +6080,7 @@ fn a_good_stream_between_the_failures_clears_the_count() {
 fn a_look_with_a_frame_clears_the_count_of_the_looks_with_none() {
     let rig = service_rig();
     let r = rig.restarts.clone();
-    *rig.look_fails.borrow_mut() = Rc::new(move |t| t < 3.0 || (t > 4.2 && r.borrow().is_empty()));
+    *rig.look_fails.borrow_mut() = Rc::new(move |t| t < 1.0 || (t > 2.2 && r.borrow().is_empty()));
     find_run(
         &rig,
         &["--json"],
@@ -6086,9 +6090,9 @@ fn a_look_with_a_frame_clears_the_count_of_the_looks_with_none() {
     );
     let restarts = rig.restarts.borrow().clone();
     assert!(
-        restarts.len() == 1 && (8.4..8.6).contains(&restarts[0]),
-        "no frame at 0 and 2 s, a frame with no row at 4 s, no frame at 4.5, 6.5 and 8.5 s: the \
-         restart at 8.5 s only ({restarts:?})"
+        restarts.len() == 1 && (4.4..4.6).contains(&restarts[0]),
+        "no frame at 0 s, a frame with no row at 2 s, no frame at 2.5 and 4.5 s: the restart at \
+         4.5 s only ({restarts:?})"
     );
 }
 

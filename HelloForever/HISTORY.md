@@ -829,7 +829,16 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.23.9 — the strip's outbox and its counts (current)
+## v0.23.10 — a one-time probe of the auction rows' links (current)
+
+- `LinkProbe.lua` (new), `Snapshot.lua`: after a saved scan with scan fast on, one pass reads `GetReplicateItemLink` of each
+  gear row and `GetDetailedItemLevelInfo` of each kind of link, and keeps counts and samples in
+  `HelloForeverDB.auctionLinks` (`docs/SCHEMA.md`, #778). Rows with no link are looked at twice more. Each search result, own
+  auction and piece in the bags is compared with the house's own item key. Why: the replicate list gives no level and no
+  suffix, so pieces of one item id with different random enchants share one price. It needs no typed line, makes no request,
+  and runs until one pass is done. The file and its call go when `plan/01` section 41 is answered.
+
+## v0.23.9 — the strip's outbox and its counts
 
 - `Outbox.lua` (new), `Fights.lua`, `Commands.lua`: `storeRecord`, the one store of every record, hands each record
   (key, rev, blob, how, JSON text) to `HelloForeverOutbox`, a global table that is never saved, for HelloLink's
