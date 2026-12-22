@@ -30,6 +30,19 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **22 Dec 2026, 16:24:17 to 16:24:25: the reader c692dd5d, HelloLink 0.23.1.27, HelloForever 0.23.11 and HelloTrade 0.4.47 on
+    the mini** (#801: four journey records, #787; the one-time link probe out, #778; the minimap probe, #794; the reader's line
+    when frames come back, #792; `hours` and `total` in the mail messages, #797; a waypoint from outside, #799). The swap
+    script's log: at 16:24:17 the game closed and no reader running; #801 merged at 16:24:23, main c692dd5d; the reader in at
+    16:24:24 (the earlier one in `reader-previous-49`); the three add-on folders in at 16:24:25, the game closed at that line
+    too; `installed-vs-main.sh` after that: all GREEN. By git, main's tree equals the reviewed head c7581f62's. The reader is
+    CI's signed build of c7581f62 (`gh run list`: run 51059507772 of `reader-artifact.yml`). The earlier add-on
+    folders stand in `_forever_/Interface/<add-on>-before-swap4` (`ls`, 17:00).
+    The first slot on it, 16:48 (the reader's log and its record `2026-12-22-1624.jsonl`): the reader started at 16:24:37; the
+    game's window listed at 16:45:35, the first state at 16:46:07; from then to the last capture at 16:51:19 one gap over 0.8 s
+    (1.03 s, up to that last capture), no `stale` line for the state and no restart of the capture service. The trading app's
+    batch history: start 16:48:55, end 16:49:31, no stop. Its batch rows have no `buy`, `post` or `mail`, so the mail messages'
+    new values were not read. Live checks open: `plan/01` sections 42 to 44, `plan/06` L56 and L57.
   - **22 Dec 2026, 05:00:19 to 05:00:27: the reader 3c3e376d, HelloForever 0.23.10 and HelloTrade 0.4.46 on the mini**
     (#786: the reader restarts the capture service after two looks with no frame, #777; the one-time probe of the auction
     rows' links, #778; `mail list` and `mail kind K`, #783). By the lead session's message, its app closed at 05:00:08,
