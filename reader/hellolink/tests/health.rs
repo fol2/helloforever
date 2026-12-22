@@ -64,13 +64,20 @@ fn the_anchor_gives_unix_times_and_a_run_without_one_refuses_them() {
 }
 
 #[test]
-fn replay_gives_the_same_events_with_and_without_the_anchor() {
-    let events = |text: &str| {
+fn the_anchor_changes_only_the_record_event_of_a_replay() {
+    let events = |text: &str| -> Vec<Value> {
         let mut out = Vec::new();
         replay(text.as_bytes(), &mut out).unwrap();
-        String::from_utf8(out).unwrap()
+        let out = String::from_utf8(out).unwrap();
+        out.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
     };
-    assert_eq!(events(&run_of(Some(2000.0))), events(&run_of(None)));
+    let (mut with, without) = (events(&run_of(Some(2000.0))), events(&run_of(None)));
+    // #787: the run's `record` event says the anchor
+    let at = with[0].as_object_mut().unwrap().remove("at");
+    assert_eq!(at, Some(json!(2000.0)));
+    assert_eq!(with, without);
 }
 
 /// A new frame, as `health` makes one of each frame line of a different seq.
