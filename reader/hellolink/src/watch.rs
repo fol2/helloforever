@@ -446,6 +446,7 @@ impl Watcher {
 /// An event of the ring as the reader says it: `{"kind": "ring", "what": ...}` and its values.
 fn happening_json(kind: u8, v: &[u32]) -> Event {
     let at = |i: usize| v.get(i).copied().unwrap_or(0);
+    let known = |x: u32| if x == 0 { Value::Null } else { json!(x) };
     match kind {
         1 => json!({"kind": "ring", "what": "loot", "item": at(0), "quantity": at(1)}),
         2 => json!({"kind": "ring", "what": "error", "error": at(0)}),
@@ -454,9 +455,16 @@ fn happening_json(kind: u8, v: &[u32]) -> Event {
         5 => json!({"kind": "ring", "what": "xp", "xp": at(0)}),
         6 => json!({"kind": "ring", "what": "level", "level": at(0)}),
         7 => json!({"kind": "ring", "what": "death"}),
+        // a session of play (#787): what is not known is null
+        9 => json!({"kind": "ring", "what": "quest", "quest": known(at(0))}),
+        10 => json!({"kind": "ring", "what": "loading", "spell": known(at(0)),
+            "ago": Some(at(1)).filter(|&s| s != 255),
+            "summon": match at(2) { 0 => Some(false), 1 => Some(true), _ => None }}),
+        11 => json!({"kind": "ring", "what": "kill", "npc": known(at(0)),
+            "by": match at(1) { 1 => Some("player"), 2 => Some("pet"), _ => None }, "count": at(2)}),
+        12 => json!({"kind": "ring", "what": "killer", "npc": known(at(0)), "clock": at(1)}),
         // an action used (docs/specs/406.md, section 5): 0 is not known, said as null
         _ => {
-            let known = |x: u32| if x == 0 { Value::Null } else { json!(x) };
             let what = match at(1) {
                 1 => json!("spell"),
                 2 => json!("item"),

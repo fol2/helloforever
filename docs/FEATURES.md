@@ -52,6 +52,7 @@ the tests a row names prove that the capability works.
 | S-fast | strip | section 1: position, health, purse, target, flags | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/strip3.rs | state:state.fast.position |
 | S-directory | strip | section 2: the objects' directory | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs reader/hellolink/tests/frames.rs | manual:the objects of a format 3 frame in /state (the reader gives `objects` for every format, even empty) |
 | S-ring | strip | section 3: the event ring | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | manual:an event of the ring in `/events` during play (the route answers with no ring event too) |
+| S-journey | strip | the event ring's kinds 9 to 12: `quest`, `loading`, `kill`, `killer` (#787) | tests/strip1_addon_test.lua reader/hellolink/tests/strip3.rs | manual:plan/01 section 42; the line `the first ring event` of each in the reader's log |
 | S-time | strip | section 4: the client's clock | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.time |
 | S-focus | strip | section 5: an edit box has the keyboard | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.focus.box |
 | S-gains | strip | section 6: edit box focus gains | tests/strip1_addon_test.lua reader/hellolink-format/tests/strip3.rs | state:state.fast.focus.gains |

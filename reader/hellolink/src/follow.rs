@@ -1066,6 +1066,8 @@ struct Reader<'a> {
     /// and the session of the last state: a state of another session drops the manifest.
     auras: Option<Manifest>,
     aura_session: Value,
+    /// Those of `UNPROVED` said in the log in this run.
+    sighted: Vec<&'static str>,
     /// Looks at the window since its last frame (#475): the next look waits 10 s x 2^n, at most
     /// WINDOW_AGAIN; a frame from the window sets it to 0.
     window_fails: i32,
@@ -1140,6 +1142,8 @@ const BAND_OUTSIDE: &str = "shots: band outside window";
 /// Why an order ends when the game is a new process at `shots: ready`, or while that reply may
 /// still be queued (#409, section 4, step 3; review of #667).
 const NEW_PROCESS: &str = "the game is a new process";
+/// The ring's events that no play has proved yet (#787): the log has a line at the first of each in a run.
+const UNPROVED: [&str; 4] = ["quest", "loading", "kill", "killer"];
 
 impl Reader<'_> {
     fn now(&mut self) -> f64 {
@@ -1417,6 +1421,16 @@ impl Reader<'_> {
                 ))?;
             }
             again |= event["kind"] == "relocate";
+            if event["kind"] == "ring"
+                && let Some(&what) = UNPROVED.iter().find(|&&w| event["what"] == w)
+                && !self.sighted.contains(&what)
+            {
+                self.sighted.push(what);
+                self.note(&format!(
+                    "the first ring event `{what}` of this run, at {now:.0} (Unix): {}",
+                    dumps(event)
+                ))?;
+            }
             if event["kind"] == "state" {
                 self.started_state()?;
             }
@@ -3033,6 +3047,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         trade: TradeState::default(),
         auras: None,
         aura_session: Value::Null,
+        sighted: vec![],
         window_fails: 0,
         tool: Tool::default(),
         started_size: None,
