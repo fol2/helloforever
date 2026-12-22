@@ -2,7 +2,7 @@
 
 The state a new lead session needs to take over this repository. It restates no rule: each rule line points to the record that governs it, and each state line names its source. A PR that changes what is installed, what is open or what comes next updates this file in the same PR. History goes to `docs/handoff-history.md`, `CHANGELOG.md`, `plan/README.md` (Installed now) or `docs/solutions/`, never here.
 
-Last updated: 19 Dec 2026, about 19:00 London.
+Last updated: 22 Dec 2026, about 01:25 London.
 
 The lanes' common rules are in the companion's handoff index on this Mac (`docs/handoff/README.md` in the companion's private repository under `~/Coding`; the local memory names it). Read it first. Talk to the owner in Hong Kong Cantonese; write all repo text in UK English, ASD-STE100 style.
 
@@ -24,7 +24,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## State now
 
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
-- **Installed on the mini** (`plan/README.md`, Installed now, its 14, 17, 19 and 21 Dec lines): HelloCast 0.1.0, HelloForever 0.23.9 (14:48:03, the lead session's incident run), HelloTrade 0.4.45 (14:30), HelloLink 0.23.1.23 and reader 8620fc0f (21 Dec 15:28:03 to 15:28:04, #764: object 35, the talent tree's shape). `installed-vs-main.sh` at 21 Dec 15:28:04: exit 0, all GREEN; probe: the 15:48 slot, passed. Object 35's live result: `plan/01`, section 38. HelloLink 0.23.1.22's live result: `plan/01`, section 37. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the 14:30 swap's probe was the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
+- **Installed on the mini** (`plan/README.md`, Installed now, its 14, 17, 19, 21 and 22 Dec lines): HelloCast 0.1.0, HelloForever 0.23.9 (14:48:03, the lead session's incident run), HelloTrade 0.4.45 (14:30), HelloLink 0.23.1.24 and reader 7b3fca18 (22 Dec 00:57:51, #776: object 36, the account and its characters; prices of the stored items; the capture service restart), the first reader that CI built and signed (#766). `installed-vs-main.sh` at 22 Dec 00:57:52: exit 0, all GREEN; probe: the 01:18 slot, passed. Its live results: `plan/01`, sections 39 and 40. Object 35's live result: `plan/01`, section 38. HelloLink 0.23.1.22's live result: `plan/01`, section 37. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the 14:30 swap's probe was the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
 
 ## Open items
 
