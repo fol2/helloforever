@@ -1253,10 +1253,12 @@ do
     -- The event ring (section 6, section 3): the last 8 events of the last 10 s, and a counter
     -- of every event. Kinds and the bytes after the kind byte: 1 loot (item 3, quantity 1),
     -- 2 UI error (number 2), 3 money gained (copper 4), 4 money lost (copper 4), 5 XP gained (3),
-    -- 6 a new level (1), 7 death (none), 8 an action used (slot 1, type 1, id 3; docs/specs/406.md).
+    -- 6 a new level (1), 7 death (none), 8 an action used (slot 1, type 1, id 3; docs/specs/406.md),
+    -- 9 a quest turned in (id 3), 10 a loading screen (spell 3, seconds since it 1, summons 1), 11 kills (NPC 3,
+    -- by 1, count 1), 12 the killer (NPC 3, its death's clock 2): #787, HelloLink 0.23.1.25.
     -- Taken from the client's events and from what the addon reads anyway. An event of the client is
     -- stamped with the time of the next frame (S2.ringNow), so that it costs no GetTime (rule 4).
-    S2.KINDS = { { 3, 1 }, { 2 }, { 4 }, { 4 }, { 3 }, { 1 }, {}, { 1, 1, 3 } }
+    S2.KINDS = { { 3, 1 }, { 2 }, { 4 }, { 4 }, { 3 }, { 1 }, {}, { 1, 1, 3 }, { 3 }, { 3, 1, 1 }, { 3, 1, 1 }, { 3, 2 } }
     -- An action leaves the ring's head after 3 s, the others after 10 s (docs/specs/406.md, section 3).
     S2.RING_KEEP, S2.RING_KEEP_ACTION, S2.RING_MAX = 10, 3, 8
     S2.ring, S2.ringCount, S2.ringWas = {}, 0, {}
@@ -1291,6 +1293,26 @@ do
             S2.levelUp = nil
         end
     end
+    -- Kills are counted here, { npc, by, count } for each NPC and killer, oldest first (#787). They go in the ring
+    -- one entry a second, and only while it has room and holds none of these: a level, a death, a quest, a loading
+    -- screen, a killer. So a burst of kills pushes no event out, and none of these five is ever behind a kill's push.
+    local FIRST = { [6] = true, [7] = true, [9] = true, [10] = true, [12] = true }
+    S2.kills = {}
+    function S2.killed(npc, by)
+        for _, k in ipairs(S2.kills) do
+            if k[1] == npc and k[2] == by then k[3] = k[3] + 1 return end
+        end
+        S2.kills[#S2.kills + 1] = { npc, by, 1 }
+    end
+    local function addKill(r, now)
+        local k = S2.kills[1]
+        if not k or #r >= S2.RING_MAX or S2.killAt and now - S2.killAt < 1 then return end
+        for i = 1, #r do if FIRST[r[i][2]] then return end end
+        local some = math.min(k[3], 255)
+        S2.happen(now, 11, k[1], k[2], some)
+        S2.killAt, k[3] = now, k[3] - some
+        if k[3] == 0 then table.remove(S2.kills, 1) end
+    end
     -- The ring's entries still kept at `now`, oldest first; an event not yet stamped takes `now`.
     function S2.ringNow(now)
         local r = S2.ring
@@ -1299,6 +1321,7 @@ do
         while r[1] and r[1][1] < now - (r[1][2] == 8 and S2.RING_KEEP_ACTION or S2.RING_KEEP) do
             table.remove(r, 1)
         end
+        addKill(r, now)
         return r
     end
 end
@@ -2271,6 +2294,70 @@ local function creatureId(guid)
     if type(guid) == "string" then kindOf, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-([1-9]%d*)%-%x+$") end
     if kindOf ~= "Creature" and kindOf ~= "Vehicle" or (id and #id > 9) then return nil end
     return id
+end
+
+-- Ring kinds 9 to 12 (#787): what a journey view needs. 0 is not known (the reader says null). The times are the
+-- last frame's (S2.frameNow), so an event costs no GetTime (rule 4).
+do
+    local S2 = ns.Strip2
+    local ID_MAX = 16777215
+    local SUMMON_FOR = 30        -- s: an accepted summons brings its loading screen in this time, or none
+    local KILLER_FOR = 300       -- s: how long the record of a death is asked for
+    local SAME_DEATH = 5         -- s: the record's newest damage and PLAYER_DEAD, by the computer's clock
+
+    function S2.questDone(id) S2.happen(nil, 9, actionWhole(plain(id), ID_MAX)) end
+
+    -- The last spell the player cast, a secret one as 0.
+    function S2.casted(who, spell)
+        if plain(who) ~= "player" then return end
+        S2.castSpell, S2.castAt = actionWhole(plain(spell), ID_MAX), S2.frameNow
+    end
+    -- C_SummonInfo.ConfirmSummon is what the client's own dialog calls. No hook: 255, not known.
+    local summon = _G.C_SummonInfo
+    if type(_G.hooksecurefunc) == "function" and type(summon) == "table" and type(summon.ConfirmSummon) == "function" then
+        S2.summonHooked = pcall(_G.hooksecurefunc, summon, "ConfirmSummon", function() S2.summonAt = S2.frameNow end)
+    end
+    function S2.loading()
+        local now, at, summoned = S2.frameNow, S2.castAt, S2.summonAt
+        S2.summonAt = nil
+        S2.happen(nil, 10, S2.castSpell or 0, now and at and math.min(math.floor(now - at), 254) or 255,
+            not S2.summonHooked and 255 or now and summoned and now - summoned <= SUMMON_FOR and 1 or 0)
+    end
+
+    -- PARTY_KILL: by 1 the player, 2 the pet, 0 not known. Another's kill and a target that is no NPC are left out.
+    function S2.partyKill(attacker, target)
+        attacker, target = plain(attacker), plain(target)
+        local by = 0
+        if attacker ~= nil then
+            local me, okPet, pet = ns.MyGuid(), read("UnitGUID", "pet")
+            by = attacker == me and 1 or okPet and attacker == pet and 2 or 0
+            -- the player's pet can be secret: then only another player is known to be another
+            if by == 0 and me and (okPet or type(attacker) == "string" and attacker:find("^Player%-")) then return end
+        end
+        local npc = creatureId(target)
+        if target ~= nil and not npc then return end
+        S2.killed(actionWhole(tonumber(npc), ID_MAX), by)
+    end
+
+    -- The killer: the source of the newest damage in the client's record of the player's last death (no id: the last,
+    -- as the client's own death dialog asks). It can be secret or absent until the fight ends, so it is asked for once
+    -- a second. Its newest damage must be of the time of this death. A new death takes the place of one not read yet.
+    function S2.playerDied() S2.died = { at = num(get("time")) } end
+    function S2.readKiller(now)
+        local d = S2.died
+        if not d or d.next and now < d.next then return end
+        d.next, d.stop = now + 1, d.stop or now + KILLER_FOR
+        if not d.at or now > d.stop then S2.died = nil return end
+        if get("C_DeathRecap.HasRecapEvents") ~= true then return end
+        local list = get("C_DeathRecap.GetRecapEvents")
+        local newest = type(list) == "table" and plain(list[1])   -- newest first: 54 of 54 saved records
+        local at = type(newest) == "table" and num(plain(newest.timestamp))
+        if not at or math.abs(at - d.at) > SAME_DEATH then return end
+        local isSecret = _G.issecretvalue
+        if type(isSecret) == "function" and isSecret(newest.sourceGUID) then return end
+        S2.died = nil
+        S2.happen(nil, 12, actionWhole(tonumber(creatureId(newest.sourceGUID)), ID_MAX), d.at % 65536)
+    end
 end
 
 do
@@ -4777,6 +4864,7 @@ local function drawFrame(now)
     if sending and objects[sending.id] then objects[sending.id].upAt = now end   -- for a stall
     local state = sample()
     S2.noteRing(state, now)
+    S2.readKiller(now)
     local n = S2.frame3(body, session, db.dwell, (seq + 1) % 65536, state, sending, objects, S2.IDS,
         S2.ringNow(now), floor(capacity * S2.bits() / 8), floor(now * 1000) % 65536)
     S2.partyFramed()   -- a frame with the new roster byte built: the party's triples may be coloured again
@@ -5102,8 +5190,11 @@ local EVENTS = {
     PLAYERBANKSLOTS_CHANGED = function() mark(16) mark(22) end,
     BANK_TABS_CHANGED = function() mark(16) mark(22) end,
     QUEST_LOG_UPDATE = function() mark(5) end,
-    QUEST_TURNED_IN = function() mark(19) end,
-    PLAYER_DEAD = function() mark(20) ns.Strip2.happen(nil, 7) end,
+    QUEST_TURNED_IN = function(quest) mark(19) ns.Strip2.questDone(quest) end,
+    UNIT_SPELLCAST_SUCCEEDED = function(who, _, spell) ns.Strip2.casted(who, spell) end,
+    LOADING_SCREEN_ENABLED = function() ns.Strip2.loading() end,
+    PARTY_KILL = function(attacker, target) ns.Strip2.partyKill(attacker, target) end,
+    PLAYER_DEAD = function() mark(20) ns.Strip2.happen(nil, 7) ns.Strip2.playerDied() end,
     PLAYER_ALIVE = function() mark(20) end,
     PLAYER_UNGHOST = function() mark(20) end,
     UPDATE_FACTION = function() mark(21) end,

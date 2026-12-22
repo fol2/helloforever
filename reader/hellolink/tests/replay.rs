@@ -239,6 +239,48 @@ fn a_header_of_another_format_and_a_why_that_is_no_text_are_refused() {
     assert!(err.contains("line 2"), "{err}");
 }
 
+/// #787: `t` begins at 0 again at each start in one file, so each start's `record` event gives the Unix time of its
+/// t = 0, the `at` of its first capture; a start with none (an older record, no capture) has no `at`.
+#[test]
+fn each_start_s_record_event_gives_the_time_of_its_first_capture() {
+    let v = vector();
+    let start = |started: f64, lines: &[Value]| {
+        let mut text = format!("{{\"record\":1,\"started\":{started:?}}}\n");
+        for l in lines {
+            text += &format!("{l}\n");
+        }
+        text
+    };
+    let first = |at: Option<f64>| {
+        let mut l =
+            json!({"t": 0.0, "frame": v["frame"], "depth": 4, "levels": [76, 100, null, 50]});
+        if let Some(at) = at {
+            l["at"] = json!(at);
+        }
+        l
+    };
+    let text = start(1.0, &[first(Some(5.25)), json!({"t": 0.1})])
+        + &start(2.0, &[])
+        + &start(100.0, &[json!({"t": 0.0, "at": 103.5, "why": "no row"})])
+        + &start(200.0, &[first(None)])
+        + &start(300.0, &[]);
+    let events = run(&text).unwrap();
+    assert_eq!(
+        kinds(&events, "record"),
+        [
+            json!({"kind": "record", "started": 1.0, "colour": "srgb", "at": 5.25}),
+            json!({"kind": "record", "started": 2.0, "colour": "srgb"}),
+            json!({"kind": "record", "started": 100.0, "colour": "srgb", "at": 103.5}),
+            json!({"kind": "record", "started": 200.0, "colour": "srgb"}),
+            json!({"kind": "record", "started": 300.0, "colour": "srgb"}),
+        ]
+    );
+    assert_eq!(events[0]["kind"], "record", "before its captures' events");
+    let state = events.iter().position(|e| e["kind"] == "state").unwrap();
+    let second = events.iter().position(|e| e["started"] == 2.0).unwrap();
+    assert!(state < second, "and after those of the start before");
+}
+
 #[test]
 fn the_record_event_says_the_colour_and_a_header_without_one_is_srgb() {
     for (header, colour) in [
