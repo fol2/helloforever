@@ -369,6 +369,81 @@ fn the_levels_are_the_finder_s_in_the_same_capture() {
 }
 
 #[test]
+fn the_cells_read_with_the_grey_that_the_mini_gives() {
+    // measured on the marker of the captured area below: its grey is 108 of 255 in the capture file,
+    // and 119 after the conversion to sRGB (black 0, white 255). The bar's grey is taken to be the
+    // same: a level under the spec's 0.5, which must add nothing to the fill
+    fn mini(c: [u8; 3]) -> [u8; 3] {
+        if c == GREY { [119; 3] } else { c }
+    }
+    for (p, ratio, width) in [(MBP, 1.0, 1920), (MINI, 4.0 / 3.0, 5120)] {
+        for (time, stacks) in [(0.0, 0.2), (0.42, 0.4), (1.0, 1.0)] {
+            let g = drawn(p, 2, &[Some(time), Some(stacks), None, None]).bent(mini);
+            let bmp = if p.side == 1 { g.scaled() } else { g.whole() };
+            let cells = auras::read(&bmp, &manifest(p, 3, 2, "set"), &seen(p, ratio, width));
+            assert!(
+                (fill(&cells[0]) - time).abs() <= 0.03,
+                "side {}, a time cell {time} full: {}",
+                p.side,
+                cells[0]
+            );
+            assert_eq!(
+                cells[1],
+                json!({"there": true, "stacks": (stacks * 5.0).round() as u64}),
+                "side {}, a stacks cell {stacks} full",
+                p.side
+            );
+            assert_eq!(cells[2], json!({"there": false}), "side {}", p.side);
+        }
+    }
+}
+
+#[test]
+fn a_captured_area_of_the_mini_reads_six_black_cells_by_its_own_layout_only() {
+    // tests/auras/area_mini.bmp: a capture of the game's window on the mini, 13 Dec 2026,
+    // 16:27:28 (2560 x 1440, 1 pixel a game pixel, HelloLink 0.23.1.16, a class with no cells of
+    // its own, no aura on). Its lines 12 to 21 and columns 0 to 631 only, turned from the
+    // display's colours to sRGB, the stream's. The row is not in it: its finder is drawn here.
+    let p = Place {
+        side: 1,
+        width: 2560,
+        x: 0,
+        y: 0,
+    };
+    let area = Bitmap::new(include_bytes!("auras/area_mini.bmp")).unwrap();
+    let mut g = Game::new(p.width, p.top() + area.height);
+    g.row(p);
+    for y in 0..area.height {
+        for x in 0..area.width {
+            let c = area.rgb(x as f64, y as f64).unwrap();
+            g.rect(x, p.top() + y, 1, 1, c);
+        }
+    }
+    let read = |layout: u64| {
+        let mut v: Value = serde_json::from_str(&text(p, 1, layout, "set")).unwrap();
+        v["cells"] = json!([
+            {"unit": "target", "filter": "HARMFUL|PLAYER", "bar": "time"},
+            {"unit": "target", "filter": "HARMFUL|PLAYER", "bar": "stacks", "max": 5},
+            {"unit": "player", "filter": "HARMFUL", "dispel": "Magic", "bar": "time"},
+            {"unit": "player", "filter": "HARMFUL", "dispel": "Curse", "bar": "time"},
+            {"unit": "player", "filter": "HARMFUL", "dispel": "Disease", "bar": "time"},
+            {"unit": "player", "filter": "HARMFUL", "dispel": "Poison", "bar": "time"}
+        ]);
+        let m = Manifest::parse(&v.to_string()).unwrap();
+        auras::read(&g.whole(), &m, &seen(p, 1.0, p.width))
+    };
+    assert_eq!(
+        read(1),
+        vec![json!({"there": false}); 6],
+        "the marker names layout 1, and each cell is black"
+    );
+    assert!(
+        all_unknown(&read(2)),
+        "a manifest of another layout than the marker's reads no cell"
+    );
+}
+
+#[test]
 fn a_manifest_that_is_not_set_or_partial_reads_no_cell() {
     let bmp = drawn(MBP, 2, &[Some(0.42), Some(0.4), None, None]).whole();
     for state in ["waiting", "stale", "off"] {

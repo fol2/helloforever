@@ -335,7 +335,7 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 35      -- the object ids, 1 to this (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+    S2.IDS = 36      -- the object ids, 1 to this (36: the account and its characters, #768) (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
                      -- 30: the fight records, #449, sent by their own cursor, HelloLink/Outbox.lua; 31: HelloCast's
                      -- manifest, #685; 32: the aura area's manifest, #719; 33: Syndicator's bank and mail, #735;
                      -- 34: the sheet, #489)
@@ -2219,9 +2219,12 @@ local function refresh(id, now)
         if not same then
             bytes, fn, method = objectBytes(text)
             -- an object with a lighter form (11: the steps without their lines, 2.3.0) takes it when the
-            -- full one would not fit its chunks: format 254 would lose the whole object (review of #325)
-            if o.lite and chunkLen > 0 and #bytes > MAX_CHUNKS * chunkLen then
-                local okLite, lite = pcall(o.lite, o)
+            -- full one would not fit its chunks: format 254 would lose the whole object (review of #325); `lites`
+            -- (default 1): how many lighter forms it has, each asked for by its number until one fits (#768)
+            local cut = 0
+            while o.lite and cut < (o.lites or 1) and chunkLen > 0 and #bytes > MAX_CHUNKS * chunkLen do
+                cut = cut + 1
+                local okLite, lite = pcall(o.lite, o, cut)
                 text, key = okLite and lite or nil, nil
                 bytes, fn, method = objectBytes(text)
                 same = sameBytes(bytes, o.obj)
@@ -4031,9 +4034,10 @@ end
 
 -- Object 22: what Auctionator last saw the player's items sell for (the owner approved this
 -- feed, 18 Nov 2026). The items are those of the bags (0 to 5), of the bank while it is open, and
--- of the worn gear (slots 0 to 19), each once, by id. Auctionator is asked through its public
+-- of the worn gear (slots 0 to 19), each once, by id; then those of the bank and the mail as
+-- Syndicator last saw them (object 33's read, #769), as many as fit. Auctionator is asked through its public
 -- interface (Auctionator.API.v1) and told once to say when its prices change. "null" without
--- Auctionator; a failed or secret read of the items: nil.
+-- Auctionator; a failed or secret read of the bags, the open bank or the gear: nil.
 local ahRegistered = false
 
 -- Adds the item ids of a container to `ids`; false when it cannot be read.
@@ -4052,7 +4056,7 @@ local function itemsOf(bag, ids)
     return true
 end
 
-local function ahText()
+local function ahText(o)
     local api = rawField(rawField(rawget(_G, "Auctionator"), "API"), "v1")
     local price, age = rawField(api, "GetAuctionPriceByItemID"), rawField(api, "GetAuctionAgeByItemID")
     if type(price) ~= "function" or type(age) ~= "function" then return "null" end
@@ -4077,12 +4081,33 @@ local function ahText()
         if not ok or (id ~= nil and not num(id)) then return nil end
         if id then ids[id] = true end
     end
+    -- the items of the stored bank and mail (object 33's own read, #769) that are not in the above; none when that
+    -- read fails, so that a fault there leaves the prices as they were
+    local okStored, stored = pcall(ns.Strip2.storedIds)
+    local more   -- no table without stored items: a build then asks for no more memory than before (rule 4)
+    if okStored and stored then
+        more = {}
+        for id in pairs(stored) do
+            if not ids[id] then more[#more + 1] = id end
+        end
+        table.sort(more)
+    end
+    o.price, o.age, o.ids, o.more = price, age, ids, more
+    return ns.Strip2.ahPrices(o, 0)
+end
+
+-- Object 22's text, the items of ahText's read priced. `cut` (refresh's lite, 1 to 4): so many quarters of the stored
+-- items left out, the highest ids first, until it fits the row's chunks; 4 is the items of the bags, the open bank and
+-- the gear alone. ponytail: up to four more pricings and deflates a build while the stock is too large; start at the last
+-- build's cut if it costs
+function ns.Strip2.ahPrices(o, cut)
     local list = {}
-    for id in pairs(ids) do list[#list + 1] = id end
+    for id in pairs(o.ids) do list[#list + 1] = id end
+    for i = 1, o.more and floor(#o.more * (4 - cut) / 4) or 0 do list[#list + 1] = o.more[i] end
     table.sort(list)
     for i, id in ipairs(list) do
-        local okP, p = pcall(price, "HelloLink", id)
-        local okA, a = pcall(age, "HelloLink", id)
+        local okP, p = pcall(o.price, "HelloLink", id)
+        local okA, a = pcall(o.age, "HelloLink", id)
         p, a = okP and plain(p), okA and plain(a)
         list[i] = ("[%s, %s, %s]"):format(jsonNumber(id), jsonAmount(p, true), jsonAmount(a, true))
     end
@@ -4093,7 +4118,7 @@ end
 -- docs/specs/735.md). Read through its public interface only (API/Main.lua): GetCurrentCharacter gives the
 -- key, GetByCharacterFullName the record. Each list is [item id, count], summed by id and sorted, as object 4.
 -- Absent (key false, no 3 bytes in HEAD3) without Syndicator, as objects 31 and 32 (review of #689); a failed,
--- secret or non-plain read: nil (format 255), never part of the data. Told once to mark 33 on its
+-- secret or non-plain read: nil (format 255), never part of the data. Told once to mark 33 (and 22, their prices) on its
 -- BagCacheUpdate and MailCacheUpdate for the current character (an event whose registration failed: again at
 -- the next build). In ns.Strip2, not main-chunk locals: that chunk
 -- is at Lua's 200 locals.
@@ -4139,8 +4164,9 @@ do
         return true
     end
 
-    -- The sums as [[id, count], ...], sorted by id.
+    -- The sums as [[id, count], ...], sorted by id; "null" for none kept.
     local function sumsJson(sums)
+        if not sums then return "null" end
         local ids = {}
         for id in pairs(sums) do ids[#ids + 1] = id end
         table.sort(ids)
@@ -4148,29 +4174,62 @@ do
         return "[" .. concat(ids, ", ") .. "]"
     end
 
-    -- The bank of a record: bankTabs[i].slots when any tab has a slot, else `bank`'s bags; "null" with neither.
+    -- `ok, sums`: the bank of a record: bankTabs[i].slots when any tab has a slot, else `bank`'s bags; no sums with neither.
     local function storedBank(record)
         local okTabs, tabs = rawRead(record, "bankTabs")
         local okBags, bags = rawRead(record, "bank")
         if not okTabs or not okBags or (tabs ~= nil and not usable(tabs)) or (bags ~= nil and not usable(bags)) then
-            return nil
+            return false
         end
         local lists = {}
         for _, tab in next, tabs or {} do
-            if not usable(tab) then return nil end
+            if not usable(tab) then return false end
             local okSlots, slots = rawRead(tab, "slots")
-            if not okSlots or (slots ~= nil and not usable(slots)) then return nil end
+            if not okSlots or (slots ~= nil and not usable(slots)) then return false end
             if slots and next(slots) ~= nil then lists[#lists + 1] = slots end
         end
         if #lists == 0 then
-            if bags == nil then return "null" end
+            if bags == nil then return true end
             for _, bag in next, bags do lists[#lists + 1] = bag end
         end
         local sums = {}
         for _, slots in ipairs(lists) do
-            if not addSlots(slots, sums) then return nil end
+            if not addSlots(slots, sums) then return false end
         end
-        return sumsJson(sums)
+        return true, sums
+    end
+
+    -- `ok, bank, mail`: the current character's stored bank and mail as sums, each nil when there is none kept (or no
+    -- character yet); not ok for a failed, secret or non-plain read. The one read of Syndicator's record: objects 33 and 22.
+    local function storedSums(current, byName)
+        local okKey, key = pcall(current)
+        if not okKey or secret(key) then return false end
+        if key == nil then return true end   -- Syndicator knows no character yet
+        if type(key) ~= "string" then return false end
+        local okRecord, record = pcall(byName, key)
+        if not okRecord or secret(record) then return false end
+        if record == nil then return true end
+        if not usable(record) then return false end
+        local okBank, bank = storedBank(record)
+        local okMail, mail = rawRead(record, "mail")
+        if not okBank or not okMail then return false end
+        if mail ~= nil then
+            local sums = {}
+            if not addSlots(mail, sums) then return false end
+            mail = sums
+        end
+        return true, bank, mail
+    end
+
+    -- The items of the stored bank and mail, as a set of ids, for object 22; nil without Syndicator or a readable record.
+    ns.Strip2.storedIds = function()
+        local current, byName = syndicatorApi()
+        if not current then return nil end
+        local ok, bank, mail = storedSums(current, byName)
+        if not ok then return nil end
+        local ids = bank or {}
+        for id in pairs(mail or {}) do ids[id] = true end
+        return ids
     end
 
     ns.Strip2.storesText = function()
@@ -4186,31 +4245,16 @@ do
                 local function changed(_, character)
                     local ok, key = pcall(current)
                     key, character = ok and plain(key), plain(character)
-                    if type(key) == "string" and key == character then mark(33) end
+                    if type(key) == "string" and key == character then mark(33) mark(22) end   -- 22: their prices
                 end
                 for _, event in ipairs({ "BagCacheUpdate", "MailCacheUpdate" }) do
                     if not registered[event] then registered[event] = pcall(register, registry, event, changed, owner) end
                 end
             end
         end
-        local NONE = '{"source": "Syndicator", "bank": null, "mail": null}'
-        local okKey, key = pcall(current)
-        if not okKey or secret(key) then return nil end
-        if key == nil then return NONE end   -- Syndicator knows no character yet
-        if type(key) ~= "string" then return nil end
-        local okRecord, record = pcall(byName, key)
-        if not okRecord or secret(record) then return nil end
-        if record == nil then return NONE end
-        if not usable(record) then return nil end
-        local bank = storedBank(record)
-        local okMail, mail = rawRead(record, "mail")
-        if not bank or not okMail then return nil end
-        if mail ~= nil then
-            local sums = {}
-            if not addSlots(mail, sums) then return nil end
-            mail = sumsJson(sums)
-        end
-        return ('{"source": "Syndicator", "bank": %s, "mail": %s}'):format(bank, mail or "null")
+        local ok, bank, mail = storedSums(current, byName)
+        if not ok then return nil end
+        return ('{"source": "Syndicator", "bank": %s, "mail": %s}'):format(sumsJson(bank), sumsJson(mail))
     end
 
     -- HEAD3 takes object 33's 3 directory bytes from the first frame with Syndicator's interface, as object 31's
@@ -4318,15 +4362,71 @@ local function petText()
 end
 
 -- Saved, not on the strip (docs/STRIP.md, section 11): which characters were in the game, so a
--- program knows which account folder holds the live character. One entry for each character.
-local function recordSeen()
+-- program knows which account folder holds the live character. One entry for each character. Object 36 sends
+-- the entries under a GUID. `newLevel`: PLAYER_LEVEL_UP's own, which UnitLevel may not give yet.
+local function recordSeen(newLevel)
     local name, realm = whoNames()
     if not name then return end
     if type(db.seen) ~= "table" then db.seen = {} end
     -- under the GUID from 1.18.0 (spec 276); "Name-Realm" only while the client gives none
     local guid = ns.MyGuid()
+    -- what the client does not give now keeps the same character's last value (#768)
+    local old = guid and db.seen[guid]
+    if type(old) ~= "table" then old = {} end
+    local _, class = readAll("UnitClass", "player")
+    local _, race = readAll("UnitRace", "player")
     db.seen[guid or (name .. "-" .. realm)] = { name = name, realm = realm, guid = guid, at = num(get("time")),
-        fullName = ns.SavedFullName(name) }
+        fullName = ns.SavedFullName(name),
+        class = class and guideText(class[2], 30) or old.class, race = race and guideText(race[2], 30) or old.race,
+        level = newLevel or num(get("UnitLevel", "player")) or old.level,
+        faction = guideText(get("UnitFactionGroup", "player"), 30) or old.faction }
+    mark(36)
+end
+
+-- Object 36: the account's BattleTag and the register of its characters (#768). The BattleTag is BNGetInfo's second
+-- value (its first, the presence, was nil in the game on 22 Nov 2026); null until the client has it, and for a failed or
+-- secret read, so that the register still goes. It is private: on the strip only, never in the saved data or a log. The
+-- register is the entries of `seen` under a GUID (an older one under a name may be the same character again), the
+-- latest seen first. Read again when marked: the client's BN_CONNECTED and BN_INFO_CHANGED, each write of an entry
+-- (recordSeen) and the 30 s safety net. Absent (key false, no 3 bytes in HEAD3) on a client with no BNGetInfo.
+do
+    local MOST = 20   -- the characters sent at most
+
+    local function text(v, limit)
+        v = guideText(v, limit)
+        return v and jsonString(v) or "null"
+    end
+
+    -- `cut`: how often the list was halved to fit the row's chunks (refresh's lite): 20, 10, 5, 2, 1
+    function ns.Strip2.accountText(cut)
+        if type(lookup("BNGetInfo")) ~= "function" then return "null", false end
+        local ok, info = readAll("BNGetInfo")
+        local seen, list = type(db.seen) == "table" and db.seen or {}, {}
+        for guid, s in pairs(seen) do
+            if type(s) == "table" and type(guid) == "string" and guid:find("^Player%-%d+%-%x+$") then list[#list + 1] = guid end
+        end
+        local function at(guid) return finite(seen[guid].at) and seen[guid].at or 0 end
+        table.sort(list, function(a, b)
+            if at(a) ~= at(b) then return at(a) > at(b) end
+            return a < b
+        end)
+        local out = {}
+        for i = 1, math.min(#list, floor(MOST / 2 ^ (cut or 0))) do
+            local s = seen[list[i]]
+            out[i] = ('{"guid": %s, "name": %s, "fullName": %s, "class": %s, "race": %s, "level": %s, "faction": %s, "at": %s}')
+                :format(jsonString(list[i]), text(s.name, 60), text(s.fullName, 80), text(s.class, 30), text(s.race, 30),
+                    jsonAmount(s.level, true), text(s.faction, 30), jsonAmount(s.at, true))
+        end
+        return ('{"tag": %s, "characters": [%s]}'):format(text(ok and info[2], 60), concat(out, ", "))
+    end
+
+    -- HEAD3 takes object 36's 3 directory bytes at the first frame of a client with BNGetInfo, as object 33's
+    function ns.Strip2.accountHead()
+        local S2 = ns.Strip2
+        if S2.accountHeaded or type(lookup("BNGetInfo")) ~= "function" then return false end
+        S2.accountHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
+        return true
+    end
 end
 
 local function yesNo(path, ...)
@@ -4907,6 +5007,7 @@ local function onUpdate(_, elapsed)
         if S2.storesHead() then layout() end   -- Syndicator's interface there: object 33's 3 bytes, the same way
         if S2.fightHead() then layout() end   -- HelloForever's outbox there: object 30's 3 bytes, the same way (#449)
         if S2.treeHead() then layout() mark(35) end   -- the talent tree read whole: object 35's 3 bytes, then its build
+        if S2.accountHead() then layout() end   -- a client with BNGetInfo: object 36's 3 bytes, the same way (#768)
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -5032,8 +5133,13 @@ local EVENTS = {
             if ns.Strip2.levelUp then ns.Strip2.happen(nil, 6, ns.Strip2.levelUp) end
             ns.Strip2.levelUp = level
         end
+        recordSeen(level)
         look(false, true)
     end,
+    -- the account (36, #768): the client may give the BattleTag only some time after the login; its own friends window
+    -- reads it again at these two
+    BN_CONNECTED = function() mark(36) end,
+    BN_INFO_CHANGED = function() mark(36) end,
     -- the talents in object 10 (2.2.0): a trait config or the talent points changed
     -- and object 35 (the tree's shape): read at once if it is not yet read whole, else nothing is read
     TRAIT_CONFIG_UPDATED = function() mark(10) mark(35) ns.talentsChanged = true end,
@@ -5174,7 +5280,7 @@ local function start()
         [19] = { text = doneText, every = 2 },   -- not read until PLAYER_ENTERING_WORLD marks it
         [20] = { text = corpseText, every = 1, dirty = true },
         [21] = { text = repText, every = 2, gap = 2, dirty = true },
-        [22] = { text = ahText, every = 2, gap = 2, dirty = true },
+        [22] = { text = ahText, lite = function(o, cut) return ns.Strip2.ahPrices(o, cut) end, lites = 4, every = 2, gap = 2, dirty = true },
         [23] = { text = petText, every = 1, dirty = true },
         -- objects 24 to 27 (docs/specs/213.md, section 7)
         [24] = { bin = function(b, k) return ns.Strip2.unitsBin(b, k) end, binFormat = 6, every = 0.5, dirty = true },
@@ -5203,6 +5309,10 @@ local function start()
         -- text is kept for the UI session once read whole, so a mark after that reads nothing. Absent (key false) until
         -- that first whole read, as 31 to 33 (S2.treeHead)
         [35] = { text = function() return ns.Strip2.treeText() end, every = 2, dirty = true, key = false },
+        -- 36: the account and the register of its characters (#768); absent (key false) with no BNGetInfo; four lighter
+        -- forms, each half the characters of the one before
+        [36] = { text = function() return ns.Strip2.accountText() end, lite = function(_, cut) return ns.Strip2.accountText(cut) end,
+            lites = 4, every = 2, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

@@ -23,9 +23,9 @@ One crate, `hellolink`: a library and a binary.
   `one_frame`, `locate` (`displays` and `look`), `Stream` (`stream_frames`) and
   `Screencapture` (`screencapture_frames`).
 - `src/follow.rs`: `watch`. What it does outside itself goes through a `World` (the clock,
-  sleeps, the capture tool, the look, the stream, the fall-back, the output), so that a test
-  gives its own. A stream is a `Capture`: frames, and `close`, which says whether the capture
-  failed.
+  sleeps, the capture tool, the look, the stream, the fall-back, the output, the restart of
+  macOS's capture service), so that a test gives its own. A stream is a `Capture`: frames, and
+  `close`, which says whether the capture failed.
 - `src/api.rs`: the local HTTP API of `--serve`: `GET /state`, `GET /events` (server-sent
   events), on 127.0.0.1 only, on `std::net`.
 - `src/slots.rs`: the slot writer, `write`: the slot file's three parts (the text, the
@@ -349,10 +349,11 @@ pixels beyond, as the Python name does.
 | after three rounds of twenty-three to thirty-one objects (82.8 to 111.6 s) it is not yet stale: there are thirty-two (#735) | `what_time_makes_old` |
 | after three rounds of thirty-two objects (115.2 s) it is not yet stale: there are thirty-three (#489) | `what_time_makes_old` |
 | after three rounds of thirty-three objects (118.8 s) it is not yet stale: there are thirty-four (object 35, the talent tree) | `what_time_makes_old` |
-| an object not seen whole for three largest rounds (122.4 s at a dwell of 0.1 s) is called stale, once | `what_time_makes_old` |
+| after three rounds of thirty-four objects (122.4 s) it is not yet stale: there are thirty-five (object 36, the account, #768) | `what_time_makes_old` |
+| an object not seen whole for three largest rounds (126 s at a dwell of 0.1 s) is called stale, once | `what_time_makes_old` |
 | seen whole again in the same version, it is called fresh, and can go stale again | `what_time_makes_old` |
-| at a dwell of 0.2 s the time doubles: not stale after 244.6 s ... | `what_time_makes_old` |
-| ... and stale after 244.8 s (3 x 34 x 12 x 0.2 s) | `what_time_makes_old` |
+| at a dwell of 0.2 s the time doubles: not stale after 251.8 s ... | `what_time_makes_old` |
+| ... and stale after 252 s (3 x 35 x 12 x 0.2 s) | `what_time_makes_old` |
 | a chunk that fails the object check, seen twice, does not make the old object fresh | `what_time_makes_old` |
 | with no frame ever decoded and no capture coming, a search is still asked for every 3 s, and nothing is called stale | `what_time_makes_old` |
 | frames that keep failing ask for the fall-back after 200, though the row was searched for again on the way | `one_watcher_for_the_whole_run` |

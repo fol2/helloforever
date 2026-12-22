@@ -40,7 +40,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **#475** (RA5): closed on 13 Dec 2026. Its last open point (can a scaled window stream read the trade area) is met by #725, proved live on the mini (the issue's closing comment).
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
 - **#651's follow-ups** (RA7): `docs/plans/651.md`, Outcome, Open.
-- **The capture service restart** (RA8): `docs/handoff-history.md`, Open items, the mini's window stream (9 Dec 2026); the procedure in `tools/diagnostics/README.md`.
+- **The capture service restart** (RA8): the reader does it by itself, gated (#770; `tools/diagnostics/README.md`). Open: the live check, the first real `capture service: restarted` line with `/state` live after it. Before: `docs/handoff-history.md`, Open items, the mini's window stream (9 Dec 2026); the procedure in `tools/diagnostics/README.md`.
 - **lua5.1 on the mini** (RA9): the suite needs a `lua5.1` on `PATH` (`docs/handoff-history.md`, Where, the suite). On 13 Dec 2026 the mini gave none: `command -v lua5.1` printed nothing at 16:00.
 - **Game checks at a slot** (RA10, RA11): `plan/06` L49; `plan/01` section 24; `docs/specs/414-strip.md` section 8 (the decode time).
 - **Game checks that need combat** (PK1): `plan/01` section 30 (#714); `plan/05` sections 30, 31, 33 and 34.

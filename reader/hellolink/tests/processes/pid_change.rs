@@ -75,6 +75,7 @@ fn world(clock: &Rc<Cell<f64>>, restarted: &Rc<Cell<bool>>) -> World {
         trade: Box::new(|_, _, _| {}),
         auras: Box::new(|_| {}),
         window_size: Box::new(|_| Ok(Some((1280, 200)))),
+        restart_service: Box::new(|| Ok(())), // never a real replayd (#770)
         find: false,
     }
 }

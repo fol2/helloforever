@@ -143,6 +143,7 @@ fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
         trade: Box::new(|_, _, _| {}),
         auras: Box::new(|_| {}),
         window_size: Box::new(|_| Ok(None)),
+        restart_service: Box::new(|| Ok(())), // never a real replayd (#770)
         find: false, // the search by `locate`, as these tests were written (#651)
     }
 }
@@ -2088,6 +2089,12 @@ struct Rig {
     look_after_note: Cell<f64>,
     /// Seconds the system clock jumps once a look has given its row (review of #732 at cf3fc3c).
     unix_jump: Cell<f64>,
+    /// The clock at each restart of macOS's capture service that the reader asked for (#770).
+    restarts: Rc<RefCell<Vec<f64>>>,
+    /// Each restart fails with this reason (#770).
+    restart_refused: RefCell<Option<String>>,
+    /// The run ends at this time on the clock at the latest.
+    until: Cell<f64>,
 }
 
 /// The Rig's Unix clock at the test's time 0.
@@ -2173,6 +2180,9 @@ impl Rig {
             auras: Rc::default(),
             look_after_note: Cell::new(0.0),
             unix_jump: Cell::new(0.0),
+            restarts: Rc::default(),
+            restart_refused: RefCell::new(None),
+            until: Cell::new(600.0),
         }
     }
 
@@ -2192,7 +2202,7 @@ impl Rig {
     }
 
     /// `watch WORDS` on the game's window (`source` GAME_WINDOW_INDEX) or a display; the watch
-    /// ends when a step says Halt::Stop, or at 600 s on the clock.
+    /// ends when a step says Halt::Stop, or at `until` on the clock.
     fn run(&self, words: &[&str], source: i64, step: impl FnMut(usize, usize) -> Item + 'static) {
         let mut w = world(&Rc::new(Cell::new(0.0)), &self.out, &self.err);
         let (c1, c2, c3) = (
@@ -2201,10 +2211,17 @@ impl Rig {
             Arc::clone(&self.hands.clock),
         );
         w.now = Box::new(move || *c1.lock().unwrap());
+        let until = self.until.get();
         w.sleep = Box::new(move |s| {
             let mut t = c2.lock().unwrap();
             *t += s;
-            if *t > 600.0 { Err(Halt::Stop) } else { Ok(()) }
+            if *t > until { Err(Halt::Stop) } else { Ok(()) }
+        });
+        let (restarts, c9) = (self.restarts.clone(), Arc::clone(&self.hands.clock));
+        let refused = self.restart_refused.borrow().clone();
+        w.restart_service = Box::new(move || {
+            restarts.borrow_mut().push(*c9.lock().unwrap());
+            refused.clone().map_or(Ok(()), |why| Err(Halt::Failed(why)))
         });
         w.frames = Arc::clone(&self.hands.orders);
         // the game's process id: a new one after `back` and after `restart` (Hands::pid); none
@@ -2289,7 +2306,7 @@ impl Rig {
         let after_note = self.look_after_note.get();
         w.window_look = Box::new(move |_, listed, whole, note| {
             let now = *c7.lock().unwrap();
-            if now > 600.0 || window_looks.borrow().len() >= MOST_LOOKS {
+            if now > until || window_looks.borrow().len() >= MOST_LOOKS {
                 return Err(Halt::Stop);
             }
             wholes.borrow_mut().push(whole);
@@ -5895,6 +5912,352 @@ fn a_look_with_no_frame_says_so_not_no_row() {
         whys.iter().any(|w| w == no_frame)
             && whys.iter().any(|w| w == "no row in the game's window yet"),
         "failed looks say no frame, missed looks say no row ({whys:?})"
+    );
+}
+
+// --- #770: the reader restarts macOS's capture service (replayd) by itself, gated ---
+
+/// A Rig on the game's window of 1280 x 200, found by its own stream.
+fn service_rig() -> Rig {
+    let rig = Rig::new();
+    rig.find.set(true);
+    rig.size.set((1280, 200));
+    rig
+}
+
+/// The reader's notes about the capture service, a line each.
+fn service_lines(rig: &Rig) -> Vec<String> {
+    let err = rig.err.text();
+    err.lines()
+        .filter(|l| l.starts_with("capture service: "))
+        .map(String::from)
+        .collect()
+}
+
+/// A frame of tool `tool`'s band with the row, 1/60 s later.
+fn good(h: &Hands, seq: &Cell<u32>, tool: usize) -> Item {
+    h.advance(1.0 / 60.0);
+    seq.set(seq.get() + 1);
+    Some(Ok(Some(window_cut(seq.get(), Some(0), h.band(tool)))))
+}
+
+/// How many streams started before the clock `at`.
+fn starts_before(rig: &Rig, at: f64) -> usize {
+    let tape = rig.hands.tape.borrow();
+    tape.starts.iter().filter(|&&s| s < at).count()
+}
+
+/// Whether a state was told after the clock `at`.
+fn live_after(rig: &Rig, at: f64) -> bool {
+    rig.told
+        .borrow()
+        .iter()
+        .any(|(t, e)| *t > at && e["kind"] == "state")
+}
+
+#[test]
+fn three_failed_streams_restart_the_capture_service_once_and_the_stream_comes_back() {
+    // the mini, 9 Dec 2026, 16:59 to 17:11: each look saw the row, and the window's own stream
+    // then gave no frame in 5 s, until a person restarted replayd. The looks' rows between the
+    // failed streams do not clear the count: a stream starts only after such a look.
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 40.0 {
+            return stop();
+        }
+        if restarts.borrow().is_empty() {
+            h.advance(0.5);
+            return Some(Ok(None)); // no frame
+        }
+        good(&h, &seq, tool)
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 3,
+        "one restart, after the third failed stream (restarts at {restarts:?})"
+    );
+    assert_eq!(
+        service_lines(&rig),
+        [
+            "capture service: restarted (3 failed captures in a row, the last: the capture \
+             stream does not answer (no frame in 5 s))"
+        ],
+        "one line says it"
+    );
+    assert!(
+        rig.commands().len() == 4
+            && live_after(&rig, restarts[0] + 1.0)
+            && a_seeing_look_before_each_window_start(&rig),
+        "the normal retry then brings the stream back ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn three_looks_with_no_frame_restart_the_capture_service_once_and_the_strip_is_live() {
+    // the mini, 12 Dec 2026: the service gave every look 0 frames for hours. No look saw the row,
+    // so no stream started, and no stream failed.
+    let rig = service_rig();
+    let r = rig.restarts.clone();
+    *rig.look_fails.borrow_mut() = Rc::new(move |_| r.borrow().is_empty());
+    find_run(&rig, &["--json"], |_| Some(0), 12.0, |_, _, _| {});
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && (3.9..4.1).contains(&restarts[0]),
+        "one restart, at the third look with no frame: 0, 2 and 4 s ({restarts:?})"
+    );
+    assert_eq!(
+        service_lines(&rig),
+        [
+            "capture service: restarted (3 failed captures in a row, the last: a look at the \
+             game's window gave no frame)"
+        ],
+        "one line says it"
+    );
+    assert!(
+        starts_before(&rig, restarts[0]) == 0
+            && rig.commands().len() == 1
+            && first_state(&rig).is_some_and(|at| at < 7.0),
+        "no stream before it; then the next look sees the row and its stream follows"
+    );
+}
+
+#[test]
+fn a_failed_stream_and_two_looks_with_no_frame_count_together() {
+    let rig = service_rig();
+    let r = rig.restarts.clone();
+    *rig.look_fails.borrow_mut() = Rc::new(move |t| t > 1.0 && r.borrow().is_empty());
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 12.0 {
+            return stop();
+        }
+        if tool == 0 {
+            h.advance(1.0);
+            return interrupted();
+        }
+        good(&h, &seq, tool)
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && (3.0..3.3).contains(&restarts[0]),
+        "a stream that failed at 1.1 s, looks with no frame at 1.1 and 3.1 s ({restarts:?})"
+    );
+    assert!(live_after(&rig, restarts[0]), "and the strip is live");
+}
+
+#[test]
+fn a_good_stream_between_the_failures_clears_the_count() {
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 30.0 {
+            return stop();
+        }
+        // tools 2 and 4 stream the row's band for 1 s, then fail: each a first failure again
+        if !restarts.borrow().is_empty() || (matches!(tool, 2 | 4) && n < 60) {
+            return good(&h, &seq, tool);
+        }
+        h.advance(0.5);
+        interrupted()
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 7,
+        "2 failures, a good stream that fails later, 1 failure, a good stream that fails later, 2 \
+         failures: the restart comes at the last one only, the third in a row ({restarts:?}, \
+         {:?})",
+        rig.hands.tape.borrow().starts
+    );
+}
+
+#[test]
+fn a_look_with_a_frame_clears_the_count_of_the_looks_with_none() {
+    let rig = service_rig();
+    let r = rig.restarts.clone();
+    *rig.look_fails.borrow_mut() = Rc::new(move |t| t < 3.0 || (t > 4.2 && r.borrow().is_empty()));
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (t >= 9.0).then_some(0),
+        15.0,
+        |_, _, _| {},
+    );
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && (8.4..8.6).contains(&restarts[0]),
+        "no frame at 0 and 2 s, a frame with no row at 4 s, no frame at 4.5, 6.5 and 8.5 s: the \
+         restart at 8.5 s only ({restarts:?})"
+    );
+}
+
+#[test]
+fn no_restart_of_the_capture_service_when_the_game_ended() {
+    // the game ends just before the third failure, after the stream's last game check; it starts
+    // again as a new process, whose failures count from 0
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 40.0 {
+            return stop();
+        }
+        if !restarts.borrow().is_empty() {
+            return good(&h, &seq, tool);
+        }
+        h.advance(1.0);
+        if tool == 2 {
+            h.gone.set(h.now());
+            h.back.set(h.now() + 10.0);
+        }
+        interrupted()
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 6,
+        "none at the third failure, with no game; one at the new process's own third \
+         ({restarts:?}, {:?})",
+        rig.hands.tape.borrow().starts
+    );
+}
+
+#[test]
+fn a_new_game_process_seen_right_before_the_restart_starts_its_own_count() {
+    // the third failure is the old process's; the check right before the act answers another
+    // process, with no end of the game seen between them
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 20.0 {
+            return stop();
+        }
+        if !restarts.borrow().is_empty() {
+            return good(&h, &seq, tool);
+        }
+        h.advance(1.0);
+        if tool == 2 {
+            h.restart.set(h.now());
+        }
+        interrupted()
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 6,
+        "none for the old process's three failures; one at the new process's own third \
+         ({restarts:?}, {:?})",
+        rig.hands.tape.borrow().starts
+    );
+}
+
+#[test]
+fn one_restart_for_a_game_process_and_a_refused_one_changes_nothing() {
+    // each stream fails with the two lines that the capture tool left; the note is one line
+    let run = |refused: Option<&str>| {
+        let rig = service_rig();
+        rig.until.set(700.0);
+        *rig.restart_refused.borrow_mut() = refused.map(String::from);
+        let h = rig.hands.clone();
+        rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, _| {
+            if h.now() > 690.0 {
+                return stop();
+            }
+            h.advance(1.0);
+            Some(Err(Halt::Failed(
+                "band: on 0 0 1280 22\nthe capture stopped: interrupted".into(),
+            )))
+        });
+        let starts = rig.hands.tape.borrow().starts.clone();
+        let restarts = rig.restarts.borrow().clone();
+        (starts, restarts, service_lines(&rig))
+    };
+    let why = "3 failed captures in a row, the last: the capture stream does not answer (band: on \
+               0 0 1280 22; the capture stopped: interrupted)";
+    let (starts, restarts, lines) = run(None);
+    assert_eq!(
+        restarts.len(),
+        1,
+        "one restart in 690 s of failures of one game process ({restarts:?})"
+    );
+    assert_eq!(lines, [format!("capture service: restarted ({why})")]);
+    let (refused_starts, refused, lines) = run(Some("killall exit 1"));
+    assert_eq!(
+        refused.len(),
+        1,
+        "a refused restart is not asked again for the same process ({refused:?})"
+    );
+    assert_eq!(
+        lines,
+        [format!(
+            "capture service: not restarted: killall exit 1 ({why})"
+        )]
+    );
+    assert!(
+        starts == refused_starts && starts.windows(2).all(|w| w[1] - w[0] < 1.2),
+        "a look and a new stream at once after each failure, as before, restarted or not \
+         ({refused_starts:?})"
+    );
+}
+
+#[test]
+fn a_new_game_process_gets_its_restart_10_minutes_after_the_last_one() {
+    let rig = service_rig();
+    rig.until.set(700.0);
+    rig.hands.restart.set(100.0); // a new process, whose streams fail too
+    let h = rig.hands.clone();
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, _| {
+        if h.now() > 690.0 {
+            return stop();
+        }
+        h.advance(1.0);
+        interrupted()
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 2 && (600.0..602.0).contains(&(restarts[1] - restarts[0])),
+        "the new process's restart waits for 600 s since the last one ({restarts:?})"
+    );
+}
+
+#[test]
+fn a_refused_band_is_no_failure_of_the_capture_service() {
+    // the tool refused the row's band (a window of another size): the window is listed again, and
+    // the capture service did its work
+    let rig = service_rig();
+    rig.hands.tape.borrow_mut().refuse_band = vec!["band 0 0 1280 22".to_string(); 100];
+    let h = rig.hands.clone();
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 5.0 {
+            return stop();
+        }
+        if n > 0 {
+            h.advance(0.1);
+            return Some(Ok(None));
+        }
+        h.advance(1.0 / 60.0);
+        Some(Ok(Some(window_cut(1, Some(0), h.band(tool)))))
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        starts_before(&rig, 5.0) >= 4 && restarts.is_empty(),
+        "4 or more refused bands, and no restart ({restarts:?})"
+    );
+    // the tool refused the whole window's rectangle before its first frame, at each start
+    let rig = service_rig();
+    rig.hands.tape.borrow_mut().exit = Some(1);
+    let h = rig.hands.clone();
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |_, _| {
+        if h.now() > 5.0 {
+            return stop();
+        }
+        h.advance(0.1);
+        Some(Err(Halt::Failed(
+            "shots: band outside window (exit 1)".into(),
+        )))
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        starts_before(&rig, 5.0) >= 4 && restarts.is_empty(),
+        "4 or more refused windows, and no restart ({restarts:?})"
     );
 }
 
