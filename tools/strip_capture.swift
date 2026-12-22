@@ -53,6 +53,9 @@
 // `not started with --shots`). A `band` line without four whole numbers is answered
 // `control: not understood: <line>`.
 // A `frames` line (#377, gone) is answered `control: frames is gone (#409)`.
+// With `--shots`, a tool that is asked to stop after 2 s or more with no picture says first what
+// came instead: `quiet: no picture for <s> s (samples since: idle <n>, blank <n>, suspended <n>,
+// other <n>); load <n>` (one line). The reader's log keeps it as `the capture tool: quiet: ...`.
 //
 // macOS shows other programs' windows only to a program with Screen Recording consent.
 //
@@ -142,6 +145,33 @@ func uptimeNs() -> UInt64 {
 /// Ns of `ticks` of mach_absolute_time, with the ratio of mach_timebase_info; no overflow.
 func nanoseconds(ticks: UInt64, numer: UInt64, denom: UInt64) -> UInt64 {
     ticks / denom * numer + ticks % denom * numer / denom
+}
+
+/// What a stream gave since its last whole picture. A stream can stop giving pictures while it
+/// stays open; the notices that still come (SCFrameStatus: idle, blank, suspended) tell those cases
+/// apart, and none at all is one more.
+struct Quiet {
+    private var since: UInt64                 // uptime ns: the last picture, or the start
+    private var notices = [0, 0, 0, 0]        // idle, blank, suspended, other
+
+    init(since: UInt64) { self.since = since }
+
+    /// A sample came: `status` is SCFrameStatus's number (0 a whole picture), nil when it has none.
+    mutating func sample(status: Int?, now: UInt64) {
+        if status == 0 { self = Quiet(since: now); return }
+        let kind = status.map { (1...3).contains($0) ? $0 - 1 : 3 } ?? 3
+        notices[kind] += 1
+    }
+
+    /// The line for the reader's log, once 2 s passed with no picture: the reader leaves a silent
+    /// row after 3 s (watch.rs, STALE_AFTER). `load`: the load average of the last minute.
+    func line(now: UInt64, load: Double) -> String? {
+        guard now >= since, now - since >= 2_000_000_000 else { return nil }
+        func tenths(_ n: UInt64) -> String { "\(n / 10).\(n % 10)" }
+        return "quiet: no picture for \(tenths((now - since) / 100_000_000)) s (samples since: "
+            + "idle \(notices[0]), blank \(notices[1]), suspended \(notices[2]), other \(notices[3])); "
+            + "load \(tenths(UInt64(max(0, load) * 10)))"
+    }
 }
 
 /// The window at the tool's start: its size in points, its backing scale, its size in pixels.
@@ -877,12 +907,23 @@ func say(_ message: String) {
 
 // Every way out stops the stream first, so that nothing is left for the system's capture
 // service to clean up after a program that just died.
-// `gate` guards the four facts below, so that a stop and the start cannot pass each other.
+// `gate` guards the facts below, so that a stop and the start cannot pass each other.
 let gate = NSLock()
 var live: SCStream?      // set before the start is asked for
 var started = false      // the start came back
 var leaving: Int32?      // the exit code, once somebody asked to leave
 var shotsControl: ShotsControl?   // `--window`: the control verbs and the saver (#409)
+var quiet: Quiet?        // `--shots`: what came since the last picture
+
+/// The `quiet:` line, at a stop that somebody asked for (the reader leaves a silent stream so).
+func sayQuiet() {
+    gate.lock()
+    let last = quiet
+    gate.unlock()
+    var load = [0.0]
+    getloadavg(&load, 1)
+    if let line = last?.line(now: uptimeNs(), load: load[0]) { say(line) }
+}
 
 /// Publishes the control (`--window`), under `gate`.
 func publish(_ control: ShotsControl) {
@@ -907,10 +948,10 @@ func stopThenExit(_ stream: SCStream, _ code: Int32) {
 }
 
 // The starter's two steps. Each returns the exit code when somebody already asked to leave.
-func note(made stream: SCStream) -> Int32? {
+func note(made stream: SCStream, _ silence: Quiet?) -> Int32? {
     gate.lock()
     defer { gate.unlock() }
-    live = stream
+    (live, quiet) = (stream, silence)
     return leaving
 }
 
@@ -936,6 +977,7 @@ func finish(_ code: Int32) {
     let stream = live, running = started
     gate.unlock()
     guard first else { return }
+    sayQuiet()
     guard let stream = stream else { exit(code) }     // no stream was made
     if running { return stopThenExit(stream, code) }
     // The start is on its way: the starter sees `leaving` when it comes back and stops the
@@ -1013,11 +1055,14 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         // Only whole frames: a sample can be an idle or a blank notice with no new picture.
         guard asked() == nil else { return }     // leaving: no frame after the last one
-        guard type == .screen, sample.isValid,
-              let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let info = attachments.first,
-              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
-              let buffer = sample.imageBuffer else { return }
+        guard type == .screen else { return }
+        let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first
+        let status = info?[.status] as? Int
+        let buffer = sample.isValid && status == SCFrameStatus.complete.rawValue ? sample.imageBuffer : nil
+        gate.lock()
+        quiet?.sample(status: buffer == nil && status == 0 ? nil : status, now: uptimeNs())
+        gate.unlock()
+        guard let info = info, let buffer = buffer else { return }
         if let layout = layout { return shotsSample(info, buffer, layout) }
         if let space = space {
             let carried = CVBufferCopyAttachment(buffer, kCVImageBufferCGColorSpaceKey, nil)
@@ -1138,7 +1183,8 @@ func start(filter: SCContentFilter, scale: CGFloat, numbers: [Int], space: CGCol
     let stream = SCStream(filter: filter, configuration: configuration, delegate: frames)
     try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
     keep = [stream, frames]
-    if let code = note(made: stream) { exit(code) }           // asked to leave before the start: nothing is open
+    let silence = layout == nil ? nil : Quiet(since: uptimeNs())
+    if let code = note(made: stream, silence) { exit(code) }          // asked to leave before the start: nothing is open
     try await stream.startCapture()
     if let code = noteStarted() { stopThenExit(stream, code) } // asked to leave during the start
 }
