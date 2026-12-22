@@ -56,9 +56,9 @@ When the tool answers nothing from your shell (on 11 Dec 2026 on the mini, `list
 
 The reader says `the game's window gives no frame (...)`, or the look-dump trigger above stays unused while the game is in the world. On 12 Dec 2026 on the mini this was macOS's capture service: replayd (up since 10 Dec, before a change of the displays) gave every capture 0 frames.
 
-Since #770 the reader restarts the service by itself, with no person: after 3 captures in a row that gave nothing (a stream that failed, or a look with no frame), while the game runs, at most once for each game process, and at least 10 minutes after the last restart in its run. Its log says each one, in one line. Read that line first (`grep '^capture service: ' reader.log`):
+Since #770 the reader restarts the service by itself, with no person: after 3 captures in a row that gave nothing (a stream that failed, or a look with no frame), or after 2 looks in a row with no frame (#777), while the game runs, at most once for each game process, and at least 10 minutes after the last restart in its run. Its log says each one, in one line. Read that line first (`grep '^capture service: ' reader.log`):
 
-- `capture service: restarted (3 failed captures in a row, the last: <why>)`: the service was stopped, and macOS starts it at the next capture. When the strip is live after it, there is nothing to do.
+- `capture service: restarted (<2 or 3> failed captures in a row, the last: <why>)`: the service was stopped, and macOS starts it at the next capture. When the strip is live after it, there is nothing to do.
 - `capture service: not restarted: <reason> (...)`: it could not be stopped. The reader goes on with its retries.
 
 By hand, only when the reader did not restart it, or when it did and the window still gives no frame:
