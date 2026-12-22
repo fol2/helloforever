@@ -30,6 +30,21 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **22 Dec 2026, 21:26:21 to 21:26:29: the reader 26bb3f80, HelloForever 0.24.0 and HelloTrade 0.4.48 on the mini** (#817, which
+    joins #812, #813 and #816: the last result stays on the strip, #811; a slow stream is waited for, #804; after a silence the
+    stream starts with no look, #810; the sheet and the auras a fight was pulled with, #489). By the lead session's message, its
+    app closed at 21:26:09. The swap script's log: at 21:26:21 the game closed and no reader running; #817 merged, main 26bb3f80,
+    at 21:26:27; the reader in at 21:26:27 (the earlier one in `reader-previous-50`); the two add-on folders in at 21:26:28, the
+    game closed at that line too; `installed-vs-main.sh` after that: all GREEN (HelloLink 0.23.1.27 and HelloCast 0.1.0 not
+    changed). By git, main's tree equals the reviewed head f3195518's. The reader is CI's signed build of f3195518
+    (`gh run list`: run 51126513851 of `reader-artifact.yml`); `hellolink built-from` prints 0a6e576cedc60366 (21:26:32). The
+    earlier add-on folders stand in `_forever_/Interface/<add-on>-before-swap5`.
+    The first slot on it, 21:48. The reader's log: started 21:26:42; the game's window listed 1142.91 s after that, the first
+    state at 1176.01 s; no restart of the capture service. The reader's record `2026-12-22-2126.jsonl`: from 21:47:35 to the last
+    frame at about 21:51:31 the longest gap was 2.40 s. The trading app's slot log: the scan proved at 21:49:00, its features
+    gate passed at 21:49:47, no orders run (the probe had this scan) at 21:51:27, the game closed at 21:52:10. The reader's log at
+    1511.31 s has the new wait's line, `no frame in 15 s`: about 21:51:53, while the game was closing.
+    Live checks open: `plan/01` section 45, `plan/06` L58, and #813's wait at a slow start in play.
   - **22 Dec 2026, 16:24:17 to 16:24:25: the reader c692dd5d, HelloLink 0.23.1.27, HelloForever 0.23.11 and HelloTrade 0.4.47 on
     the mini** (#801: four journey records, #787; the one-time link probe out, #778; the minimap probe, #794; the reader's line
     when frames come back, #792; `hours` and `total` in the mail messages, #797; a waypoint from outside, #799). The swap
