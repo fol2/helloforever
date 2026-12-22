@@ -1030,7 +1030,7 @@ Result: not run yet.
 
 ## 41. The auction rows' links: level and suffix (HelloForever 0.23.10, a one-time probe, #778)
 
-What the mock client proved: `tests/linkprobe_test.lua` (the counts, the looks, the budget, one pass and at most 3 tries, no
+What the mock client proved: `tests/linkprobe_test.lua`, removed in 0.23.11 (the counts, the looks, the budget, one pass and at most 3 tries, no
 request, the saved scan the same). What the game's links hold is open. On the mini, after its swap. No typed line is needed.
 Read `HelloForeverDB.auctionLinks` when the first slot with a saved scan has ended and the game is closed. Then the trading
 session searches each key of `samples` in its next slot, and the record is read again (`house`).
@@ -1056,11 +1056,14 @@ The first pass ended by itself (`done`, `tries` 1).
 
 - **Equal keys: no.** No link had a suffix (`suffixKeys` 0, `suffixRows` 0), so `samples` was empty and no search was made; `house`
   was empty too. The parser read the right place: in the 3,088 links of this Mac's saved files the 7th field is empty as well.
-  In this client a random enchant is a bonus id in the link (12728 on pieces "of Agility", 12718 on pieces "of the
-  Eagle"). The house's own suffix numbers, in the trading session's log, are others (14300 to 14337). Whether each
+  Where the enchant is (counted 22 Dec, 05:31, in the links that the add-ons saved on this Mac, each different link once): 54
+  links have a name that ends in a random enchant, of 8 kinds. Each link has one bonus id, the same for each piece of a kind, and
+  no two kinds share one: Agility 12728 (41 links), the Falcon 12724 (4), Spirit 12730 (2), Stamina 12731 (2), the Eagle
+  12718 (2), Healing 12919, the Monkey 12721 and the Owl 12720 (1 each). A link of a kind with another bonus id would
+  contradict this. The house's own suffix numbers, in the trading session's log, are others (14300 to 14337). Whether each
   bonus id has one suffix number is not proved.
-- **Missing links: no.** Of 106,035 gear rows (`rows`), with no link: look 1 57,374 (54 %), look 2 30,443 (29 %), look 3 21,648
-  (20 %). The share of the random-enchant rows alone can not be given, since none could be told. The third look helped, but stays far above 2 %.
+- **Missing links: not answered as asked.** The limit is for the random-enchant rows, and none could be told. Of all 106,035 gear
+  rows (`rows`), with no link: look 1 57,374 (54 %), look 2 30,443 (29 %), look 3 21,648 (20 %). The third look helped.
 - **Time: inside the limits**, with no room for a fourth look: `ms` 2,915, `maxMs` 21.6, `frames` 171. Whether a command
   of that slot was answered late: the trading session's record, not read here.
 - **The size: not known.** `keys` 4,347 and `ids` 4,347 are without the enchants (`mostKeys` 1, `levelIds` 0). `n` 247,109, `lists` 96,522
