@@ -265,8 +265,8 @@ first; `me` `null` with no position or no hostile plate). A change of `seq`, `cl
 `me` alone makes no new version, and a version is never older than 30 minutes. A reader older than
 #401 drops format 6 as unknown: install the reader first, then the addon.
 
-An object you have not seen whole for `3 × 35 × 12 × dwell` (126 s at the default) is stale:
-three rounds of the thirty-five objects (ids 1 to 29 and 31 to 36), each as large as it may be. (Six objects and 21.6 s until 14 Nov 2026, #62; eight and 28.8 s until #64; nine and 32.4 s until #68; ten and 36 s until #74; eleven and 39.6 s until #109; twelve and 43.2 s until #127; thirteen and 46.8 s until #138; sixteen and 57.6 s until #141; seventeen and 61.2 s until #180; eighteen and 64.8 s until #191; twenty-three and 82.8 s until #735, though objects 24 to 32 had come since; thirty-two and 115.2 s until #489; thirty-three and 118.8 s until object 35; thirty-four and 122.4 s until object 36.)
+An object you have not seen whole for `3 × 36 × 12 × dwell` (129.6 s at the default) is stale:
+three rounds of the thirty-six objects (ids 1 to 29 and 31 to 37), each as large as it may be. (Six objects and 21.6 s until 14 Nov 2026, #62; eight and 28.8 s until #64; nine and 32.4 s until #68; ten and 36 s until #74; eleven and 39.6 s until #109; twelve and 43.2 s until #127; thirteen and 46.8 s until #138; sixteen and 57.6 s until #141; seventeen and 61.2 s until #180; eighteen and 64.8 s until #191; twenty-three and 82.8 s until #735, though objects 24 to 32 had come since; thirty-two and 115.2 s until #489; thirty-three and 118.8 s until object 35; thirty-four and 122.4 s until object 36; thirty-five and 126 s until object 37.)
 The last chunk of an object you hold, seen again, counts as seeing it whole: with one
 one-chunk object in the queue the row shows nothing else.
 
@@ -304,6 +304,7 @@ one-chunk object in the queue the row shows nothing else.
 | 34 | sheet | `{"at":1794516378,"ms":81234567,"secret":[],"player":{"stat":[[21,26,5,0],[95,118,23,0],[60,75,15,0],[40,44,4,0],[45,50,5,0]],"ap":[300,40,-5],"rap":[400,30,0],"crit":1250,"rcrit":1421,"hit":300,"dodge":512,"parry":0,"block":0,"armor":[900,1000]},"pet":{"level":40,"stat":[[10,12,2,0],[50,60,10,0],[30,36,6,0],[40,48,8,0],[50,60,10,0]],"ap":[150,20,0],"armor":[1200,1300]}}` (HelloLink 0.23.1.20, `docs/specs/489.md` sections 2 to 5): the character sheet, compact JSON. `player`: `UnitStat` 1 to 5 (each its first four returns), `UnitAttackPower` and `UnitRangedAttackPower` (three each), the six chances `GetCritChance`, `GetRangedCritChance`, `GetHitModifier`, `GetDodgeChance`, `GetParryChance`, `GetBlockChance` in hundredths of a per cent (`floor(v × 100 + 0.5)`), and `UnitArmor` (two). `pet`: its level, `UnitStat`, `UnitAttackPower` and `UnitArmor`, while `UnitExists("pet")` is plainly true; else `null`. Every other number is `floor(v + 0.5)`. One getter is one value: missing, failing, or with a return that is no finite number, it is `null`; with a secret return it is `null` and its path goes into `secret` (`"player.ap"`, `"pet.stat.3"`; `"pet"` when `UnitExists("pet")` is secret). `at`: the client's `time()`; `ms`: `floor(GetTime() × 1000)`, both of the read; each `null` when its clock cannot be read. The key is the text without `at` and `ms`, so a re-read with the same values makes no new version. Marked 1 s after `UNIT_STATS`, `UNIT_ATTACK_POWER`, `UNIT_RANGED_ATTACK_POWER` or `UNIT_RESISTANCES` for the player or the pet, or `UNIT_PET` for the player, never later than 2 s after the first event not yet marked; also by the 30 s safety net. Built at the next decision when marked, at most once a second, and not while its newest version has not gone whole once (the mark stays). Always present, so its 3 bytes are always in `HEAD3`. The spec's example of all 22 getters secret, with a pet and an `ms` of 8 digits, is 582 bytes with its format byte and check, uncompressed: more than 12 chunks of 48 bytes (format 254), 12 chunks of 49. It is an example, not a maximum: `ms` has 9 digits after 100,000 s of `GetTime()` (583 bytes). Deflated, as the client sends it when it can, it needs far smaller chunks. |
 | 35 | tree | `{"tree": 9, "tabs": [[11372, "Beast Mastery", 901], [11373, "Marksmanship", null], [11374, "Survival", 903]], "nodes": [[101, 1, 600, 1200, 5, [19552], [[102, 2]], [501]], [103, 3, 3600, 1200, 2, [19300, null], [], []]], "conds": [[501, 1, 901, 5, null, false], [503, 1, 901, 10, null, true]], "gates": [[102, 503]]}`, or `null` (HelloLink 0.23.1.23): the shape of the class's talent tree, every node bought or not, as this client's `C_Traits` gives it (the config and the tree as object 10 reads them; the calls and fields of the client's API documentation, the forever-branch mirror `Ketho/wow-ui-source-forever` at 28a0b34, "1.60.1 (71427)"). `tree`: the tree's id. `tabs`: each tab of `GetGroupDisplayInfoByTreeID`, as `[group, name, currency]`: `currency` is the tab's `traitCurrencyID` from `GetGroupCurrencyInfo`, `null` when the client gives none (it leaves out a group with nothing spent). `nodes`: each node of `GetTreeNodes`, in the client's order, as `[node, tab, x, y, most, spells, edges, conds]`: `tab` is the 1-based place in `tabs` of the first of the node's `groupIDs` that is a tab, 0 for none; `x` and `y` are `posX` and `posY` as the client gives them (the talent frame's place; their step for a tier and a column is not measured on this client yet); `most` is `maxRanks`; `spells` has the spell of each entry (`entryIDs`, at most 4): `overriddenSpellID`, else `spellID`, of the entry's definition, as object 10's `nodes` give it, so the two join by spell; `null` for an entry with no definition. `edges`: each of `visibleEdges` as `[targetNode, type]`, an edge from this node to the target (`type` is the client's `Enum.TraitEdgeType`; which types make a prerequisite on this client is not measured yet). `conds`: the ids of the node's `conditionIDs` and of its entries', each once. `conds` (the key): each condition that a node or a gate names, as `[id, type, currency, spent, level, gate]`: `GetConditionInfo`'s `type`, `traitCurrencyID`, `spentAmountRequired`, `playerLevel` (each of the last three `null` when the client gives none; a `type` that is not a number, or an `isGate` that is not true or false, makes the whole read `null`) and `isGate`. Which condition is the points-in-tab gate on this client is not measured yet. `gates`: the tree's gates (`GetTreeInfo`), as `[topLeftNodeID, conditionID]`. The ranks bought are not here: they are object 10's `nodes`, by spell. This client gives one spell a node, the same at every rank (HelloForever's saved data on the mini, written 13 Dec 2026: Mortal Shots at ranks 1, 2 and 3 all spell 19485; Efficiency at ranks 4 and 5 both 19416), so no spell of a later rank is here. Read once for each tree in a UI session (the shape changes only with the client's data, at a patch, which needs a new UI session), at a login, a `TRAIT_CONFIG_UPDATED` or the 30 s safety net until one read is whole. The object is absent (no directory entry, no chunks) until that first whole read in the UI session, as objects 31 to 33: a reader holds no object 35 before it. After it, `null` when a read fails or is secret, or when the tree has more than 200 nodes; a `null` is read again at the next mark. Past the other caps the rest is left out and the shorter text is kept: 8 tabs, 8 groups a node (a tab later in its `groupIDs` gives tab 0), 4 entries and 8 edges a node, 8 condition ids on one list, 100 conditions (a node may then name an id that `conds` leaves out), 20 gates. Whether a class tree on this client is under each is not measured: the live check, plan/01 section 38, counts them. Format 254 when it does not fit 12 chunks. A reader before #764 counts thirty-three objects for the stale time: install the reader first, then the addon. |
 | 36 | account | `{"tag": "Tester#0000", "characters": [{"guid": "Player-1-0000ABCD", "name": "FakeHunter", "fullName": "FakeHunter Family", "class": "HUNTER", "race": "NightElf", "level": 40, "faction": "Alliance", "at": 1794516378}]}` (HelloLink 0.23.1.24, #768): who the account is, and the characters it has. `tag`: the account's BattleTag, `BNGetInfo`'s second value; `null` when the client has none yet, and for a failed or secret read. It is private: a reader keeps it on this machine, and HelloLink puts it in no saved file. `characters`: the register, `HelloLinkDB.seen` (section 11), which is one file for each game account; so it is that game account's register, not the whole Battle.net account's. Only the entries under a GUID, each once, the latest seen first (`at`, the client's `time()`, of the last login, reload or level up, or of the write that gave its family name). `fullName` as object 10's; `class` and `race` are the client's own tokens; `faction` is `UnitFactionGroup`'s first value (`Alliance`, `Horde`). A field the client did not give, or that an entry from an older HelloLink does not have yet, is `null`: it comes at that character's next login. At most 20 characters; when they do not fit 12 chunks, the latest 10, else 5, 2 or 1. Read again at the client's `BN_CONNECTED` and `BN_INFO_CHANGED` (a BattleTag that came after the login), at each write of the register, and by the 30 s safety net; at most one new version in 2 s. Absent (no directory entry, no 3 bytes of it in `HEAD3`) on a client with no `BNGetInfo`. Format 254 only when the BattleTag and one character do not fit 12 chunks. A reader before #768 counts thirty-four objects for the stale time: install the reader first, then the addon. |
+| 37 | way | `{"seq": 12, "state": "shown", "why": null}` (HelloLink 0.23.1.27, #799): what became of a waypoint from outside. `seq`: the number of the request it speaks of. `state`: `shown`, `paused`, `arrived`, `cleared` or `refused`. `why`: one word for `refused`, else `null`. The words, and the request itself, are in section 12. Absent (no directory entry, no 3 bytes in `HEAD3`) until HelloLink took a request in this UI session, or found its own waypoint again after a `/reload`. |
 
 JSON keys are exactly those shown; ignore keys you do not know. "Nothing there" is content
 (`null`, `[]`), not a missing object.
@@ -340,10 +341,10 @@ a text must carry it over; `hellolink write` does). Each look uses one of the se
 slots (200 as installed); when they are used up the addon stops looking and keeps its depth.
 Until the depth square shows 2, drop the frames that fail.
 
-The slot file has three parts, each with one writer: the text (`seq`, `text`), this request
-(`strip`) and the assistant's cards (`assist`, `docs/specs/115.md`, section 6). `slots` is
+The slot file has four parts, each with one writer: the text (`seq`, `text`), this request
+(`strip`), the assistant's cards (`assist`, `docs/specs/115.md`, section 6) and a waypoint (`way`, section 12). `slots` is
 how many slots there are. A write through `hellolink write` replaces its own part and
-carries the others over; a write of `strip` or `assist` keeps the top `seq` and `text`. With
+carries the others over; a write of `strip`, `assist` or `way` keeps the top `seq` and `text`. With
 HelloForever's assistant on, the addon also looks at the moments and after a question that
 section 6 of that spec names, at any depth; never in combat; and with 20 slots left only
 after a question.
@@ -677,7 +678,7 @@ More lanes are more room, not more squares painted: the chunk stays at most 128 
 budget, spec 232, section 4 B), so at the full width of a display a frame fits lane 1 and the lanes
 under it stay empty. The lanes fill only when the row is narrow (a game window, or the row placed
 far to the right). Before a chunk, a row keeps room for the rest of the frame at its longest
-(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1, 234 once object 31 exists in the load since 0.23.1.11 (HelloCast's first set: the row is then laid out again), 3 more once object 32 exists (0.23.1.16) and 3 more once Syndicator's interface is there (object 33, 0.23.1.18), each the same way; 3 more for object 34, always, since 0.23.1.20 (234 with no object 31); 3 more once HelloForever's outbox (`HelloForeverOutbox`) is a table in the load (object 30, 0.23.1.21), the same way; 3 more for object 35 (0.23.1.23) and 3 more for object 36 (0.23.1.24), once each is there; the focus section of 0.23.1.3, the rate section of 0.23.1.5, the soft section of 0.23.1.6, the motion sections of 0.23.1.9 and the party section of 0.23.1.10 are not in it: a frame too long for its row leaves the rate section out first, then the motion sections, then the soft section, then the party section, then the focus section, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
+(`HEAD3`, 213 bytes in format 3 with 27 objects, 216 with 28 since HelloLink 2.5.0, 220 with the time section since 2.8.0, 228 with a ring of 8 actions since 0.21.0.3, 231 with object 29 since 0.23.1, 234 once object 31 exists in the load since 0.23.1.11 (HelloCast's first set: the row is then laid out again), 3 more once object 32 exists (0.23.1.16) and 3 more once Syndicator's interface is there (object 33, 0.23.1.18), each the same way; 3 more for object 34, always, since 0.23.1.20 (234 with no object 31); 3 more once HelloForever's outbox (`HelloForeverOutbox`) is a table in the load (object 30, 0.23.1.21), the same way; 3 more for object 35 (0.23.1.23) and 3 more for object 36 (0.23.1.24) and 3 more for object 37 (0.23.1.27), once each is there; the focus section of 0.23.1.3, the rate section of 0.23.1.5, the soft section of 0.23.1.6, the motion sections of 0.23.1.9 and the party section of 0.23.1.10 are not in it: a frame too long for its row leaves the rate section out first, then the motion sections, then the soft section, then the party section, then the focus section, then trims its ring); when its place, size and lanes leave no byte for a chunk, no
 object reaches a reader, and the addon says so while the strip is on (since HelloLink 1.25.0): in
 the reply to any `/hlink strip <setting>` and in the settings window. Seen on 22 Nov 2026 on a 2560-pixel display:
 at `/hlink strip at 2400 0` and 6 bits, 4 lanes held no frame at all; at `2300 0` they held a
@@ -1511,3 +1512,55 @@ own documentation for this build (`BarberShopDocumentation.lua`,
 `CharacterCustomizationSharedDocumentation.lua`); nobody has sat in the chair with this
 version. It is not known whether every race can use a barber. `plan/05-assistant-link.md`,
 section 21, has the check.
+
+## 12. A waypoint from outside
+
+A program outside can ask HelloLink (0.23.1.27, #799) to show one point of the world: a map id, x, y and a short name. The
+game's own user waypoint shows it: the pin on the map and the tracking arrow. HelloLink adds the name, a line at the top of the
+screen. HelloLink presses no key and moves nobody.
+
+**The request** is the `way` part of the slot file (section 7 has the slots):
+
+```
+hellolink write <AddOns> --way FILE      (`-` for stdin)
+{"session": 4711, "seq": 12, "map": 1434, "x": 21823, "y": 7799, "name": "Silverleaf"}
+{"session": 4711, "seq": 13, "clear": true}
+```
+
+- `session`: the strip's session now (the `session` of a frame). HelloLink leaves a request of another session alone and gives
+  no answer.
+- `seq`: a whole number, another one for each request. HelloLink takes a number once.
+- `map`: the client's map id. `x`, `y`: whole numbers, 0 to 100000, the parts of the map in hundred-thousandths (as object 7).
+- `name`: 1 to 60 bytes of UTF-8 on one line. A `|` in it is drawn as text.
+- `clear`: `true` removes the waypoint that HelloLink set. It never removes the player's own pin.
+- The writer adds `t`, the Unix time of the write, and leaves the other parts of the slot file as they are. A request with a
+  wrong field is not written, and the command fails with the reason. The part stays in the slots; a new request replaces it.
+
+**When HelloLink takes it.** At its next look at a slot (section 7), and when the player opens the world map. The world map
+makes at most one look in 20 s, none in a fight, and none when 60 slots or fewer are left. So: tell the player to open the
+map. With no map opened, the strip's own looks take it at most 10 minutes later, while they go on.
+
+**The answer** is object 37: the request's `seq` with a `state`.
+
+| `state` | What it means |
+|---|---|
+| `shown` | The pin is set, and the name is on the screen. The arrow is on, unless the player turned it off |
+| `paused` | The pin is set. The arrow and the name are off, for a fight or a restricted area; they come back after it |
+| `arrived` | The client said that the player reached it. The waypoint is gone |
+| `cleared` | Gone: a click on the name, a request to clear, or the player removed or moved the pin |
+| `refused` | Not shown; `why` says it. An earlier waypoint of HelloLink's stays |
+
+| `why` | What it means |
+|---|---|
+| `bad` | A field is missing or outside its limits |
+| `old` | `t` is more than 15 minutes before the client's time, or more than 5 s after it: write it again |
+| `map` | The client takes no waypoint on this map |
+| `own` | The player has a pin of their own there. It is never replaced |
+| `restricted` | The player is in an instance, or the client restricts add-ons there |
+| `client` | This client has no user waypoint |
+
+The client keeps one user waypoint and does not say who set it. HelloLink takes it for its own while it stands on the place that
+HelloLink set, also after a `/reload` (`HelloLinkDB.way`, not for a reader).
+
+**Not seen in the game (22 Dec 2026).** The functions and events are from the client's own code (the mirror
+`Ketho/wow-ui-source-forever` at 28a0b34, "1.60.1 (71427)"). `plan/01` section 44 has the check.

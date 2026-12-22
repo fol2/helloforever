@@ -335,7 +335,7 @@ do
         return r.num(r.plain(v))
     end
     S2.SECRET = {}   -- a text function's answer for format 253: the client keeps it secret now
-    S2.IDS = 36      -- the object ids, 1 to this (36: the account and its characters, #768) (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
+    S2.IDS = 37      -- the object ids, 1 to this (37: the answer to a waypoint from outside, #799) (36: the account and its characters, #768) (35: the talent tree's shape, read once a UI session) (28: the open windows, #232 part D item 4; 29: the merchant's whole read, #481;
                      -- 30: the fight records, #449, sent by their own cursor, HelloLink/Outbox.lua; 31: HelloCast's
                      -- manifest, #685; 32: the aura area's manifest, #719; 33: Syndicator's bank and mail, #735;
                      -- 34: the sheet, #489)
@@ -4516,6 +4516,19 @@ do
     end
 end
 
+-- Object 37: the answer to a waypoint from outside (Way.lua's text, #799). Absent until the first request of this UI
+-- session was taken; then HEAD3 takes its 3 directory bytes, as object 35's (S2.treeHead).
+function ns.Strip2.wayText()
+    if not ns.Strip2.wayHeaded then return nil, false end
+    return ns.WayText()
+end
+function ns.Strip2.wayHead()
+    local S2 = ns.Strip2
+    if S2.wayHeaded or not (ns.WayText and ns.WayText()) then return false end
+    S2.wayHeaded, S2.HEAD3 = true, S2.HEAD3 + 3
+    return true
+end
+
 local function yesNo(path, ...)
     if type(lookup(path)) ~= "function" then return true, nil end
     return read(path, ...)
@@ -4981,12 +4994,13 @@ local lastLookAt -- the clock of the last look: one look a moment at most
 -- A look loads the next slot. It serves the strip's fall-back and the assistant at once
 -- (docs/specs/115.md, section 6, "When HelloLink looks"). `question`: a look after a question,
 -- the only kind made when 20 slots or fewer are left. `moment`: a rest or a level up, which
--- looks only for the assistant. Never in a fight: it is made after it.
-local function look(question, moment)
+-- looks only for the assistant. `forWay`: the world map opened (ns.MapLook), a look also when neither the strip nor the
+-- assistant wants one. Never in a fight: it is made after it.
+local function look(question, moment, forWay)
     if not db.on then return end -- the strip off: no look for either
     local forStrip = not moment and looking and bitsNow() > 3 and db.depth == "auto"
     local forAssist = assistOn()
-    if not forStrip and not forAssist then return end
+    if not forStrip and not forAssist and not forWay then return end
     if inCombat() then
         owed = owed == true or question == true -- one look after the fight; a question's if any was
         return
@@ -5007,6 +5021,16 @@ local function look(question, moment)
         looking = bitsNow() > 3 -- a lower step is still there to ask for
     end
     if db.on and ns.AssistTake then ns.AssistTake(inbox, session, _G.time()) end
+    if db.on and ns.WayTake then ns.WayTake(inbox, session, _G.time()) end
+end
+
+-- The world map opened (Way.lua, #799): a look, because a waypoint may wait in the slots. Each look uses a slot up, so
+-- none in a fight, none within 20 s of another look, and none with 60 slots or fewer left (they stay for the others).
+function ns.MapLook()
+    if not db or inCombat() or lastLookAt and clock() - lastLookAt < 20 then return end
+    local left = ns.AssistLeft and ns.AssistLeft()
+    if left and left <= 60 then return end
+    look(nil, nil, true)
 end
 
 -- A question of HelloForever's (its table's `ask.n`): looks 3, 8 and 20 s after it, until a
@@ -5064,6 +5088,7 @@ local function onUpdate(_, elapsed)
         mark(12)                 -- and HelloForever's baseline table: no client event tells of it either
         mark(13)                 -- and the assistant's two tables
         mark(18)                 -- and the hearthstone: no event of this client is known for a bind
+        mark(37)                 -- and the answer to a waypoint, in Way.lua
     end
     if owed ~= nil and not inCombat() then -- before the question's own times: one look, not two
         local q = owed
@@ -5096,6 +5121,7 @@ local function onUpdate(_, elapsed)
         if S2.fightHead() then layout() end   -- HelloForever's outbox there: object 30's 3 bytes, the same way (#449)
         if S2.treeHead() then layout() mark(35) end   -- the talent tree read whole: object 35's 3 bytes, then its build
         if S2.accountHead() then layout() end   -- a client with BNGetInfo: object 36's 3 bytes, the same way (#768)
+        if S2.wayHead() then layout() mark(37) end   -- a waypoint from outside taken: object 37's, as object 35's (#799)
         S2.nextFrame = now + db.dwell / 100
         advance(now)
         drawFrame(now)
@@ -5404,6 +5430,8 @@ local function start()
         -- forms, each half the characters of the one before
         [36] = { text = function() return ns.Strip2.accountText() end, lite = function(_, cut) return ns.Strip2.accountText(cut) end,
             lites = 4, every = 2, dirty = true, key = false },
+        -- 37: the answer to a waypoint from outside (#799); absent (key false) before the first request (S2.wayHead)
+        [37] = { text = function() return ns.Strip2.wayText() end, every = 0, dirty = true, key = false },
     }
     row = CreateFrame("Frame", nil, UIParent)
     row:SetFrameStrata("TOOLTIP")

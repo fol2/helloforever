@@ -1123,3 +1123,23 @@ minimap.
 Write counts and the marks' kinds here, never a player's name: a hit's text can hold one.
 
 Result: not run yet.
+
+## 44. A waypoint from outside (HelloLink 0.23.1.27, `hellolink write --way`, #799)
+
+`Way.lua` is a new file in the `.toc`: install with the game closed. What the mock client proved: `tests/hellolink_way_test.lua`
+(the fields, the refusals, a click, the arrival, a fight, an instance, a `/reload`). The mock follows the client's own code; what
+the game does is open. The request and the answers: `docs/STRIP.md` section 12.
+
+- [ ] Write a request for a point about 100 yards away, on the map where the character stands, with the session of now. Open the
+      world map. Object 37 says `shown`, the pin stands on the right place, the name is at the top of the screen. A Lua error is a
+      fail: record its text.
+- [ ] Close the map. Write whether the game draws its arrow with the distance.
+- [ ] A fight: the arrow and the name go, object 37 says `paused`. After it both come back.
+- [ ] Walk to the point. Object 37 says `arrived`, and the pin and the name go. If it stays `shown`, the client gives no arrival
+      for a user waypoint: the click is then the only way, and `docs/STRIP.md` section 12 must say so.
+- [ ] A second request, then a click on the name: `cleared`, and the pin goes.
+- [ ] A pin set by hand, then a request: `refused`, `own`, and the pin by hand stays.
+- [ ] A request, taken, then a `/reload`: the pin, the name and `shown` are back.
+- [ ] In an instance: a request is `refused`, `restricted`.
+
+Result: not run yet.

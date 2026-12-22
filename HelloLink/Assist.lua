@@ -54,6 +54,7 @@ local function text(v, limit, lines)
     if breaks + 1 > lines then return nil end
     return (v:gsub("|", "||"))
 end
+ns.Check = { whole = whole, text = text } -- for Way.lua: the same checks of a part from outside
 
 -- The card as the addon keeps it, or nil when a field is not as section 3 says.
 local function card(c, t)

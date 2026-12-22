@@ -6,6 +6,7 @@
 //!     hellolink watch [--json] [--fps N] [--addons DIR] [--serve PORT] [--capture TOOL]
 //!                     [--remember FILE] [--record FILE] [--display]
 //!     hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -]
+//!     hellolink write ADDONS --way FILE | -              a waypoint for HelloLink to show (docs/STRIP.md, 12)
 //!     hellolink assist --addons DIR [--reader URL] [--log FILE] [--history HELLOFOREVER.LUA]
 //!     hellolink install ADDONS [--slots N]               HelloLink and its slots; the game closed
 //!     hellolink install-reader [--to DIR] [--checkout DIR]   this program, outside any checkout
@@ -456,20 +457,43 @@ fn run(args: &[String]) -> Result<(), String> {
     out.flush().map_err(io)
 }
 
-/// `hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -]`.
+/// The JSON of a file, or of stdin for `-`.
+fn json_from(from: &str) -> Result<serde_json::Value, String> {
+    let raw = if from == "-" {
+        io::read_to_string(io::stdin())
+    } else {
+        fs::read_to_string(from)
+    };
+    serde_json::from_str(&raw.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+/// `hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -]`, or
+/// `hellolink write ADDONS --way FILE | -`.
 fn write(args: &[String]) -> Result<(), String> {
-    let usage = "usage: hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -]";
+    let usage = "usage: hellolink write ADDONS [TEXT | -] [--strip-session N] [--assist FILE | -] \
+                 | ADDONS --way FILE | -";
     let (opts, rest) = parse(args)?;
     let ([addons] | [addons, _]) = &rest[..] else {
         return Err(usage.into());
     };
     if let Some(bad) = opts
         .keys()
-        .find(|k| !["strip-session", "assist"].contains(&k.as_str()))
+        .find(|k| !["strip-session", "assist", "way"].contains(&k.as_str()))
     {
         return Err(format!("write: unrecognized argument: --{bad}"));
     }
     let text = rest.get(1);
+    if let Some(from) = opts.get("way") {
+        if text.is_some() || opts.len() > 1 {
+            return Err("--way is written by itself".into());
+        }
+        let way = json_from(from)
+            .and_then(|way| slots::check_way(&way))
+            .map_err(|e| format!("--way: {e}"))?;
+        let done = slots::write_way(addons.as_ref(), way)?;
+        println!("wrote {} bytes to {} slots", done.bytes, done.slots);
+        return Ok(());
+    }
     let strip =
         match opts.get("strip-session") {
             None => None,
@@ -484,24 +508,15 @@ fn write(args: &[String]) -> Result<(), String> {
     if text.is_some_and(|t| t == "-") && assist.is_some_and(|a| a == "-") {
         return Err("only one of the text and --assist can come from stdin".into());
     }
-    let stdin = || io::read_to_string(io::stdin());
     let assist = match assist {
         None => None,
         Some(from) => {
-            let raw = if from == "-" {
-                stdin()
-            } else {
-                fs::read_to_string(from)
-            };
-            let set = raw
-                .map_err(|e| e.to_string())
-                .and_then(|raw| serde_json::from_str(&raw).map_err(|e| e.to_string()))
-                .and_then(|set| slots::check_assist(&set));
+            let set = json_from(from).and_then(|set| slots::check_assist(&set));
             Some(set.map_err(|e| format!("--assist: {e}"))?)
         }
     };
     let text = match text {
-        Some(t) if t == "-" => Some(stdin().map_err(|e| e.to_string())?),
+        Some(t) if t == "-" => Some(io::read_to_string(io::stdin()).map_err(|e| e.to_string())?),
         t => t.cloned(),
     };
     // `--strip-session` asks for 3 bits, as before
