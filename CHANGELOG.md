@@ -2,6 +2,12 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — not installed yet (the capture service restarted sooner)
+
+**Changed** (the reader, `docs/STRIP.md` section 1; #777). Two looks in a row at the game's window with no frame are now enough
+for the reader to restart macOS's capture service. Before, it took three. Each look waits up to 15 s, so the restart comes about
+17 to 19 s sooner. Failed streams still need three. `/state` does not change.
+
 ## HelloLink 0.23.1.24 and the reader — 2026-12-22 (object 36: the account and its characters; prices of the stored items)
 
 **Added** (`docs/STRIP.md` section 6, object 36; #768). Object 36 holds the account's BattleTag and a register of the

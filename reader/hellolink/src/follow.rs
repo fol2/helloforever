@@ -544,8 +544,12 @@ const NO_FRAME_YET: &str = "the game's window gives no frame (a capture error, o
 /// Captures in a row that gave nothing before the reader restarts macOS's capture service (#770).
 const SERVICE_FAILS: usize = 3;
 
+/// Looks in a row with no frame that are enough alone (#777): each waits ONE_FRAME_WAIT. On the
+/// mini, 2 of 425 game starts had two or more such looks; 22 had one, and went on by themselves.
+const SERVICE_LOOKS: usize = 2;
+
 /// The least time between two restarts of the capture service in a run, in s (#770). A restart's
-/// effect shows well within it: the strip came back 8 to 19 s after the restarts by hand, and 3
+/// effect shows well within it: the strip came back 8 to 19 s after the restarts by hand, and 2
 /// looks with no frame take under a minute. A game that keeps ending gives at most 6 an hour.
 const SERVICE_AGAIN: f64 = 600.0;
 
@@ -725,7 +729,7 @@ impl Service {
     /// Whether a restart may come now, for this process of the game: one for each process, and
     /// SERVICE_AGAIN s after the last one.
     fn due(&self, game: Option<u32>, now: f64) -> bool {
-        self.fails() >= SERVICE_FAILS
+        (self.fails() >= SERVICE_FAILS || self.looks >= SERVICE_LOOKS)
             && self
                 .last
                 .is_none_or(|(of, at)| of != game && now - at >= SERVICE_AGAIN)
