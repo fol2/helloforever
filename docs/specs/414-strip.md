@@ -249,6 +249,7 @@ varints, in this order:
 | 20 | invoice | seq, type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), item id (0: not known), count, bid, buyout, deposit, cut, the item name's byte count, then each byte (UTF-8, at most 48, fewer when the message would pass the 128-byte reserve) as one varint (414 section 15.16); a reader without its names passes the values on raw |
 | 21 | sent | seq, copper, postage (the purse's fall less the copper, as seen), the count of pieces, then for each: item id, count (at most 12; 414 section 15.19); a reader without its names passes the values on raw |
 | 22 | mail left | seq, mails the client still shows at the end, why (1 a mail left for room, 2 the cap of `mail first N`, 3 another cause), the free slots of the general bags at the first mail left for room (else 0), that mail's item count (else 0) (414 section 15.21, HelloTrade 0.4.44); a reader without its names passes the values on raw |
+| 23 | mail row | seq, the mail's number in the inbox, sender kind (as `mail taken`), COD copper, money copper, returned (0 no, 1 the client's flag, 2 an expired auction, 3 a cancelled one), the count of items, then each item id (0: not known) and count (414 section 15.22, HelloTrade 0.4.46); a reader without its names passes the values on raw |
 
 What the encoder puts in them (task 2 builds it; the producer of today, `HelloTrade.lua`, posts listed values, which
 are not these):
