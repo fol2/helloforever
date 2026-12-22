@@ -366,6 +366,7 @@ func jpegs(_ dir: String) -> [String] { names(dir).filter { $0.hasSuffix(".jpg")
 enum RulesTest {
     static func main() {
         oneToOneCheck()
+        windowsOfTheProcess()
         headerAndTime()
         parser()
         controlSteps()
@@ -428,6 +429,16 @@ enum RulesTest {
         check(!bandInside(x: 0, y: 1, w: 10, h: Int.max, width: 3456, height: 2234), "band: height Int.max refused, no trap")
         check(json("{\"a\": 1}{\"b\": 2}") == nil && json("{\"a\": 1,}") == nil
               && json("{\"a\": {\"b\": 2}, \"c\": \"d\"}") != nil, "the test's JSON decoder refuses two records and a trailing comma")
+    }
+
+    // `--pid`: the windows of that process; a process with no window never leaves the reader blind
+    static func windowsOfTheProcess() {
+        let windows: [(name: String, pid: Int32?)] = [("old", 7), ("new", 8), ("new menu", 8), ("no owner", nil)]
+        func taken(_ pid: Int32?) -> [String] { ofProcess(windows, pid: pid) { $0.pid }.map { $0.name } }
+        check(taken(8) == ["new", "new menu"], "pid: only the windows of that process")
+        check(taken(7) == ["old"], "pid: another process's windows are left out")
+        check(taken(9) == ["old", "new", "new menu", "no owner"], "pid: a process with no window: the choice by name, as before")
+        check(taken(nil) == ["old", "new", "new menu", "no owner"], "pid: no --pid: the choice by name")
     }
 
     // HLC2's 32-byte header (section 5); display_ns from ticks (section 9)

@@ -263,6 +263,21 @@ fn a_malformed_band_line_keeps_the_band() {
     );
 }
 
+#[test]
+fn a_window_stream_takes_the_process_id() {
+    let tool = Tool::start(
+        "pid",
+        &frames(3, "0.05"),
+        &args(&["--pid", "4242", "--shots"]),
+    );
+    let first = tool.record(5.0);
+    assert_eq!(
+        (first.w, first.h),
+        (2560, 4),
+        "`--window Wow --pid 4242` streams"
+    );
+}
+
 /// The fake ends at its start with exit 1 and a stderr line that starts with `line`, as the
 /// tool does for that command (tools/strip_capture.swift, runTool).
 fn refused_at_start(name: &str, args: &[&str], line: &str) {
@@ -278,9 +293,21 @@ fn refused_at_start(name: &str, args: &[&str], line: &str) {
 fn the_fake_refuses_the_commands_that_the_tool_refuses() {
     // round 1 of #653: part 2's tests must catch a malformed command
     let shots = "usage: --shots needs --window and the sRGB stream (docs/specs/409.md)";
-    let window = "usage: strip_capture --window <application> [--shots] list | stream 0";
+    let window = "usage: strip_capture --window <application> [--pid <process id>] [--shots] list | stream 0";
     let display = "usage: strip_capture [--colour srgb|display] list | stream <display>";
-    let cases: [(&str, &[&str], &str); 11] = [
+    let cases: [(&str, &[&str], &str); 13] = [
+        (
+            "pid-word",
+            &[
+                "--window", "Wow", "--pid", "x", "stream", "0", "0", "0", "2560", "4", "60",
+            ],
+            window,
+        ),
+        (
+            "pid-no-window",
+            &["--pid", "4242", "stream", "0", "0", "0", "2560", "4", "60"],
+            display,
+        ),
         (
             "no-window",
             &["--shots", "stream", "0", "0", "0", "2560", "4", "60"],
