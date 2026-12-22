@@ -527,9 +527,11 @@ pub const TRADE_ON_DISPLAY: &str =
 /// The `waiting` reason during that look at the window.
 const LOOKING_AGAIN: &str = "looking at the game's window again";
 
-/// Seconds the window's own stream gets for its first frame (#651): a bound on an awaited frame.
-/// It is then a failed start, and the looks at the window come again at once (`find_place`).
-const FIRST_FRAME_WAIT: f64 = 5.0;
+/// Seconds a start of the window's own stream gets while it gives only layout records (#651): the
+/// capture service answers, with no picture. It is then a failed start, and the looks at the
+/// window come again at once (`find_place`). A start that gives nothing gets ONE_FRAME_WAIT, as
+/// each other capture (#804).
+const LAYOUT_START_WAIT: f64 = 5.0;
 
 /// The `waiting` reason while the looks at the listed game's window see no row (#651): the game
 /// may still load.
@@ -2567,12 +2569,13 @@ impl Reader<'_> {
             // Before its first frame a stream's silence is a slow start, not "nothing new": under
             // load the first frame took 4.5 to 10 s (#103). The limit holds for a frame that comes
             // after it too (#38), and it is checked at each receive, before anything else: an idle
-            // turn and a layout record are no frame (#651: the window's own stream is started
-            // again after FIRST_FRAME_WAIT, a failed start).
+            // turn and a layout record are no frame. A silent start is left alone until then: a stop
+            // and a new start cost more than the wait, and a tool killed in its start leaves its
+            // session running in the service (#804: 5 s here gave 78 s blind).
             if !answered {
                 let wait = match self.seek {
-                    Some(_) => FIRST_FRAME_WAIT,
-                    None => ONE_FRAME_WAIT,
+                    Some(_) if layouts => LAYOUT_START_WAIT,
+                    _ => ONE_FRAME_WAIT,
                 };
                 if now - began >= wait {
                     return Err(Halt::Failed(format!("no frame in {wait} s")));

@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-22 (a slow stream is waited for)
+
+**Fixed** (the reader, `docs/STRIP.md` sections 1 and 10; #804). A new stream of the game's window gets 15 s for its first frame,
+as each other capture. Before, it got 5 s: when macOS's capture service was slow, the reader stopped streams that were about to
+start, and one gap of 22 Dec lasted 78 s. A stream that gives only layout records still fails after 5 s. The restart of the
+service keeps its gates. When no stream answers at all, that restart comes 30 s later than before (three waits, 10 s more each).
+
 ## The reader — 2026-12-22 (a line when the capture's frames come back)
 
 **Added** (the reader, `docs/STRIP.md` section 10; #792). After a capture failed, the first frame of a stream gives one line

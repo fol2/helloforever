@@ -86,6 +86,9 @@ pixels high and starts at the game's top-left corner by default; the player can 
      (`restarted`, or `not restarted` with the reason).
    - Stop your stream before your program leaves, and ask a capture process to stop (SIGTERM)
      before you kill it. This is good manners towards the service, not a proven cure.
+   - Do not stop a slow start early (#804, measured on 22 Dec 2026). A program killed during its
+     start leaves its session in the service: the start still completes, and the session then
+     runs with no reader, at about 50 to 60 frames a second, until the service restarts.
 
 A capture can show the row at another scale than the game drew it; in the game the squares
 were seen exact to the pixel at a scale of 1.
@@ -950,9 +953,10 @@ and is the window's width wide, so two bands of one size are the same band, and 
 whole window to the row's band, then to a larger band) changes the size. The trade area's larger
 band is a `band` line on the same stream; a refused one is not asked again on that stream. A
 refused row's band, or `shots: band outside window`, is a failed start at once, at the receive
-that brings the refusal: the next start lists the window again. A stream that ends, fails, or
-gives only layout records before its first frame with pixels (at most 5 s awaited, checked at each
-receive) is a failed start too, and the reader goes back to the looks at once (step 2). A still
+that brings the refusal: the next start lists the window again. A stream that ends or fails before
+its first frame with pixels is a failed start too, and the reader goes back to the looks at once
+(step 2). So is a stream that gives nothing for 15 s (`ONE_FRAME_WAIT`, as each other capture; 5 s
+before #804), or only layout records for 5 s (`LAYOUT_START_WAIT`), both checked at each receive. A still
 picture while the find runs (a login or loading screen: frames came, then no new sample) is no
 failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row. A
 failed start of the window's own stream goes back to the looks with no pause; a failed stream of
