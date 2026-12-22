@@ -897,7 +897,8 @@ window first, the row is found by a look at the window, and then read by the win
    it starts nothing: the new process's window is listed.
 3. The look sees the row: the reader starts one tool on the whole window: `--window Wow --shots
    stream 0 0 0 <width> <height> <fps>`, with `--frames` on or off (the frames are `HLC2`). No
-   stream of the game's window starts before a look has seen the row. The look's own row, when
+   stream of the game's window starts before a look has seen the row, but for the one after a
+   silence ("After a silence", below). The look's own row, when
    its frame decoded and gives a state, is the first decided state at once: the stream's start,
    its first frame and the row's band take seconds (C - B was 4.08 s and 2.39 s at two game
    starts on the mini on 9 Dec 2026, before this rule). A look whose frame did not decode gives no
@@ -934,6 +935,16 @@ works, not that the load has ended. The addon draws its row only once the game's
 row is the only sign of the load's end that the reader has. HYPOTHESIS, not proved: a stream
 started after a look saw the row is not interrupted. The live check that settles it is in
 `docs/plans/651.md` (Divergences).
+
+After a silence (#810). A stream that showed the row and then gave no frame for 1 s or more when it is left (nothing new for
+3 s) went silent. The first stream after it starts with no look: the window is listed, the game is checked, and the stream
+starts on the whole window. When the capture service is slow, each start costs seconds, a look's as a stream's: at 04:16 on
+22 Dec 2026 the look took 11 s and the stream after it 4 s. The place is not taken from before: the size comes from the new
+listing, and the stream's own frames find the row, so a window that moved or changed its size, and a row at another place, are
+found as before. The look comes first again when the stream's frame shows no row before a band is asked (the stream is left at
+that frame), when the stream fails (a failed start, counted as each other), when the window is not listed, for another game
+process, and for a row that went away while the frames came. The cost: when the service gives nothing at all, a failed stream
+takes the place of the first failed look, so the restart of the service comes at the third failure and not at the second look.
 
 The cost of the looks, from the code (not measured). Each command that the reader runs starts 2
 processes: the command and a keeper of its process group (`sleep`). A loop with a miss runs one

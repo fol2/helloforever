@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-22 (after a silence, the stream starts with no look)
+
+**Changed** (the reader, `docs/STRIP.md` section 10; #810). When a running stream of the game's window goes silent, the reader
+lists the window and starts the new stream at once. Before, it made a look first, so a slow capture service was paid twice: at
+04:16 on 22 Dec the look took 11 s and the stream after it 4 s. No row in the first frame, no frame, another game process or a
+window that is not listed: a look comes first again. When the capture service gives nothing at all after a silence, its restart
+comes one failure later than before (up to about 17 s).
+
 ## The reader — 2026-12-22 (a slow stream is waited for)
 
 **Fixed** (the reader, `docs/STRIP.md` sections 1 and 10; #804). A new stream of the game's window gets 15 s for its first frame,

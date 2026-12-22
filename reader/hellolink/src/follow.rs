@@ -616,6 +616,9 @@ struct Seek {
     asked: Option<Asked>,
     /// The row's band is not shown yet: each frame is read for the row only.
     finding: bool,
+    /// The stream started with no look, after a silence: a frame with no row, before a band is
+    /// asked, goes back to the looks.
+    no_look: bool,
     /// A band that the tool refused: the row's is a failed start; a larger one is not asked
     /// again on this stream.
     refused: Option<[i64; 5]>,
@@ -656,8 +659,9 @@ enum Seen {
     Read(Bitmap),
     /// A frame of the find, or of a band not answered yet: its line in `strip.jsonl` is written.
     Taken,
-    /// A frame of no band asked: the window changed its size. A new start lists it again.
-    Resized,
+    /// A frame of no band asked (the window changed its size), or no row on a stream that started
+    /// with no look: the stream is left, and the window is listed and looked at again.
+    Left,
 }
 
 /// The row in a frame of the whole window (#651): its top TOP_LINES lines first, then the whole
@@ -1114,6 +1118,9 @@ struct Reader<'a> {
     /// The window's own stream failed: set where a stream ends, taken in `streaming`, where its
     /// failure goes back to the looks at once, with no pause (#651).
     own_failed: bool,
+    /// The window's own stream showed the row and then went silent: the next one starts with no
+    /// look (`find_place`). Taken at the next listing, and dropped for a new game process.
+    silent: bool,
     /// The game's process id at the last check that could see it (None: not running, or not
     /// checked yet): a change is a game end or start (review of #659).
     game: Option<u32>,
@@ -1157,6 +1164,9 @@ enum Step {
     /// `shots: on` seen: it saves.
     On,
 }
+
+/// Seconds with no frame that make a stream silent when it is left with nothing new: two idle turns.
+const SILENT: f64 = 1.0;
 
 /// Seconds of layout records with no strip frame before the stream is left (#409, section 3).
 const LAYOUT_WAIT: f64 = 3.0;
@@ -1230,6 +1240,7 @@ impl Reader<'_> {
         self.game = game;
         self.start = Start::default();
         self.band = None;
+        self.silent = false;
         self.service.new_game();
     }
 
@@ -1975,7 +1986,8 @@ impl Reader<'_> {
     /// lead, review of #665). HYPOTHESIS, not proved: a stream started after the row is seen is
     /// not interrupted (the live check: docs/plans/651.md). A listing or a look of another game
     /// process than the one before it starts nothing: the new process's window is listed
-    /// (review of #665). With no listing, after UNLISTED_WAIT, the search (`place_of_stream`),
+    /// (review of #665). The one stream with no look before it is the first after a silence
+    /// (`silent`): this process showed the row seconds ago. With no listing, after UNLISTED_WAIT, the search (`place_of_stream`),
     /// the displays too. None when there is no stream now: a window not listed yet (the listing
     /// asked again at the next game check, after a pause of GAME_PAUSE, as the game check's), or
     /// no game.
@@ -1986,10 +1998,11 @@ impl Reader<'_> {
         recalled: &mut bool,
         seen_window: &mut Option<(Found, Option<u32>)>,
     ) -> Result<Option<NextStream>, Halt> {
-        let (width, height) = loop {
+        let ((width, height), no_look) = loop {
             let game = self.game;
             let before = self.now();
             let listed = self.list_window(tool)?;
+            let no_look = std::mem::take(&mut self.silent);
             let took = self.now() - before;
             if self.start.decided.is_none() {
                 self.start.lists += 1;
@@ -2026,6 +2039,11 @@ impl Reader<'_> {
             if self.start.listed.is_none() {
                 self.start.listed = Some(now - self.started);
             }
+            // after a silence (`silent`, #810): when the capture service is slow, each start
+            // costs seconds, a look's as a stream's. The stream's first frame is the look
+            if no_look {
+                break (size, no_look);
+            }
             let (looked, seen) = self.look_for_row(tool, size)?;
             // the look may take seconds: no stream for a game that ended meanwhile (#348), and
             // none from a look of the last game process (review of #665)
@@ -2054,7 +2072,7 @@ impl Reader<'_> {
                         continue;
                     }
                 }
-                break size;
+                break (size, false);
             }
             let now = self.now();
             let events = self.idle_only(now);
@@ -2083,6 +2101,7 @@ impl Reader<'_> {
             shown: whole,
             asked: None,
             finding: true,
+            no_look,
             refused: None,
             relist: Some(tool.to_path_buf()),
         });
@@ -2228,7 +2247,7 @@ impl Reader<'_> {
             self.join(&bmp, None); // not read: a band not answered yet, or a window resized
             return Ok(match seek.asked {
                 Some(_) => Seen::Taken,
-                None => Seen::Resized,
+                None => Seen::Left,
             });
         }
         if !seek.finding {
@@ -2274,6 +2293,9 @@ impl Reader<'_> {
                 on: false,
                 band: Band::Row,
             });
+        }
+        if grid.is_none() && seek.no_look && seek.asked.is_none() {
+            return Ok(Seen::Left);
         }
         // the first frame with no row: the window listed again, as it may have grown since its
         // listing (the tool takes the old size, which then shows as the whole window)
@@ -2415,7 +2437,15 @@ impl Reader<'_> {
             self.resize = None;
             let read = self.read_stream(&mut stream, shows);
             self.view = None;
-            let seeking = match self.seek.take() {
+            let seek = self.seek.take();
+            // left for its silence, not for a row that is gone while the frames come, nor for
+            // another game process
+            let now = self.now();
+            self.silent = matches!(read, Ok(Left::Search))
+                && seek.as_ref().is_some_and(|s| !s.finding)
+                && self.game == game
+                && self.service.frame.is_some_and(|at| now - at >= SILENT);
+            let seeking = match seek {
                 Some(_) => StreamOf::WindowOwn,
                 None => StreamOf::Other,
             };
@@ -2647,7 +2677,7 @@ impl Reader<'_> {
                 match self.seek_frame(stream, bmp, now)? {
                     Seen::Read(bmp) => frame = Some(bmp),
                     Seen::Taken => {}
-                    Seen::Resized => return Ok(Left::Search),
+                    Seen::Left => return Ok(Left::Search),
                 }
             }
             // a refused row's band: a failed start at once, at this receive (#651)
@@ -3092,6 +3122,7 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         find,
         seek: None,
         own_failed: false,
+        silent: false,
         game: None,
         place_of: None,
         started: 0.0,
