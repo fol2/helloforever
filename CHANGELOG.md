@@ -8,6 +8,13 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 in the reader's log: `the capture stream answers again after N s (last error: …)`. Before, the log said when the stream did
 not answer, and not when it came back. No event, no `/state` field and no retry changes.
 
+## The reader's capture tool — 2026-12-22 (what a silent stream still gave)
+
+**Added** (the capture tool's `--shots` stream, `tools/diagnostics/README.md`). A stream that the reader leaves after 4 s or more
+with no picture gives one line in the reader's log: `the capture tool: quiet: no picture for N s (samples since: idle …, blank …,
+suspended …, other …); load …`. macOS can stop a stream's pictures while the stream stays open, and until now nothing told why. No
+event, no `/state` field, no wait and no retry changes.
+
 ## HelloTrade 0.4.47 — 2026-12-22 (`mail list`: the hours left; `mail left`: the inbox's total)
 
 **Added** (`docs/specs/414.md` sections 15.21 and 15.22; #797). Each `mail row` (kind 23) ends with the hours until the client
