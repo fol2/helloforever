@@ -30,6 +30,27 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **22 Dec 2026, 05:00:19 to 05:00:27: the reader 3c3e376d, HelloForever 0.23.10 and HelloTrade 0.4.46 on the mini**
+    (#786: the reader restarts the capture service after two looks with no frame, #777; the one-time probe of the auction
+    rows' links, #778; `mail list` and `mail kind K`, #783). By the lead session's message, its app closed at 05:00:08,
+    after the 04:48 slot. The swap script's own lines: at 05:00:19 the game closed (`lib.sh`'s game check) and no reader
+    running (`pgrep -f 'hellolink watch'`); #786 merged (GitHub: 05:00:23), main 3c3e376d, whose tree equals the reviewed
+    head c3f09896's; `install-reader.sh mini 3c3e376d --prebuilt` done at 05:00:26 (the earlier reader in
+    `reader-previous-49`); the two add-on folders in at 05:00:26, from `git archive` of c3f09896 (the earlier ones in
+    `_forever_/Interface/HelloForever-before-swap2` and `HelloTrade-before-swap2`), the game closed at that line too;
+    `installed-vs-main.sh`, ended at 05:00:27: exit 0, all GREEN (HelloCast 0.1.0, HelloForever 0.23.10, HelloLink 0.23.1.24,
+    HelloTrade 0.4.46, reader 3c3e376). The reader is CI's signed build: run 50963113588 of `reader-artifact.yml`, at commit
+    c3f09896 (`gh attestation verify` on the installed file, 22 Dec, about 05:13; the build of main 3c3e376d, run 50976977579, gave
+    the same file, so it names both); `hellolink built-from` prints c7c322f114346ceb.
+    By the lead session's message, its app opened again at 05:00:43.
+    The first game start on it, 05:15 (the reader's log and its record `2026-12-22-0500.jsonl`): the window first seen, not
+    listed yet, at 05:15:21; the first state at 05:16:06, then stale after 1.5 s: the stream gave one frame and stopped, three
+    times. At 05:16:33 `capture service: restarted (3 failed captures in a row, the last: the capture stream does not answer (no
+    frame in 5 s))`; replayd's start time went from 18 Dec 22:15:02 to 22 Dec 05:16:35 (`ps`). The strip live from 05:16:48 on (`/state`
+    live at each of 7 reads to 05:17:05). That is the first live proof of #770's restart, by its rule of 3 failed captures. The
+    rule of 2 looks (#777) was not used. Why the service stalled is not known.
+    The probe, the 05:18 slot: `slot.end` at 05:22:53 with the end `PROBE` (the trading app's own slot record). Live checks: the
+    rows' links, `plan/01` section 41; `mail list`, `plan/06` L56, not run yet.
   - **22 Dec 2026, 00:57:44 to 00:57:52: the reader 7b3fca18 and HelloLink 0.23.1.24 on the mini** (#776: strip object
     36, the account and its characters, #768; object 22's prices of the stored bank and mail, #769; the reader restarts
     macOS's capture service by itself, #770). The first install of a reader that CI built and signed (#766): run

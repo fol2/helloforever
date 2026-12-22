@@ -2,7 +2,7 @@
 
 The state a new lead session needs to take over this repository. It restates no rule: each rule line points to the record that governs it, and each state line names its source. A PR that changes what is installed, what is open or what comes next updates this file in the same PR. History goes to `docs/handoff-history.md`, `CHANGELOG.md`, `plan/README.md` (Installed now) or `docs/solutions/`, never here.
 
-Last updated: 22 Dec 2026, about 01:25 London.
+Last updated: 22 Dec 2026, about 05:30 London.
 
 The lanes' common rules are in the companion's handoff index on this Mac (`docs/handoff/README.md` in the companion's private repository under `~/Coding`; the local memory names it). Read it first. Talk to the owner in Hong Kong Cantonese; write all repo text in UK English, ASD-STE100 style.
 
@@ -24,7 +24,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 ## State now
 
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
-- **Installed on the mini** (`plan/README.md`, Installed now, its 14, 17, 19, 21 and 22 Dec lines): HelloCast 0.1.0, HelloForever 0.23.9 (14:48:03, the lead session's incident run), HelloTrade 0.4.45 (14:30), HelloLink 0.23.1.24 and reader 7b3fca18 (22 Dec 00:57:51, #776: object 36, the account and its characters; prices of the stored items; the capture service restart), the first reader that CI built and signed (#766). `installed-vs-main.sh` at 22 Dec 00:57:52: exit 0, all GREEN; probe: the 01:18 slot, passed. Its live results: `plan/01`, sections 39 and 40. Object 35's live result: `plan/01`, section 38. HelloLink 0.23.1.22's live result: `plan/01`, section 37. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the 14:30 swap's probe was the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
+- **Installed on the mini** (`plan/README.md`, Installed now, its 14, 17, 19, 21 and 22 Dec lines): HelloCast 0.1.0, HelloForever 0.23.10, HelloTrade 0.4.46 and reader 3c3e376d (22 Dec 05:00:26, #786), HelloLink 0.23.1.24 (22 Dec 00:57:51, #776: object 36, the account and its characters; prices of the stored items; the capture service restart). The readers since 00:57:51 are built and signed by CI (#766). `installed-vs-main.sh` at 22 Dec 05:00:27: exit 0, all GREEN; probe: the 05:18 slot. The live results of #776: `plan/01`, sections 39 and 40. Object 35's live result: `plan/01`, section 38. HelloLink 0.23.1.22's live result: `plan/01`, section 37. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the 14:30 swap's probe was the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
 
 ## Open items
 
@@ -40,7 +40,7 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 - **#475** (RA5): closed on 13 Dec 2026. Its last open point (can a scaled window stream read the trade area) is met by #725, proved live on the mini (the issue's closing comment).
 - **Other display scales** (RA6, #416): the known limit in `docs/STRIP.md` section 1 (1.25, 1.5 and 1.75).
 - **#651's follow-ups** (RA7): `docs/plans/651.md`, Outcome, Open.
-- **The capture service restart** (RA8): the reader does it by itself, gated (#770; `tools/diagnostics/README.md`). Open: the live check, the first real `capture service: restarted` line with `/state` live after it. Before: `docs/handoff-history.md`, Open items, the mini's window stream (9 Dec 2026); the procedure in `tools/diagnostics/README.md`.
+- **The capture service restart** (RA8): the reader does it by itself, gated (#770, #777; `tools/diagnostics/README.md`). Proved live on 22 Dec 2026, 05:16:33, by the rule of 3 failed captures (`plan/README.md`, Installed now, its 05:00 line). Open: the rule of 2 looks, not seen live; the cause of the stall. Before: `docs/handoff-history.md`, Open items, the mini's window stream (9 Dec 2026).
 - **lua5.1 on the mini** (RA9): the suite needs a `lua5.1` on `PATH` (`docs/handoff-history.md`, Where, the suite). On 13 Dec 2026 the mini gave none: `command -v lua5.1` printed nothing at 16:00.
 - **Game checks at a slot** (RA10, RA11): `plan/06` L49; `plan/01` section 24; `docs/specs/414-strip.md` section 8 (the decode time).
 - **Game checks that need combat** (PK1): `plan/01` section 30 (#714); `plan/05` sections 30, 31, 33 and 34.
