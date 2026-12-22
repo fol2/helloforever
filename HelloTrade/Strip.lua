@@ -420,8 +420,23 @@ local function pull()   -- new messages of the kinds the strip carries
             if b and m.kind == "hover" then   -- state: a newer hover replaces one not yet shown 3 times
                 for i = #pending, 1, -1 do if pending[i][2]:byte(3) == 14 then table.remove(pending, i) end end
             end
-            if b then pending[#pending + 1] = { m.n, b, 0 } end
+            if b then
+                pending[#pending + 1] = { m.n, b, 0, hover = m.kind == "hover",
+                    stays = m.kind == "result" and m.result ~= "pending" }
+            end
         end
+    end
+end
+
+-- Drops each message that has shown in 3 frames. 0.4.48 (section 8, "Messages"): in trader mode the newest message stays
+-- when it is a command's end, so a reader that saw no frame for a while still gets a buy's units and total. A hover is
+-- state: it ends nothing.
+local function drop(whole)
+    local newest = true
+    for i = #pending, 1, -1 do
+        local p = pending[i]
+        if p[3] >= SHOWN and not (whole and newest and p.stays) then table.remove(pending, i) end
+        newest = newest and p.hover
     end
 end
 
@@ -445,6 +460,7 @@ local function step()
     local S = H.refresh()
     pull()
     local whole = S.mode
+    drop(whole)
     local moving = not whole and transfer()   -- 0.4.9: drawn only to send the scan
     if not (whole or moving or S.tail or (drawn and #pending > 0)) then   -- nothing drawn
         if drawn then area:Hide() end
@@ -490,7 +506,6 @@ local function step()
         p[3] = p[3] + 1
     end
     local chunk = (whole or moving) and used <= RESERVE and nextChunk(not whole) or nil
-    for i = #pending, 1, -1 do if pending[i][3] >= SHOWN then table.remove(pending, i) end end
     seq = (seq + 1) % 65536
     local flags = (whole and 1 or 128) + (S.house and 2 or 0) + (S.mailbox and 4 or 0) + (S.merchant and 8 or 0)
         + (S.mailMoney and 16 or 0) + (S.channel == "wedged" and 32 or 0) + (S.inflight and 64 or 0)

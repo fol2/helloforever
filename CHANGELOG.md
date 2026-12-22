@@ -17,6 +17,13 @@ as each other capture. Before, it got 5 s: when macOS's capture service was slow
 start, and one gap of 22 Dec lasted 78 s. A stream that gives only layout records still fails after 5 s. The restart of the
 service keeps its gates. When no stream answers at all, that restart comes 30 s later than before (three waits, 10 s more each).
 
+## HelloTrade 0.4.48 — 2026-12-22 (the last result stays on the strip)
+
+**Fixed** (`docs/specs/414-strip.md` section 8, "Messages"; #811). In trader mode the newest message stays on the strip when it is
+a command's end, until a newer message comes. Before, it went after 3 frames (0.3 s): on 22 Dec at 16:20 the reader had no
+capture for 1.5 s, and the trading app saw a buy's "ok" with no units and no total. The frame rate, the scan's chunks and the
+messages' form do not change. Live check: `plan/06`, L58.
+
 ## The reader — 2026-12-22 (a line when the capture's frames come back)
 
 **Added** (the reader, `docs/STRIP.md` section 10; #792). After a capture failed, the first frame of a stream gives one line
