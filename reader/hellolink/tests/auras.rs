@@ -621,6 +621,39 @@ fn a_cell_outside_the_capture_is_not_read() {
 }
 
 #[test]
+fn the_fight_cells_read_by_the_same_rules() {
+    // docs/specs/802.md: HelloLink's own bars, with a `value` and an empty filter. Section 4: a cast
+    // that is not known is drawn dark (level 0.18), and never reads as no cast
+    let cells = json!([
+        {"unit": "target", "filter": "", "value": "cast", "bar": "time"},
+        {"unit": "target", "filter": "", "value": "cast state", "bar": "stacks", "max": 6},
+        {"unit": "target", "filter": "", "value": "health missing", "bar": "stacks", "max": 5000},
+        {"unit": "pet", "filter": "", "value": "health missing", "bar": "stacks", "max": 5000},
+        {"unit": "nameplate1", "filter": "", "value": "cast", "bar": "time"},
+    ]);
+    for (p, ratio, width) in [(MBP, 1.0, 1920), (MINI, 4.0 / 3.0, 5120)] {
+        let mut v: Value = serde_json::from_str(&text(p, 3, 2, "set")).unwrap();
+        v["cells"] = cells.clone();
+        let m = Manifest::parse(&v.to_string()).unwrap();
+        let mut g = drawn(
+            p,
+            2,
+            &[Some(0.42), Some(4.0 / 6.0), Some(0.21), Some(0.0), None],
+        );
+        let (x, y) = p.cell(3);
+        g.rect(x, y, 100 * p.side, 2 * p.side, [46; 3]);
+        let bmp = if p.side == 1 { g.scaled() } else { g.whole() };
+        let read = auras::read(&bmp, &m, &seen(p, ratio, width));
+        assert!((fill(&read[0]) - 0.42).abs() <= 0.03, "{read:?}");
+        assert_eq!(read[1], json!({"there": true, "stacks": 4}), "interrupted");
+        let missing = read[2]["stacks"].as_f64().unwrap();
+        assert!((missing - 1050.0).abs() <= 50.0, "{read:?}");
+        assert_eq!(read[3], json!({"there": null}), "dark: not known");
+        assert_eq!(read[4], json!({"there": false}), "black: no cast");
+    }
+}
+
+#[test]
 fn the_band_holds_the_area() {
     // section 7: ceil((y + top + rows x (H + G) x side) x ratio) + 1 lines, rows = 1 + ceil(4 / perRow)
     assert_eq!(
