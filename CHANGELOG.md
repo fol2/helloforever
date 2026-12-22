@@ -2,6 +2,16 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.24.0 — 2026-12-22 (the sheet and the auras a fight was pulled with)
+
+**Added** (`HelloForever/Sheet.lua`, `docs/SCHEMA.md` "Fight context"; #489 step 3). Each fight record names the character
+sheet and the auras of the player and the pet as they were last read before the fight, with the second of that read. The
+sheet has each stat's base and buff apart, in the shape of the strip's object 34, so that a reader can tell a buff from a gear
+change. The states are saved once each: at most 200 sheets and 200 aura states a character. Read out of combat only. A record
+says when a change may not have been read yet (`pending`), and when only a read after the fight exists (`sheetLate`, `aurasLate`). Gear,
+talents and pet do not change, and the saved-data version stays 6. `Sheet.lua` is a new file in the `.toc`: install with the game
+closed. Not run in the game yet: `plan/01` section 45.
+
 ## The reader — 2026-12-22 (a line when the capture's frames come back)
 
 **Added** (the reader, `docs/STRIP.md` section 10; #792). After a capture failed, the first frame of a stream gives one line

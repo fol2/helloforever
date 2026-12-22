@@ -77,6 +77,7 @@ local function printApiUsed()
         _G.print(("  context gear=%s talents=%s pet=%s"):format(
             tostring(ids.gear), tostring(ids.talents), tostring(ids.pet)))
     end
+    _G.print(ns.StateLine())
     local mh = ns.SampleMH()
     _G.print(("  mh status=%s addon=%s"):format(tostring(mh.status), tostring(mh.addon or "-")))
     _G.print(ns.FightsDebugLine())
@@ -188,6 +189,7 @@ local API_PROBES = {
     { "pull stats", "UnitHealth" },
     { "pull stats", "UnitPower" },
     { "pull stats", "UnitClassification" },
+    { "context auras", "C_UnitAuras.GetAuraDataByIndex" },
     { "addon list", "C_AddOns.IsAddOnLoaded" },
 }
 

@@ -317,11 +317,14 @@ local function spellNames(rec)
     return n > 0 and names or nil
 end
 
--- The current gear / talents / pet hashes as a new table (a table copy, no API calls).
+-- The current gear / talents / pet hashes as a new table, with the newest read of the sheet and the
+-- auras (Sheet.lua). Table copies, and a blob put in the saved data when it is new: no API calls.
 local function contextNow(c)
     local ids = c.contextIds
     if type(ids) ~= "table" then return nil end
-    return { gear = ids.gear, talents = ids.talents, pet = ids.pet }
+    local ctx = { gear = ids.gear, talents = ids.talents, pet = ids.pet }
+    pcall(ns.StampState, c, ctx)   -- an extra, as the pull stats: a fault in it never costs the fight
+    return ctx
 end
 
 -- DAMAGE_METER_CURRENT_SESSION_UPDATED (Details treats it as "new session").
@@ -1152,6 +1155,7 @@ local function newRecord(c, a)
         ctx = contextNow(c)
         if ctx then ctx.approx = true end
     end
+    if ctx then pcall(ns.LateState, c, ctx, start) end
     if not mh then
         mh = ns.SampleMH()
         mh.approx = true
@@ -1423,8 +1427,12 @@ local function finishRecord(c, rec, prev)
                     -- This fight was most likely the latest pull: use that stamp, marked approx.
                     rec.start = floor(now - (rec.dur or 0) + 0.5)
                     rec.startApprox = true
-                    local ctx = lastPull and lastPull.ctx or contextNow(c)
-                    if ctx then ctx = { gear = ctx.gear, talents = ctx.talents, pet = ctx.pet, approx = true } end
+                    local from, ctx = lastPull and lastPull.ctx or contextNow(c), nil
+                    if from then
+                        ctx = {}
+                        for k, v in pairs(from) do ctx[k] = v end
+                        ctx.approx = true
+                    end
                     local mh = {}
                     for k, v in pairs(lastPull and lastPull.mh or ns.SampleMH()) do mh[k] = v end
                     mh.approx = true
