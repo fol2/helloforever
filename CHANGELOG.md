@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.23.11 — 2026-12-22 (the one-time probe of the auction rows' links goes)
+
+**Removed** (#778). The probe of 0.23.10 has its answer: the replicate list's links do not give the auction house's own item
+key. No link has a suffix in this client (a random enchant is a bonus id), and 20 % of the gear rows still had no link at the
+third look. So a scan can not price random-enchant gear by its exact kind. `LinkProbe.lua` goes, and
+`HelloForeverDB.auctionLinks` is cleared at the load. The numbers: `plan/01`, section 41.
+
 ## The reader — 2026-12-22 (the capture service restarted sooner)
 
 **Changed** (the reader, `docs/STRIP.md` section 1; #777). Two looks in a row at the game's window with no frame are now enough

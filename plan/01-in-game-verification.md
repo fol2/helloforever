@@ -1048,7 +1048,23 @@ Never write a character's name or its own stock here: write counts. The limits b
       only the ids of a list are sent.
 - [ ] Write `n`, `rows`, `frames`, `suffixKeys`, `suffixIds`, `mostKeys`, `mixedIds`, `levelIds`.
 
-The end of the trial: the next version of HelloForever removes `LinkProbe.lua`, its call and `HelloForeverDB.auctionLinks`.
+The end of the trial: HelloForever 0.23.11 removes `LinkProbe.lua`, its test, its call and `HelloForeverDB.auctionLinks`.
 The answer goes to #778: a scan by key, or why not.
 
-Result: not run yet.
+Result (22 Dec 2026, the 05:18 slot on the mini, the saved record read with the game closed at 05:23): no go, by the limits above.
+The first pass ended by itself (`done`, `tries` 1).
+
+- **Equal keys: no.** No link had a suffix (`suffixKeys` 0, `suffixRows` 0), so `samples` was empty and no search was made; `house`
+  was empty too. The parser read the right place: in the 3,088 links of this Mac's saved files the 7th field is empty as well.
+  In this client a random enchant is a bonus id in the link (12728 on pieces "of Agility", 12718 on pieces "of the
+  Eagle"). The house's own suffix numbers, in the trading session's log, are others (14300 to 14337). Whether each
+  bonus id has one suffix number is not proved.
+- **Missing links: no.** Of 106,035 gear rows (`rows`), with no link: look 1 57,374 (54 %), look 2 30,443 (29 %), look 3 21,648
+  (20 %). The share of the random-enchant rows alone can not be given, since none could be told. The third look helped, but stays far above 2 %.
+- **Time: inside the limits**, with no room for a fourth look: `ms` 2,915, `maxMs` 21.6, `frames` 171. Whether a command
+  of that slot was answered late: the trading session's record, not read here.
+- **The size: not known.** `keys` 4,347 and `ids` 4,347 are without the enchants (`mostKeys` 1, `levelIds` 0). `n` 247,109, `lists` 96,522
+  (the client's list events during the pass).
+
+A scan gives no price by key. The price of one piece's own key stays with a `search ID LEVEL SUFFIX`. HelloForever 0.23.11 takes the
+probe and its record out.
