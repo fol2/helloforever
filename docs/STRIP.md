@@ -1530,7 +1530,7 @@ hellolink write <AddOns> --way FILE      (`-` for stdin)
 - `session`: the strip's session now (the `session` of a frame). HelloLink leaves a request of another session alone and gives
   no answer.
 - `seq`: a whole number, another one for each request. HelloLink takes a number once.
-- `map`: the client's map id. `x`, `y`: whole numbers, 0 to 100000, the parts of the map in hundred-thousandths (as object 7).
+- `map`: the client's map id. `x`, `y`: whole numbers, 0 to 100000, the parts of the map in hundred-thousandths (100000 = the whole width or height). This is not the unit of objects 7 and 11 or of the position section, which count in 65535ths: a place from there is `floor(v × 100000 / 65535 + 0.5)` here.
 - `name`: 1 to 60 bytes of UTF-8 on one line. A `|` in it is drawn as text.
 - `clear`: `true` removes the waypoint that HelloLink set. It never removes the player's own pin.
 - The writer adds `t`, the Unix time of the write, and leaves the other parts of the slot file as they are. A request with a
@@ -1553,7 +1553,7 @@ map. With no map opened, the strip's own looks take it at most 10 minutes later,
 | `why` | What it means |
 |---|---|
 | `bad` | A field is missing or outside its limits |
-| `old` | `t` is more than 15 minutes before the client's time, or more than 5 s after it: write it again |
+| `old` | `t` is more than 15 minutes before the client's time, or more than 5 s after it: write it again. A `clear` is never `old` |
 | `map` | The client takes no waypoint on this map |
 | `own` | The player has a pin of their own there. It is never replaced |
 | `restricted` | The player is in an instance, or the client restricts add-ons there |
