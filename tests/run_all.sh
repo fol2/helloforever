@@ -53,6 +53,7 @@ step harness "HelloTrade 0.4.13: post a piece that is not a commodity" "lua5.1 t
 step harness "HelloTrade 0.4.14: keys ITEM, the item keys of the pieces in the bags" "lua5.1 tests/hellotrade_keys_test.lua"
 step harness "HelloTrade 0.4.15: mail stops when the bags fill; mail item ID, mail first N" "lua5.1 tests/hellotrade_mail4_test.lua"
 step harness "HelloTrade 0.4.44: the mail left message (one a command, none after a close, its bytes)" "lua5.1 tests/hellotrade_mailleft_test.lua"
+step harness "HelloTrade 0.4.46: mail list, a row for each mail before any take; mail kind K" "lua5.1 tests/hellotrade_maillist_test.lua"
 step harness "HelloTrade 0.4.17: ownkeys ITEM, the item keys of the own auctions" "lua5.1 tests/hellotrade_ownkeys_test.lua"
 step harness "HelloTrade 0.4.20: an invoice message for each auction-house mail taken" "lua5.1 tests/hellotrade_invoice_test.lua"
 step harness "HelloTrade 0.4.22: a taken item's row before the mail command ends" "lua5.1 tests/hellotrade_mail_rows_test.lua"
