@@ -45,6 +45,7 @@ local KINDS = {
     invoice = { 20, "seq", "type", "item", "count", "bid", "buyout", "deposit", "cut", "text" },   -- 414 section 15.16
     sent = { 21, "seq", "copper", "postage", "items" },   -- 414 section 15.19; the items: their count, then item id, count each
     ["mail left"] = { 22, "seq", "left", "why", "free", "pieces" },   -- 414 section 15.21 (0.4.44); not `items`: a group
+    ["mail row"] = { 23, "seq", "row", "sender", "cod", "money", "returned", "items" },   -- 414 section 15.22 (0.4.46)
 }
 
 ----------------------------------------------------------------------

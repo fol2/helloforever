@@ -1037,3 +1037,28 @@ Result (22 Dec 2026, the 01:18 slot on the mini, the reader's record; times in L
 character's stored bank was empty. At first the stored mail was empty too, and object 22 had 44 rows. A new mail item
 reached object 33 at 01:22:03; 1.9 s later object 22 had 45 rows, the new one that item, with a price. The item was not
 in the bags. Format 1, 3 chunks. Open: the stored bank's items; a cut of the highest ids; a change at the bank.
+
+## 41. The auction rows' links: level and suffix (HelloForever 0.23.10, a one-time probe, #778)
+
+What the mock client proved: `tests/linkprobe_test.lua` (the counts, the looks, the budget, one pass and at most 3 tries, no
+request, the saved scan the same). What the game's links hold is open. On the mini, after its swap. No typed line is needed.
+Read `HelloForeverDB.auctionLinks` when the first slot with a saved scan has ended and the game is closed. Then the trading
+session searches each key of `samples` in its next slot, and the record is read again (`house`).
+
+Never write a character's name or its own stock here: write counts. The limits below are the trading session's (22 Dec 2026).
+
+- [ ] The record has `done`. With `cut`: write where, and wait for the next visit (at most 3). With `over`: no go as it is.
+- [ ] The time: `ms` at most 3,000 and `maxMs` at most 50. No command of the trading session was answered late because of it, by
+      its own record of that slot.
+- [ ] Equal keys: in `house`, at least 20 pieces of at least 5 item ids, with 2 or more suffixes on at least 3 of them, all
+      `same`. One `differ` is a no go until it is explained.
+- [ ] Missing links: `suffixed` of the second look at most 2 % of (`suffixRows` + the last look's `suffixed`). Write every look's counts. Above
+      2 %: no go for prices; write whether the third look helped.
+- [ ] The size: `keys`. At the model on #778 (7 bytes a key, about 4,260 bytes a chunk) 80 chunks hold about 48,000 keys. Above that,
+      only the ids of a list are sent.
+- [ ] Write `n`, `rows`, `frames`, `suffixKeys`, `suffixIds`, `mostKeys`, `mixedIds`, `levelIds`.
+
+The end of the trial: the next version of HelloForever removes `LinkProbe.lua`, its call and `HelloForeverDB.auctionLinks`.
+The answer goes to #778: a scan by key, or why not.
+
+Result: not run yet.

@@ -7,7 +7,8 @@
 --   HelloTrade.state     the header (section 5.2); it calls HelloTrade.refresh() before each frame
 --   HelloTrade.messages  each with a number `n` and a kind; the strip carries the kinds of 414-strip
 --                        section 8 (result, quote, listing, bid, mail taken, sold, refused, deposit, posted,
---                        unposted, not done, expired, bagged, hover, price, bags, emptied, keys, ownkeys, invoice, sent)
+--                        unposted, not done, expired, bagged, hover, price, bags, emptied, keys, ownkeys, invoice, sent,
+--                        mail left, mail row)
 --                        with its fields
 -- state.mode true: draw the whole area; state.tail true: draw the header and messages (section 4).
 -- state.owned: the newest owned-list snapshot (section 14.3), a new table for each snapshot; nil before the first.
@@ -28,6 +29,7 @@ local PAID_WAIT = 10   -- s: 0.4.40, a buy's purse fall after its success event,
 local SELL_TICK, SALE_WAIT, BAGS, BAG_WAIT, SEARCH_POLL = 0.2, 1, 5, 1, 0.2 -- s; s; bags 0 (the backpack) to 5 (the reagent bag)
 local KEYS_MAX, RESERVE = 12, 128   -- 15.11: the most keys a `keys` message lists; the strip's message reserve (bytes)
 local WINDOW, LOG_MAX, MSG_MAX = 1024, 500, 64
+local LIST_ROWS = 16   -- 0.4.46: `mail list`'s rows a tick: this list and the reader keep the last 64 messages (MSG_MAX)
 -- 15.19 (0.4.26): `send`: at most SEND_MAX pieces; POSTAGE copper a piece, at least one (a guess: plan/06 L34); the proof's
 -- end (s); the fixed subject. `vendor`: the vendor option's icon (proved live on this client, plan/06 L35; the client's
 -- options name no kind since 10.0, so the icon is the only sign); the merchant's end (s).
@@ -459,7 +461,7 @@ local function finish(result, m)
     m = m or {}
     if c.verb == "mail" and c.closed then result = "closed" end   -- a close comes before a cancel or a mode off
     if c.verb == "mail" then
-        mailTaken(c)
+        if not c.list then mailTaken(c) end   -- 0.4.46: a list takes nothing, so a rise in the bags is not its own
         mailMoney(c, GetTime(), true)
         for id, n in pairs(c.expect) do log("mail %d: item %d x%d not seen in the bags", c.seq, id, n) end   -- 0.4.22
         if c.room and result == "ok" and not m.stop then m.stop = "full" end   -- 0.4.44: a mail was left for room
@@ -921,17 +923,20 @@ end
 
 -- Mail: one mail a tick from the last down (section 6, `mail`).
 -- 0.4.34: mail I's attachment A: its item id, count and currency flag; or nil and "none" (an empty slot) or
--- "unreadable" (a read that raises, or a secret id). Never an error of the command: the match and the take read
--- through it.
+-- "unreadable" (a read that raises, or a secret id: then with its count). Never an error of the command: the match and
+-- the take read through it.
 local function attachment(i, a)
     local ok, _, id, _, n, _, _, currency = pcall(GetInboxItem, i, a)
     if not ok then return nil, "unreadable" end
     if id == nil then return nil, "none" end   -- the client's issecretvalue refuses nil
-    if issecretvalue(id) then return nil, "unreadable" end
-    if type(id) ~= "number" then return nil, "none" end
     if n ~= nil and issecretvalue(n) then n = nil end
+    if issecretvalue(id) then return nil, "unreadable", n end
+    if type(id) ~= "number" then return nil, "none" end
     return id, nil, n, currency
 end
+-- A mail's sender kind (`mail taken`, `mail row`, `mail kind K`): 2 a player (it can be answered), 1 the auction house
+-- (an invoice), 3 another.
+local function senderKind(i, canReply) return canReply and 2 or GetInboxInvoiceInfo(i) and 1 or 3 end
 -- 0.4.20: an auction-house mail's invoice (414 section 15.16), read in the tick that takes the mail, from the same row
 -- as its header: type (1 buyer, 2 seller, 3 seller_temp_invoice, 0 another), the item id (the header's link, else the
 -- first attachment's id (0.4.21: live, a purchase's header gave no item id and its name none), else by the name in
@@ -952,10 +957,45 @@ local function invoiceOf(c, i, link, items)
     return m
 end
 
--- 0.4.22: `done` once the bags show every item the takes moved, or MAIL_SETTLE s after the last take: the client can
--- show a taken item in the bags later than the next tick (live, 5 Dec 2026: a last mail's item got no row). ATTACHMENTS:
--- the client's ATTACHMENTS_MAX_RECEIVE (Blizzard_MailFrame), the attachment slots a mail can hold.
+-- ATTACHMENTS: the client's ATTACHMENTS_MAX_RECEIVE (Blizzard_MailFrame), the attachment slots a mail can hold.
 local ATTACHMENTS = 16
+
+-- 0.4.46, `mail list` (414 section 15.22): how a mail came back. The client's own subject for an expired (2) or a
+-- cancelled (3) auction, on a mail no player sent; else the header's "was returned" flag (1); else 0. Whether the client
+-- sets that flag on an auction's mail is not known (plan/06 L56).
+local function cameBack(kind, subject, flag)
+    if kind == 3 and type(subject) == "string" and not issecretvalue(subject) then
+        for code, text in pairs({ [2] = AUCTION_EXPIRED_MAIL_SUBJECT, [3] = AUCTION_REMOVED_MAIL_SUBJECT }) do
+            local words = text:match("^(.+)%%s")
+            if words and subject:sub(1, #words) == words then return code end
+        end
+    end
+    return flag and 1 or 0
+end
+-- Every mail the client shows, as `mail row` messages, from one read of the inbox. An attachment with no item id (not
+-- readable, a currency, or counted by the header and not given) is id 0.
+local function mailRows(c)
+    local rows, back, flagged = {}, 0, 0   -- back: our own auctions' mails, by their subject; flagged: those with the flag
+    for i = 1, (GetInboxNumItems()) do
+        local _, _, _, subject, money, cod, _, n, _, flag, _, canReply = GetInboxHeaderInfo(i)
+        local items = {}
+        for a = 1, (n or 0) > 0 and ATTACHMENTS or 0 do
+            local id, _, count, currency = attachment(i, a)
+            if id or count then items[#items + 1], items[#items + 2] = id and not currency and id or 0, count or 0 end
+        end
+        while #items < 2 * (n or 0) do items[#items + 1] = 0 end
+        local kind = senderKind(i, canReply)
+        rows[i] = { kind = "mail row", seq = c.seq, row = i, sender = kind, cod = cod, money = money,
+            returned = cameBack(kind, subject, flag), items = items }
+        if rows[i].returned > 1 then back, flagged = back + 1, flagged + (flag and 1 or 0) end
+    end
+    log("mail %d: lists %d mails; %d expired or cancelled auctions, %d of them with the client's returned flag", c.seq,
+        #rows, back, flagged)   -- plan/06 L56
+    return rows
+end
+
+-- 0.4.22: `done` once the bags show every item the takes moved, or MAIL_SETTLE s after the last take: the client can
+-- show a taken item in the bags later than the next tick (live, 5 Dec 2026: a last mail's item got no row).
 local inboxSeen = false   -- 0.4.23: a MAIL_INBOX_UPDATE since the mailbox last opened (414 section 15.18)
 local function mailDone(c, now)
     if next(c.expect) and now - c.last < MAIL_SETTLE then
@@ -1027,6 +1067,12 @@ local function mailTick()
         c.counted = true
         log("mail %d: counts the inbox: %d mails, %.1f s after the command; the client holds %s in all", c.seq, c.i,
             now - c.start, tostring(total))   -- 0.4.24; the total 0.4.34
+        if c.list then c.list = mailRows(c) end
+    end
+    if c.list then   -- 0.4.46: LIST_ROWS a tick; nothing is taken
+        for _ = 1, math.min(LIST_ROWS, #c.list) do post(table.remove(c.list, 1)) end
+        if #c.list == 0 then return finish("ok") end
+        return
     end
     -- 0.4.37: the last take must show an effect (an item of its own in the bags, its money off the mail) within
     -- MAIL_SETTLE s after the client was last busy, and within MAIL_TAKE_MAX s in all: a client busy on and off
@@ -1083,6 +1129,8 @@ local function mailTick()
         _, _, from, subject, money, cod, _, items, _, _, _, canReply, _, _, link = GetInboxHeaderInfo(c.i)
         if c.moneyOnly then   -- 0.4.28 `mail money`: only a mail with money and no item; the others are passed
             if money > 0 and (items or 0) == 0 then break end
+        elseif c.kind then   -- 0.4.46 `mail kind K`: only that sender kind's mails; the others and a COD mail are passed
+            if cod == 0 and senderKind(c.i, canReply) == c.kind then break end
         elseif not c.only then break
         else   -- 0.4.34: a header link decides alone; with no link at all (a purchase's, live 5 Dec 2026), any attachment
             local noLink = link == nil or link == ""
@@ -1128,7 +1176,7 @@ local function mailTick()
         end
         c.wait = (next(ids) or money > 0) and { i = c.i, ids = ids, at = now, take = now } or nil
         c.last = now
-        c.sender = canReply and 2 or invoice and 1 or 3
+        c.sender = senderKind(c.i, canReply)
         if money > 0 then
             local key = mailKey(from, subject, money)
             local u = unsettled()
@@ -1624,11 +1672,13 @@ local VERBS = {
         end)
     end,
     mail = function(seq, a)
-        local only, first, moneyOnly
+        local only, first, moneyOnly, kind, list
         if #a == 2 and a[1] == "item" then only = uint(a[2], 15)
         elseif #a == 2 and a[1] == "first" then first = uint(a[2], 15)
-        elseif #a == 1 and a[1] == "money" then moneyOnly = true end   -- 0.4.28
-        if #a > 0 and not (moneyOnly or (only or 0) > 0 or (first or 0) > 0) then return "bad" end
+        elseif #a == 1 and a[1] == "money" then moneyOnly = true   -- 0.4.28
+        elseif #a == 2 and a[1] == "kind" then kind = tonumber(a[2]:match("^[123]$"))   -- 0.4.46
+        elseif #a == 1 and a[1] == "list" then list = {} end   -- 0.4.46
+        if #a > 0 and not (moneyOnly or kind or list or (only or 0) > 0 or (first or 0) > 0) then return "bad" end
         if not S.mailbox then return "closed" end
         if cmd then return "busy" end
         local err = hookMail()
@@ -1641,7 +1691,8 @@ local VERBS = {
                 hooks.acceptErr)
         end
         cmd = { seq = seq, verb = "mail", phase = "ticker", i = 0, start = GetTime(), taken = 0, money0 = GetMoney(),
-            bags = bagCounts(), sender = 3, only = only, first = first, moneyOnly = moneyOnly, expect = {}, last = 0 }
+            bags = bagCounts(), sender = 3, only = only, first = first, moneyOnly = moneyOnly, kind = kind, list = list,
+            expect = {}, last = 0 }
         cmd.ticker = C_Timer.NewTicker(MAIL_TICK, mailTick)
         return "pending"
     end,
