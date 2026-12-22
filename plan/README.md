@@ -30,15 +30,17 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
-  - **22 Dec 2026, 00:57:50 to 00:57:52: the reader 7b3fca18 and HelloLink 0.23.1.24 on the mini** (#776: strip object
+  - **22 Dec 2026, 00:57:44 to 00:57:52: the reader 7b3fca18 and HelloLink 0.23.1.24 on the mini** (#776: strip object
     36, the account and its characters, #768; object 22's prices of the stored bank and mail, #769; the reader restarts
     macOS's capture service by itself, #770). The first install of a reader that CI built and signed (#766): run
-    50935878164 of `reader-artifact.yml`, built from 87b2665dc8b9984c; no compiler ran on the mini. By the lead session's
-    message, its app closed at 00:57:39, after the 00:48 slot. #776 merged at 00:57:50, main 7b3fca18, whose tree equals
-    the reviewed head 3a51f4bc's. `install-reader.sh mini 7b3fca18 --prebuilt` at 00:57:51 (the earlier reader in
-    `reader-previous-48`). HelloLink's folder at 00:57:51, from `git archive` of 7b3fca18 (the earlier one in
-    `_forever_/Interface/HelloLink-before-0.23.1.24`). The game was closed before and after. `installed-vs-main.sh` at the
-    end: exit 0, all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.24, HelloTrade 0.4.45, reader 7b3fca1).
+    50935878164 of `reader-artifact.yml`, at commit 3a51f4bc, is in the installed file's provenance
+    (`gh attestation verify`); `hellolink built-from` prints the source digest 87b2665dc8b9984c. By the lead session's
+    message, its app closed at 00:57:39, after the 00:48 slot. The swap script's own lines: at 00:57:44 the game closed
+    and no reader running (`lib.sh`'s game check); #776 merged (GitHub: 00:57:48), main 7b3fca18, whose tree equals the
+    reviewed head 3a51f4bc's; `install-reader.sh mini 7b3fca18 --prebuilt` done at 00:57:51 (the earlier reader in
+    `reader-previous-48`); HelloLink's folder in at 00:57:51, from `git archive` of 3a51f4bc (the earlier one in
+    `_forever_/Interface/HelloLink-before-0.23.1.24`), the game closed at that line too; `installed-vs-main.sh` at
+    00:57:52: exit 0, all GREEN (HelloCast 0.1.0, HelloForever 0.23.9, HelloLink 0.23.1.24, HelloTrade 0.4.45, reader 7b3fca1).
     By the lead session's message: the probe, the 01:18 slot, passed (the features gate at 01:19:37, the scan proved, one
     try, the game closed at 01:23:07). Live checks: `plan/01`, sections 39 and 40.
   - **21 Dec 2026, 15:28:03 to 15:28:04: the reader 8620fc0f and HelloLink 0.23.1.23 on the mini** (#764: strip

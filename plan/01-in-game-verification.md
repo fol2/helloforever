@@ -998,7 +998,7 @@ it: a game start between slots, the reader's `/state` read after the login.
 
 Never write the BattleTag, a character's name or a GUID here: write "as the account's" or "not", and counts.
 
-- [x] `objects["36"]` is there and not stale; `tag` equals the account's BattleTag. Record how long after the login
+- [ ] `objects["36"]` is there and not stale; `tag` equals the account's BattleTag. Record how long after the login
       the first `tag` that is not `null` came, and whether a version with `null` came before it.
 - [ ] `characters[0]` is the character in the game: its `guid` equals object 10's, and `class`, `race`, `level` and
       `faction` are right; `at` is this login's time.
@@ -1014,8 +1014,8 @@ whole at 01:16:24, 27 s after the login (its `at`, 01:15:57) and 22 s after the 
 the reader saw no earlier version with `null`. `characters[0]` has object 10's GUID, class and race, and `at` is the
 login's time. Two characters, as many as the account's entries under a GUID in the saved register; the one not logged in
 since 0.23.1.24 has `null` for its class, race, level and faction. The saved file of 01:22:55, after the logout, does not
-have the tag. 2 chunks. Not checked: the tag against a second source; `level` and `faction` against the game. Open: a
-second character's login; a level up.
+have the tag. 2 chunks. Not checked: the tag against a second source; `stale` was not recorded; `level` and `faction`
+against the game. Open: the first box (those two); a second character's login; a level up.
 
 ## 40. Prices of the stored bank and mail (object 22, HelloLink 0.23.1.24)
 
