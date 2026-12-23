@@ -30,6 +30,22 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **23 Dec 2026, 03:41:50 to 03:42:02: the reader a21798d8 on the mini, alone** (#823, which joins #819: the capture tool takes
+    the window of the game's own process, #651; one log line at a stream that gives no picture, #818). By the lead session's
+    message, its app closed at 03:41:39. The swap script's log: at 03:41:50 the game closed and no reader running; #823 merged,
+    main a21798d8, and the reader in at 03:41:58 (the earlier one in `reader-previous-51`); `installed-vs-main.sh` after that: all
+    GREEN, the add-ons not changed. By git, main's tree equals the reviewed head eb7cfd9d's. The reader is CI's signed build of
+    eb7cfd9d (`gh run view`: run 51189197402 of `reader-artifact.yml`); `hellolink built-from` prints 74414e567428043d.
+    The first slot on it, 04:18, a probe. The reader's log: started 03:42:12; the game's window listed 2001.46 s after that, the
+    first state at 2033.54 s. The process list at 04:16:08: the capture tool ran with `--pid 80343`, and 80343 was the one game
+    process. The reader's log has no `window: process` line, so the choice by the name was not used, and no `capture service:` line.
+    The trading app's slot log: `MISSED` with `proved` at 04:18:43, its features gate passed at 04:19:35, no orders asked, the game
+    closed at 04:20:03.
+    One stall: the reader's record `2026-12-23-0342.jsonl` has no frame for 28.4 s from 04:17:15. The reader's log, at 2125.94 s:
+    `quiet: no picture for 13.1 s (samples since: idle 0, blank 0, suspended 0, other 0); load 88.7`, then `no frame in 15 s`; the
+    stream answered again at 2133.76 s, with no restart of the service. The cause is not known. Two more `quiet:` lines came at
+    2251.99 s and 2268.23 s, each with `suspended 1`, in the 20 s before the game closed.
+    Live checks open: the three of the entry below.
   - **22 Dec 2026, 21:26:21 to 21:26:29: the reader 26bb3f80, HelloForever 0.24.0 and HelloTrade 0.4.48 on the mini** (#817, which
     joins #812, #813 and #816: the last result stays on the strip, #811; a slow stream is waited for, #804; after a silence the
     stream starts with no look, #810; the sheet and the auras a fight was pulled with, #489). By the lead session's message, its
