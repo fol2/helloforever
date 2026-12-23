@@ -551,10 +551,10 @@ end
 local function expire()
     local r = req
     req = nil
-    if r.kind == "owned" then   -- its normal end (14.3): the command's snapshot when an update came after the call
-        log("owned: %d s, %s", WAIT, r.updated and "updated" or "no update")
+    if r.kind == "owned" then   -- no whole answer (14.3): the command's snapshot when an update came after the call
+        log("owned: %d s, %s", WAIT, r.closed and "the house closed" or r.updated and "updated" or "no update")
         if not (cmd and cmd.req == r) then return end   -- cancelled: no snapshot of its own, no second result
-        if not r.updated then return finish("noanswer") end
+        if r.closed or not r.updated then return finish("noanswer") end
         snapshot(cmd.seq, cmd.item)
         return finish("ok")
     end
@@ -2003,6 +2003,7 @@ ON = {
         db().searches, db().searchAt = {}, {}
         asked = nil   -- no update of a later visit answers it
         if cmd and cmd.verb == "search" then cmd.dropped = true end
+        if req and req.kind == "owned" then req.closed = true end   -- 0.4.50: no list after it counts as its answer
     end,
     MAIL_SHOW = function()
         S.mailbox, inboxSeen = true, false
@@ -2203,13 +2204,27 @@ ON = {
         post({ kind = "expired", seq = 0, auction = auction })
         log("auction %d expired", auction)
     end,
-    -- Every update, asked by `owned` or not, makes a passive snapshot; none ends `owned`, which ends at its 10 s.
+    -- Every update, asked by `owned` or not, makes a passive snapshot. 0.4.50 (14.3, #837): it also ends a running
+    -- `owned` when the list is whole and answers its own query. The update names no query, so the channel says whose it
+    -- is: nothing waited at the call (quiet()), one message was sent since, and the update came in the frame of that
+    -- message's response. An update alone can hold the old list (live, 23 Dec 2026, seq 35192). An empty list waits for
+    -- the 10 s: the client also shows none before it has the list. Any doubt: the 10 s.
     OWNED_AUCTIONS_UPDATED = function()
-        log("owned update: owned %s, post %s, response %s", since(ownedCall), since(postCall),
-            lastResponse and ("+%.3f s"):format(GetTime() - lastResponse) or "none")
+        local r = req and req.kind == "owned" and req or {}
+        log("owned update: owned %s, post %s, response %s, full %s, %d rows, sent %d", since(ownedCall), since(postCall),
+            lastResponse and ("+%.3f s"):format(GetTime() - lastResponse) or "none",
+            tostring(C_AuctionHouse.HasFullOwnedAuctionResults()), C_AuctionHouse.GetNumOwnedAuctions(), r.sends or 0)
         if req and GetTime() - req.at >= WAIT then expire() end   -- its 10 s ran out first (a late timer)
-        if req and req.kind == "owned" then req.updated = true end
+        r.updated = true
         snapshot(0)
+        if r.answerAt == GetTime() then r.answered = true end
+        if req == r and cmd and cmd.req == r and r.answered and r.sends == 1 and not r.closed and S.owned.full
+            and S.owned.count > 0 then
+            log("owned %d: whole at its answer, +%.3f s", cmd.seq, GetTime() - r.at)
+            req = nil
+            snapshot(cmd.seq, cmd.item)
+            finish("ok")
+        end
     end,
 
     -- The auction channel (section 9), whoever sent the request.
@@ -2225,6 +2240,7 @@ ON = {
         end
         chan.queued = chan.waiting > 0 and GetTime() or nil   -- the queue moved: its 20 s start again while one waits
         if window then window.sends = window.sends + 1 end   -- 14.6: every send, from any source
+        if req and req.kind == "owned" then req.sends = (req.sends or 0) + 1 end   -- 14.3: only its own may be one
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
@@ -2233,6 +2249,10 @@ ON = {
         -- 20 s again and does not end the wait: those messages are not sent by it (P7).
         chan.wait = nil
         chan.queued = (chan.waiting or 0) > 0 and GetTime() or nil
+        -- 14.3: the response to an `owned`'s own message: the first one, with one message sent since its call and none queued
+        if req and req.kind == "owned" and not req.answerAt then
+            req.answerAt = req.sends == 1 and not chan.queued and GetTime() or -1
+        end
     end,
     AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED = function()
         trace("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")

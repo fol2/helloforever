@@ -182,8 +182,8 @@ owned	-	bad	10	-	1	none	none	none	none	none	n	y	14.3	Not empty or one item id fr
 owned	-	closed	5	-	1	none	none	none	none	none	n	y	14.3	The auction house is not open.
 owned	-	busy	4	-	1	none	none	none	none	none	n	y	14.3	A command runs, a request is in flight, a throttled message waits, or a command's snapshot waits.
 owned	-	wedged	9	-	1	none	none	none	none	none	n	y	14.3; 9	The auction channel is wedged.
-owned	-	ok	1	-	1	none	none	none	none	yes	n	n	14.3	At 10 s, an update came after the call: the command's snapshot (the owned-list stream, not a message).
-owned	-	noanswer	7	-	1	none	none	none	none	none	n	y	14.3	No OWNED_AUCTIONS_UPDATED in the 10 s after the call; no snapshot of its own.
+owned	-	ok	1	-	1	none	none	none	none	yes	n	n	14.3	At its whole answer, or at 10 s when an update came after the call: the command's snapshot (a stream, not a message).
+owned	-	noanswer	7	-	1	none	none	none	none	none	n	y	14.3	At 10 s: no OWNED_AUCTIONS_UPDATED since the call, or the house closed since; no snapshot of its own.
 owned	-	cancelled	12	-	1	none	none	none	none	none	n	y	8	cancel or mode off; the request stays in flight to its 10 s; no snapshot of its own.
 unpost	2	bad	10	-	1	none	none	none	none	none	n	y	14.3	Not one number of 1 or more and at most 15 digits.
 unpost	2	closed	5	-	1	none	none	none	none	none	n	y	14.3	The auction house is not open.
