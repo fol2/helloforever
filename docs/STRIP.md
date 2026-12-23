@@ -1542,12 +1542,17 @@ HelloLinkDB.looks = {
   `notLearned`: **not learnt**. The id in neither list: **not known** (the client did not list it, or gave no answer for it).
   Unread and not known are never "not learnt".
 
-  The client gives the list only while the profession's window is open. HelloLink reads it once each time the window opens,
-  when the client says that the list is ready (it is empty at first), and again for a recipe learnt with the window open. The
-  new record replaces that profession's older one whole. A recipe learnt with no window open (`NEW_RECIPE_LEARNED`, for example at a
-  trainer) moves from `notLearned` to `learned`; `at` stays the time of the reading. Nothing is written, and the older record
-  stays, when the client does not answer, when no recipe has an answer, and when the window shows another player's, a
-  guild's or an NPC's recipes. A profession with no recipe window (Herbalism, Skinning, Fishing) can stay unread for ever.
+  HelloLink reads the list only while the client names an open profession (an id above 0) and says that the list is ready, does not
+  change, and is not another player's, a guild's or an NPC's. A recipe counts only when the client says that it is this
+  profession's; one recipe of another profession stops the reading. HelloLink reads once each time the window opens, and again for a
+  recipe learnt with the window open. It tries for up to 60 s, and again at the next update of the list. The new record replaces that
+  profession's older one whole. When the client does not answer, nothing is written and the older record stays. At
+  `NEW_RECIPE_LEARNED` with no window open, the recipe moves from `notLearned` to `learned`; `at` stays the time of the reading.
+
+  Not measured in this client: when the list is filled (empty at the window's first two events; 132 ids with profession 0 after a
+  `/reload` with the window closed, 23 Nov 2026), whether `NEW_RECIPE_LEARNED` comes for a recipe learnt at a trainer, and which
+  professions have a list. A gathering profession can stay unread for ever. `plan/01`, section 46, has the check.
+  `HelloLinkDB.recipesUnread` (`at`, `why`, `profession`) says why the last such window stayed unread: for a person, not an interface.
 
   A record says what was true at `at`. It stays after the character gives the profession up: take it only while object 6 has the
   profession, and as out of date when object 6's `rank` is lower than the record's (given up and learnt again). The file is

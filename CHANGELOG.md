@@ -6,7 +6,7 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 **Added** (`HelloLink/Recipes.lua`, `docs/STRIP.md` section 11; #833). When a profession window of the character is open and its
 list is whole, HelloLink saves the learnt and the not learnt recipe ids of that profession in `HelloLinkDB.recipes`, with the time
-and the rank. A recipe learnt later, also at a trainer, moves to the learnt list. When the client does not answer, or the window is
+and the rank. A recipe learnt later (`NEW_RECIPE_LEARNED`) moves to the learnt list. When the client does not answer, or the window is
 another player's, a guild's or an NPC's, nothing is written: a profession with no record is unread, not empty. The strip and the
 reader do not change. `Recipes.lua` is a new file in the `.toc`: install with the game closed. Not run in the game yet: `plan/01`
 section 46.
