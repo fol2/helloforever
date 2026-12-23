@@ -177,6 +177,11 @@ struct Present {
     names_unwritten: bool,
     condition: &'static str,
     when: Option<Instant>,
+    /// The quickest stamped state of its session: the session, when it was told, and the game's
+    /// stamp (ms modulo 65536). `lag` is measured from it.
+    quickest: Option<(Value, Instant, f64)>,
+    /// How much later than that the last state came, in seconds; None for a frame with no stamp.
+    lag: Option<f64>,
     /// The trade block (docs/plans/414-T2.md, step 6), when it was told, and the last complete scan.
     trade: Value,
     trade_when: Option<Instant>,
@@ -266,7 +271,27 @@ impl Present {
         }
     }
 
-    /// The present: state, levels, objects, condition, age.
+    /// The seconds from the quickest state of `session` to one told at `now` with the game's stamp
+    /// `ms`, less the time the game's own clock moved between them. The game may hold a frame
+    /// after it built it, and so may the capture and the reader: all of that is in it, and none in
+    /// `age`. A quicker state is the new measure. The stamp wraps every 65.536 s: a lag of up to
+    /// half of that is told apart from a quicker state.
+    fn lag_of(&mut self, session: &Value, now: Instant, ms: f64) -> f64 {
+        const WRAP: f64 = 65_536.0;
+        if let Some((of, when, first)) = &self.quickest
+            && of == session
+        {
+            let passed = now.saturating_duration_since(*when).as_secs_f64() * 1000.0;
+            let late = (passed - (ms - first)).rem_euclid(WRAP);
+            if late < WRAP / 2.0 {
+                return late / 1000.0;
+            }
+        }
+        self.quickest = Some((session.clone(), now, ms));
+        0.0
+    }
+
+    /// The present: state, levels, objects, condition, age, lag.
     fn value(&self) -> Map<String, Value> {
         let objects: Map<String, Value> = self.objects.iter().cloned().collect();
         let age = self
@@ -278,6 +303,10 @@ impl Present {
         out.insert("objects".into(), Value::Object(objects));
         out.insert("condition".into(), json!(self.condition));
         out.insert("age".into(), json!(age));
+        // only beside a frame with the game's stamp
+        if let Some(lag) = self.lag {
+            out.insert("lag".into(), json!((lag * 100.0).round() / 100.0));
+        }
         // only beside a state of format 2 or 3: format 1's /state is as it was
         if !self.names.is_empty()
             && self
@@ -542,9 +571,12 @@ impl Api {
                 if !p.session.is_null() && p.session != session {
                     p.objects.clear(); // the UI loaded again: its objects come anew
                 }
+                let now = Instant::now();
+                let ms = event["fast"]["time"]["ms"].as_f64();
+                p.lag = ms.map(|ms| p.lag_of(&session, now, ms));
                 p.session = session;
                 p.state = event.clone();
-                p.when = Some(Instant::now());
+                p.when = Some(now);
                 // format 2: a state whose keyframe is old is not live (docs/specs/213.md, section 9)
                 let old = event
                     .get("keyAge")
