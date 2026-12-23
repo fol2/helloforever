@@ -38,7 +38,7 @@ buy	3	bad	10	15	11+1	none	none	none	none	none	n	y	6	buy ... upto: the client hol
 buy	3	over	2	-	2+1	none	none	none	none	none	n	y	6	Quote unit above max, or total not unit x qty (upto: total above n x max); purchase cancelled.
 buy	3	money	3	-	2+1	none	none	none	none	none	n	y	6	Quote total above the purse; purchase cancelled.
 buy	3	failed	8	-	1	may-	none	may+	none	none	y	n	8; 14.4	COMMODITY_PRICE_UNAVAILABLE before a quote; a reader that may have missed a quote treats it as maybe bought.
-buy	3	noanswer	7	-	1	may-	none	may+	none	none	y	n	8	No quote in 10 s; a reader that may have missed a quote (3 frames) treats it as maybe bought.
+buy	3	noanswer	7	-	1	may-	none	may+	none	none	y	n	8	No quote in 10 s; a reader that may have missed a quote (on the strip 1 s at least) treats it as maybe bought.
 buy	3	cancelled	12	-	1	none	none	none	none	none	n	y	8	cancel or mode off in the quote wait; CancelCommoditiesPurchase called.
 buy	3	ok	1	-	2?+1	may-	none	may+	none	none	y	n	6; 8; 15.16	A purchase (units over 0; total the purse's fall, else the quote's after PAID_WAIT) or upto with 0 units (nothing sent).
 buy	3	failed	8	-	2+1	may-	none	may+	none	none	y	n	7; O1	COMMODITY_PURCHASE_FAILED after the confirm; it names no request, so maybe bought (O1 not proven live).

@@ -225,7 +225,7 @@ the frame's, so a chunk read alone from a stored frame can still be verified.
 the newer messages fit in the 128-byte reserve; the oldest go first (HelloTrade 0.4.49, #824). So a reader that saw no frame for a
 while gets the last command's newest messages with its result from its first good frame, and a kept message never takes the chunk out of a
 frame. A message can still be lost when the gap is longer than its 10 frames and newer messages filled the reserve in it: its number is
-missing. A reader that starts late reads kept messages of older commands: it takes a message by its `seq`. Until 0.4.48 a message had 3 frames, and only a command's
+missing. A reader that starts late reads kept messages of older commands: it takes each message once, by its number, and the `seq` in it names the command. Until 0.4.48 a message had 3 frames, and only a command's
 end stayed (#811): on 23 Dec 2026 a gap of 1.48 s lost a price read's `price`, not its `ok`. A message that is over 128 bytes with the ones
 newer than it has its 10 frames only. (A `hover` stays in 3 frames, and a newer one replaces it at once:
 it is state, 414 section 15.3); messages go before the chunk. Bodies are
