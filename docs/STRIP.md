@@ -1549,8 +1549,8 @@ HelloLinkDB.looks = {
   profession's older one whole. When the client does not answer, nothing is written and the older record stays. At
   `NEW_RECIPE_LEARNED` with no window open, the recipe moves from `notLearned` to `learned`; `at` stays the time of the reading.
 
-  Not measured in this client: when the list is filled (empty at the window's first two events; 132 ids with profession 0 after a
-  `/reload` with the window closed, 23 Nov 2026), whether `NEW_RECIPE_LEARNED` comes for a recipe learnt at a trainer, and which
+  Not measured in this client: when the list is filled (empty at the first two events; 132 ids while no profession was open, after a
+  `/reload`, 23 Nov 2026), whether `NEW_RECIPE_LEARNED` comes for a recipe learnt at a trainer, and which
   professions have a list. A gathering profession can stay unread for ever. `plan/01`, section 46, has the check.
   `HelloLinkDB.recipesUnread` (`at`, `why`, `profession`) says why the last such window stayed unread: for a person, not an interface.
 
