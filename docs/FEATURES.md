@@ -44,7 +44,7 @@ the tests a row names prove that the capability works.
 | T-send | HelloTrade | `send TO COPPER [ITEM LEVEL SUFFIX]...`: mail money and items | tests/hellotrade_send_test.lua | ht:send |
 | T-vendor | HelloTrade | `vendor`: open the merchant from its gossip | tests/hellotrade_send_test.lua | ht:vendor |
 | T-post | HelloTrade | `post`: post an auction | tests/hellotrade_post_test.lua tests/hellotrade_test.lua | ht:post |
-| T-owned | HelloTrade | `owned`: the own auctions list | tests/hellotrade_test.lua tests/hellotrade_ownedlog_test.lua | ht:owned |
+| T-owned | HelloTrade | `owned`: the own auctions list | tests/hellotrade_test.lua tests/hellotrade_ownedlog_test.lua tests/hellotrade_ownedend_test.lua | ht:owned |
 | T-unpost | HelloTrade | `unpost`: cancel an own auction | tests/hellotrade_test.lua | ht:unpost |
 | T-hover | HelloTrade | what the mouse is over | tests/hellotrade_hover_test.lua | state:trade.hover |
 | T-tradestrip | HelloTrade | the trade strip: header, scan chunks, owned list, gossip byte, panels byte | tests/hellotrade_strip_test.lua tests/hellotrade_gossip_test.lua tests/hellotrade_panels_test.lua reader/hellolink/tests/trade_reader.rs reader/hellolink/tests/trade_scaled.rs reader/hellolink-format/tests/trade.rs reader/hellolink-format/tests/trade_format3.rs reader/hellolink-format/tests/trade_format4.rs | state:trade.header |
