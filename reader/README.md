@@ -159,7 +159,8 @@ with more that Python does not have (marked):
 
 | Wait | Limit |
 |---|---|
-| a capture's first frame (`one_frame`, and a stream before its first frame) | `ONE_FRAME_WAIT`, 15 s |
+| the first frame of a stream, and of a game start's look at the window | `START_WAIT`, 30 s (#829) |
+| any other capture's first frame (`one_frame`: the search) | `ONE_FRAME_WAIT`, 15 s |
 | the list of the displays (`tool list`) | 15 s, then killed |
 | a capture process told to stop (SIGTERM) | `STOP_WAIT`, 2 s, then SIGKILL to its process group |
 | a capture whose output ended, to leave by itself | `STOP_WAIT`, 2 s, then stopped: a failure |

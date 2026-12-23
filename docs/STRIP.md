@@ -64,7 +64,7 @@ pixels high and starts at the game's top-left corner by default; the player can 
      about 11), the first frame came after 4.5 to 10 s. Never wait without a limit either:
      once, 40 minutes into a reader's run, the capture service (`replayd`) gave no frame to
      any program on any display until it was restarted; the cause is not known. The
-     reference reader waits 15 s for a first frame, then tries the stream again after a pause
+     reference reader waits 30 s for a first frame (15 s until 23 Dec 2026, when 6 of 987 starts had needed 15 to 20 s, #829), then tries the stream again after a pause
      of 2, 4, 8 and 16 s, then every 30 s, and says `waiting` with the reason meanwhile. It
      never falls back to `screencapture` while it has a capture program (#103; owner, 15 Nov
      2026: "i always wanted streaming not capturing"): a fall-back of whole-display
@@ -77,7 +77,7 @@ pixels high and starts at the game's top-left corner by default; the player can 
      starts in a row the reference reader says so on stderr, once a run (#113). Since #770 it
      also restarts the service by itself. It does so after 3 captures in a row that gave nothing:
      a failed stream, or a look at the game's window with no frame. Two looks in a row with no
-     frame are enough (#777): each waits up to 15 s for its frame. A frame of a stream ends the
+     frame are enough (#777): each waits up to 30 s for its frame. A frame of a stream ends the
      count. A frame of a look ends only the count of the looks: the window's own stream starts
      only after a look that saw the row. A rectangle that the tool refused is not counted. The
      game must run, checked right before the restart. One restart comes for each process of the
@@ -885,8 +885,8 @@ window first, the row is found by a look at the window, and then read by the win
 2. The window listed: one look at it (the row first, #651, the redesign of 9 Dec 2026). The look
    takes the listed size and lists the window no more: one frame of the window's top 64 lines;
    one look in ten (`WHOLE_WINDOW_EVERY`) then reads the whole window too, for a row the player moved
-   down (the owner, 12 Dec 2026: a 4K window is 59 MB a frame). All in `capture::ONE_FRAME_WAIT`
-   (15 s since #709; before, `LOOK_AGAIN_WAIT`, 3 s. Under load a stream's first frame takes up to
+   down (the owner, 12 Dec 2026: a 4K window is 59 MB a frame). All in `capture::START_WAIT`
+   (30 s since #829; 15 s since #709; before, `LOOK_AGAIN_WAIT`, 3 s. Under load a stream's first frame takes up to
    about 10 s, #103. The mini's looks of 12 Dec 2026 got no frame from a stuck replayd, not from
    the 3 s). While the looks see no row, they come back to back: the listing, a game check, the look,
    a game check, and the next listing. A look that gave a frame with no row is a miss: its frame
@@ -958,8 +958,8 @@ listing, a game check, the capture of the top 64 lines, and a game check; one lo
 captures the whole window, with one more game check (12 Dec 2026). A game check is `pgrep`, then `lsof` for each process named as the game
 (one, as a rule). So a miss starts up to 18 processes (9 commands, 3 of them the capture tool),
 and more for the signals that stop a capture. A capture that gives no frame waits for what is left
-of the look's 15 s (`ONE_FRAME_WAIT`); a capture that fails ends the look at once, and the pause of 2 s follows. So a miss
-takes as long as its captures and checks, up to about 15 s for the captures, and a failed look
+of the look's 30 s (`START_WAIT`); a capture that fails ends the look at once, and the pause of 2 s follows. So a miss
+takes as long as its captures and checks, up to about 30 s for the captures, and a failed look
 comes at most once in 2 s. The CPU of a look is an estimate: the process starts, `replayd`'s set-up of
 each capture, and the reader's read of one whole frame (a 2560 x 1440 window is 14.7 MB of
 pixels). The live check measures a part of it (`docs/plans/651.md`).
@@ -972,7 +972,7 @@ band is a `band` line on the same stream; a refused one is not asked again on th
 refused row's band, or `shots: band outside window`, is a failed start at once, at the receive
 that brings the refusal: the next start lists the window again. A stream that ends or fails before
 its first frame with pixels is a failed start too, and the reader goes back to the looks at once
-(step 2). So is a stream that gives nothing for 15 s (`ONE_FRAME_WAIT`, as each other capture; 5 s
+(step 2). So is a stream that gives nothing for 30 s (`START_WAIT`; 15 s before #829, 5 s
 before #804), or only layout records for 5 s (`LAYOUT_START_WAIT`), both checked at each receive. A still
 picture while the find runs (a login or loading screen: frames came, then no new sample) is no
 failure: the stream stays, with no limit, until it ends, fails, is refused or shows the row. A
@@ -1434,7 +1434,7 @@ HelloLinkDB.looks = {
 - The client writes a table whose keys are 1, 2, 3... without the keys (`{ 124, 125 }`); a
   reader must take both forms.
 - The other keys of `HelloLinkDB` (`on`, `x`, `y`, `size`, `depth`, `dwell`, `session`) are
-  the strip's own settings and may change without notice. Only `looks`, `probe`, `probeWindows`
+  the strip's own settings and may change without notice. Only `looks`, `recipes`, `probe`, `probeWindows`
   and `seen` are for a reader.
 - `HelloLinkDB.probe` (HelloLink 0.7.1, #185) holds the last 8 runs of `/hlink probe api`,
   newest first: `{ at = <Unix second or nil>, why = "login" | "command" | "TAXIMAP_OPENED" |
@@ -1522,6 +1522,41 @@ HelloLinkDB.looks = {
   `UnitClass` and `UnitRace`), `level` and `faction` (#768), and a level up writes the entry again too (`at` then
   the level up's time). A value the client does not give keeps the GUID's last one. An older entry has none of
   them until that character's next login. Object 36 sends the entries under a GUID, the latest seen first.
+
+- `HelloLinkDB.recipes` (HelloLink 0.23.1.28, #833): the recipes each character has learnt, by profession.
+
+  ```lua
+  HelloLinkDB.recipes = {
+      ["Player-1-0000ABCD"] = {              -- the character's GUID, object 10's `guid`; no GUID, no record
+          [185] = {                          -- the profession: its skill line id, as `id` in object 6
+              at = 1798000000,               -- the client's time() of the reading; nil if unreadable
+              rank = 225, max = 300,         -- the skill at the reading; nil if unreadable
+              learned = { 2538, 2540 },      -- the recipe (spell) ids learnt, in order
+              notLearned = { 2539 },         -- the other recipes that the client lists for the profession
+          },
+      },
+  }
+  ```
+
+  A reader has four answers. No record of the profession: **unread**. The id in `learned`: **learnt**. The id in
+  `notLearned`: **not learnt**. The id in neither list: **not known** (the client did not list it, or gave no answer for it).
+  Unread and not known are never "not learnt".
+
+  HelloLink reads the list only while the client names an open profession (an id above 0) and says that the list is ready, does not
+  change, and is not another player's, a guild's or an NPC's. A recipe counts only when the client says that it is this
+  profession's; one recipe of another profession stops the reading. HelloLink reads once each time the window opens, and again for a
+  recipe learnt with the window open. It tries for up to 60 s, and again at the next update of the list. The new record replaces that
+  profession's older one whole. When the client does not answer, nothing is written and the older record stays. At
+  `NEW_RECIPE_LEARNED` with no window open, the recipe moves from `notLearned` to `learned`; `at` stays the time of the reading.
+
+  Not measured in this client: when the list is filled (empty at the first two events; 132 ids while no profession was open, after a
+  `/reload`, 23 Nov 2026), whether `NEW_RECIPE_LEARNED` comes for a recipe learnt at a trainer, and which
+  professions have a list. A gathering profession can stay unread for ever. `plan/01`, section 46, has the check.
+  `HelloLinkDB.recipesUnread` (`at`, `why`, `profession`) says why the last such window stayed unread: for a person, not an interface.
+
+  A record says what was true at `at`. It stays after the character gives the profession up: take it only while object 6 has the
+  profession, and as out of date when object 6's `rank` is lower than the record's (given up and learnt again). The file is
+  written at a logout and a `/reload`, so a recipe learnt in this session is not in it yet.
 
 - `HelloLinkDB.fullNames` (HelloLink 0.8.1): `fullNames["<player GUID>"] = { fullName = "FakeHunter Family", source = "loot", at = 1794516378 }`, keyed by `UnitGUID("player")` (two characters can share a first name and a realm). Only a GUID of the form `Player-<server id>-<hex>` counts: `""` or another form is no GUID, and nothing is kept or sent under it (#201).
   The client's `UnitName("player")` gives the first name only. The loot message gives the name

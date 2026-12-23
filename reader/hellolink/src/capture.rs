@@ -21,6 +21,11 @@ use std::time::{Duration, Instant};
 
 /// Seconds for a capture's first frame: 4.5 to 10 s seen under load (#103).
 pub const ONE_FRAME_WAIT: f64 = 15.0;
+/// Seconds for the first frame of a stream, and of a game start's look at the window (#829). On the
+/// mini, 22 and 23 Dec 2026, 6 of 987 starts opened 15 to 20 s after they were asked; left at 15 s,
+/// each one opened just after the reader gave it up. The search and the lists keep ONE_FRAME_WAIT:
+/// a supervisor's limit for `beatAge` counts them (docs/STRIP.md, section 10).
+pub const START_WAIT: f64 = 30.0;
 /// Seconds before the stream is tried again, then 30 s each time.
 pub const STREAM_PAUSES: [u64; 5] = [2, 4, 8, 16, 30];
 /// Seconds a capture process gets to stop by itself.
@@ -1187,7 +1192,7 @@ pub fn locate_in(
 
 /// Seconds the whole of one look at the game's window may take (#395, review of #396): the list and
 /// the frames share it, so the display's gap stays short when the window gives no frame. A look of
-/// a game start (#651) has no display's gap: its frames share ONE_FRAME_WAIT (12 Dec 2026, the
+/// a game start (#651) has no display's gap: its frames share START_WAIT (12 Dec 2026, the
 /// mini's 4K window: each look stopped its stream in 3 s with no frame).
 pub const LOOK_AGAIN_WAIT: f64 = 3.0;
 
@@ -1210,10 +1215,10 @@ pub fn look_at_window(
     if colour != Colour::Srgb {
         return Ok(None);
     }
-    // a look of a game start (`listed`) leaves no display's gap: its frames get ONE_FRAME_WAIT, as
-    // other captures (12 Dec 2026: the mini's 4K window gave no frame in LOOK_AGAIN_WAIT)
+    // a look of a game start (`listed`) leaves no display's gap: its frames get START_WAIT, as a
+    // stream's first (12 Dec 2026: the mini's 4K window gave no frame in LOOK_AGAIN_WAIT)
     let wait = match listed {
-        Some(_) => ONE_FRAME_WAIT,
+        Some(_) => START_WAIT,
         None => LOOK_AGAIN_WAIT,
     };
     let end = Instant::now() + Duration::from_secs_f64(wait);

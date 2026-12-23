@@ -6,8 +6,8 @@
 use crate::auras::{self, Manifest};
 use crate::bitmap::{Bitmap, Want};
 use crate::capture::{
-    self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, STREAM_PAUSES, Screencapture,
-    SearchFrom, Stream, Unrun, capture_tool, interrupted,
+    self, Colour, Found, GAME_WINDOW_INDEX, NO_GAME, ONE_FRAME_WAIT, START_WAIT, STREAM_PAUSES,
+    Screencapture, SearchFrom, Stream, Unrun, capture_tool, interrupted,
 };
 use crate::fights::{Fights, Said};
 use crate::frames::{self, OLD_TOOL, Orders};
@@ -541,8 +541,7 @@ const LOOKING_AGAIN: &str = "looking at the game's window again";
 
 /// Seconds a start of the window's own stream gets while it gives only layout records (#651): the
 /// capture service answers, with no picture. It is then a failed start, and the looks at the
-/// window come again at once (`find_place`). A start that gives nothing gets ONE_FRAME_WAIT, as
-/// each other capture (#804).
+/// window come again at once (`find_place`). A start that gives nothing gets START_WAIT (#829).
 const LAYOUT_START_WAIT: f64 = 5.0;
 
 /// The `waiting` reason while the looks at the listed game's window see no row (#651): the game
@@ -558,7 +557,7 @@ const NO_FRAME_YET: &str = "the game's window gives no frame (a capture error, o
 /// Captures in a row that gave nothing before the reader restarts macOS's capture service (#770).
 const SERVICE_FAILS: usize = 3;
 
-/// Looks in a row with no frame that are enough alone (#777): each waits ONE_FRAME_WAIT. On the
+/// Looks in a row with no frame that are enough alone (#777): each waits START_WAIT. On the
 /// mini, 2 of 425 game starts had two or more such looks; 22 had one, and went on by themselves.
 const SERVICE_LOOKS: usize = 2;
 
@@ -2610,7 +2609,7 @@ impl Reader<'_> {
             };
             let now = self.now();
             // Before its first frame a stream's silence is a slow start, not "nothing new": under
-            // load the first frame took 4.5 to 10 s (#103). The limit holds for a frame that comes
+            // load the first frame took 4.5 to 20 s (#103, #829). The limit holds for a frame that comes
             // after it too (#38), and it is checked at each receive, before anything else: an idle
             // turn and a layout record are no frame. A silent start is left alone until then: a stop
             // and a new start cost more than the wait, and a tool killed in its start leaves its
@@ -2618,7 +2617,7 @@ impl Reader<'_> {
             if !answered {
                 let wait = match self.seek {
                     Some(_) if layouts => LAYOUT_START_WAIT,
-                    _ => ONE_FRAME_WAIT,
+                    _ => START_WAIT,
                 };
                 if now - began >= wait {
                     return Err(Halt::Failed(format!("no frame in {wait} s")));
