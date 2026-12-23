@@ -10,7 +10,7 @@
 //! which has no `way`.
 
 use serde_json::{Map, Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -451,27 +451,63 @@ pub fn write(
     strip: Option<(i64, u8)>,
     assist: Option<Value>,
 ) -> Result<Written, String> {
-    update(addons, |parts| {
-        if let Some(text) = text {
-            put_text(parts, text);
-        }
-        if strip.is_some() {
-            put_strip(parts, strip);
-        }
-        if let Some(assist) = assist {
-            parts.insert("assist".into(), assist);
-            parts.insert("t".into(), json!(now().as_secs() as i64));
-        }
-    })
+    update(
+        addons,
+        |n| 0..n,
+        |parts| {
+            if let Some(text) = text {
+                put_text(parts, text);
+            }
+            if strip.is_some() {
+                put_strip(parts, strip);
+            }
+            if let Some(assist) = assist {
+                put_assist(parts, assist);
+            }
+        },
+    )
+}
+
+/// How many slots ahead `write_assist` keeps written. HelloLink says after each look how many it
+/// has left; before the reader has read that, a question's three looks, one of the map, a rest,
+/// a level up and `/hlink` may each load one more.
+const AHEAD: usize = 8;
+
+/// Puts the assistant's set (checked by check_assist) into the slots that the add-on loads next,
+/// and no others (#826): it loads them in order, each once in a UI session, and says how many are
+/// `left` (None: it has not looked yet, so the first ones). The slots after those keep their old
+/// set, which it refuses by its time; the text, the request and the waypoint are in every slot
+/// since their own write.
+pub fn write_assist(addons: &Path, assist: Value, left: Option<i64>) -> Result<Written, String> {
+    update(
+        addons,
+        |n| {
+            // more left than there are: said of other slots than these
+            let left = left.and_then(|l| usize::try_from(l).ok());
+            let used = left.and_then(|l| n.checked_sub(l)).unwrap_or(0);
+            used..n.min(used + AHEAD)
+        },
+        |parts| put_assist(parts, assist),
+    )
+}
+
+/// The assistant's part, with the time of the write.
+fn put_assist(parts: &mut Map<String, Value>, assist: Value) {
+    parts.insert("assist".into(), assist);
+    parts.insert("t".into(), json!(now().as_secs() as i64));
 }
 
 /// Puts a waypoint checked by check_way into every slot, with the time of the write; the other
 /// parts are carried over.
 pub fn write_way(addons: &Path, mut way: Value) -> Result<Written, String> {
-    update(addons, |parts| {
-        way["t"] = json!(now().as_secs() as i64);
-        parts.insert("way".into(), way);
-    })
+    update(
+        addons,
+        |n| 0..n,
+        |parts| {
+            way["t"] = json!(now().as_secs() as i64);
+            parts.insert("way".into(), way);
+        },
+    )
 }
 
 /// The text's part, with a new `seq`.
@@ -482,8 +518,21 @@ fn put_text(parts: &mut Map<String, Value>, text: &str) {
     parts.insert("text".into(), json!(text));
 }
 
-/// Reads the parts, has `change` replace its own, and writes every slot, one writer at a time.
-fn update(addons: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Result<Written, String> {
+/// Writes a file whose content differs from `data`; one that holds it already is left alone (#826).
+fn put_new(slot: &Path, data: &[u8], name: &str) -> Result<(), String> {
+    if fs::read(slot.join(name)).is_ok_and(|old| old == data) {
+        return Ok(());
+    }
+    put(slot, data, name)
+}
+
+/// Reads the parts, has `change` replace its own, and writes the slots that `which` picks of
+/// their number, one writer at a time.
+fn update(
+    addons: &Path,
+    which: impl FnOnce(usize) -> std::ops::Range<usize>,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> Result<Written, String> {
     let found = slots(addons);
     let Some(first) = found.first() else {
         return Err(format!(
@@ -497,7 +546,13 @@ fn update(addons: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Result
     // Ctrl-C ends the wait.
     let lock_path = first.join(".lock");
     let at = |e: &dyn std::fmt::Display| format!("{}: {e}", lock_path.display());
-    let lock = File::create(&lock_path).map_err(|e| at(&e))?;
+    // not File::create, which empties the file again: a change of the folder at each write (#826)
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| at(&e))?;
     let end = Instant::now() + LOCK_WAIT;
     loop {
         match lock.try_lock() {
@@ -578,12 +633,13 @@ fn update(addons: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Result
     // As Python's json.dumps(parts): ", " and ": ", ASCII only; the keys sorted, where Python
     // keeps the order it read them in (JSON objects have no order; both tools read either).
     let raw = crate::rows::dumps_ascii(&Value::Object(parts.clone()));
-    put(first, raw.as_bytes(), ".parts.json")?;
-    for slot in &found {
-        put(slot, &data, "Inbox.lua")?;
+    put_new(first, raw.as_bytes(), ".parts.json")?;
+    let slots = &found[which(found.len())];
+    for slot in slots {
+        put_new(slot, &data, "Inbox.lua")?;
     }
     Ok(Written {
         bytes: data.len(),
-        slots: found.len(),
+        slots: slots.len(),
     })
 }

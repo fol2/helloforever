@@ -31,8 +31,8 @@ One crate, `hellolink`: a library and a binary.
 - `src/slots.rs`: the slot writer, `write`: the slot file's three parts (the text, the
   strip's request, the assistant's cards), carried over in `.parts.json` under a `flock`.
 - `src/assistant.rs`: the assistant program, `assist`: it follows the API's `/events`,
-  answers object 13's `session` question with a card, and writes the slots' assist part at
-  least once a minute.
+  answers object 13's `session` question with a card, and writes the assist part of the slots that
+  the add-on loads next about once a minute while the game runs, and nothing with no game.
 - `src/history.rs`: `history`, and `assist --history`: HelloForever's saved data file (the Lua the
   client writes, the fight log's `d1:` and `j1:` blobs) and each enemy's usual fight time over
   the character's whole saved history (`docs/specs/331.md`).

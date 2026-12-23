@@ -3,8 +3,9 @@
 //! cards, written into the slot files that HelloLink reads (section 6).
 //!
 //! It listens to the reader's /events (the present first, then every event); it starts no
-//! capture of its own, keeps no state on disk and takes no screenshot. It writes the
-//! assistant's part of the slot files at least once a minute, and at once when it answers. It
+//! capture of its own, keeps no state on disk and takes no screenshot. While the game runs it
+//! writes the assistant's part of the slots that the add-on loads next about once a minute, and
+//! at once when it answers; with no game it writes nothing. It
 //! reads only the reader's API and writes only slot files: it presses no key and touches no
 //! window.
 //!
@@ -13,6 +14,7 @@
 //! follow this UI session, the counted fights and deaths (object 12), the XP an hour and the
 //! money gained (the fast block), and the enemy that took longest against its usual time.
 
+use crate::capture;
 use crate::history::History;
 use crate::rows::dumps_ascii;
 use crate::slots;
@@ -181,6 +183,10 @@ pub struct Assistant {
     ask: Option<Map<String, Value>>,
     last_write: Option<f64>,
     changed: bool,
+    /// Object 13's slots not yet used in this UI session; None before the add-on's first look.
+    pub left: Option<i64>,
+    /// A look used a slot since the last write: one more ahead wants the set.
+    moved: bool,
     start: Option<f64>,
     xp_gained: i64,
     level: Option<(i64, i64, i64)>,
@@ -208,6 +214,8 @@ impl Default for Assistant {
             ask: None,
             last_write: None,
             changed: false,
+            left: None,
+            moved: false,
             start: None,
             xp_gained: 0,
             level: None,
@@ -273,7 +281,8 @@ impl Assistant {
             self.reset(Some(now));
             self.cards.clear();
             self.changed = true;
-            (self.re, self.ask, self.seen13) = (None, None, false);
+            // ...and the add-on loads the slots from the first again
+            (self.re, self.ask, self.seen13, self.left) = (None, None, false, None);
         }
         let fast = e.get("fast");
         let lv = fast.and_then(|f| f.get("level")).filter(|l| l.is_object());
@@ -370,6 +379,9 @@ impl Assistant {
                 {
                     self.seq = seq;
                 }
+                let left = whole(v.get("left"));
+                self.moved |= left != self.left;
+                self.left = left;
                 if let Some(lang @ ("en" | "yue")) = v.get("lang").and_then(Value::as_str) {
                     self.lang = lang.into();
                 }
@@ -467,6 +479,9 @@ impl Assistant {
         if !self.seen13 {
             return None; // no set before the program knows the session and the last answer
         }
+        if self.left == Some(0) {
+            return None; // the add-on can load no slot until its next UI session
+        }
         if let Some(a) = &self.ask
             && self.live
             && a.get("topic").and_then(Value::as_str) == Some("session")
@@ -490,13 +505,14 @@ impl Assistant {
         if self.cards.len() != before {
             self.changed = true;
         }
-        if !self.changed && self.last_write.is_some_and(|w| now - w < self.heartbeat) {
+        if !self.changed && !self.moved && self.last_write.is_some_and(|w| now - w < self.heartbeat)
+        {
             return None;
         }
         if self.changed {
             self.seq = self.seq.saturating_add(1);
         }
-        (self.changed, self.last_write) = (false, Some(now));
+        (self.changed, self.moved, self.last_write) = (false, false, Some(now));
         Some(json!({"session": session, "seq": self.seq, "re": self.re, "cards": self.cards}))
     }
 }
@@ -637,6 +653,8 @@ pub struct Pace {
     pub retry: f64,
     pub quiet: f64,
     pub until: Option<f64>,
+    /// Whether the game of this AddOns folder runs: asked while no state is live.
+    pub game_runs: fn(&Path) -> bool,
 }
 
 impl Default for Pace {
@@ -646,13 +664,17 @@ impl Default for Pace {
             retry: RETRY,
             quiet: QUIET,
             until: None,
+            // a check that fails is no proof that the game is closed
+            game_runs: |addons| {
+                capture::game_runs_for(capture::game_program(addons).as_deref()).unwrap_or(true)
+            },
         }
     }
 }
 
 /// Follows the reader and writes sets until `pace.until` or for ever. While the reader cannot
-/// be reached the heartbeat goes on (the game must not take the program for gone), with
-/// nothing new: no state is live. A set that cannot be written ends it, with the reason.
+/// be reached and the game runs, the heartbeat goes on (the game must not take the program for
+/// gone), with nothing new: no state is live. A set that cannot be written ends it, with the reason.
 pub fn run(
     addons: &Path,
     reader: &str,
@@ -668,15 +690,28 @@ pub fn run(
         ..Assistant::default()
     };
     let over = || pace.until.is_some_and(|u| wall() >= u);
-    let tick = |bot: &mut Assistant, e: Option<&Value>| -> Result<(), String> {
+    let mut asked = f64::MIN; // when the program last asked whether the game runs
+    let mut tick = |bot: &mut Assistant, e: Option<&Value>| -> Result<(), String> {
         let now = wall();
         if let Some(e) = e {
             bot.feed(e, now);
         }
+        if !bot.live {
+            // No live strip: with no game there is no reader of the slots (#826). A game that runs
+            // still gets its beat, under two heartbeats and a quiet turn after the last write; the
+            // add-on takes a set for 180 s. Asked once a heartbeat: the check starts processes.
+            if now - asked < bot.heartbeat {
+                return Ok(());
+            }
+            asked = now;
+            if !(pace.game_runs)(addons) {
+                return Ok(());
+            }
+        }
         let Some(set) = bot.due(now) else {
             return Ok(());
         };
-        slots::write(addons, None, None, Some(slots::check_assist(&set)?))?;
+        slots::write_assist(addons, slots::check_assist(&set)?, bot.left)?;
         if let Some(log) = log {
             let mut line = set.clone();
             #[expect(
