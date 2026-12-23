@@ -33,4 +33,4 @@ AH_ERRORS	HelloForever/Snapshot.lua	5	errors	The errors one visit keeps	docs/SCH
 AH_FIRST	HelloForever/Snapshot.lua	20	s	Without scan fast: the soonest scan request after the open	docs/SCHEMA.md
 AH_QUIET	HelloForever/Snapshot.lua	10	s	Without scan fast: the request waits this long with no browse result	docs/SCHEMA.md
 AH_LAST	HelloForever/Snapshot.lua	150	s	Without scan fast: no request later than this after the open	docs/SCHEMA.md
-SHOWN	HelloTrade/Strip.lua	3	frames	A message stays in at least this many frames; a reader that misses them misses it	414-strip 6
+SHOWN	HelloTrade/Strip.lua	10	frames	A message stays in at least this many frames (a hover: 3); a reader that misses them can miss it	414-strip 6

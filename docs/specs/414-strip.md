@@ -71,7 +71,7 @@ Messages go before the carousel in each frame: a command's answer never waits be
 ## 6. Reliability
 
 - Every frame and every chunk carries a check (as today's frames do); a bad one is dropped and comes round again.
-- A message is kept on the strip for at least 3 frames (the last result longer: section 8, "Messages"), but a `hover` (kind 14, state): a newer one replaces it at once,
+- A message is kept on the strip for at least 10 frames (the newest longer: section 8, "Messages"), but a `hover` (kind 14, state): a newer one replaces it at once,
   and an unchanged state comes again each 1 s (414 section 15.3).
 - The app treats a scan as complete only with every chunk index of one scan id.
 - After a UI reload, a new session number: the reader drops the old partial scan.
@@ -221,7 +221,13 @@ every byte but the last.
 The fixed header is the first 32 bytes (31, then the message count). The chunk has its own check (section 6) as well as
 the frame's, so a chunk read alone from a stored frame can still be verified.
 
-**Messages.** A message keeps its number and stays in at least 3 frames. In trader mode the newest message stays in every frame while it is a `result` other than `pending`, until a newer message comes (HelloTrade 0.4.48, #811): a reader that saw no frame for a while gets the last command's units and total from its first good frame. An older message can still be lost in such a gap: its number is missing. (A `hover` ends no result, and a newer one replaces it at once:
+**Messages.** A message keeps its number and stays in at least 10 frames (1 s or more). In trader mode it then stays while it and
+the newer messages fit in the 128-byte reserve; the oldest go first (HelloTrade 0.4.49, #824). So a reader that saw no frame for a
+while gets the last command's newest messages with its result from its first good frame, and a kept message never takes the chunk out of a
+frame. A message can still be lost when the gap is longer than its 10 frames and newer messages filled the reserve in it: its number is
+missing. A reader that starts late reads kept messages of older commands: it takes a message by its `seq`. Until 0.4.48 a message had 3 frames, and only a command's
+end stayed (#811): on 23 Dec 2026 a gap of 1.48 s lost a price read's `price`, not its `ok`. A message that is over 128 bytes with the ones
+newer than it has its 10 frames only. (A `hover` stays in 3 frames, and a newer one replaces it at once:
 it is state, 414 section 15.3); messages go before the chunk. Bodies are
 varints, in this order:
 
@@ -275,9 +281,9 @@ are not these):
 
 **Mode off and the tail** (414 section 4). In trader mode every frame is drawn whole. After mode off the area draws the
 header and the messages, with no chunk and flag 128, until no command runs, the last result has shown for 2 s, and every
-message has shown in 3 frames; then the area is hidden: nothing is drawn, so no presence marker and no square over the game's UI. Every result is a `result` message as well as the header's
+message has shown in 10 frames; then the area is hidden: nothing is drawn, so no presence marker and no square over the game's UI. Every result is a `result` message as well as the header's
 last `seq` and result. A result given while the area is hidden (no presence marker: `off`, `none`) is kept as a message, at most the 16
-newest; when mode is on again they are drawn first, each in 3 frames, before the `mode` command's own `ok`. So the
+newest; when mode is on again they are drawn first, each in 10 frames, before the `mode` command's own `ok`. So the
 header alone never has to carry a hidden answer. With `strip scan on`, a scan's transfer (below) can draw while the area would otherwise be hidden: its frames carry the kept messages too, so such an answer can be drawn there first. A buy that ends in the tail has its `result` message (units and
 total) drawn in the tail, so the app gets it before the area is hidden.
 

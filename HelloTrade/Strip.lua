@@ -7,14 +7,15 @@
 --
 -- What it draws (414 section 4): in trader mode the whole frame; after mode off the header and the
 -- messages (flag 128, no chunk) while a command runs, the last result is under 2 s old or a message
--- has not shown in 3 frames; else nothing (the area hidden). Messages posted while nothing is drawn
+-- has not shown in 10 frames; else nothing (the area hidden). Messages posted while nothing is drawn
 -- are kept, the 16 newest, and drawn first when it draws again.
 -- The pure parts (bytes, squares, the scan's chunks) are HelloTrade.strip, for the tests and the
 -- vectors in tests/vectors/trade/.
 
 local H = HelloTrade
 local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
-local DWELL, RESERVE, HIDDEN, SHOWN, BUILD = 0.1, 128, 16, 3, 500   -- s; bytes; messages; frames; items a frame
+local DWELL, RESERVE, HIDDEN, BUILD = 0.1, 128, 16, 500   -- s; bytes; messages; items a frame
+local SHOWN, HOVER = 10, 3   -- the frames that a message shows in at least; a hover's
 local FINDER = { 4, 2, 1, 7, 0, 6, 3, 5 }
 local START = { [9] = 31, [6] = 73 }   -- the first data square: finder, depth, references
 local RESULT = { ok = 1, over = 2, money = 3, busy = 4, closed = 5, unsupported = 6, noanswer = 7, failed = 8,
@@ -421,22 +422,25 @@ local function pull()   -- new messages of the kinds the strip carries
                 for i = #pending, 1, -1 do if pending[i][2]:byte(3) == 14 then table.remove(pending, i) end end
             end
             if b then
-                pending[#pending + 1] = { m.n, b, 0, hover = m.kind == "hover",
-                    stays = m.kind == "result" and m.result ~= "pending" }
+                pending[#pending + 1] = { m.n, b, 0, hover = m.kind == "hover" }
             end
         end
     end
 end
 
--- Drops each message that has shown in 3 frames. 0.4.48 (section 8, "Messages"): in trader mode the newest message stays
--- when it is a command's end, so a reader that saw no frame for a while still gets a buy's units and total. A hover is
--- state: it ends nothing.
+-- 0.4.49 (section 8, "Messages"): a message shows in 10 frames (1 s at least). In trader mode it then stays while it and
+-- the newer ones fit in the reserve, so a reader that saw no frame for a while still gets a command's messages with its
+-- result, and the chunk keeps its place. A hover is state: it goes after 3 frames.
 local function drop(whole)
-    local newest = true
+    local bytes = 0
     for i = #pending, 1, -1 do
         local p = pending[i]
-        if p[3] >= SHOWN and not (whole and newest and p.stays) then table.remove(pending, i) end
-        newest = newest and p.hover
+        if p.hover and p[3] >= HOVER then
+            table.remove(pending, i)
+        else
+            bytes = bytes + #p[2]
+            if p[3] >= SHOWN and not (whole and bytes <= RESERVE) then table.remove(pending, i) end
+        end
     end
 end
 

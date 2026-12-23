@@ -40,7 +40,7 @@ confirm, a bid, a post, an unpost or a send, the app treats it as maybe done and
 **The reader's key.** A reader tells two outcomes apart only by what the strip shows: the verb (by its `seq`), the
 result, the why and the messages that always come. Rows with the same verb, result, why and required kinds are one
 row (the test checks it), with the stricter state, `maybe_done` and `resend` of the cases it covers. A quote message
-stays only 3 frames, and a repeated `seq` gives the result with no quote. So a reader cannot be sure that no quote
+stays at least 10 frames, not for good, and a repeated `seq` gives the result with no quote. So a reader cannot be sure that no quote
 came: every `buy failed` and `buy noanswer` row is maybe done.
 
 **Where the table is stricter than the spec.** An event that names no request can come from a person's action or
