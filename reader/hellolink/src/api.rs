@@ -726,10 +726,14 @@ fn state_body(objects: &[(String, Value)], p: &Map<String, Value>, life: &Life) 
             format!("{}: {{{}}}", dumps(&json!(k)), fields.join(", "))
         })
         .collect();
-    // format 2: the keyframe's age now and the names, after `age` (docs/specs/213.md, section 9)
+    // the picture's lag, then format 2: the keyframe's age now and the names, after `age`
+    // (docs/specs/213.md, section 9)
     let mut key_age = p
-        .get("keyAge")
-        .map_or(String::new(), |a| format!(", \"keyAge\": {}", dumps(a)));
+        .get("lag")
+        .map_or(String::new(), |l| format!(", \"lag\": {}", dumps(l)));
+    if let Some(age) = p.get("keyAge") {
+        key_age += &format!(", \"keyAge\": {}", dumps(age));
+    }
     if let Some(names) = p.get("names") {
         key_age += &format!(", \"names\": {}", dumps(names));
     }
