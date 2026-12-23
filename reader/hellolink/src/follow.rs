@@ -21,10 +21,12 @@ use crate::trade_area::{self, MAX_SQUARES};
 use crate::trade_state::{OwnedList, Scan, TradeState};
 use crate::watch::{Event, Watcher};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::convert::Infallible;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -409,6 +411,10 @@ impl World {
         let game_program = program.clone();
         let look_program = program.clone();
         let mut fallback = Screencapture::real();
+        // the game's process id at the last check (None: no game, or the check failed), for the
+        // listing, the looks and the search: the capture tool takes that process's window
+        let checked = Rc::new(Cell::new(None));
+        let (search_pid, look_pid, list_pid) = (checked.clone(), checked.clone(), checked.clone());
         World {
             now: Box::new(move || start.elapsed().as_secs_f64()),
             unix: Box::new(unix_now),
@@ -434,7 +440,8 @@ impl World {
                         false => SearchFrom::Displays,
                     };
                     let mut game = || capture::game_runs_for(program.as_deref()) == Ok(true);
-                    let got = capture::locate_in(tool, colour, first, &mut game, note);
+                    let pid = search_pid.get();
+                    let got = capture::locate_in(tool, colour, first, pid, &mut game, note);
                     blank = capture::next_blank(blank, &got);
                     got.map_err(|e| match interrupted() {
                         true => Halt::Stop,
@@ -449,7 +456,8 @@ impl World {
                 let mut game = || capture::game_runs_for(look_program.as_deref()) == Ok(true);
                 // the top only: the look is given a height of at most 64 (one frame at 64)
                 let listed = listed.map(|(w, h)| if whole { (w, h) } else { (w, h.min(64)) });
-                capture::look_at_window(tool, colour, listed, &mut game, note).map_err(|e| {
+                let pid = look_pid.get();
+                capture::look_at_window(tool, colour, listed, pid, &mut game, note).map_err(|e| {
                     match interrupted() {
                         true => Halt::Stop,
                         false => Halt::Failed(e),
@@ -475,18 +483,22 @@ impl World {
             err: Box::new(Outlet::new(io::stderr())),
             reader_left: capture::reader_left,
             tell: Box::new(|_| {}),
-            game: Box::new(move || capture::game_process_for(game_program.as_deref())),
+            game: Box::new(move || {
+                let got = capture::game_process_for(game_program.as_deref());
+                checked.set(got.clone().unwrap_or_default());
+                got
+            }),
             frames: Arc::new(Orders::default()),
             trade: Box::new(|_, _, _| {}),
             auras: Box::new(|_| {}),
             // no listing is started after Ctrl-C; a failed listing gives its reason, which the
             // reader says while it waits (#651); with a pipe's reader thread left, it ends the
             // watch, as a capture does (review of #665)
-            window_size: Box::new(|tool| {
+            window_size: Box::new(move |tool| {
                 if interrupted() {
                     return Err(Halt::Stop);
                 }
-                match capture::game_window(tool, capture::LOOK_AGAIN_WAIT) {
+                match capture::game_window(tool, list_pid.get(), capture::LOOK_AGAIN_WAIT) {
                     Ok(listed) => Ok(listed.first().map(|&(_, width, height)| (width, height))),
                     Err(_) if interrupted() => Err(Halt::Stop),
                     Err(e) => Err(Halt::Failed(e)),
@@ -2419,6 +2431,7 @@ impl Reader<'_> {
             if shots && let Some(at) = command.iter().position(|w| w == "--window") {
                 command.insert(at + 2, "--shots".into()); // after `--window Wow`
             }
+            let command = capture::of_process(command, game); // `--window Wow --pid N [--shots]`
             let mut stream = (self.world.stream)(&command, 0.5);
             self.tool = Tool {
                 shots,

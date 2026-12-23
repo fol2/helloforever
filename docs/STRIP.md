@@ -856,7 +856,13 @@ the install streamed a remembered display). `watch --display` takes the displays
 -1 is not taken then). The tool picks the
 largest window of "Wow" at the normal window level (layer 0) at each call (ACCEPTED limit, review
 of #316: the game has one main window; a stream that no longer shows the row sends the reader to
-search again). Windows at other levels are left out since #547: on 4 Dec 2026 the game held an
+search again). Since 22 Dec 2026 it picks among the windows of the game's process only: the reader
+gives each listing, look and stream of the window the process id of its last game check
+(`--window Wow --pid <id>`), so that at a restart the tool does not take the window of the other
+process (review of #666). When that process has no window, the tool picks by the name alone, as
+before, and a wrong id never leaves the reader blind. A stream with `--shots` then says so in the
+reader's log (`the capture tool: window: process <id> has none; the window of process <other id>`).
+The commands below leave `--pid` out. A tool given with `--capture` must take `--pid`. Windows at other levels are left out since #547: on 4 Dec 2026 the game held an
 off-screen menu window (layer 101, 2333 x 3057 points) larger than its own, which gave no frame
 and sent the reader to display 0. When
 the search finds the row on a display, not in the window, the reader says so on its error output
@@ -1060,7 +1066,7 @@ order, also saves every n-th sample of the whole window as a JPEG. There is no s
   With it off, an order answers 409, and the tool is the band-only tool (`HLC1`), except the
   window's own stream of the start since #651: with the window first it gets `--shots` (`HLC2`)
   with `--frames` off too, for its `band` lines, and saves no frames. With it on,
-  the tool of the game's window gets `--shots` after `--window Wow`; a display's tool and the
+  the tool of the game's window gets `--shots` after `--window Wow --pid <id>`; a display's tool and the
   search's one-frame probe never do. The band in the tool's arguments stays as before. Before a
   `--shots` tool starts, the reader lists the window's size, clamps the band to it (at 1 pixel a
   point an odd-width window was passed by 1 pixel) and, when the size changed since the last

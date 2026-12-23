@@ -118,6 +118,18 @@ fn system_unix() -> f64 {
         .as_secs_f64()
 }
 
+/// A stream's command without its `--pid N`, and that N: the game's process whose window it takes.
+/// The tests of a command's other words read it so; `a_window_stream_names_the_game_s_process`
+/// reads N, and tests/processes/cli.rs the whole command.
+fn without_pid(command: &[String]) -> (Vec<String>, Option<u32>) {
+    let mut words = command.to_vec();
+    let Some(at) = words.iter().position(|w| w == "--pid") else {
+        return (words, None);
+    };
+    let pair: Vec<String> = words.drain(at..at + 2).collect();
+    (words, Some(pair[1].parse().unwrap()))
+}
+
 /// A world on the test's clock: sleeps move it; no capture tool part is there until the test
 /// gives it (each ends the watch). Its Unix clock is the system's.
 fn world(clock: &Clock, out: &Buf, err: &Buf) -> World {
@@ -695,7 +707,7 @@ fn start_in(remember: Option<&Path>, stream_of: StreamOf, words: &[&str]) -> Sta
     let (o, st) = (order.clone(), streams.clone());
     w.stream = Box::new(move |command, _| {
         let (o, st, f) = (o.clone(), st.clone(), frame.clone());
-        let command = command.to_vec();
+        let (command, _) = without_pid(command);
         let closed = o.clone();
         let frames = lazily(move |n| {
             if n == 0 {
@@ -1771,8 +1783,10 @@ type Shared = Arc<Mutex<f64>>;
 /// What the fake capture tools of a run saw and said (#409).
 #[derive(Default)]
 struct Tape {
-    /// Each tool's command.
+    /// Each tool's command, without its `--pid N`.
     commands: Vec<Vec<String>>,
+    /// Each command's `--pid N` (None: it has none).
+    pids: Vec<Option<u32>>,
     /// Each tool's control lines.
     lines: Vec<Vec<String>>,
     /// Each tool's stderr lines not yet taken.
@@ -1853,10 +1867,11 @@ impl Iterator for Fake {
             t.acked_at.push(at);
         }
         // a slow switch (review of #669): the new band after `switch_after` frames of the old
-        // one, and its answer with it
+        // one, and its answer with it; an item with no frame counts for nothing
+        let frame = matches!(item, Some(Ok(Some(_))));
         let mut made = vec![];
         for (tool, left, band) in t.switches.iter_mut() {
-            if *tool == self.tool {
+            if *tool == self.tool && frame {
                 *left = left.saturating_sub(1);
                 if *left == 0 {
                     made.push(*band);
@@ -2368,7 +2383,9 @@ impl Rig {
         w.stream = Box::new(move |command, _| {
             let tool = {
                 let mut t = tape.borrow_mut();
-                t.commands.push(command.to_vec());
+                let (words, pid) = without_pid(command);
+                t.commands.push(words);
+                t.pids.push(pid);
                 t.lines.push(vec![]);
                 t.replies.push(vec![]);
                 t.sent_at.push(vec![]);
@@ -3686,7 +3703,8 @@ fn traded(name: &str, run: Run) -> (Traded, PathBuf) {
     let (st, c, seq) = (started.clone(), clock.clone(), Rc::new(Cell::new(0)));
     let (streams, ends) = (run.streams, run.ends);
     w.stream = Box::new(move |command, _| {
-        st.borrow_mut().push(command.to_vec());
+        let (command, _) = without_pid(command);
+        st.borrow_mut().push(command.clone());
         // the crop: [tool, --window, Wow, stream, index, left, top, width, lines, fps] for the
         // window, [tool, stream, display, left, top, width, lines, fps] for a display
         let at = if command[1] == "--window" { 7 } else { 5 };
@@ -3857,7 +3875,8 @@ fn aura_run(
     w.auras = Box::new(move |block| t.borrow_mut().push((st.borrow().len(), s.get(), block)));
     let (st, c) = (started.clone(), clock.clone());
     w.stream = Box::new(move |command, _| {
-        st.borrow_mut().push(command.to_vec());
+        let (command, _) = without_pid(command);
+        st.borrow_mut().push(command.clone());
         // the window's crop: [tool, --window, Wow, stream, index, left, top, width, lines, fps]
         let size = |i: usize| command[i].parse::<usize>().unwrap();
         let (width, height) = (size(7), size(8).min(120));
@@ -5955,6 +5974,31 @@ fn a_working_display_stream_hands_over_to_the_window_after_a_look_that_sees_the_
             && rig.looks.borrow().len() == 1,
         "the window's stream after the display's look that saw the row, with one search only \
          ({starts:?}, {commands:?}, looks {looks:?})"
+    );
+}
+
+#[test]
+fn a_window_stream_names_the_game_s_process() {
+    // review of #666, round 2, P1 2: the tool chose the game's window by its name only, so at a
+    // restart it could take the last process's window. The display's stream first (no process),
+    // the window's from about 70 s, and the game is a new process at 80 s.
+    let rig = Rig::new();
+    rig.hands.restart.set(80.0);
+    display_then_window(&rig);
+    let (commands, starts) = (rig.commands(), rig.hands.tape.borrow().starts.clone());
+    let pids = rig.hands.tape.borrow().pids.clone();
+    let want: Vec<Option<u32>> = starts
+        .iter()
+        .zip(&commands)
+        .map(|(&at, c)| match c.contains(&"--window".to_string()) {
+            true => rig.hands.pid(at),
+            false => None,
+        })
+        .collect();
+    assert!(
+        pids == want && [None, Some(1), Some(2)].iter().all(|p| pids.contains(p)),
+        "each window stream has the process id of the check just before it, a display's none \
+         ({pids:?}, {starts:?}, {commands:?})"
     );
 }
 

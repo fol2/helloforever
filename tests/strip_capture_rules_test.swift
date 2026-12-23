@@ -366,6 +366,7 @@ func jpegs(_ dir: String) -> [String] { names(dir).filter { $0.hasSuffix(".jpg")
 enum RulesTest {
     static func main() {
         oneToOneCheck()
+        windowsOfTheProcess()
         headerAndTime()
         parser()
         controlSteps()
@@ -388,8 +389,30 @@ enum RulesTest {
         offDuringOwnEnd()
         writeDuringStop()
         bandLine()
+        quietLine()
         print("== \(checks) checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    // what a stream gave after its last picture, for the line at its stop
+    static func quietLine() {
+        let second: UInt64 = 1_000_000_000
+        var quiet = Quiet(since: 10 * second)
+        // the reader leaves a silent row after 3 s (watch.rs, STALE_AFTER): the limit is under that
+        check(quiet.line(now: 10 * second + 1_999_999_999, load: 1) == nil, "quiet: no line under 2 s")
+        check(quiet.line(now: 12 * second, load: 88.65)
+              == "quiet: no picture for 2.0 s (samples since: idle 0, blank 0, suspended 0, other 0); load 88.6",
+              "quiet: a stream with no sample at all")
+        for status in [1, 1, 1, 2, 3, 3, 4, 5, nil] as [Int?] { quiet.sample(status: status, now: 15 * second) }
+        check(quiet.line(now: 17 * second + 150_000_000, load: 0)
+              == "quiet: no picture for 7.1 s (samples since: idle 3, blank 1, suspended 2, other 3); load 0.0",
+              "quiet: each status is counted, and no notice counts as a picture")
+        quiet.sample(status: 0, now: 20 * second)
+        check(quiet.line(now: 21 * second, load: 1) == nil, "quiet: a picture ends the silence")
+        check(quiet.line(now: 25 * second, load: 12.5)
+              == "quiet: no picture for 5.0 s (samples since: idle 0, blank 0, suspended 0, other 0); load 12.5",
+              "quiet: a picture clears the counts")
+        check(quiet.line(now: 19 * second, load: 1) == nil, "quiet: a clock that reads earlier gives no line")
     }
 
     // the 1:1 check, each field alone; the band inside the buffer (section 3, section 2)
@@ -428,6 +451,16 @@ enum RulesTest {
         check(!bandInside(x: 0, y: 1, w: 10, h: Int.max, width: 3456, height: 2234), "band: height Int.max refused, no trap")
         check(json("{\"a\": 1}{\"b\": 2}") == nil && json("{\"a\": 1,}") == nil
               && json("{\"a\": {\"b\": 2}, \"c\": \"d\"}") != nil, "the test's JSON decoder refuses two records and a trailing comma")
+    }
+
+    // `--pid`: the windows of that process; a process with no window never leaves the reader blind
+    static func windowsOfTheProcess() {
+        let windows: [(name: String, pid: Int32?)] = [("old", 7), ("new", 8), ("new menu", 8), ("no owner", nil)]
+        func taken(_ pid: Int32?) -> [String] { ofProcess(windows, pid: pid) { $0.pid }.map { $0.name } }
+        check(taken(8) == ["new", "new menu"], "pid: only the windows of that process")
+        check(taken(7) == ["old"], "pid: another process's windows are left out")
+        check(taken(9) == ["old", "new", "new menu", "no owner"], "pid: a process with no window: the choice by name, as before")
+        check(taken(nil) == ["old", "new", "new menu", "no owner"], "pid: no --pid: the choice by name")
     }
 
     // HLC2's 32-byte header (section 5); display_ns from ticks (section 9)
