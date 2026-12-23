@@ -191,6 +191,11 @@ impl Game {
             pattern: format!("sleep {seconds}$"),
         }
     }
+
+    /// Its process id, as the reader's check of the game gives it.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
 }
 
 impl Drop for Game {

@@ -2,6 +2,20 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-22 (the window of the game's own process)
+
+**Fixed** (the reader and the capture tool, `docs/STRIP.md` section 10; #823). The reader gives the capture tool the process id
+of its last game check (`--pid`), and the tool takes that process's window. Before, it took the largest window with the game's
+name, so at a game restart it could take the other process's. When the process has no window, the tool picks by the name, as
+before. A tool given with `--capture` must take `--pid`. Not run in the game yet: `docs/plans/651.md`, the open list.
+
+## The reader's capture tool — 2026-12-22 (what a silent stream still gave)
+
+**Added** (the capture tool's `--shots` stream, `tools/diagnostics/README.md`). A stream that the reader leaves after 2 s or more
+with no picture gives one line in the reader's log: `the capture tool: quiet: no picture for N s (samples since: idle …, blank …,
+suspended …, other …); load …`. macOS can stop a stream's pictures while the stream stays open, and until now nothing told why. No
+event, no `/state` field, no wait and no retry changes.
+
 ## The reader — 2026-12-22 (after a silence, the stream starts with no look)
 
 **Changed** (the reader, `docs/STRIP.md` section 10; #810). When a running stream of the game's window goes silent, the reader

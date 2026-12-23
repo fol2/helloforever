@@ -419,13 +419,13 @@ fn a_listing_of_the_game_s_window_says_why_it_failed() {
         &gone,
         "#!/bin/sh\necho 'no window of Wow to capture' >&2\nexit 3\n",
     );
-    let (got, seconds) = took(|| hellolink::capture::game_window(&late, THREE));
+    let (got, seconds) = took(|| hellolink::capture::game_window(&late, None, THREE));
     assert!(
         (THREE..THREE + 2.0).contains(&seconds)
             && matches!(&got, Err(e) if e == "no list of the game's window in 3 s"),
         "a listing of the window that does not come names the window ({got:?}, {seconds} s)"
     );
-    let got = hellolink::capture::game_window(&gone, THREE);
+    let got = hellolink::capture::game_window(&gone, None, THREE);
     assert!(
         matches!(&got, Err(e) if e == "no window of Wow to capture"),
         "the tool's reason, as it said it ({got:?})"
@@ -773,6 +773,7 @@ fn a_game_that_ends_during_the_search_leaves_the_displays_unread() {
         &tool,
         hellolink::capture::Colour::Srgb,
         hellolink::capture::SearchFrom::Window,
+        None,
         &mut || false,
         &mut |_| {},
     );
@@ -799,6 +800,7 @@ fn a_game_that_ends_while_the_displays_are_listed_leaves_them_unread() {
         &tool,
         hellolink::capture::Colour::Srgb,
         hellolink::capture::SearchFrom::Window,
+        None,
         &mut || {
             asked += 1;
             asked == 1 // runs when the displays are listed, then ends
@@ -840,6 +842,7 @@ fn a_game_window_that_is_a_thumbnail_is_named_in_the_reason() {
         &tool,
         hellolink::capture::Colour::Srgb,
         hellolink::capture::SearchFrom::Window,
+        None,
         &mut || true,
         &mut |_| {},
     );
@@ -878,6 +881,7 @@ fn a_thumbnail_that_gives_frames_with_no_row_is_named_and_still_counted() {
         &tool,
         hellolink::capture::Colour::Srgb,
         hellolink::capture::SearchFrom::Window,
+        None,
         &mut || true,
         &mut |_| {},
     );
@@ -913,6 +917,7 @@ fn a_look_again_at_a_window_that_gives_no_frame_ends_within_its_wait() {
         &tool,
         hellolink::capture::Colour::Srgb,
         None,
+        None,
         &mut || true,
         &mut |_| {},
     );
@@ -946,6 +951,7 @@ fn a_look_at_a_window_listed_before_lists_it_no_more_and_ends_within_its_wait() 
         &tool,
         hellolink::capture::Colour::Srgb,
         Some((4112, 2658)),
+        None,
         &mut || true,
         &mut |_| {},
     );
@@ -980,6 +986,7 @@ fn a_look_at_a_listed_window_waits_for_a_slow_first_frame() {
         &tool,
         hellolink::capture::Colour::Srgb,
         Some((2560, 4)),
+        None,
         &mut || true,
         &mut |_| {},
     );
@@ -1000,6 +1007,7 @@ fn a_look_given_64_lines_reads_one_frame() {
         &tool,
         hellolink::capture::Colour::Srgb,
         Some((2560, 64)),
+        None,
         &mut || true,
         &mut |_| {},
     );
@@ -1028,6 +1036,7 @@ fn a_look_at_the_window_asks_for_the_game_before_each_capture_after_a_wait() {
         &tool,
         hellolink::capture::Colour::Srgb,
         Some((2560, 4)),
+        None,
         &mut || {
             asked += 1;
             false
@@ -1052,6 +1061,7 @@ fn a_look_at_the_window_asks_for_the_game_before_each_capture_after_a_wait() {
         &tool,
         hellolink::capture::Colour::Srgb,
         None,
+        None,
         &mut || false,
         &mut |_| {},
     );
@@ -1074,6 +1084,7 @@ fn the_search_asks_for_the_game_before_each_capture_of_the_window() {
         &tool,
         hellolink::capture::Colour::Srgb,
         hellolink::capture::SearchFrom::Window,
+        None,
         &mut || false,
         &mut |_| {},
     );
@@ -1101,6 +1112,7 @@ fn a_window_listing_that_left_a_reader_thread_ends_the_search_and_the_look() {
         &tool,
         hellolink::capture::Colour::Srgb,
         hellolink::capture::SearchFrom::Window,
+        None,
         &mut || true,
         &mut |_| {},
     );
@@ -1114,6 +1126,7 @@ fn a_window_listing_that_left_a_reader_thread_ends_the_search_and_the_look() {
     let got = hellolink::capture::look_at_window(
         &tool,
         hellolink::capture::Colour::Srgb,
+        None,
         None,
         &mut || true,
         &mut |_| {},
@@ -1134,6 +1147,7 @@ fn a_game_check_that_takes_the_look_s_time_starts_no_capture() {
     let got = look_at_window(
         &tool,
         hellolink::capture::Colour::Srgb,
+        None,
         None,
         &mut || {
             thread::sleep(Duration::from_secs_f64(LOOK_AGAIN_WAIT + 0.2));

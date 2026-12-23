@@ -60,6 +60,7 @@ fn after_ctrl_c_no_process_is_started() {
         tool,
         Colour::Srgb,
         None,
+        None,
         &mut || {
             asked += 1;
             true
@@ -74,6 +75,7 @@ fn after_ctrl_c_no_process_is_started() {
         tool,
         Colour::Srgb,
         SearchFrom::Window,
+        None,
         &mut || {
             asked += 1;
             true

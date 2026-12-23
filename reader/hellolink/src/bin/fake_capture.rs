@@ -77,7 +77,7 @@ const JUNK: &[u8] = b"JUNKJUNKJUNKJUNKJUNK";
 const WIDTH: usize = 2560;
 const HEIGHT: usize = 4;
 /// The tool's usage lines for a `stream` call that it refuses (tools/strip_capture.swift).
-const WINDOW_USAGE: &str = "usage: strip_capture --window <application> [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]";
+const WINDOW_USAGE: &str = "usage: strip_capture --window <application> [--pid <process id>] [--shots] list | stream 0 <x> <y> <width> <height> <frames a second> [count]";
 const DISPLAY_USAGE: &str = "usage: strip_capture [--colour srgb|display] list | stream <display> <x> <y> <width> <height> <frames a second> [count]";
 
 fn nap(seconds: &str) -> Result<(), String> {
@@ -240,6 +240,10 @@ fn start_of(args: &[String]) -> Result<Start, String> {
     let window = rest.len() >= 2 && rest[0] == "--window";
     if window {
         rest.drain(..2);
+        // the fake has one window: it is any process's
+        if rest.len() >= 2 && rest[0] == "--pid" && rest[1].parse::<i32>().is_ok() {
+            rest.drain(..2);
+        }
     }
     if shots && (!window || display) {
         return Err("usage: --shots needs --window and the sRGB stream (docs/specs/409.md)".into());

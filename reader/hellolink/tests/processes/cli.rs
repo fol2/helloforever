@@ -32,7 +32,7 @@ fn running(pid: u32) -> bool {
 struct Watch {
     child: Child,
     /// The game stands in while the reader runs (#348); dropped after `child` is stopped.
-    _game: Game,
+    game: Game,
     state: PathBuf,
     out: Receiver<Vec<u8>>,
     seen: Vec<u8>,
@@ -82,7 +82,7 @@ impl Watch {
         }
         Watch {
             child,
-            _game: game,
+            game,
             state,
             out,
             seen: vec![],
@@ -174,6 +174,26 @@ fn ctrl_c_stops_the_capture_and_ends_cleanly() {
     assert!(
         !running(capture),
         "... and the capture it was streaming from is stopped, not left running"
+    );
+}
+
+#[test]
+fn every_capture_of_the_window_names_the_game_s_process() {
+    // review of #666, round 2, P1 2: the listing, the look and the stream each give the tool the
+    // process id of the reader's own check
+    let mut w = Watch::start("game-pid", "list 0 2560 4\nstream 1\nstream 1 2 hold\n");
+    w.until("\"seq\": 2", 30.0).unwrap();
+    let calls = fs::read_to_string(w.state.join("calls")).unwrap();
+    let calls: Vec<&str> = calls.lines().collect();
+    let own = format!("--window Wow --pid {} ", w.game.pid());
+    let rest: Vec<&str> = calls.iter().filter_map(|c| c.strip_prefix(&own)).collect();
+    assert!(
+        rest.len() == calls.len()
+            && rest.len() == 3
+            && rest[0] == "list"
+            && rest[1].starts_with("stream 0 ")
+            && rest[2].starts_with("--shots stream 0 "),
+        "the listing, the look and the stream, each with `{own}` ({calls:?})"
     );
 }
 

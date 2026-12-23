@@ -21,4 +21,10 @@ fn the_window_filter_keeps_only_windows_at_the_normal_level() {
         "the window filter takes a window at any level (a menu window can be the largest): {}",
         filter[0].trim()
     );
+    // of those windows, the largest of the process that `--pid` names (the rule itself:
+    // tests/strip_capture_rules_test.swift)
+    assert!(
+        source.contains("ofProcess(theirs, pid: processOf)"),
+        "the tool applies the process rule to its filtered windows"
+    );
 }

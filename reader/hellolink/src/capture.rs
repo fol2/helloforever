@@ -96,6 +96,16 @@ impl Colour {
     }
 }
 
+/// `command` with `--pid <pid>` after its `--window <game>`: the tool then takes that process's
+/// window, or, when that process has none, the window by the game's name (review of #666, round 2).
+/// A display's command stays as it is, and so does each command with no `pid`.
+pub fn of_process(mut command: Vec<String>, pid: Option<u32>) -> Vec<String> {
+    if let (Some(pid), Some(at)) = (pid, command.iter().position(|w| w == "--window")) {
+        command.splice(at + 2..at + 2, ["--pid".to_string(), pid.to_string()]);
+    }
+    command
+}
+
 /// Seconds as Python's "%g" writes the limits above (15.0 is "15").
 fn g(seconds: f64) -> String {
     format!("{seconds}")
@@ -919,13 +929,18 @@ pub type Found = (i64, i64, (f64, i64, f64));
 /// not list them in `wait` seconds (ONE_FRAME_WAIT in use; a silent capture service: the caller
 /// tries again later).
 pub fn displays(tool: &Path, wait: f64) -> Result<Vec<(i64, i64, i64)>, String> {
-    listed(tool, &[], wait)
+    listed(tool, &[], None, wait)
 }
 
 /// The game's window as the capture tool lists it (`--window`), as GAME_WINDOW_INDEX: one entry.
-/// Err when the game has no window, or the tool has no `--window`.
-pub fn game_window(tool: &Path, wait: f64) -> Result<Vec<(i64, i64, i64)>, String> {
-    let listed = listed(tool, &["--window", GAME_WINDOW], wait)?;
+/// `pid`: the game's process id, when the caller's last check gave one (`of_process`). Err when the
+/// game has no window, or the tool has no `--window` (or no `--pid`, with a `pid`).
+pub fn game_window(
+    tool: &Path,
+    pid: Option<u32>,
+    wait: f64,
+) -> Result<Vec<(i64, i64, i64)>, String> {
+    let listed = listed(tool, &["--window", GAME_WINDOW], pid, wait)?;
     Ok(listed
         .into_iter()
         .map(|(_, width, height)| (GAME_WINDOW_INDEX, width, height))
@@ -938,8 +953,8 @@ pub type Listed = Vec<(i64, i64, i64)>;
 /// The game's window as `game_window` lists it; None when it is not listed. Err at Ctrl-C, and
 /// when the listing left a pipe's reader thread: as at a capture, that ends the watch (review of
 /// #665 and #666).
-pub fn window_listed(tool: &Path, wait: f64) -> Result<Option<Listed>, String> {
-    match game_window(tool, wait) {
+pub fn window_listed(tool: &Path, pid: Option<u32>, wait: f64) -> Result<Option<Listed>, String> {
+    match game_window(tool, pid, wait) {
         Ok(window) => Ok(Some(window)),
         Err(_) if interrupted() => Err("interrupted".into()),
         Err(e) if reader_left() => Err(e),
@@ -947,11 +962,17 @@ pub fn window_listed(tool: &Path, wait: f64) -> Result<Option<Listed>, String> {
     }
 }
 
-fn listed(tool: &Path, before: &[&str], wait: f64) -> Result<Vec<(i64, i64, i64)>, String> {
+fn listed(
+    tool: &Path,
+    before: &[&str],
+    pid: Option<u32>,
+    wait: f64,
+) -> Result<Vec<(i64, i64, i64)>, String> {
     let command: Vec<String> = std::iter::once(tool.to_string_lossy().into_owned())
         .chain(before.iter().map(|s| s.to_string()))
         .chain(std::iter::once("list".to_string()))
         .collect();
+    let command = of_process(command, pid);
     let (code, out, err) = match run_limited(&command, wait) {
         Ok(done) => done,
         Err(Unrun::Late) => {
@@ -1093,17 +1114,19 @@ pub fn locate(
         Colour::Srgb => SearchFrom::Window,
         Colour::Display => SearchFrom::Displays,
     };
-    locate_in(tool, colour, from, &mut || true, note)
+    locate_in(tool, colour, from, None, &mut || true, note)
 }
 
 /// `locate`, with the game's window first only with `SearchFrom::Window` (`watch --display`:
-/// `Displays`). `game` is asked again before the displays are read (#348): the game may have
+/// `Displays`). `pid`: the game's process id at the caller's last check, whose window is taken
+/// (`of_process`). `game` is asked again before the displays are read (#348): the game may have
 /// ended since the reader asked, and its window with it (a game that quits closes its window
 /// seconds before its process ends).
 pub fn locate_in(
     tool: &Path,
     colour: Colour,
     from: SearchFrom,
+    pid: Option<u32>,
     game: &mut dyn FnMut() -> bool,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Result<Found, String>, String> {
@@ -1111,7 +1134,7 @@ pub fn locate_in(
     let mut thumbnail = None;
     // a listing ended by Ctrl-C, or one that left a reader thread, ends the search (review of #666)
     let window = match from == SearchFrom::Window && colour == Colour::Srgb {
-        true => window_listed(tool, ONE_FRAME_WAIT)?,
+        true => window_listed(tool, pid, ONE_FRAME_WAIT)?,
         false => None,
     };
     if let Some(window) = window {
@@ -1122,7 +1145,7 @@ pub fn locate_in(
         // the list may wait seconds, and so may each capture: the game asked for before each
         // capture of the window (review of #665; LESSONS.md, the game checked after any wait)
         let one = &mut |command: &[String]| match game() {
-            true => one_frame(command, ONE_FRAME_WAIT),
+            true => one_frame(&of_process(command.to_vec(), pid), ONE_FRAME_WAIT),
             false => Ok(None),
         };
         let mut frames = 0;
@@ -1172,13 +1195,15 @@ pub const LOOK_AGAIN_WAIT: f64 = 3.0;
 /// None (no window, no frame, no row, no game, or `--colour display`). Err only at Ctrl-C or a
 /// reader thread left behind. `listed`: the window's size when the caller listed it and checked
 /// the game just before (the look of a game start, #651: no second listing a look); None: the
-/// look lists it (a reader that reads a display while the window comes first, #395). `game` is
+/// look lists it (a reader that reads a display while the window comes first, #395). `pid`: the
+/// game's process id at the caller's last check, whose window is taken (`of_process`). `game` is
 /// asked before each capture after a wait: the listing, or the capture before (review of #665).
 /// `note` gets the row of each frame: a look whose `note` was never called gave no frame.
 pub fn look_at_window(
     tool: &Path,
     colour: Colour,
     listed: Option<(i64, i64)>,
+    pid: Option<u32>,
     game: &mut dyn FnMut() -> bool,
     note: &mut dyn FnMut(Option<&Row>),
 ) -> Result<Option<Found>, String> {
@@ -1197,7 +1222,7 @@ pub fn look_at_window(
         Some((width, height)) => vec![(GAME_WINDOW_INDEX, width, height)],
         // a listing ended by Ctrl-C, or one that left a reader thread, ends the look (review of
         // #666)
-        None => match window_listed(tool, LOOK_AGAIN_WAIT)? {
+        None => match window_listed(tool, pid, LOOK_AGAIN_WAIT)? {
             Some(window) => window,
             None => return Ok(None),
         },
@@ -1209,7 +1234,7 @@ pub fn look_at_window(
     let one = &mut |command: &[String]| {
         let runs = left() > 0.05 && (std::mem::take(&mut checked) || game());
         match left() {
-            wait if runs && wait > 0.05 => one_frame(command, wait),
+            wait if runs && wait > 0.05 => one_frame(&of_process(command.to_vec(), pid), wait),
             _ => Ok(None),
         }
     };

@@ -44,7 +44,7 @@ Copy a record first: `ssh macbookpro 'cat "$HOME/Library/Application Support/Hel
 
 The evidence that the window stream delivers something other than a screenshot shows. On the machine that runs the game; tell the companion's app session first.
 
-1. The tool and the arguments the live reader uses: `ps -axww -o args | grep strip_capture`. Note the tool's path and the `--window Wow stream 0 X Y W H ...` numbers. No such line: the reader is not streaming the window; stop.
+1. The tool and the arguments the live reader uses: `ps -axww -o args | grep strip_capture`. Note the tool's path and the `--window Wow --pid N --shots stream 0 X Y W H ...` numbers (a band-only stream has no `--shots`). The steps below work with no `--pid`. No such line: the reader is not streaming the window; stop.
 2. The window: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow list` must print `0 <width> <height>`.
 3. One frame into a new scratch file: `perl -e 'alarm 10; exec @ARGV' <tool> --window Wow stream 0 X Y W H 2 1 > <scratchpad>/f.raw`. Its size must be 12 + W x H x 4 bytes. Under load the tool may answer "capture failed: The user declined TCCs": that is no answer; try once more later.
 4. `perl tools/diagnostics/hlc2bmp.pl < <scratchpad>/f.raw > <scratchpad>/f.bmp`, then `"$HOME/Library/Application Support/HelloLink/reader/hellolink" rows <scratchpad>/f.bmp` (the same scratch paths as step 3). It has passed only when the line has a number for `seq` (the frame was decoded); `"row": true` alone is not enough (a row of too small squares, or one that runs off the image, says it too, with `seq` null). Read `square` and `why`.
@@ -61,6 +61,7 @@ Since #770 the reader restarts the service by itself, with no person: after 3 ca
 - `capture service: restarted (<2 or 3> failed captures in a row, the last: <why>)`: the service was stopped, and macOS starts it at the next capture. When the strip is live after it, there is nothing to do.
 - `capture service: not restarted: <reason> (...)`: it could not be stopped. The reader goes on with its retries.
 - `the capture stream answers again after <N> s (last error: <why>)`: the frames are back (#792); one line for each stall, with or without a restart. `docs/STRIP.md` section 10 says what `N` counts.
+- `the capture tool: quiet: no picture for <s> s (samples since: idle <n>, blank <n>, suspended <n>, other <n>); load <n>`: the reader left a stream that gave no picture for 2 s or more (it leaves a silent row after 3 s). The counts are the notices that macOS sent in that time, `load` is the load average of the last minute. All 0: macOS sent nothing. The names are ScreenCaptureKit's own (`SCStream.h`): `idle` is no new picture, `blank` a blank display, `suspended` updates that are suspended. The line does not name a cause: put it beside the times of the other logs.
 
 By hand, only when the reader did not restart it, or when it did and the window still gives no frame:
 
