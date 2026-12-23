@@ -1677,5 +1677,5 @@ Checked in CI (the reader's `assistant` and `slots` tests). After the install, s
 
 - [ ] With no game open: the files written in the AddOns folder over 5 minutes. The target is 0. The count before the
       install is on #826.
-- [ ] With the game open: the same count, about 9 files a minute (8 slots and `.parts.json`).
+- [ ] With the game open: the same count. With the assistant off, 0; on, about 9 files a minute (8 slots and `.parts.json`).
 - [ ] The assistant in the game as before: `/hello ask session` gives its card within 20 s.

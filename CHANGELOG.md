@@ -6,7 +6,7 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 
 **Fixed** (the assistant program and the slot writer, `docs/specs/115.md` section 6; #826). Before, `assist` wrote all 200 slot
 files every minute, also with no game open, and macOS's file-event service had to tell of each. Now it writes no file while no
-game runs. While one runs it writes the 8 slots that the add-on loads next, about once a minute, and at once for an answer or
+game runs or while the assistant is off in the game. Else it writes the 8 slots that the add-on loads next, about once a minute, and at once for an answer or
 after a look. A file whose content stays the same is not written again, by any writer. The add-ons do not change.
 
 ## The reader — 2026-12-22 (the window of the game's own process)
