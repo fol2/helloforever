@@ -2,6 +2,12 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — not released (`lag`: how late the game's picture came)
+
+**Added** (the reader, `docs/STRIP.md` section 10). `/state` has `lag` beside `age`: how many seconds later than the
+quickest frame of its session the last frame came, by the game's own stamp. `age` starts at the reader's read, so a frame that
+the game held before it drew it looked fresh. The picture's real age is at least `age` + `lag`.
+
 ## The reader — 2026-12-23 (a slow capture start gets 30 s)
 
 **Fixed** (the reader, `docs/STRIP.md` section 10; #829). A stream, and a game start's look at the window, now has 30 s for its
