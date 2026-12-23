@@ -1168,3 +1168,19 @@ no step: read the ids on the strip (object 30's records, `context`), and the blo
 - [ ] In a fight: no Lua error, and no drop in the game's frame rate that was not there on 0.23.11.
 
 Result: not run yet.
+
+## 46. The learnt recipes, saved (HelloLink 0.23.1.28, #833)
+
+`Recipes.lua` is a new file in the `.toc`: install with the game closed. What the mock client proved:
+`tests/hellolink_recipes_test.lua`. When this client fills the list, and which events it fires, is open: the probe saw an empty
+list at the window's first two events (`plan/05`, the 2.5.1 box). By the owner's play. Read the saved file after the session's own
+logout, and print only counts.
+
+- [ ] The Cooking window opened for a few seconds, then a logout: `HelloLinkDB.recipes` has profession 185 with a time, the rank, and
+      learnt and not learnt ids. Their sum is near the 132 ids of the probe. No Lua error.
+- [ ] A second profession opened in the same window: its own record, and Cooking's stays.
+- [ ] One learnt and one not learnt recipe of the window, each in its own list.
+- [ ] A recipe learnt at a trainer with no profession window open: after the logout it is in `learned`, and `at` did not change.
+- [ ] Another player's profession link opened: no record changes.
+
+Result: not run yet.

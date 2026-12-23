@@ -1434,7 +1434,7 @@ HelloLinkDB.looks = {
 - The client writes a table whose keys are 1, 2, 3... without the keys (`{ 124, 125 }`); a
   reader must take both forms.
 - The other keys of `HelloLinkDB` (`on`, `x`, `y`, `size`, `depth`, `dwell`, `session`) are
-  the strip's own settings and may change without notice. Only `looks`, `probe`, `probeWindows`
+  the strip's own settings and may change without notice. Only `looks`, `recipes`, `probe`, `probeWindows`
   and `seen` are for a reader.
 - `HelloLinkDB.probe` (HelloLink 0.7.1, #185) holds the last 8 runs of `/hlink probe api`,
   newest first: `{ at = <Unix second or nil>, why = "login" | "command" | "TAXIMAP_OPENED" |
@@ -1522,6 +1522,36 @@ HelloLinkDB.looks = {
   `UnitClass` and `UnitRace`), `level` and `faction` (#768), and a level up writes the entry again too (`at` then
   the level up's time). A value the client does not give keeps the GUID's last one. An older entry has none of
   them until that character's next login. Object 36 sends the entries under a GUID, the latest seen first.
+
+- `HelloLinkDB.recipes` (HelloLink 0.23.1.28, #833): the recipes each character has learnt, by profession.
+
+  ```lua
+  HelloLinkDB.recipes = {
+      ["Player-1-0000ABCD"] = {              -- the character's GUID, object 10's `guid`; no GUID, no record
+          [185] = {                          -- the profession: its skill line id, as `id` in object 6
+              at = 1798000000,               -- the client's time() of the reading; nil if unreadable
+              rank = 225, max = 300,         -- the skill at the reading; nil if unreadable
+              learned = { 2538, 2540 },      -- the recipe (spell) ids learnt, in order
+              notLearned = { 2539 },         -- the other recipes that the client lists for the profession
+          },
+      },
+  }
+  ```
+
+  A reader has four answers. No record of the profession: **unread**. The id in `learned`: **learnt**. The id in
+  `notLearned`: **not learnt**. The id in neither list: **not known** (the client did not list it, or gave no answer for it).
+  Unread and not known are never "not learnt".
+
+  The client gives the list only while the profession's window is open. HelloLink reads it once each time the window opens,
+  when the client says that the list is ready (it is empty at first), and again for a recipe learnt with the window open. The
+  new record replaces that profession's older one whole. A recipe learnt with no window open (`NEW_RECIPE_LEARNED`, for example at a
+  trainer) moves from `notLearned` to `learned`; `at` stays the time of the reading. Nothing is written, and the older record
+  stays, when the client does not answer, when no recipe has an answer, and when the window shows another player's, a
+  guild's or an NPC's recipes. A profession with no recipe window (Herbalism, Skinning, Fishing) can stay unread for ever.
+
+  A record says what was true at `at`. It stays after the character gives the profession up: take it only while object 6 has the
+  profession, and as out of date when object 6's `rank` is lower than the record's (given up and learnt again). The file is
+  written at a logout and a `/reload`, so a recipe learnt in this session is not in it yet.
 
 - `HelloLinkDB.fullNames` (HelloLink 0.8.1): `fullNames["<player GUID>"] = { fullName = "FakeHunter Family", source = "loot", at = 1794516378 }`, keyed by `UnitGUID("player")` (two characters can share a first name and a realm). Only a GUID of the form `Player-<server id>-<hex>` counts: `""` or another form is no GUID, and nothing is kept or sent under it (#201).
   The client's `UnitName("player")` gives the first name only. The loot message gives the name
