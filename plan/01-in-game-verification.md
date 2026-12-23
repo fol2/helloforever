@@ -935,6 +935,8 @@ one, on the mini, at the swap that installs it: a game start between slots (`rea
       service (replayd) was restarted at 15:30:26 (the lead session's record). Its Health lines (`log show`,
       `screenframeCount`, one line about every 5 s) for its one capture session: 1 frame a line to 15:46:03, then 220
       to 287 a line (154 once, at 15:48:28) to 15:49:23; the slot log's "game closed" at 15:49:35.
+- [ ] HelloLink 0.23.1.28 (120 s, #829): in the record of a game start, the last of the sends that come 5 to 6 s apart begins
+      between 110 and 125 s after the strip's first frame. This gives the window's end by the strip, not by the login's own time.
 
 Result: a 5 to 6 s pace is seen live (17 Dec 2026, 15:46:26 to 15:46:57), then none. The 60 s window needs the
 login's own time (not in the record or the reader's log); the stall case stays open until a stall comes after a login.

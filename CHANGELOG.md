@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.28 — 2026-12-23 (the character's object again for 2 minutes after a login)
+
+**Fixed** (`docs/STRIP.md`, row 10; #829). After a login or a reload, object 10 (the character and its GUID) goes whole once again
+every 5 s for 120 s, not 60 s. On 23 Dec at 11:16 the reader's stream gave its first frame 102 s after the strip's first frame, and
+no GUID came in the 45 s before the game was closed. The cost is as before, 3 chunks each 5 s, now for 60 s more. Live check:
+`plan/01`, section 37.
+
 ## HelloTrade 0.4.49 — 2026-12-23 (each message stays 1 s, the newest longer)
 
 **Fixed** (`docs/specs/414-strip.md` section 8, "Messages"; #824). A message shows on the strip in 10 frames (1 s or more), not 3. In
