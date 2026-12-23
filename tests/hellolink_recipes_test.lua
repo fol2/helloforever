@@ -36,7 +36,9 @@ C_TradeSkillUI = {
   IsTradeSkillGuildMember = function() return ui.other.member or false end,
   IsNPCCrafting = function() return ui.other.npc or false end,
   GetBaseProfessionInfo = function() return { professionID = ui.id, skillLevel = ui.rank, maxSkillLevel = 300 } end,
-  GetProfessionInfoByRecipeID = function() return { professionID = ui.listOf or ui.id, parentProfessionID = ui.parent } end,
+  GetProfessionInfoByRecipeID = function(id)
+    return { professionID = ui.of and ui.of[id] or ui.listOf or ui.id, parentProfessionID = ui.parent }
+  end,
   GetAllRecipeIDs = function()
     local ids = {}
     for id in pairs(ui.recipes) do ids[#ids + 1] = id end
@@ -49,7 +51,10 @@ C_TradeSkillUI = {
     return { recipeID = id, learned = learned }
   end,
 }
-local function fire(event, ...) if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end end
+local function fire(event, ...)
+  if event == "TRADE_SKILL_CLOSE" then ui.id = 0 end   -- profession 0 with no window, the list still there (23 Nov 2026)
+  if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
+end
 local function wait(seconds)
   for _ = 1, seconds * 10 do if frame.shown then frame.scripts.OnUpdate(frame, 0.1) end end
 end
@@ -103,6 +108,11 @@ ui.recipes[2539] = true
 fire("NEW_RECIPE_LEARNED", 2539) wait(2)
 check("a recipe learnt with the window open: read again, with the new time",
   answer(185, 2539) == "learnt" and record(185).at == unix)
+unix = unix + 100
+ui.recipes[2541] = false
+fire("NEW_RECIPE_LEARNED", 2541) wait(2)
+check("... the event counts, also while the client still marks the recipe as not learnt",
+  answer(185, 2541) == "learnt" and record(185).at == unix)
 ui.id, ui.rank, ui.recipes = 129, 150, { [3275] = true, [3276] = false, [3277] = "none", [3278] = SECRET }
 fire("TRADE_SKILL_LIST_UPDATE") wait(2)
 check("another profession in the same window: its own record", answer(129, 3275) == "learnt" and answer(129, 3276) == "not learnt")
@@ -139,7 +149,16 @@ unchanged("a guild member's window", function() ui.other.member = true end)
 unchanged("an NPC's window", function() ui.other.npc = true end)
 unchanged("a profession id of 0", function() ui.id = 0 end)
 unchanged("the list of another profession", function() ui.listOf = 129 end)
-unchanged("no recipe with an answer", function() ui.recipes = { [2538] = "none" } end)
+unchanged("a list with one recipe of another profession", function() ui.recipes[3275] = true ui.of = { [3275] = 129 } end)
+unchanged("a list whose recipes have profession 0", function() ui.listOf = 0 end)
+unchanged("a list whose recipes have a secret profession", function() ui.listOf = SECRET end)
+check("why the last window stayed unread is saved, with its time and profession", HelloLinkDB.recipesUnread
+  and HelloLinkDB.recipesUnread.why == "no recipe" and HelloLinkDB.recipesUnread.at == unix
+  and HelloLinkDB.recipesUnread.profession == 185, HelloLinkDB.recipesUnread and HelloLinkDB.recipesUnread.why)
+local byRecipe = C_TradeSkillUI.GetProfessionInfoByRecipeID
+unchanged("a client that cannot say whose recipe it is", function() C_TradeSkillUI.GetProfessionInfoByRecipeID = nil end)
+C_TradeSkillUI.GetProfessionInfoByRecipeID = byRecipe
+unchanged("no recipe with an answer",function() ui.recipes = { [2538] = "none" } end)
 unchanged("a window closed before it was ready", function() ui.ready = false wait(1) fire("TRADE_SKILL_CLOSE") ui.ready = true end)
 unchanged("no GUID", function() local g = guid guid = nil wait(3) fire("TRADE_SKILL_CLOSE") guid = g end)
 local real = C_TradeSkillUI.IsTradeSkillLinked
@@ -155,6 +174,27 @@ ui.listOf, ui.parent = 2548, 185
 unix = unix + 100
 wait(2)
 check("a list of the profession's own child line is its list", record(185).at == unix and record(185).rank == 300)
+fire("TRADE_SKILL_CLOSE")
+
+open(185, 300, { [2538] = true, [2543] = false })
+ui.of = { [2543] = 0 }
+wait(2)
+check("a recipe with no profession is in neither list; the others are read", answer(185, 2543) == "unknown" and answer(185, 2538) == "learnt")
+fire("TRADE_SKILL_CLOSE")
+
+-- ---------------- the wait ends, and starts again ----------------
+open(185, 300, { [2538] = true })
+ui.ready = false
+wait(70)
+check("a window that never gives its list, or closes with no event: the wait ends", frame.shown == false)
+check("... and says why", HelloLinkDB.recipesUnread.why == "IsTradeSkillReady", HelloLinkDB.recipesUnread.why)
+ui.ready, unix = true, unix + 100
+fire("TRADE_SKILL_LIST_UPDATE") wait(2)
+check("... and a later update of the list starts it again", record(185).at == unix)
+fire("TRADE_SKILL_CLOSE")
+window(164, 10, { [2660] = true })   -- the window was there before HelloLink: no TRADE_SKILL_SHOW
+fire("TRADE_SKILL_LIST_UPDATE") wait(2)
+check("a window whose opening was not seen is read at its next update", answer(164, 2660) == "learnt")
 fire("TRADE_SKILL_CLOSE")
 
 guid = "Player-1-0000BEEF"
