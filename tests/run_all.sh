@@ -3,7 +3,7 @@
 # The Rust reader is built first (the addon test reads its frames with it); then every other
 # step runs at the same time, its checks and tests among them. Each step's output, time and result is printed when
 # all have ended; exit 1 if any failed.
-# Usage: sh tests/run_all.sh [group]   (lua5.1, luacheck, cargo, swiftc, jq, gzip, unzip and zipinfo on PATH)
+# Usage: sh tests/run_all.sh [group]   (lua5.1 or luajit, luacheck, cargo, swiftc, jq, gzip, unzip and zipinfo on PATH)
 # With a group (rust, addon, harness, rest) only that group's steps run: CI runs the groups on
 # machines of their own at once, because one machine's four processors were the limit.
 # `rust` checks the Rust reader (format, lint, its tests); `addon` builds it, for the steps that
@@ -15,6 +15,8 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/helloforever-ci.XXXXXX") || { echo "run_all: no t
 trap 'rm -rf "$T"' EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$T/addons" "$T/strip" "$T/row" || exit 1
+# a Mac with no lua5.1 (Homebrew has none): LuaJIT, which is Lua 5.1, under that name for this run (RA9)
+command -v lua5.1 >/dev/null || { lj=$(command -v luajit) && mkdir "$T/bin" && ln -s "$lj" "$T/bin/lua5.1" && export PATH="$T/bin:$PATH"; }
 n=0
 step() {   # step <group> <name> <command>: runs in the background; writes <n>.done with its exit code and seconds
     [ -z "$GROUP" ] || [ "$GROUP" = "$1" ] || return 0

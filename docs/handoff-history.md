@@ -23,7 +23,7 @@ The strip and reader API is owned jointly with the companion's app session, whic
 - Before every task, read `AGENTS.md` (routing), `LESSONS.md` and `docs/autonomy-ledger.md`.
 - Commands are in `docs/code-standards.md`. Review is in `REVIEW.md`. The install log is `plan/README.md`, "Installed now". Game checks are in `plan/`.
 - The suite: `sh tests/run_all.sh` before every push, docs included. It passes when it exits 0. While every Mac this lane can build on runs a live reader (the mini alone while the MacBook Pro is off), CI on the pushed commit stands for it, and the PR says so (`docs/code-standards.md`, rule 9).
-  - `PATH` needs a `lua5.1`; a script `exec luajit "$@"` works.
+  - `PATH` needs a `lua5.1` or a `luajit` (`tests/run_all.sh` takes `luajit` when there is no `lua5.1`).
   - The install step needs a committed HEAD.
 - The review:
   1. Run `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --skip-git-repo-check -o <out> "<prompt with 'Never run Python'>" </dev/null` (the owner's model choice, 11 Dec 2026). It takes 5 to 15 minutes: run it in the background.
