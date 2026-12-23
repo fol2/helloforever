@@ -1437,27 +1437,26 @@ do
   check("... with its own number each time", again and again.n == m.n)
   local q = ht("ping")
   local both = frameNow()
-  check("... until a newer message comes: that frame has the newer one only",
-    #kinds(both, 1, p) == 0 and #kinds(both, 1, q) == 1)
-  local a, b = ht("ping"), ht("ping")
-  local had, last = frames(5, 1, a)
-  check("a result with a newer message behind it has its 3 frames, then goes", had == 3 and not last)
-  check("... and the newer one stays", select(2, frames(5, 1, b)))
-  local h = HelloTrade.messages   -- a hover is state, not an event: it does not push the result out
+  -- 0.4.49: the messages before it stay too, while the newest ones fit in 128 bytes. Live, 23 Dec 2026, 06:22: the reader
+  -- had no capture for 1.48 s, so it got a price read's result and never its price, the message just before it.
+  check("... with a newer one behind it, both stay", #kinds(both, 1, p) == 1 and #kinds(both, 1, q) == 1
+    and frames(30, 1, p) == 30 and frames(30, 1, q) == 30)
+  local h = HelloTrade.messages   -- a hover is state, not an event: it goes after 3 frames and pushes no message out
   h[#h + 1] = { kind = "hover", n = h[#h].n + 0.5, seq = 0, what = 0, text = "" }
-  had = frames(10, 1, b)
-  check("... a hover does not end it", had == 10 and #kinds(frameNow(), 14) == 0)
+  local had, last = frames(5, 14)
+  check("... a hover has its 3 frames, then goes", had == 3 and not last and #kinds(frameNow(), 1, q) == 1)
   fire("AUCTION_HOUSE_SHOW")
   local s = ht("buy 1 3 10")
-  had, last = frames(6, 1, s)
-  check("`pending` is no end: 3 frames, then it goes", had == 3 and not last)
+  frameNow()
   fire("COMMODITY_PRICE_UPDATED", 10, 30)
-  had, last = frames(6, 2, s)
-  check("another kind stays in 3 frames, then goes", had == 3 and not last)
   fire("COMMODITY_PURCHASE_SUCCEEDED")
-  advance(2)   -- no frame read for 2 s, right at the result
-  m = kinds(readArea(), 1, s)[1]
-  check("a gap of 2 s at a buy's result: the first good frame after it has the units and the total", m and m.body[2] == 1 and m.body[3] == 3 and m.body[4] == 30)
+  advance(2)   -- no frame read for 2 s, over the quote and the result
+  r = readArea()
+  local quote = kinds(r, 2, s)[1]
+  m = nil
+  for _, x in ipairs(kinds(r, 1, s)) do if x.body[2] == 1 then m = x end end
+  check("a gap of 2 s at a buy's end: the first good frame after it has the units and the total", m and m.body[3] == 3 and m.body[4] == 30)
+  check("... and the quote that came before them", quote and quote.n < m.n)
   local session = HelloTradeDB.session
   load()
   ht("mode on")
@@ -1488,14 +1487,27 @@ do   -- the scan's carousel (414 section 5.1)
   slash("strip squares 4000")
   r = frameNow()
   check("bits 9 and 4,000 squares (one new geometry): one chunk, cut 3", r.chunks == 1 and r.cut == 3 and r.chunkOk)
-  for _ = 1, 20 do ht("ping") end
-  r = frameNow()
-  local n = 0
-  for _ in ipairs(r.messages) do n = n + 1 end
-  check("messages over the 128-byte reserve: no chunk in that frame", n >= 20 and r.index == 65535 and r.checkOk)
-  frameNow(); frameNow()
-  r = frameNow()
+  local pings = {}
+  for i = 1, 20 do pings[i] = ht("ping") end
+  local shown = 0   -- the frames in a row that carry all 20 (over the reserve: no chunk)
+  repeat
+    r = frameNow()
+    local all = #kinds(r, 1, pings[1]) == 1 and #kinds(r, 1, pings[20]) == 1
+    if all then
+      shown = shown + 1
+      if shown == 1 then
+        check("messages over the 128-byte reserve: no chunk in that frame", #r.messages >= 20 and r.index == 65535 and r.checkOk)
+      end
+    end
+  until not all or shown > 50
+  check("each of them has 10 frames (1 s at least), the reserve or not", shown == 10)
   check("the chunk comes back once the messages have shown", r.index == 0 and r.chunkOk)
+  local bytes = 0
+  for _, m in ipairs(r.messages) do bytes = bytes + 4 + #m.body end   -- at least: number, kind, length, a byte a value
+  check("... beside the newest messages, as many as the reserve holds: the oldest went",
+    bytes <= 128 and #kinds(r, 1, pings[20]) == 1 and #kinds(r, 1, pings[15]) == 1 and #kinds(r, 1, pings[1]) == 0)
+  for _ = 1, 30 do r = frameNow() end
+  check("... and both stay so", r.index == 0 and #kinds(r, 1, pings[15]) == 1)
   HelloForeverDB = real
 end
 do   -- mode off: the tail, then nothing; answers given meanwhile drawn first at mode on
@@ -1518,9 +1530,9 @@ do   -- mode off: the tail, then nothing; answers given meanwhile drawn first at
   advance(1.95 - 0.1)
   local late = ht("cancel")
   local inFrames = 0
-  for _ = 1, 5 do if #kinds(frameNow(), 1, late) > 0 then inFrames = inFrames + 1 end end
-  check("a result given late in the tail is a message in 3 frames", inFrames == 3)
-  advance(1.4)
+  for _ = 1, 12 do if #kinds(frameNow(), 1, late) > 0 then inFrames = inFrames + 1 end end
+  check("a result given late in the tail is a message in 10 frames (1 s at least)", inFrames == 10)
+  advance(0.7)
   r = readArea()
   check("and the tail shows it for 2 s from it: still drawn 1.9 s after, with that result in the header",
     r and r.lastSeq == late and r.lastResult == 14 and floor(r.flags / 128) == 1)
