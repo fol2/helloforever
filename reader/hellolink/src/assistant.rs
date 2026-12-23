@@ -171,7 +171,8 @@ struct Fight {
 pub struct Assistant {
     pub live: bool,
     session: Option<i64>,
-    /// Object 13 read once: its `re` is known before the first write.
+    /// Object 13 read, and not null: its `re` is known before the first write, and the assistant
+    /// is on in the game.
     seen13: bool,
     /// The last question answered (carried in every later set).
     re: Option<i64>,
@@ -366,11 +367,12 @@ impl Assistant {
                 }
             }
             Some(13) => {
-                self.seen13 = true;
                 let Some(v) = v.and_then(Value::as_object) else {
-                    self.ask = None;
+                    // null: the assistant is off in the game, and nobody reads a set (#826)
+                    (self.seen13, self.ask) = (false, None);
                     return;
                 };
+                self.seen13 = true;
                 if self.re.is_none() {
                     self.re = whole(v.get("re")); // started again: carry on the answered question
                 }
