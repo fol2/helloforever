@@ -73,6 +73,7 @@ step harness "HelloTrade 0.4.43: the trade strip's gossip byte (format 3)" "lua5
 step harness "HelloTrade 0.4.45: the trade strip's panels byte (format 4)" "lua5.1 tests/hellotrade_panels_test.lua"
 step harness "HelloTrade: the contract tables (docs/specs/414-contract.tsv, 414-limits.tsv) against the code" "lua5.1 tests/hellotrade_contract_test.lua"
 step harness "HelloTrade 0.4.31: each owned update logged with its times" "lua5.1 tests/hellotrade_ownedlog_test.lua"
+step harness "HelloTrade 0.4.50: owned ends at its whole answer, else at its 10 s (#837)" "lua5.1 tests/hellotrade_ownedend_test.lua"
 step harness "HelloTrade 0.4.41: each listing row and each bid in the log" "lua5.1 tests/hellotrade_listlog_test.lua"
 step harness "HelloTrade 0.4.30: search and price end at their item's results update" "lua5.1 tests/hellotrade_searchfast_test.lua"
 step harness "HelloTrade 0.4.29: search and price send their query once the client holds the item's data" "lua5.1 tests/hellotrade_searchkey_test.lua"
