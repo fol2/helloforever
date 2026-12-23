@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-23 (a slow capture start gets 30 s)
+
+**Fixed** (the reader, `docs/STRIP.md` section 10; #829). A stream, and a game start's look at the window, now has 30 s for its
+first frame, before 15 s. On 23 Dec at 11:16 macOS's capture service opened three new streams 0.4 to 1.6 s after the reader had
+given them up; the strip was live 102 s after its first frame. The search and the lists keep 15 s, so a supervisor's limit for
+`beatAge` does not change. A capture service that is really dead is restarted after 60 to 90 s, before 30 to 45 s.
+
 ## HelloTrade 0.4.49 — 2026-12-23 (each message stays 1 s, the newest longer)
 
 **Fixed** (`docs/specs/414-strip.md` section 8, "Messages"; #824). A message shows on the strip in 10 frames (1 s or more), not 3. In
