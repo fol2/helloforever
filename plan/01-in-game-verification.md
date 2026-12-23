@@ -1177,7 +1177,7 @@ list at the window's first two events (`plan/05`, the 2.5.1 box). By the owner's
 logout, and print only counts.
 
 - [ ] The Cooking window opened for a few seconds, then a logout: `HelloLinkDB.recipes` has profession 185 with a time, the rank, and
-      learnt and not learnt ids. Their sum is near the 132 ids of the probe. No Lua error. No record: `HelloLinkDB.recipesUnread` says why.
+      learnt and not learnt ids. No Lua error. No record: `HelloLinkDB.recipesUnread` says why.
 - [ ] A second profession opened in the same window: its own record, and Cooking's stays.
 - [ ] One learnt and one not learnt recipe of the window, each in its own list.
 - [ ] A recipe learnt at a trainer with no profession window open: after the logout it is in `learned`, and `at` did not change.

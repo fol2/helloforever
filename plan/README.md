@@ -30,6 +30,23 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **23 Dec 2026, 19:26:33 to 19:26:43: the reader 2afa1edd and HelloLink 0.23.1.28 on the mini** (#836, which joins #832 and #834:
+    the reader waits 30 s for a stream's first frame, #829; the learnt recipes of each profession, saved, #833). By the lead session's
+    message, its app closed at 19:26:21. The swap script's log: at 19:26:34 the game closed and no reader running; #836 merged,
+    main 2afa1edd, at 19:26:40; the reader in at 19:26:40 (the earlier one in `reader-previous-53`); the HelloLink folder in at
+    19:26:41, the game closed at that line too; `installed-vs-main.sh` after that: all GREEN (HelloForever 0.24.0, HelloTrade 0.4.49
+    and HelloCast 0.1.0 not changed). By git, main's tree equals the reviewed head c9647f7e's. `hellolink built-from` prints
+    964708c8325359e8. The earlier HelloLink stands in `_forever_/Interface/HelloLink-before-swap9`.
+    The reader before it, f3d929a2, had eight game starts from 12:15 to 19:16. By its log, seven had the strip's first frame 28 to
+    38 s after the game's window was listed. The eighth, 14:16, took 72 s, with one restart of the capture service at 14:16:22. By
+    the service's own log, a stream asked at 14:16:06.291 opened at 14:16:22.886, 16.6 s later: the reader had stopped waiting at
+    15 s, and it restarted a service that did answer. #829's 30 s covers that wait.
+    The first game start with it, for the 20:18 slot: the window listed at 20:15:33, the strip's first frame 33.4 s later, the first
+    decided state 0.07 s after that; 32 looks, all with a frame, the longest 6.64 s; no `no frame in` line and no restart of the
+    capture service. The slot was a probe and its scan was proved (the trading session's slot log). No wait went over 15 s, so this
+    start does not test the 30 s. HelloLink's saved file, written at 20:21:00, has no `recipes` and no `recipesUnread`: no profession
+    window was reported opened in that session.
+    Live checks open: `plan/01` section 46 and `docs/plans/651.md` (the 30 s wait).
   - **23 Dec 2026, 11:22:02 to 11:22:12: the reader f3d929a2 and HelloTrade 0.4.49 on the mini** (#828, which joins #825 and #827: a
     message stays 1 s on the strip and the newest longer, #824; the assistant writes only the slot files that the add-on can still
     read, #826). By the lead session's message, its app closed at 11:20:12. The swap script's log: at 11:22:02 the game closed and
