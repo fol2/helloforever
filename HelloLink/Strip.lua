@@ -104,8 +104,8 @@ do
     -- LOGIN_FOR s. A reader whose capture gave no frame for a while after the first one (about 20 s, 15 to 17 Dec 2026)
     -- lost the login's new send and its send once again, and had the GUID only at the next round (60 to 100 s). The
     -- window is the carousel's state but not its send's: resetSending does not end it. Each send costs object 10's
-    -- chunks times the dwell.
-    S2.LOGIN_FOR, S2.LOGIN_EVERY = 60, 5
+    -- chunks times the dwell. 60 s was too short: on 23 Dec 2026 a stream's first frame came 102 s after the strip's.
+    S2.LOGIN_FOR, S2.LOGIN_EVERY = 120, 5
     function S2.login(now) S.loginUntil, S.loginNext = now + S2.LOGIN_FOR, now + S2.LOGIN_EVERY end
 
     function S2.resetSending()

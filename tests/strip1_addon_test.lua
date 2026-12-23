@@ -505,8 +505,8 @@ do
   C.loginUntil = loginUntil
   check(("a login and a reload open object 10's window of sends once again, an instance's loading screen does not (%s, %s, %s)")
     :format(tostring(loginUntil), tostring(afterInstance), tostring(afterReload)),
-    loginUntil and math.abs(loginUntil - (now + 60)) < 1e-6 and afterInstance == loginUntil
-    and afterReload and math.abs(afterReload - (now + 60)) < 1e-6)
+    loginUntil and math.abs(loginUntil - (now + 120)) < 1e-6 and afterInstance == loginUntil
+    and afterReload and math.abs(afterReload - (now + 120)) < 1e-6)
 end
 local round = watch(50)   -- a round of the twenty-two objects 2 to 23, and some of the next
 check("the target object, with the creature's id and its reaction to the player (#82)",
@@ -3307,7 +3307,8 @@ do
 
   -- After a login or a reload, object 10 (the character, its GUID) goes whole once again every LOGIN_EVERY s for
   -- LOGIN_FOR s (15 to 17 Dec 2026: a capture stream that gave no frame for about 20 s after the strip's first frame
-  -- lost the login's sends of object 10, and the reader had the GUID only at the next round, about 60 to 100 s later).
+  -- lost the login's sends of object 10, and the reader had the GUID only at the next round, about 60 to 100 s later;
+  -- 23 Dec 2026: a stream 102 s late, after the 60 s that the window had then, gave no GUID in its 45 s).
   do
     -- Each send once again of object 10: its start and the chunk indexes it gave, in order. `unsent`: object 10's
     -- version has not gone whole yet (a login builds a new one). `stallAt`: S2.stall at that time, during a send.
@@ -3321,7 +3322,7 @@ do
       S2.carousel.loginUntil, S2.carousel.loginNext = nil, nil
       if login then S2.login(100) end
       local sends, newAt, sending = {}, nil, nil
-      for k = 1, 900 do                                -- 90 s at a dwell of 0.1 s
+      for k = 1, 1500 do                               -- 150 s at a dwell of 0.1 s
         local t = 100 + k * 0.1
         if stallAt and math.abs(t - stallAt) < 0.05 then objs[10].upAt = t S2.stall(objs, 27, t, 0.5) end
         if resetAt and math.abs(t - resetAt) < 0.05 then S2.resetSending() sending = nil end
@@ -3348,12 +3349,21 @@ do
       return true
     end
     local sends, apart, late = resends(true), true, 0
-    for k = 2, #sends do if sends[k].at - sends[k - 1].at < (S2.LOGIN_EVERY or 0) - 1e-6 then apart = false end end
+    -- the requests come 5 s apart; a send may begin a dwell after its request, so two sends may be a dwell nearer
+    for k = 2, #sends do if sends[k].at - sends[k - 1].at < (S2.LOGIN_EVERY or 0) - 0.1 - 1e-6 then apart = false end end
     for _, s in ipairs(sends) do if s.at >= 100 + (S2.LOGIN_FOR or 0) + 1 then late = late + 1 end end
     check(("format 3: after a login, object 10 goes whole once again every %s s for %s s (%d sends, %d after, whole %s)")
       :format(tostring(S2.LOGIN_EVERY), tostring(S2.LOGIN_FOR), #sends, late, tostring(whole(sends))),
-      S2.LOGIN_EVERY == 5 and S2.LOGIN_FOR == 60 and #sends >= 11 and #sends <= 12 and apart and late == 0
+      S2.LOGIN_EVERY == 5 and S2.LOGIN_FOR == 120 and #sends >= 22 and #sends <= 24 and apart and late == 0
       and sends[1] and sends[1].at <= 105.2 and whole(sends))
+    -- a reader whose stream gives its first frame long after the login (23 Dec 2026: 102 s after the strip's first
+    -- frame) has object 10 whole within 15 s of it: a send that begins after that frame and ends (3 chunks) in time
+    for _, first in ipairs({ 84, 102 }) do
+      local got
+      for _, s in ipairs(sends) do if not got and s.at >= 100 + first and #s.got == 3 then got = s.at + 0.3 - 100 - first end end
+      check(("format 3: a first frame %d s after the login: object 10 whole %s s after it, 15 at most")
+        :format(first, got and ("%.1f"):format(got) or "never"), got and got <= 15)
+    end
     check(("format 3: with no login, object 10 is not sent once again (%d sends)"):format(#resends(false)), #resends(false) == 0)
     -- a version not yet sent whole goes first as a new send, then the sends once again
     local usends, newAt = resends(true, true)
