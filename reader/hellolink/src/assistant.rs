@@ -13,6 +13,7 @@
 //! follow this UI session, the counted fights and deaths (object 12), the XP an hour and the
 //! money gained (the fast block), and the enemy that took longest against its usual time.
 
+use crate::capture;
 use crate::history::History;
 use crate::rows::dumps_ascii;
 use crate::slots;
@@ -637,6 +638,8 @@ pub struct Pace {
     pub retry: f64,
     pub quiet: f64,
     pub until: Option<f64>,
+    /// Whether the game of this AddOns folder runs: asked while no state is live.
+    pub game_runs: fn(&Path) -> bool,
 }
 
 impl Default for Pace {
@@ -646,6 +649,10 @@ impl Default for Pace {
             retry: RETRY,
             quiet: QUIET,
             until: None,
+            // a check that fails is no proof that the game is closed
+            game_runs: |addons| {
+                capture::game_runs_for(capture::game_program(addons).as_deref()).unwrap_or(true)
+            },
         }
     }
 }

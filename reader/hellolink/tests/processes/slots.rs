@@ -8,6 +8,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::Duration;
 
 const READER: &str = env!("CARGO_BIN_EXE_hellolink");
 const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/vectors");
@@ -587,6 +589,35 @@ fn the_same_slot_files_as_the_python_tool() {
 }
 
 // --- review round 1 of #204 ---
+
+#[test]
+fn a_file_that_holds_the_same_is_not_written_again() {
+    // the reader may ask for the same request again (#826)
+    use std::os::unix::fs::MetadataExt;
+    let addons = slots_in("same", 2);
+    write(&addons, None, Some((4711, 3)), None).unwrap();
+    // each write puts a new file in the old one's place
+    let made = || {
+        [
+            "HelloLink_S001/Inbox.lua",
+            "HelloLink_S001/.parts.json",
+            "HelloLink_S002/Inbox.lua",
+        ]
+        .map(|f| {
+            let m = fs::metadata(addons.join(f)).unwrap();
+            (m.ino(), m.mtime_nsec())
+        })
+    };
+    let before = made();
+    thread::sleep(Duration::from_millis(20));
+    write(&addons, None, Some((4711, 3)), None).unwrap();
+    assert_eq!(made(), before, "the same content: no file is written");
+    write(&addons, None, Some((4712, 3)), None).unwrap();
+    assert!(
+        made().iter().zip(before).all(|(a, b)| *a != b),
+        "a new request is written to every slot"
+    );
+}
 
 #[test]
 fn the_slot_files_are_the_players_only() {

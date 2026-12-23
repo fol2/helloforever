@@ -563,6 +563,7 @@ fn the_whole_program() {
         heartbeat: 1.0,
         retry: 0.5,
         until: Some(wall() + 3.5),
+        game_runs: |_| true, // the game must not take the program for gone while it runs
         ..Pace::default()
     };
     run(&dir, &url, Some(&log), None, &pace).unwrap();
@@ -734,6 +735,7 @@ fn a_reader_that_answers_a_byte_at_a_time() {
         retry: 0.3,
         quiet: 0.5,
         until: Some(wall() + 3.5),
+        game_runs: |_| true,
     };
     run(&dir, &url, Some(&log), None, &pace).unwrap();
     let sets = fs::read_to_string(&log)
@@ -797,6 +799,158 @@ fn a_reader_named_localhost() {
         slot.contains(", re = 1,"),
         "--reader http://localhost:PORT reaches a reader on 127.0.0.1 ({url})"
     );
+}
+
+// --- #826: only what the add-on can still read is written ---
+
+/// Object 13 with `left` slots not yet used, and question 1 asked now.
+fn asked_with_left(left: Value) -> Value {
+    let v = json!({"on": true, "lang": "en", "seq": 1, "re": null, "left": left, "taken": 0, "refused": 0, "shown": null,
+        "ask": {"n": 1, "topic": "session", "t": wall() as i64}});
+    json!({"kind": "object", "id": 13, "format": 1, "text": v.to_string()})
+}
+
+/// The reader's first event: the last state it saw, and object 13.
+fn present(condition: &str, object13: &Value) -> Value {
+    json!({"kind": "snapshot", "condition": condition, "state": state(),
+           "objects": {"13": {"format": 1, "stale": false, "text": object13["text"]}}})
+}
+
+/// The numbers of the slots whose file holds a set of the session.
+fn with_a_set(dir: &Path, n: usize) -> Vec<usize> {
+    let has = |i: &usize| {
+        fs::read_to_string(dir.join(format!("HelloLink_S{i:03}/Inbox.lua")))
+            .unwrap()
+            .contains("assist = { session = 4711")
+    };
+    (1..=n).filter(has).collect()
+}
+
+/// Every file under the AddOns folder.
+fn files(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|slot| fs::read_dir(slot.unwrap().path()).unwrap().count())
+        .sum()
+}
+
+#[test]
+fn with_no_game_no_file_is_written() {
+    // the reader still gives the last state it saw, with `waiting`; its stream then ends
+    let dir = addons("no-game", 2);
+    let first = present("waiting", &asked_with_left(Value::Null));
+    let (url, calls) = reader(move |_, s| {
+        let _ = s.write_all(HEAD);
+        let _ = write!(s, "data: {first}\n\n");
+        thread::sleep(Duration::from_millis(300));
+    });
+    let pace = Pace {
+        heartbeat: 0.2,
+        retry: 0.2,
+        until: Some(wall() + 2.0),
+        game_runs: |_| false,
+        ..Pace::default()
+    };
+    run(&dir, &url, None, None, &pace).unwrap();
+    assert!(*calls.lock().unwrap() > 1, "the program ran on");
+    assert_eq!(with_a_set(&dir, 2), [0usize; 0], "no slot file is written");
+    assert_eq!(files(&dir), 2, "...and no file of the program's own either");
+}
+
+#[test]
+fn a_game_whose_strip_is_not_read_still_gets_its_beat() {
+    let dir = addons("not-read", 2);
+    let first = present("waiting", &o13());
+    let (url, _) = reader(move |_, s| {
+        let _ = s.write_all(HEAD);
+        let _ = write!(s, "data: {first}\n\n");
+        thread::sleep(Duration::from_secs(2));
+    });
+    let pace = Pace {
+        until: Some(wall() + 1.0),
+        quiet: 0.5,
+        game_runs: |_| true,
+        ..Pace::default()
+    };
+    run(&dir, &url, None, None, &pace).unwrap();
+    assert_eq!(
+        with_a_set(&dir, 2),
+        [1, 2],
+        "the strip is not live, the game runs: the set is written"
+    );
+}
+
+#[test]
+fn only_the_slots_the_addon_reads_next_are_written() {
+    // 12 slots, 9 left: 3 are used, so the next look loads S004. A look later 8 are left.
+    let dir = addons("next", 12);
+    let log = dir.join("sets.jsonl");
+    let (url, _) = reader(|_, s| {
+        let _ = s.write_all(HEAD);
+        let _ = write!(
+            s,
+            "data: {}\n\n",
+            present("live", &asked_with_left(json!(9)))
+        );
+        thread::sleep(Duration::from_millis(1500));
+        let _ = write!(s, "data: {}\n\n", asked_with_left(json!(8)));
+        thread::sleep(Duration::from_secs(2));
+    });
+    let pace = |until: f64| Pace {
+        until: Some(wall() + until),
+        quiet: 0.5,
+        ..Pace::default()
+    };
+    run(&dir, &url, Some(&log), None, &pace(0.5)).unwrap();
+    assert_eq!(
+        with_a_set(&dir, 12),
+        [4, 5, 6, 7, 8, 9, 10, 11],
+        "the next 8 slots, no used one and none far ahead"
+    );
+    let next = fs::read_to_string(dir.join("HelloLink_S004/Inbox.lua")).unwrap();
+    assert!(
+        next.contains(", re = 1,") && next.contains("slots = 12"),
+        "the answer waits in the slot that the next look loads ({next})"
+    );
+
+    // a second run sees the look: the slot that comes into reach is written at once
+    let _ = fs::remove_file(&log);
+    run(&dir, &url, Some(&log), None, &pace(2.4)).unwrap();
+    assert_eq!(
+        with_a_set(&dir, 12),
+        [4, 5, 6, 7, 8, 9, 10, 11, 12],
+        "a look used a slot: the next one ahead is written, long before the heartbeat"
+    );
+    let seqs: Vec<Value> = fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap()["seq"].clone())
+        .collect();
+    assert!(
+        seqs.len() == 2 && seqs[0] == seqs[1],
+        "...with the same set: its seq does not change ({seqs:?})"
+    );
+}
+
+#[test]
+fn with_no_slot_left_nothing_is_written() {
+    let dir = addons("none-left", 2);
+    let (url, _) = reader(|_, s| {
+        let _ = s.write_all(HEAD);
+        let _ = write!(
+            s,
+            "data: {}\n\n",
+            present("live", &asked_with_left(json!(0)))
+        );
+        thread::sleep(Duration::from_secs(2));
+    });
+    let pace = Pace {
+        until: Some(wall() + 0.6),
+        quiet: 0.5,
+        ..Pace::default()
+    };
+    run(&dir, &url, None, None, &pace).unwrap();
+    assert_eq!(files(&dir), 2, "the add-on can read no slot any more");
 }
 
 fn obj10(guid: &str, name: &str) -> Value {
