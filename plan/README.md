@@ -30,6 +30,17 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **23 Dec 2026, 11:22:02 to 11:22:12: the reader f3d929a2 and HelloTrade 0.4.49 on the mini** (#828, which joins #825 and #827: a
+    message stays 1 s on the strip and the newest longer, #824; the assistant writes only the slot files that the add-on can still
+    read, #826). By the lead session's message, its app closed at 11:20:12. The swap script's log: at 11:22:02 the game closed and
+    no reader running; #828 merged, main f3d929a2, at 11:22:08; the reader in at 11:22:09 (the earlier one in
+    `reader-previous-52`); the HelloTrade folder in at 11:22:10, the game closed at that line too; `installed-vs-main.sh` after that:
+    all GREEN (HelloForever 0.24.0, HelloLink 0.23.1.27 and HelloCast 0.1.0 not changed). By git, main's tree equals the reviewed
+    head 5647b9e8's. The reader is CI's signed build of 5647b9e8 (`gh run list`: run 51271792539 of `reader-artifact.yml`);
+    `hellolink built-from` prints 5d23294ec601bb18. The earlier HelloTrade stands in `_forever_/Interface/HelloTrade-before-swap8`.
+    With no game open, 0 files written in the AddOns folder in 5 minutes (11:22:21 to 11:27:26), before 1,010 (#826).
+    The slot before it, 11:18, on the reader a21798d8, had no GUID: the strip was live 102 s after its first frame. The study and
+    the fix: #829.
   - **23 Dec 2026, 03:41:50 to 03:42:02: the reader a21798d8 on the mini, alone** (#823, which joins #819: the capture tool takes
     the window of the game's own process, #651; one log line at a stream that gives no picture, #818). By the lead session's
     message, its app closed at 03:41:39. The swap script's log: at 03:41:50 the game closed and no reader running; #823 merged,
