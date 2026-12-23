@@ -1670,3 +1670,12 @@ still to see in the game, as `docs/specs/406.md` section 8 gives each check:
 - [ ] Check 3: the strip in combat (new frames a second, object 24's stale time) against a pull before the
       install.
 - [ ] Check 4: the time from the opening press to `t0` in the five controlled pulls; free play's measured on #406.
+
+## 35. The assistant writes only the next slots (the reader, #826): the game check
+
+Checked in CI (the reader's `assistant` and `slots` tests). After the install, still to see on the mini:
+
+- [ ] With no game open: the files written in the AddOns folder over 5 minutes. The target is 0. The count before the
+      install is on #826.
+- [ ] With the game open: the same count. With the assistant off, 0; on, about 9 files a minute (8 slots and `.parts.json`).
+- [ ] The assistant in the game as before: `/hello ask session` gives its card within 20 s.
