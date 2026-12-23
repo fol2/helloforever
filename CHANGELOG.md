@@ -2,6 +2,14 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.50 — 2026-12-23 (`owned` ends at its whole answer)
+
+**Changed** (`docs/specs/414.md` section 14.3; #837). `owned` ends in the frame in which the client holds the whole list that answers
+its own query. Before, it always waited its 10 s; on 23 Dec the answers came 0.07 to 0.85 s after the call, and the trading app reads
+the list twice for each post. The answer is told by the auction channel: the message sent inside the call, no other since, its response, and the list's
+update in that response's frame. The list must be full, with no row missing and at least one row. In any doubt the 10 s stays. A house
+that closes in the read now gives `noanswer` at the 10 s. The strip's fields do not change. Live check: `plan/06`, L60.
+
 ## The reader — 2026-12-23 (a slow capture start gets 30 s)
 
 **Fixed** (the reader, `docs/STRIP.md` section 10; #829). A stream, and a game start's look at the window, now has 30 s for its
