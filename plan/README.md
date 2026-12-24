@@ -30,6 +30,13 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **24 Dec 2026, 03:26:30 to 03:26:32: HelloTrade 0.4.50 on the mini** (#840: `owned` ends in the frame of its own answer, else at
+    its 10 s, #837). The reader and the other add-ons did not change. By the lead session's message, the game was closed from
+    03:25:50 and its app at 03:26:15. The swap script's log: at 03:26:25 the game closed and no reader running; #840 merged, main
+    c784afa3, at 03:26:30; the add-on in at 03:26:31, the game closed at that line too; `installed-vs-main.sh` after that: all GREEN
+    (HelloForever 0.24.0, HelloLink 0.23.1.28, HelloCast 0.1.0, reader 2afa1edd). The features gate passed (104 rows). By git, main's
+    tree equals the reviewed head b6d4ba36's. The earlier add-on stands in `_forever_/Interface/HelloTrade-before-swap10`.
+    The first slots: 04:18, a probe, and 05:18, with posts and no buys, both to their end. `plan/06` L60 has the result.
   - **23 Dec 2026, 19:26:33 to 19:26:43: the reader 2afa1edd and HelloLink 0.23.1.28 on the mini** (#836, which joins #832 and #834:
     the reader waits 30 s for a stream's first frame, #829; the learnt recipes of each profession, saved, #833). By the lead session's
     message, its app closed at 19:26:21. The swap script's log: at 19:26:34 the game closed and no reader running; #836 merged,
