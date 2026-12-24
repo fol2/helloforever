@@ -272,7 +272,7 @@ form; only the game says that the events come and that `UnitGUID("npc")` names t
 
 - [ ] A gossip window (an innkeeper, a guard): object 28's `gossip` gives that NPC's creature id and an `at`; it is
       `null` again when the window closes.
-- [ ] The bank: `bank` with the banker's creature id; `null` when it closes. The bank objects 16 and 22 as before.
+- [ ] The bank: `bank` with the bank NPC's creature id; `null` when it closes. The bank objects 16 and 22 as before.
 - [ ] A flight master's map: `taxi` with its creature id; a gossip before it may close at the map's open.
 - [ ] `at` is not after the time section of the first frame that carries this version of object 28 (a sanity
       check only: the strip dates its frames, not the open event, so "within one update of the event" is shown
