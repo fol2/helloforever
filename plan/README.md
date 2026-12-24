@@ -30,6 +30,44 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
   it and the second path by the REST API (`PUT repos/fol2/helloforever/actions/policies/17366`, 09:58 UTC) and read it
   back. The workflow reads the PR as data and never runs its code.
 - **Installed now:**
+  - **24 Dec 2026, 03:26:30 to 03:26:32: HelloTrade 0.4.50 on the mini** (#840: `owned` ends in the frame of its own answer, else at
+    its 10 s, #837). The reader and the other add-ons did not change. By the lead session's message, the game was closed from
+    03:25:50 and its app at 03:26:15. The swap script's log: at 03:26:25 the game closed and no reader running; #840 merged, main
+    c784afa3, at 03:26:30; the add-on in at 03:26:31, the game closed at that line too; `installed-vs-main.sh` after that: all GREEN
+    (HelloForever 0.24.0, HelloLink 0.23.1.28, HelloCast 0.1.0, reader 2afa1edd). The features gate passed (104 rows). By git, main's
+    tree equals the reviewed head b6d4ba36's. The earlier add-on stands in `_forever_/Interface/HelloTrade-before-swap10`.
+    The go: that message of the lead session. A departure from hard rule 11: the swap script makes no SavedVariables backup.
+    The first slots: 04:18, a probe, and 05:18, with posts and no buys, both to their end. `plan/06` L60 has the result.
+  - **23 Dec 2026, 19:26:33 to 19:26:43: the reader 2afa1edd and HelloLink 0.23.1.28 on the mini** (#836, which joins #832 and #834:
+    the reader waits 30 s for a stream's first frame, #829; the learnt recipes of each profession, saved, #833). By the lead session's
+    message, its app closed at 19:26:21. The swap script's log: at 19:26:34 the game closed and no reader running; #836 merged,
+    main 2afa1edd, at 19:26:40; the reader in at 19:26:40 (the earlier one in `reader-previous-53`); the HelloLink folder in at
+    19:26:41, the game closed at that line too; `installed-vs-main.sh` after that: all GREEN (HelloForever 0.24.0, HelloTrade 0.4.49
+    and HelloCast 0.1.0 not changed). By git, main's tree equals the reviewed head c9647f7e's. `hellolink built-from` prints
+    964708c8325359e8. The earlier HelloLink stands in `_forever_/Interface/HelloLink-before-swap9`.
+    The go: that message of the lead session. A departure from hard rule 11: the swap script makes no SavedVariables backup.
+    The reader before it, f3d929a2, had eight game starts from 12:15 to 19:16. By its log, seven had the strip's first frame 28 to
+    38 s after the game's window was listed. The eighth, 14:16, took 72 s, with one restart of the capture service at 14:16:22. By
+    the service's own log, a stream asked at 14:16:06.291 opened at 14:16:22.886, 16.6 s later: the reader had stopped waiting at
+    15 s, and it restarted a service that did answer. #829's 30 s covers that wait.
+    The first game start with it, for the 20:18 slot: the window listed at 20:15:33, the strip's first frame 33.4 s later, the first
+    decided state 0.07 s after that; 32 looks, all with a frame, the longest 6.64 s; no `no frame in` line and no restart of the
+    capture service. The slot was a probe and its scan was proved (the trading session's slot log). No wait went over 15 s, so this
+    start does not test the 30 s. HelloLink's saved file, written at 20:21:00, has no `recipes` and no `recipesUnread`: no profession
+    window was reported opened in that session.
+    Live checks open: `plan/01` section 46 and `docs/plans/651.md` (the 30 s wait).
+  - **23 Dec 2026, 11:22:02 to 11:22:12: the reader f3d929a2 and HelloTrade 0.4.49 on the mini** (#828, which joins #825 and #827: a
+    message stays 1 s on the strip and the newest longer, #824; the assistant writes only the slot files that the add-on can still
+    read, #826). By the lead session's message, its app closed at 11:20:12. The swap script's log: at 11:22:02 the game closed and
+    no reader running; #828 merged, main f3d929a2, at 11:22:08; the reader in at 11:22:09 (the earlier one in
+    `reader-previous-52`); the HelloTrade folder in at 11:22:10, the game closed at that line too; `installed-vs-main.sh` after that:
+    all GREEN (HelloForever 0.24.0, HelloLink 0.23.1.27 and HelloCast 0.1.0 not changed). By git, main's tree equals the reviewed
+    head 5647b9e8's. The reader is CI's signed build of 5647b9e8 (`gh run list`: run 51271792539 of `reader-artifact.yml`);
+    `hellolink built-from` prints 5d23294ec601bb18. The earlier HelloTrade stands in `_forever_/Interface/HelloTrade-before-swap8`.
+    The go: that message of the lead session. A departure from hard rule 11: no SavedVariables backup is recorded.
+    With no game open, 0 files written in the AddOns folder in 5 minutes (11:22:21 to 11:27:26), before 1,010 (#826).
+    The slot before it, 11:18, on the reader a21798d8, had no GUID: the strip was live 102 s after its first frame. The study and
+    the fix: #829.
   - **23 Dec 2026, 03:41:50 to 03:42:02: the reader a21798d8 on the mini, alone** (#823, which joins #819: the capture tool takes
     the window of the game's own process, #651; one log line at a stream that gives no picture, #818). By the lead session's
     message, its app closed at 03:41:39. The swap script's log: at 03:41:50 the game closed and no reader running; #823 merged,
