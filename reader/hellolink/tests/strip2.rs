@@ -715,7 +715,7 @@ fn a_secret_object_seen_again_is_not_said_fresh() {
 
 #[test]
 fn an_object_event_of_format_253_says_secret() {
-    // the local program keeps its last copy, marked old, on this flag (JevCompanion, 20 Nov 2026)
+    // the local program keeps its last copy, marked old, on this flag (asked on 20 Nov 2026)
     let f = vectors();
     let key = read_row(
         &row_image(6, &[], &bytes(f[0]["hex"].as_str().unwrap())),
