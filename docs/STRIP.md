@@ -1284,8 +1284,10 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
   capture, and the reader's queue and decode. That time is in `lag`. **The picture's real age is at least
   `age` + `lag`**: judge how fresh a value is by the sum. It does not show the delay that every frame
   has (the quickest frame counts as 0), and it is too small until a quick frame of the session has come.
-  The stamp wraps every 65.536 s, so a lag over 32 s is not told. The key is absent for a frame
-  with no time section.
+  The stamp wraps every 65.536 s: a lag over 32.7 s reads as 0, and the count starts again from that frame, so
+  `lag` 0 alone does not prove a fresh picture. The rule takes both clocks, the game's and the Mac's, to run
+  at one rate: on 24 Dec 2026, in the reader's records, they drifted at most 17 ms in a slot and 6 ms over
+  about 5 h. The key is absent for a frame with no time section.
 - `objects` has the last of each object by its id (section 6): `format` and `text` as the
   reader's `object` event gives them, and `stale` as its `stale-object` and `fresh-object`
   events say. `text` is the object's own JSON, as text. The objects are dropped when a state

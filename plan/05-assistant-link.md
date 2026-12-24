@@ -265,7 +265,11 @@ Still open:
 - [x] The owner's word that the row at (0, 0) covers nothing he uses, and that the game does
       not hitch because of it. The owner, 13 Nov 2026: "All good I like it. Without focus it
       is unnoticeable. No distractions or lag at all."
-- [ ] Ongoing (#60). The fall-back asked for by a reader (the slot request): never needed in
+- [x] (#60) The fall-back asked for by a reader (the slot request), end to end. Seen in the reader's
+      records, read on 24 Dec 2026: on 22 Nov 2026, twice in one file (16:01), the replay gives the reader's
+      `ask` for 3 bits, and the row's depth square says 2 at 12.3 s and 10.4 s after it, with good frames.
+      The row stood at `/hlink strip at 2400 0`, where it did not fit; no `depth` command was in those steps, and
+      the settings window said "(now 2)" (the notes of HelloLink 1.25.0, below). On 13 Nov 2026: never needed in
       this run, so not seen end to end. Only `/hlink strip depth 2` by hand was seen. In the
       logs of 13 Nov 2026 (about five hours of reading) the reader never asked.
 - [x] The row was on no display for 35 minutes on 13 Nov 2026 (`waiting: no row on any
@@ -273,7 +277,10 @@ Still open:
       `/reload`. The character's XP was the same before and after. The owner, asked
       whether he was away from the game's screen in that time: "Yes, I was away". The
       reader's log made it look like a row that stood still (#52).
-- [ ] Ongoing (#60). Six bits a square for an hour without a break, and on another display.
+- [x] (#60) Six bits a square for an hour without a break, and on another display. Seen in the reader's records
+      of 20 Nov to 24 Dec 2026, scanned on 24 Dec: 17 stretches of an hour or more at depth 4 (six bits) with a
+      frame in every capture and no step over 1.5 s; the longest 115.7 minutes (3 Dec, from 19:14). The other
+      display: one of the 17, 62.2 minutes on 13 Dec from 06:56, was on the mini's 4K display.
       Seen on 13 Nov 2026, on the one display: every state of about five hours of reading was
       at six bits (54,427 states in the two longest logs), and the reader never asked for
       the fall-back. An hour without a break was not seen: the longest stretch with no gap
@@ -288,8 +295,10 @@ Still open:
 - [x] A change of the UI scale in the game's settings (13 Nov 2026, the owner, for more than
       ten seconds): the reader's log, with the time on every line, has no break over 1.5 s
       and no new search. The scale's values were not noted.
-- [ ] Ongoing (#60). The row at a scale other than 1 (a window, or a display with a backing
-      scale). The development Mac's three displays are all 1:1, so only a window can be tried
+- [x] (#60) The row at a scale other than 1 (a window, or a display with a backing scale). Seen since
+      11 Dec 2026 on the mini: the game drew 3840 pixels in a window of 5120, so each square came out 1.33 pixels, and the reader
+      reads it (`docs/STRIP.md` section 1; the 62.2 minutes above). Scales of 1.25, 1.5 and 1.75 are not read yet
+      (#416). On 13 Nov 2026: the development Mac's three displays are all 1:1, so only a window can be tried
       there.
 - [x] With no row on any display the reader says `waiting` once a minute (#52). Seen on
       13 Nov 2026, 23:20 to 23:31, the owner away from the game: 10 `waiting` lines in
@@ -1675,7 +1684,8 @@ still to see in the game, as `docs/specs/406.md` section 8 gives each check:
 
 Checked in CI (the reader's `assistant` and `slots` tests). After the install, still to see on the mini:
 
-- [ ] With no game open: the files written in the AddOns folder over 5 minutes. The target is 0. The count before the
+- [x] With no game open: the files written in the AddOns folder over 5 minutes. The target is 0. 23 Dec 2026, 11:22:21 to
+      11:27:26, reader f3d929a2: 0. The count before the
       install is on #826.
 - [ ] With the game open: the same count. With the assistant off, 0; on, about 9 files a minute (8 slots and `.parts.json`).
 - [ ] The assistant in the game as before: `/hello ask session` gives its card within 20 s.

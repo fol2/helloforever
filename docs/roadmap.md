@@ -54,7 +54,7 @@ priority 3 whenever the game is free for it.
 | 8 | The assistant, step 3: the companion and its first answer (`session`) | 3 | the game checks of the card's time on the bar, on the bank character and in play (in the owner's play the answer was written a second after the question and was on the bar when object 13 was read 33 s later, 15 Nov 2026, `plan/05`, section 12) | `docs/specs/115.md`, section 11, step 3 |
 | 9 | A release others can install: tag and publish the version that line 1 verified (`plan/03-release.md`); the rollback rehearsed once (`docs/code-standards.md` says it never was) | 1, 2 | line 1 | `plan/03`'s own "Done when", and a note of the rehearsal |
 | 10 | What Matty Hunter exposes, seen in the game (`plan/04-matty-hunter-contract.md`); the result of the trial of Matty Hunter alone written into `HelloAim/PLAN.md`; then its open decision 0 | 4 | the owner's play on the hunter | `plan/04`'s own "Done when", and decision 0 answered |
-| 12 | The strip's four ongoing game checks (#60) | 3 | a play session that happens to show one | #60's boxes, each with a note |
+| 12 | The strip's last ongoing game check (#60; three of the four are seen, `plan/05` section 5): in a group, another player's item does not move the loot counter | 3 | a play session that happens to show one | #60's last box, with a note |
 | 13 | The other open boxes of `plan/05-assistant-link.md`: the guide's arrow and the route's legs, the target in combat and what a creature casts, a dungeon, indoors, flying and a cave, the reader's stream in play, and what is left of sections 1 and 3 | 3 | a play session that shows one; the probe lines in that file are the owner's to type | each box is ticked or has a note of what was seen |
 
 ## Later
