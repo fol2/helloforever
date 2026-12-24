@@ -1539,7 +1539,7 @@ its side strip; the reader said only "no row on any display" for 8 minutes)
 number (owner decision of 2026-11-29). 0.21.0.1 comes after 2.9.0; the 2.x entries below stay as
 history.
 
-**Added: the auction house frame open, state flag 32768** (for the banker: to see that its
+**Added: the auction house frame open, state flag 32768** (for the bank character: to see that its
 interact key opened the auction house, and to see the owner open it by hand)
 
 - Set at `AUCTION_HOUSE_SHOW`, cleared at `AUCTION_HOUSE_CLOSED`, clear when the UI loads.

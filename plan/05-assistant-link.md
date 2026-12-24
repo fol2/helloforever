@@ -1063,7 +1063,7 @@ and played: travel, a city. Read from the record with `hellolink replay`.
 
 Format 3 by setting (`/hlink strip format 3`, `docs/specs/232.md` section 6). Before the check:
 the reader that reads format 3 (the pull request after #242) installed for the local program,
-asked of JevCompanion first (one holder of the game and the reader at a time); HelloLink with
+asked of its lead session first (one holder of the game and the reader at a time); HelloLink with
 #242 copied in while the game is closed, or by the owner's `/reload`.
 
 Seen on 21 Nov 2026, 11:05 to 11:22 (the level 1 test character in Stormwind, standing; HelloLink 1.0.0 with

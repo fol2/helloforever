@@ -111,7 +111,7 @@ end
 
 -- No text in combat or when the client marks it secret; `what` stays.
 combat = true
-world("Banker")
+world("Vendor")
 go(0.3)
 check("in combat: what, no text", last() == "2:")
 combat = false
