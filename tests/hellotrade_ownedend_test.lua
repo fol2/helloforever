@@ -281,6 +281,54 @@ check("both lists were on the strip, each under its own seq", heads[a] and heads
 check("each update's line: the full flag, the rows and the messages sent since the call",
   lines("full true, 67 rows, sent 1") == 1)
 
+-- 13. A sale or an expiry between the call and the answer (plan/06 L60: not seen live by 24 Dec 2026). The list is the
+-- server's at its answer; the event of an expiry ends nothing. The client's own update at about 0.22 s after the call can
+-- come before a slow answer and holds the list from before it (live, 24 Dec 2026, seq 35749: 66 rows, then 67).
+local EXPIRED = "AUCTION_HOUSE_AUCTIONS_EXPIRED"
+local function expiries()
+  local n = 0
+  for _, m in ipairs(HelloTrade.messages) do if m.kind == "expired" and m.auction == 966 then n = n + 1 end end
+  return n
+end
+open()
+s = start(66)   -- the 66th expires before the server answers
+advance(0.1)
+fire(EXPIRED, 966)
+check("an expiry in the read: its own message, the read still pending", expiries() == 1 and res(s) == "pending")
+advance(0.12)
+fire(UPDATE)
+check("... the client's own update before the answer, still with the expired row: pending", res(s) == "pending"
+  and snap().seq == 0 and snap().count == 66)
+advance(0.13)
+answer(65)
+check("... the answer: ok, the list without the expired auction, one result", res(s) == "ok" and ends(s) == 1
+  and snap().seq == s and snap().count == 65 and snap().full)
+
+open()
+s = start(66)   -- the 66th sells before the server answers, and the list keeps it as sold (status 1)
+advance(0.1)
+ah.owned = rows(66)
+ah.owned[66].status = 1
+answer()
+local sold = 0
+for _, r in ipairs(snap().rows) do sold = sold + (r.status == 1 and 1 or 0) end
+check("a sold auction still in the list: ok, in the count, and its row says sold", res(s) == "ok" and snap().seq == s
+  and snap().count == 66 and sold == 1 and snap().rows[66].status == 1)
+
+open()
+s = start(66)   -- the 66th goes just after the answer
+advance(0.1)
+answer()
+fire(EXPIRED, 966)
+advance(0.12)
+fire(UPDATE)
+check("an expiry just after the answer: its message; the read's list still has the row", res(s) == "ok" and ends(s) == 1
+  and expiries() == 1 and S().ownedCommand.seq == s and S().ownedCommand.count == 66)
+s = start(65)
+advance(0.1)
+answer()
+check("... the next read's list does not", res(s) == "ok" and snap().seq == s and snap().count == 65)
+
 check("no addon error (owned end 0.4.50)", #errors == 0 and #violations == 0)
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
