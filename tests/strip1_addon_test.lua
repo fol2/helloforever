@@ -1215,32 +1215,32 @@ slash("strip dwell 10")
 -- sent again about every two seconds of a fight.
 local function bagsVersion(text) return versionIn(text, 4) end
 P.ammo = 3030
-BAGS[0][4] = { itemID = 3030, stackCount = 200 }
+BAGS[0][4] = { itemID = 3030, stackCount = 300 }
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local quiver = watch(30)
-check("ammunition is in the bags object with its count", has(quiver, "[3030,200]"))
-BAGS[0][4].stackCount = 199
+check("ammunition is in the bags object with its count", has(quiver, "[3030,300]"))
+BAGS[0][4].stackCount = 299
 events.OnEvent(events, "BAG_UPDATE"); events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local shot = watch(30)
 check("a shot (only the ammunition's count changed) makes no new bags object",
-  bagsVersion(quiver) ~= nil and bagsVersion(shot) == bagsVersion(quiver) and not has(shot, "[3030,199]"))
+  bagsVersion(quiver) ~= nil and bagsVersion(shot) == bagsVersion(quiver) and not has(shot, "[3030,299]"))
 BAGS[0][5] = { itemID = 3030, stackCount = 1 }
-events.OnEvent(events, "BAG_UPDATE_DELAYED")      -- a second stack: 200 in all
+events.OnEvent(events, "BAG_UPDATE_DELAYED")      -- a second stack: 300 in all
 local stacks = bagsVersion(watch(30))
-BAGS[0][5], BAGS[0][4].stackCount, P.free = nil, 199, 13
+BAGS[0][5], BAGS[0][4].stackCount, P.free = nil, 299, 13
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 check("a stack of ammunition shot empty frees a slot: still no new bags object", bagsVersion(watch(30)) == stacks)
 BAGS[0][6], BAGS[0][2].stackCount, P.free = { itemID = 4234, stackCount = 1 }, 2, 12
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local split = watch(30)
 check("with ammunition in the bags, another item's stack split in two (only the free slots change) is a new bags object",
-  bagsVersion(split) ~= stacks and has(split, '\\"free\\":12,\\"items\\":[[2318,16],[3030,199],[4234,3]]'))
+  bagsVersion(split) ~= stacks and has(split, '\\"free\\":12,\\"items\\":[[2318,16],[3030,299],[4234,3]]'))
 BAGS[0][6], P.free = nil, nil
 BAGS[0][2].stackCount = 4
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local other = watch(30)
 check("another item changes: a new bags object, with the ammunition's count of now",
-  bagsVersion(other) ~= bagsVersion(quiver) and has(other, "[3030,199]") and has(other, "[4234,4]"))
+  bagsVersion(other) ~= bagsVersion(quiver) and has(other, "[3030,299]") and has(other, "[4234,4]"))
 -- The sixth bag (#50): this client has a bag 5 (8 slots, seen 13 Nov 2026). Herbs and cloth
 -- the owner received were not in the object, which read bags 0 to 4.
 BAGS[5] = { { itemID = 2453, stackCount = 2 } }
@@ -1254,13 +1254,23 @@ local sixthMore = watch(30)
 check("a change in bag 5 is a new bags object", bagsVersion(sixthMore) ~= bagsVersion(sixth) and has(sixthMore, "[2453,4]"))
 BAGS[5] = nil
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
-check("without a bag 5 the object is as before", not has(watch(30), "2453"))
-P.ammo = nil
+local bagless = watch(30)
+check("without a bag 5 the object is as before", not has(bagless, "2453"))
+-- a reader's "low" is under 200 and under 50: the shot that passes a mark sends the count
+BAGS[0][4].stackCount = 199
+events.OnEvent(events, "BAG_UPDATE"); events.OnEvent(events, "BAG_UPDATE_DELAYED")
+local low = watch(30)
+check("the shot that takes the ammunition under 200 makes a new bags object, with its count",
+  bagsVersion(low) ~= bagsVersion(bagless) and has(low, "[3030,199]"))
 BAGS[0][4].stackCount = 198
+events.OnEvent(events, "BAG_UPDATE"); events.OnEvent(events, "BAG_UPDATE_DELAYED")
+check("...and the next shot makes none", bagsVersion(watch(30)) == bagsVersion(low))
+P.ammo = nil
+BAGS[0][4].stackCount = 197
 events.OnEvent(events, "BAG_UPDATE_DELAYED")
 local plain = watch(30)
 check("with nothing in the ammunition slot, that item's count is a change like any other",
-  bagsVersion(plain) ~= bagsVersion(other) and has(plain, "[3030,198]"))
+  bagsVersion(plain) ~= bagsVersion(low) and has(plain, "[3030,197]"))
 BAGS[0][4], BAGS[0][2].stackCount = nil, 3
 events.OnEvent(events, "BAG_UPDATE_DELAYED"); watch(20)
 
@@ -4128,21 +4138,42 @@ do
     S2.refreshBin(o, now, sums, 1000, nil)
     check(("format 3: a shot makes no new version of object 14 (%s, %s), a worn item's durability does (%s)"):format(v, afterShot, o.version),
       v ~= nil and afterShot == v and o.version ~= v)
-    bags = { [0] = { { 3030, 200 }, { 3030, 1 }, { 4234, 3 }, free = 4 } }
+    bags = { [0] = { { 3030, 200 }, { 3030, 2 }, { 4234, 3 }, free = 4 } }
     local ob = { bin = S2.bagsBin }
     S2.refreshBin(ob, now, sums, 1000, nil)
     v = ob.version
     bags = { [0] = { { 3030, 200 }, { 3030, 1 }, { 4234, 3 }, free = 4 } }
-    bags[0][1][2] = 199
     S2.refreshBin(ob, now, sums, 1000, nil)
     afterShot = ob.version
-    bags = { [0] = { { 3030, 199 }, { 4234, 3 }, free = 5 } }   -- a stack shot empty: a slot freed, no new version
+    bags = { [0] = { { 3030, 200 }, { 4234, 3 }, free = 5 } }   -- a stack shot empty: a slot freed, no new version
     S2.refreshBin(ob, now, sums, 1000, nil)
     local afterEmpty = ob.version
-    bags = { [0] = { { 3030, 199 }, { 4234, 4 }, free = 5 } }
+    bags = { [0] = { { 3030, 200 }, { 4234, 4 }, free = 5 } }
     S2.refreshBin(ob, now, sums, 1000, nil)
     check(("format 3: shots and a stack shot empty make no new version of object 4 (%s, %s, %s), another item does (%s)"):format(
       v, afterShot, afterEmpty, ob.version), v ~= nil and afterShot == v and afterEmpty == v and ob.version ~= v)
+    -- 251 shots with no other change, over two stacks: the count goes at the first shot under 200 and
+    -- under 50 (the marks of a reader's "low"), and at no other shot
+    local function shots(from, to, step)
+      local sent = {}
+      for n = from, to, step do
+        bags = { [0] = { { 3030, math.min(n, 200) }, { 4234, 4 }, n > 200 and { 3030, n - 200 } or nil, free = n > 200 and 4 or 5 } }
+        local was = ob.version
+        S2.refreshBin(ob, now, sums, 1000, nil)
+        if ob.version ~= was then
+          local raw = {}
+          for i = 1, ob.rawLen do raw[i] = ("%02x"):format(ob.raw[i]) end
+          sent[#sent + 1] = n .. (table.concat(raw) == hexOf(S2.bagsBin) and "" or " with another count")
+        end
+      end
+      return table.concat(sent, ", ")
+    end
+    bags = { [0] = { { 3030, 200 }, { 3030, 100 }, { 4234, 4 }, free = 4 } }
+    S2.refreshBin(ob, now, sums, 1000, nil)
+    local down = shots(299, 49, -1)   -- 251 shots, 300 to 49
+    check(("format 3: 251 shots send the ammunition's count twice, at 199 and at 49 (%s)"):format(down), down == "199, 49")
+    local up = shots(50, 300, 1)
+    check(("...and ammunition alone coming back sends it at 50 and at 200 (%s)"):format(up), up == "50, 200")
     -- the same key on a narrower strip: the version is made again in the encoding that suits it; another
     -- ammunition with the same bytes is a new version, as the text's key says (review of #266)
     local function squeeze(s) return s:sub(1, 4) end
