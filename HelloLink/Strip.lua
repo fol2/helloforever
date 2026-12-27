@@ -2491,7 +2491,7 @@ end
 -- ammunition's count left out. Each shot takes one from that count; without the key the object
 -- was sent again about every two seconds of a fight (seen 13 Nov 2026, #44). So the
 -- ammunition's count in the object, and the slot a stack of it freed, are those of the last
--- other change of the bags.
+-- other change of the bags, or in object 4 of the shot that passed 200 or 50 (bagsWrite).
 -- `ok, id` of the ammunition (inventory slot 0): id nil with none. `ok` false when the client
 -- cannot say: then a shot cannot be told from another change, and the object is not read (#138).
 local function ammoId()
@@ -2540,16 +2540,19 @@ local function bagsRead()
 end
 
 -- Object 4 in binary (docs/specs/232.md, part E): the record of free and items, each item a
--- tuple of id and count. Into `k` the key (#44): the ammunition's count as 0, and the
--- slots that hold it counted as free.
+-- tuple of id and count. Into `k` the key (#44): the slots that hold the ammunition counted as
+-- free, and in place of its count 0, 1 under 200 or 2 under 50. So the shot that passes a mark of
+-- a reader's "low" sends the count, and no other shot does.
 local function bagsWrite(b, forKey)
     local B = ns.Strip2.bin
+    local left = BG.ammo and BG.count[BG.ammo] or 0
+    local band = left < 50 and 2 or left < 200 and 1 or 0
     b[1] = 3
     local at = B.svar(b, 1, floor(BG.free + (forKey and BG.ammoSlots or 0)))
     at = B.uvar(b, at, #BG.ids)
     for _, id in ipairs(BG.ids) do
         at = B.svar(b, at, floor(id))
-        at = B.svar(b, at, (forKey and id == BG.ammo) and 0 or floor(BG.count[id]))
+        at = B.svar(b, at, (forKey and id == BG.ammo) and band or floor(BG.count[id]))
     end
     return at
 end
