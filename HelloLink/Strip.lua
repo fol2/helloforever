@@ -2585,8 +2585,8 @@ end
 -- Object 14: the equipped gear, slots 1 to 19 (#138). Each: the item, its permanent enchant and
 -- random suffix from its link, and its durability [current, max] (null for an item without).
 -- Slot 0 is the ammunition, `{"item": id, "count": n}` (seen 18 Nov 2026: 3030 and 2783), left
--- out when empty. A shot takes one from its count, so the key leaves the count out (as objects 4
--- and 15 do, #44): the count sent is that of the last other change of the gear.
+-- out when empty. A shot takes one from its count, so the key leaves the count out (as object
+-- 15's does, #44; object 4's keeps two marks of it): the count sent is that of the last other change of the gear.
 -- nil (cannot read) when a call fails or answers a secret.
 do
 -- The gear as read, kept in place a build (#175): by slot 1 to 19, the item (false: empty), its
