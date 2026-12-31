@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloTrade 0.4.51 — 2026-12-31 (a long search keeps its first rows)
+
+**Fixed** (`docs/specs/414.md` section 15.1). A listing search posts messages for its first 63 rows only. Before, a search with 64
+rows or more pushed its own first rows out of the 64 messages kept, and still ended `ok`; a trial on the mock client with 100 rows
+kept rows 38 to 100. Every row is still in the log, and a new log line gives the count when rows are not on the strip. The strip's
+fields do not change. Not seen in the game. Live check: `plan/06`, L61.
+
 ## HelloTrade 0.4.50 — 2026-12-23 (`owned` ends at its whole answer)
 
 **Changed** (`docs/specs/414.md` section 14.3; #837). `owned` ends in the frame in which the client holds the whole list that answers

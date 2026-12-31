@@ -1306,8 +1306,6 @@ local VERBS = {
         post(m)
         return "ok"
     end,
-    -- 15.12 (0.4.17): a read only of the client's owned list as it holds it (an `owned` refreshes it): each own auction
-    -- of the id, by auction id, with its item key's level and suffix; a caged pet's is left out, as in `keys`.
     -- 15.13 (0.4.17): whether the client holds an item's data now (plan/06 L27's uncached trial): `ok` yes, `none` no
     cached = function(seq, a)
         local id = nums(a, 1, 15)
@@ -1319,6 +1317,8 @@ local VERBS = {
         end
         return held and "ok" or "none"
     end,
+    -- 15.12 (0.4.17): a read only of the client's owned list as it holds it (an `owned` refreshes it): each own auction
+    -- of the id, by auction id, with its item key's level and suffix; a caged pet's is left out, as in `keys`.
     ownkeys = function(seq, a)
         local id = nums(a, 1, 15)
         if not id or id < 1 then return "bad" end
@@ -2118,14 +2118,17 @@ ON = {
                 out[#out + 1] = { auction = r.auctionID, qty = r.quantity, buyout = r.buyoutAmount,
                     own = r.containsOwnerItem, link = r.itemLink }
                 listed[r.auctionID] = r.buyoutAmount
-                post({ kind = "listing", seq = cmd.seq, item = key.itemID, auction = r.auctionID, qty = r.quantity,
-                    buyout = r.buyoutAmount or 0 })
+                if #out < MSG_MAX then   -- 0.4.51: the first rows and the result stay among the MSG_MAX messages kept
+                    post({ kind = "listing", seq = cmd.seq, item = key.itemID, auction = r.auctionID, qty = r.quantity,
+                        buyout = r.buyoutAmount or 0 })
+                end
                 -- 0.4.41 (plan/06 L38): every row, every quantity, in the saved log too
                 -- ponytail: a line a row; a key with hundreds of rows pushes older lines past LOG_MAX
                 log("%d listing: item %d, auction %d, quantity %d, buyout %d", cmd.seq, key.itemID, r.auctionID,
                     r.quantity, r.buyoutAmount or 0)
             end
         end
+        if #out >= MSG_MAX then log("%d search: %d rows, the first %d on the strip", cmd.seq, #out, MSG_MAX - 1) end
         finish("ok", { item = key.itemID, listings = out })
     end,
 
