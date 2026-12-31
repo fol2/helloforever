@@ -189,7 +189,8 @@ code, which this crate forbids), stops its capture, deletes the fall-back's file
 with exit 0, as Python's KeyboardInterrupt does. Its output goes through a writer thread and a
 queue of 256 lines, so a program that stops reading the output does not keep Ctrl-C waiting.
 Ctrl-C while the capture tool is built ends `watch`; it does not start the fall-back. On the
-fall-back, `watch` tries the tool again 30 minutes after the end of each try. A note that cannot be written to stderr, or
+fall-back, `watch` tries the tool again 30 minutes after the end of each try. A build that
+left a pipe's reader thread ends `watch`, so that tries leave no more of them. A note that cannot be written to stderr, or
 a `--record` that cannot be written, does not end `watch`; an event that cannot be written to stdout does.
 
 When the reader leaves a stream (a new search, the first frame's limit, Ctrl-C), it closes it:

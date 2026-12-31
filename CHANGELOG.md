@@ -7,11 +7,12 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 **Fixed** (`watch`, `docs/STRIP.md` section 10, `reader/README.md`).
 - A `--record` that cannot be opened or written (a full disk) is said once and recording stops; the reader reads on. Before, it
   ended, and every local program lost the live state.
-- A note that cannot be written to stderr no longer ends the reader. An event that cannot be written to stdout still does.
+- A note that cannot be written to stderr no longer ends the reader, the `--names` one too. An event that cannot be written to stdout still does.
 - One capture whose session squares were misread no longer empties the objects held: a newer version in the directory makes the
   held copy `stale` again, and a fight record is not taken twice.
 - With no capture tool, the reader tries it again 30 minutes after the end of each try and goes back to the stream. Before, it
-  stayed on screenshots until its next start.
+  stayed on screenshots until its next start. A build that left a pipe's
+  reader thread ends the reader, so that tries leave no more of them.
 - A row lost again within a minute of a find says `waiting` again, with its reason.
 - `hellolink rows` gives the objects of formats 2 and 3; before, `object` was `null`.
 

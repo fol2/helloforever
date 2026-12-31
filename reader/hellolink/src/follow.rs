@@ -1819,6 +1819,8 @@ impl Reader<'_> {
                         return Ok(tool);
                     }
                     Err(_) if interrupted() => return Err(Halt::Stop),
+                    // each try could leave one more (World::reader_left)
+                    Err(why) if (self.world.reader_left)() => return Err(Halt::Fatal(why)),
                     Err(_) => tried = self.now(), // the reason was said at the start
                 }
             }
@@ -3117,6 +3119,8 @@ impl Reader<'_> {
             Err(why) if self.args.colour == Colour::Display => Err(Halt::Fatal(format!(
                 "--colour display needs the capture stream, which cannot run: {why}"
             ))),
+            // the build left a pipe's reader thread: no more tries (World::reader_left)
+            Err(why) if (self.world.reader_left)() => Err(Halt::Fatal(why)),
             Err(why) => {
                 let tool = self.by_screencapture(&why)?;
                 self.streaming(&tool)
