@@ -1453,6 +1453,77 @@ fn watch_with_a_record() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Stderr that takes no line about the request for fewer bits (a full disk).
+struct Refusing(Buf);
+
+impl Write for Refusing {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if String::from_utf8_lossy(data).contains("the strip of session") {
+            return Err(io::Error::other("no space left"));
+        }
+        self.0.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A request for fewer bits that fails, then is written a minute later, both with a stderr that cannot be
+/// written: the reader reads on after each (review of #854).
+#[test]
+fn the_request_for_fewer_bits_never_stops_the_reader() {
+    let addons = folder("ask-again");
+    let slot = addons.join("HelloLink_S001");
+    let (lock, inbox) = (slot.join(".lock"), slot.join("Inbox.lua"));
+    fs::create_dir_all(&lock).unwrap(); // a folder: the lock cannot be opened
+    fs::write(
+        &inbox,
+        hellolink::slots::inbox_file(0, "", 1, None, None, 0),
+    )
+    .unwrap();
+    let (clock, out, err) = (Rc::new(Cell::new(1000.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.err = Box::new(Refusing(err.clone()));
+    w.locate = Box::new(|_, _| Ok(Ok(found(1, &display(1, true)))));
+    let (c, i, n) = (clock.clone(), inbox.clone(), Rc::new(Cell::new(0u32)));
+    w.stream = Box::new(move |_, _| {
+        let (c, i, n, lock) = (c.clone(), i.clone(), n.clone(), lock.clone());
+        lazily(move |_| {
+            n.set(n.get() + 1);
+            c.set(c.get() + 1.0);
+            if n.get() == 30 {
+                assert!(lock.is_dir(), "the first request failed");
+                fs::remove_dir(&lock).unwrap(); // the next request can be written
+            }
+            let asked = fs::read_to_string(&i).unwrap().contains("strip = {");
+            assert!(!asked || c.get() > 1060.0, "asked again before a minute");
+            if n.get() > 200 {
+                return Some(Err(Halt::Stop));
+            }
+            let bend: Option<fn([u8; 3]) -> [u8; 3]> = if asked { None } else { Some(crush) };
+            Some(Ok(Some(crate::common::shot(Shot {
+                seq: n.get(),
+                bend,
+                ..Shot::default()
+            }))))
+        })
+    });
+    let dir = addons.to_string_lossy().into_owned();
+    follow(&args(&["--json", "--display", "--addons", &dir]), &mut w).unwrap();
+    assert!(
+        fs::read_to_string(&inbox)
+            .unwrap()
+            .contains("strip = { session = 4711, depth = 2 }"),
+        "the second request is in the slot"
+    );
+    assert!(
+        out.events()
+            .iter()
+            .any(|e| e["kind"] == "state" && e["seq"] == 200),
+        "the reader reads on after it"
+    );
+}
+
 // --- the flags of step 2c ---
 
 #[test]
