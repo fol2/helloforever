@@ -829,7 +829,22 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.0 — the sheet and the auras a fight was pulled with (current)
+## v0.24.1 — a value the client withholds never replaces a good one (current)
+
+- `Snapshot.lua`: a collector returns nil when the client withheld a value, so the section keeps its last read, `stale`:
+  `stats` (a value the last read has and whose getter exists), `level`, `gold`, `gear`, `talents`, `professions` and
+  `reputation`, on the full snapshot and on the refreshes. Rested XP may be nil. A respec to no nodes is still taken. A tab's
+  `points` is absent when not read. An empty quest log after two quests or more keeps the last log and its watch: taken
+  as true, it pushed real entries out of the 40 abandoned quests. `C_QuestLog.IsFailed` gives the state `failed`.
+  `profession_loot` takes only a line that fits the client's own-loot texts; with none of them, no line.
+- `Commands.lua`, `Assistant.lua`: `/hello snap` says when nothing was saved; `mute` and `unmute` keep the key's case; the
+  help of `scan fast` says 200 ms a frame (0.23.4); `/hello selftest` names `C_QuestLog.IsFailed`.
+- Removed: the talent tabs and skill lines of older clients, absent here (`plan/05`), and the names nothing read
+  (`ns.AtLevelCap`, `ns.PlayedNow`, `ns.FIGHT_KEY_FORMAT`, `ns.FRESH_*`, `UI.ShowTooltip`). Kept, their absence not proved:
+  `GetFactionInfo`, `GetQuestsCompleted`, the old container calls, `GetProfessions`.
+- Found by reading. Not seen in the game: that the client withholds any of these (`plan/01` section 48).
+
+## v0.24.0 — the sheet and the auras a fight was pulled with
 
 - `Sheet.lua` (new), `Fights.lua`, `Snapshot.lua`, `Commands.lua`: context blobs of kind `sheet` and `auras`, and in each
   record's `context` their ids, the Unix second of each read, and `pending`, `sheetLate`, `aurasLate` (`docs/SCHEMA.md`, #489

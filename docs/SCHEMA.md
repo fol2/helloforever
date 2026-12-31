@@ -232,14 +232,21 @@ gear / quests / talents / pet.
 - `unavailable`: the client has no API for it, or it was never read. A section
   that was never read has **no** `observedAt`.
 
+From 0.24.1 a value the client withholds (nil, failed or secret) never replaces a good
+one: the whole section keeps its last read and is `stale`. In `stats` this is a value that
+the last read has and whose getter the client still has. The same holds for empty
+gear, no talent config, points spent or node, no skill line, no faction, and a quest
+log that reads empty when it had two quests or more. Before, these were saved as `ok`,
+with the value absent or the list empty.
+
 | Section | Snapshot fields | Notes |
 |---------|-----------------|--------|
 | `level` | `level`, `xp`, `xpMax`, `rested` | |
 | `gold` | `money` | `PLAYER_MONEY` → `PatchMoney` |
-| `gear` | `equipped` | slot name → item link |
+| `gear` | `equipped` | slot name → item link. One slot with no link cannot be told from an empty slot |
 | `bags` | `bags` | occupied slots `{ bag, slot, id, count, link }`; bags 0–NUM_BAG_SLOTS; not bank. Refreshed on `BAG_UPDATE_DELAYED` (`BAG_UPDATE` where that event does not exist) |
 | `stats` | `stats` | |
-| `talents` | `talents` | re-read on `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE` / `CHARACTER_POINTS_CHANGED` as well as on full snapshots |
+| `talents` | `talents` | re-read on `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE` / `CHARACTER_POINTS_CHANGED` as well as on full snapshots. A tab's `points` is absent when it was not read (0.24.1; 0 before) |
 | `professions` | `skills` | rows `{ name, rank, max, id?, cat? }`: `id` is the skill line id and `cat` its category id where the client gives them (they tell a profession from a class or weapon line). 0.5.0 rows carried the whole API table as `_raw`; it is no longer stored |
 | `reputation` | `reputations` | |
 | `quests` | `quests` | object, see below (was an array in 0.5.0) |
@@ -285,7 +292,7 @@ says nothing: the quest is in the log, state `unknown`.
 | `accepted` | In the log, no objective progress | objectives exist, none finished and none moved; or `isComplete == false` |
 | `in_progress` | In the log, some progress | an objective is finished or has `have > 0`, but not all are finished |
 | `ready` | In the log, ready to turn in | `IsQuestComplete` / `C_QuestLog.IsComplete` true, or `GetQuestLogTitle` isComplete `1`, or all objectives finished |
-| `failed` | In the log, failed | isComplete `-1` |
+| `failed` | In the log, failed | `C_QuestLog.IsFailed` true (0.24.1, where the client has it), or isComplete `-1` |
 | `completed` | Turned in (history, not in log) | `C_QuestLog.IsQuestFlaggedCompleted` / `GetAllCompletedQuestIDs` / `GetQuestsCompleted` |
 | `abandoned` | Was in the log at the last read, is not now, and the client says it was **not** turned in | `questWatch` diff + `IsQuestFlaggedCompleted` / history list |
 | `unknown` | In the log but complete flag and objectives are missing | **not guessed** |
@@ -544,7 +551,7 @@ Appended to `characters[key].events` (existing cap 500):
 |--------|------|--------|
 | `skill_up` | `CHAT_MSG_SKILL` or `SKILL_LINES_CHANGED` rank diff (the same rank is logged once) | `skill`, `rank`, `from?` (or `raw` if the chat line matched neither the client's `SKILL_RANK_UP` format nor the English text) |
 | `profession_cast` | `UNIT_SPELLCAST_SUCCEEDED` by the player, **out of combat**, whose spell name **equals** a skill line the character has (`Fishing`, `Mining`, `Skinning`) or is one of `Herb Gathering` → `Herbalism`, `Smelting` → `Mining`, `Disenchant` → `Enchanting`, `Pick Lock` → `Lockpicking` | `skill`, `spellID`, `spell` |
-| `profession_loot` | `CHAT_MSG_LOOT` / `CHAT_MSG_TRADESKILLS` within 3 s of a profession cast, **out of combat** | `skill`, `item`, `spellID` |
+| `profession_loot` | `CHAT_MSG_LOOT` / `CHAT_MSG_TRADESKILLS` within 3 s of a profession cast, **out of combat**, the player's own line by the client's texts (`LOOT_ITEM_SELF` and its kin; 0.24.1). Before, another player's line could be taken | `skill`, `item`, `spellID` |
 
 In-combat `UNIT_SPELLCAST_SUCCEEDED` / loot are ignored (Auto Shot would
 otherwise flood). Spell names are matched exactly, never as substrings: the

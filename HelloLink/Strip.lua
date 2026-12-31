@@ -730,7 +730,7 @@ do
         b[at + 1] = 1
         return tenths(b, at + 1, v)
     end
-    S2.RANGE_SPELL, S2.RANGE_ITEM = 75, 18904
+    S2.RANGE_SPELL = 75
     S2.ANCHOR_AGE = 5   -- seconds: the build's frame may be this old at most (it is one frame old, 0.1 s, in play)
 
     local plateBuf = {}
@@ -5129,11 +5129,11 @@ local function onUpdate(_, elapsed)
         advance(now)
         drawFrame(now)
     end
-    local due = LOOKS[lookIndex] or (LOOKS[#LOOKS] + 600 * (lookIndex - #LOOKS))
-    if now - loadedAt >= due then
-        lookIndex = lookIndex + 1
-        look()
+    local due = false   -- the row hidden for hours: one look for all the times that passed, not a slot for each
+    while now - loadedAt >= (LOOKS[lookIndex] or (LOOKS[#LOOKS] + 600 * (lookIndex - #LOOKS))) do
+        lookIndex, due = lookIndex + 1, true
     end
+    if due then look() end
 end
 
 ----------------------------------------------------------------------
