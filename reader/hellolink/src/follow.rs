@@ -1201,7 +1201,7 @@ const OFF_WAIT: f64 = 1.2;
 const BAND_OUTSIDE: &str = "shots: band outside window";
 
 /// The start of the reason of a failed start whose row's band the tool refused (`refused_row`).
-const ROW_REFUSED: &str = "the capture tool refused the band";
+const ROW_REFUSED: &str = "the capture tool refused the ";
 
 /// Why an order ends when the game is a new process at `shots: ready`, or while that reply may
 /// still be queued (#409, section 4, step 3; review of #667).
@@ -2381,7 +2381,7 @@ impl Reader<'_> {
         let refused = seek.refused?;
         Some(format!(
             "{ROW_REFUSED}{}; the window is listed again",
-            band_line(refused).trim_start_matches("band")
+            band_line(refused)
         ))
     }
 
