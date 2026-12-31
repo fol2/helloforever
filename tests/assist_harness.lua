@@ -108,6 +108,11 @@ do
   check("assist window: the muted subject has a row with a button to take it back", row and row:IsShown() and row.key == "bags")
   click(row and row.unmute)
   check("assist window: ...and its button takes it back as /hello assist unmute does", s.assistMuted.bags == nil)
+  slash("Assist MUTE out:Buy-Arrows")
+  check("assist: mute keeps the key's case", s.assistMuted["out:Buy-Arrows"] == true and s.assistMuted["out:buy-arrows"] == nil)
+  slash("assist unmute out:Buy-Arrows")
+  check("assist: ...and so does unmute", s.assistMuted["out:Buy-Arrows"] == nil)
+  s.assistMuted["out:buy-arrows"] = nil
   local controls = { assist = w and w.onCheck, assistOutside = w and w.outsideCheck, assistLang = w and w.lang, assistMuted = w and w.muted }
   local without = {}
   for _, key in ipairs({ "assist", "assistOutside", "assistLang", "assistMuted" }) do
