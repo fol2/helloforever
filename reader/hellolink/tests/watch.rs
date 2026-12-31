@@ -445,6 +445,22 @@ fn asking_for_the_fall_back() {
         [json!({"kind": "ask", "session": 4712, "bits": 3})],
         "a new session that is as bad asks again"
     );
+    // a request that could not be written is made again a minute later, not at the next frame
+    w.ask_failed(2.0);
+    let mut bad = |seq: u32, at: f64| {
+        let image = shot(Shot {
+            seq,
+            bend: Some(crush),
+            session: 4712,
+            ..Shot::default()
+        });
+        asks(w.feed(&image, at)).len()
+    };
+    assert_eq!(
+        [bad(6, 2.02), bad(7, 61.9), bad(8, 62.0), bad(9, 62.02)],
+        [0, 0, 1, 0],
+        "a failed request: again after 60 s, once"
+    );
     let mut w = Watcher::default();
     let images = [seq(1), seq(2), seq(3)];
     let events: Vec<Event> = (0..250)
