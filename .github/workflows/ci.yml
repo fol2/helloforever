@@ -103,7 +103,9 @@ jobs:
     # The capture tool's Apple part builds only on macOS. This job builds it as the reader does
     # (src/capture.rs: swiftc -O -swift-version 5), checks one refusal of the built tool that
     # needs no screen, and runs the rules on macOS too (#409).
-    runs-on: macos-15
+    # The owner's Mac Studio (docs/owner-decisions.md, 2026-12-31), as his user and with no container. Safe on a
+    # public repository only while pull requests are for collaborators only (pull_request_creation_policy).
+    runs-on: [self-hosted, macOS, helloforever]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -128,5 +130,6 @@ jobs:
           [ "$code" = 1 ]
       - name: The capture tool's rules on macOS
         run: |
+          export TMPDIR="$RUNNER_TEMP"   # the rules leave folders there; the runner empties it
           swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o "$RUNNER_TEMP/strip_rules"
           "$RUNNER_TEMP/strip_rules"

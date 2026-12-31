@@ -36,7 +36,7 @@ Each check is one command that exits non-zero on failure. `sh tests/run_all.sh` 
 
 - AI-SDLC checks: `.github/workflows/ai-sdlc-checks.yml`, on GitHub-hosted runners. Not required by branch protection, by the owner's decision (`docs/owner-decisions.md`, 15 Nov 2026). The loop holds the merge gate itself: `sh .ai-sdlc/review_on_head.sh <PR> <sha>` must exit 0, then `gh pr merge --match-head-commit <sha>`.
 - The checks implementation is a copy (`.github/workflows/ai-sdlc-checks-impl.yml`), because the skill's reusable workflow cannot be called from this account. Refresh `.ai-sdlc/` with the skill's `scripts/adopt.sh` and the copy by hand when the skill changes. The copy differs from the skill in two places, named in its header: the runner, and a head that no review names yet is `pending`, not a failure (#84), so a push does not turn the PR red before its review. Test: `sh tests/ai_sdlc_review_status_test.sh` (`== 11 checks, 0 failed`).
-- Tests, lint and release checks: `.github/workflows/ci.yml`, on every pull request.
+- Tests, lint and release checks: `.github/workflows/ci.yml`, on every pull request. Its Mac job (`capture-tool`) runs on the owner's Mac Studio, runner `studio-helloforever` (`docs/owner-decisions.md`, 2026-12-31). Before a merge that waits on it: `gh api repos/fol2/helloforever/actions/runners` must show it online.
 - Hooks: `.claude/hooks/guard-edits.sh`, `.claude/hooks/spend-gate.sh`. No spend patterns: nothing in this repo spends money.
 - Secret scan beyond the sample patterns: GitGuardian (the account's GitHub app).
 - Not set up: the nightly lessons audit (it needs a self-hosted runner with the agent CLI and a token), agent-setup evals, weekly metrics, CODEOWNERS.
