@@ -478,6 +478,60 @@ fn a_binary_object_is_read_from_format_3_frames_only() {
     assert_eq!(json["player"][0][0], "S:14320:26398");
 }
 
+/// `hellolink rows` on format 3 images: a binary object whose two chunks have another object's between them, and the
+/// same version again in the next session.
+#[test]
+fn the_rows_of_format_3_images_give_their_objects() {
+    use hellolink::bitmap::{Bitmap, render};
+    use hellolink::strip1::check;
+    use hellolink_format::three::{self, Chunk, DIRECTORY, FAST};
+    let mut obj = vec![2];
+    obj.extend(hex("0301F06F1E6704A09902BAE2D4010106706C6179657200"));
+    let sum = check(&obj);
+    obj.extend(sum);
+    let (a, b) = obj.split_at(12);
+    let image = |session: u16, seq: u16, (oid, index, count, data): (u8, u8, u8, &[u8])| {
+        let c = Chunk {
+            oid,
+            version: 7,
+            index,
+            count,
+            data,
+        };
+        let sections: [(u8, &[u8]); 2] = [(FAST, &[0; 67]), (DIRECTORY, &[])];
+        let frame = three::pack(session, 10, seq, &sections, Some(&c)).unwrap();
+        let squares = row_squares(session, &frame);
+        let cells: String = squares
+            .iter()
+            .enumerate()
+            .map(|(i, [r, g, b])| format!("{} 10 2 2 {r} {g} {b}\n", 10 + 2 * i))
+            .collect();
+        let width = 10 + 2 * squares.len() + 20;
+        Bitmap::new(&render(&cells, 1.0, 0, 0, width, 40).unwrap()).unwrap()
+    };
+    let images = [
+        image(4711, 1, (26, 0, 2, a)),
+        image(4711, 2, (9, 0, 1, &[0xFD, 0xFD, 0xFD])),
+        image(4711, 3, (26, 1, 2, b)),
+        image(4712, 1, (26, 0, 2, a)),
+        image(4712, 2, (26, 1, 2, b)),
+    ];
+    let mut out = vec![];
+    hellolink::rows::rows_of_images(&images, 0.1, &mut out).unwrap();
+    let objects: Vec<Value> = String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap()["object"].clone())
+        .collect();
+    assert_eq!(objects[..2], [Value::Null, json!([9, 253, null])]);
+    for whole in [&objects[2], &objects[4]] {
+        assert!(whole[0] == 26 && whole[1] == 2, "{objects:?}");
+        let text: Value = serde_json::from_str(whole[2].as_str().unwrap()).unwrap();
+        assert_eq!(text["player"][0][0], "S:14320:26398");
+    }
+    assert_eq!(objects[3], Value::Null);
+}
+
 #[test]
 fn a_deflated_binary_object_reads_as_its_json() {
     use hellolink::strip1::{Chunk, check};

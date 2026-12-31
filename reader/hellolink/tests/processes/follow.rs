@@ -1620,6 +1620,207 @@ fn the_colour_reaches_every_capture_and_the_record() {
     }
 }
 
+/// `watch --record RECORD` of three good frames, after a search that notes two captures when `notes`; `before` runs
+/// at the search. The seqs of the states, and stderr.
+fn record_to(record: &Path, notes: bool, before: impl FnOnce() + 'static) -> (Vec<Value>, String) {
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    let mut before = Some(before);
+    w.locate = Box::new(move |_, note| {
+        if let Some(before) = before.take() {
+            before();
+        }
+        if notes {
+            note(None);
+            note(None);
+        }
+        Ok(Ok(found(1, &display(1, true))))
+    });
+    let c = clock.clone();
+    w.stream = Box::new(move |_, _| {
+        let c = c.clone();
+        lazily(move |n| {
+            c.set(c.get() + 0.1);
+            Some(match u32::try_from(n) {
+                Ok(n) if n < 3 => Ok(Some(display(n + 1, true))),
+                _ => Err(Halt::Stop),
+            })
+        })
+    });
+    let got = follow(
+        &args(&["--json", "--record", &record.to_string_lossy()]),
+        &mut w,
+    );
+    assert_eq!(got, Ok(()), "the record never ends the watch");
+    let seqs = out.events().into_iter().map(|e| e["seq"].clone());
+    (seqs.filter(|s| !s.is_null()).collect(), err.text())
+}
+
+#[test]
+fn a_record_that_cannot_be_written_does_not_stop_watch() {
+    let dir = folder("record-fails");
+    for (name, notes) in [("search", true), ("stream", false)] {
+        // a pipe whose other end closes after the header: each later write fails
+        let pipe = dir.join(name);
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let end = pipe.clone();
+        let header = std::thread::spawn(move || {
+            let mut line = String::new();
+            io::BufRead::read_line(
+                &mut io::BufReader::new(fs::File::open(end).unwrap()),
+                &mut line,
+            )
+            .unwrap();
+            line
+        });
+        let (seqs, err) = record_to(&pipe, notes, move || {
+            assert!(header.join().unwrap().contains("\"record\""));
+        });
+        assert_eq!(seqs, [1, 2, 3], "{name}: the reader reads on");
+        assert_eq!(
+            err.matches("the record cannot be written").count(),
+            1,
+            "{name}: said once ({err})"
+        );
+    }
+    // a folder: it cannot be opened
+    let (seqs, err) = record_to(&dir, true, || {});
+    assert_eq!(seqs, [1, 2, 3], "the reader starts with no record");
+    assert_eq!(
+        err.matches("the record cannot be written").count(),
+        1,
+        "said once ({err})"
+    );
+}
+
+/// An output that takes nothing, as a full disk.
+struct Full;
+
+impl Write for Full {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::other("no space left"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::Error::other("no space left"))
+    }
+}
+
+#[test]
+fn a_note_that_cannot_be_written_does_not_stop_watch_and_an_event_does() {
+    let run = |full_out: bool| {
+        let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+        let mut w = world(&clock, &out, &err);
+        match full_out {
+            true => w.out = Box::new(Full),
+            false => w.err = Box::new(Full),
+        }
+        w.capture_tool = Box::new(|_| Err("no tool".into())); // said on stderr
+        w.sleep = sleep_until(&clock, 5.0);
+        let mut seq = 0;
+        w.screencapture = Box::new(move |_| {
+            seq += 1;
+            Ok(Some(display(seq, true)))
+        });
+        let got = follow(&args(&["--json"]), &mut w);
+        (got, kinds(&out.events()))
+    };
+    let (got, kinds) = run(false);
+    assert_eq!(got, Ok(()), "stderr is full: the reader reads on");
+    assert!(kinds.iter().filter(|k| *k == "state").count() > 10);
+    let (got, _) = run(true);
+    assert!(got.is_err(), "stdout is full: the watch ends");
+}
+
+#[test]
+fn the_slow_fall_back_tries_the_capture_tool_again() {
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.sleep = sleep_until(&clock, 9000.0);
+    let did = Rc::new(RefCell::new(vec![]));
+    let (c, d) = (clock.clone(), did.clone());
+    let mut tries = 0;
+    w.capture_tool = Box::new(move |_| {
+        d.borrow_mut().push(("build", c.get()));
+        c.set(c.get() + 300.0); // a build cut at its limit
+        tries += 1;
+        match tries {
+            3 => Ok(PathBuf::from("tool")),
+            _ => Err("swiftc took more than 300 s".into()),
+        }
+    });
+    let (c, d) = (clock.clone(), did.clone());
+    w.game = Box::new(move || {
+        d.borrow_mut().push(("game", c.get()));
+        Ok(Some(1))
+    });
+    let (c, d) = (clock.clone(), did.clone());
+    w.screencapture = Box::new(move |_| {
+        d.borrow_mut().push(("shot", c.get()));
+        c.set(c.get() + 0.8);
+        Ok(None)
+    });
+    w.locate = Box::new(|_, _| Ok(Ok(found(1, &display(1, true)))));
+    let d = did.clone();
+    w.stream = Box::new(move |_, _| {
+        d.borrow_mut().push(("stream", 0.0));
+        lazily(|n| {
+            Some(match n {
+                0 => Ok(Some(display(1, true))),
+                _ => Err(Halt::Stop),
+            })
+        })
+    });
+    follow(&args(&["--json"]), &mut w).unwrap();
+    let did = did.borrow();
+    let builds: Vec<f64> = did
+        .iter()
+        .filter(|(what, _)| *what == "build")
+        .map(|(_, at)| *at)
+        .collect();
+    assert_eq!(builds.len(), 3, "tried until it is there ({builds:?})");
+    assert!(
+        builds
+            .windows(2)
+            .all(|b| (2100.0..2102.0).contains(&(b[1] - b[0]))),
+        "half an hour after the end of the last try ({builds:?})"
+    );
+    let last = did.iter().rposition(|(what, _)| *what == "build").unwrap();
+    assert!(
+        did[last..].iter().any(|(what, _)| *what == "stream")
+            && did[last..].iter().all(|(what, _)| *what != "shot"),
+        "then the stream, and no screenshot"
+    );
+    assert!(
+        did.windows(2)
+            .all(|two| two[1].0 != "shot" || two[0].0 == "game"),
+        "a game check right before each screenshot, after a build too"
+    );
+    assert!(kinds(&out.events()).contains(&"state".into()));
+}
+
+#[test]
+fn a_row_lost_again_within_a_minute_says_waiting_again() {
+    let rig = Rig::new();
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (!(2.0..8.0).contains(&t) && !(20.0..30.0).contains(&t)).then_some(0),
+        34.0,
+        |_, _, _| {},
+    );
+    let told = rig.told.borrow();
+    let at: Vec<f64> = told
+        .iter()
+        .filter(|(_, e)| e["why"] == "no row in the game's window yet")
+        .map(|(at, _)| *at)
+        .collect();
+    assert!(
+        at.len() == 2 && (2.0..8.0).contains(&at[0]) && (20.0..30.0).contains(&at[1]),
+        "`waiting` once for each loss: the row was found between them ({at:?})"
+    );
+}
+
 // review of #292: the hour of `--colour display` must be the stream's. With no capture tool,
 // `watch --colour display` stops with an error; it never takes screenshots in its place.
 #[test]
