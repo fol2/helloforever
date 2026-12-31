@@ -23,35 +23,39 @@ local INVENTORY_SLOTS = {
 -- Which API branch each collector used (filled during collect*, shown by /hello debug)
 local lastApiUsed = {}
 
-local function oneStat(i)
-    local a, b = call(UnitStat, "player", i)
-    return b or a
-end
+-- The collectors return nil when the client withheld a value (nil, failed or secret) that the
+-- last read has: the section then keeps that read and says stale.
 
-local function collectStats()
-    local s = {}
-    s.str = oneStat(1)
-    s.agi = oneStat(2)
-    s.sta = oneStat(3)
-    s.int = oneStat(4)
-    s.spi = oneStat(5)
-    local apBase, apPos, apNeg = call(UnitAttackPower, "player")
-    if apBase then s.ap = apBase + (apPos or 0) + (apNeg or 0) end
-    local rapBase, rapPos, rapNeg = call(UnitRangedAttackPower, "player")
-    if rapBase then s.rangedAP = rapBase + (rapPos or 0) + (rapNeg or 0) end
-    s.crit = call(GetCritChance)
-    s.rangedCrit = call(GetRangedCritChance)
-    s.hit = call(GetHitModifier)
-    s.spellHit = call(GetSpellHitModifier)
-    s.dodge = call(GetDodgeChance)
-    s.parry = call(GetParryChance)
-    s.block = call(GetBlockChance)
-    s.armor = call(UnitArmor, "player")
+local STAT_IDS = { str = 1, agi = 2, sta = 3, int = 4, spi = 5 }
+
+local function collectStats(prev)
+    local s, withheld = {}, false
+    local function put(key, fn, v)
+        s[key] = v
+        -- a getter this client does not have withholds nothing
+        if v == nil and type(fn) == "function" and prev and prev[key] ~= nil then withheld = true end
+    end
+    for key, i in pairs(STAT_IDS) do
+        local r = callAll(UnitStat, "player", i) or { n = 0 } -- the base, then the effective stat
+        put(key, UnitStat, r[min(r.n, 2)])
+    end
+    local base, pos, neg = call(UnitAttackPower, "player")
+    put("ap", UnitAttackPower, base and pos and neg and base + pos + neg)
+    base, pos, neg = call(UnitRangedAttackPower, "player")
+    put("rangedAP", UnitRangedAttackPower, base and pos and neg and base + pos + neg)
+    put("crit", GetCritChance, (call(GetCritChance)))
+    put("rangedCrit", GetRangedCritChance, (call(GetRangedCritChance)))
+    put("hit", GetHitModifier, (call(GetHitModifier)))
+    put("spellHit", GetSpellHitModifier, (call(GetSpellHitModifier)))
+    put("dodge", GetDodgeChance, (call(GetDodgeChance)))
+    put("parry", GetParryChance, (call(GetParryChance)))
+    put("block", GetBlockChance, (call(GetBlockChance)))
+    put("armor", UnitArmor, (call(UnitArmor, "player")))
+    if withheld or next(s) == nil then return nil end
     return s
 end
 
--- Returns the equipped table and how many slots were filled.
-local function collectEquipped()
+local function collectEquipped(prev)
     local eq = {}
     local count = 0
     for i = 1, #INVENTORY_SLOTS do
@@ -70,7 +74,9 @@ local function collectEquipped()
     end
     lastApiUsed.equipped = "GetInventoryItemLink+ID"
     lastApiUsed.equippedCount = count
-    return eq, count
+    -- never wipe a populated equipped table with an empty one
+    if count == 0 and prev and next(prev) ~= nil then return nil end
+    return eq
 end
 
 -- Talents.
@@ -117,7 +123,8 @@ local function collectTalents()
         out.spec = { index = specIndex, id = id, name = name, role = role }
     end
 
-    -- Branch A: Forever / retail trait tree
+    -- The trait tree. Its config, points spent or nodes not given: nil, never an empty build (a real
+    -- respec still answers, with no nodes). A secret among them raises in the arithmetic: the same.
     local TR = _G.C_Traits
     if type(TR) == "table" and type(TR.GetConfigInfo) == "function" then
         local configID, src
@@ -146,17 +153,18 @@ local function collectTalents()
                     if d.groupID then
                         groupSet[d.groupID] = #out.tabs + 1
                         groupIDs[#groupIDs + 1] = d.groupID
-                        out.tabs[#out.tabs + 1] = { g = d.groupID, name = d.displayName, order = d.orderIndex, points = 0 }
+                        out.tabs[#out.tabs + 1] = { g = d.groupID, name = d.displayName, order = d.orderIndex }
                     end
                 end
             end
             if #groupIDs > 0 then
                 local gc = call(TR.GetGroupCurrencyInfo, configID, groupIDs)
-                if type(gc) == "table" then
+                if type(gc) == "table" then -- not read: the tabs have no points, never 0
+                    for _, tab in ipairs(out.tabs) do tab.points = 0 end
                     for _, gi in ipairs(gc) do -- groups with 0 spent are omitted
                         local idx = groupSet[gi.traitNodeGroupID]
                         local ci = type(gi.currencyInfos) == "table" and gi.currencyInfos[1]
-                        if idx and ci then out.tabs[idx].points = ci.spent or 0 end
+                        if idx then out.tabs[idx].points = ci and ns.Plain(ci.spent) end
                     end
                 end
             end
@@ -165,64 +173,47 @@ local function collectTalents()
             -- Spent / unspent across the whole tree
             local tc = call(TR.GetTreeCurrencyInfo, configID, treeID, false)
             if type(tc) == "table" and type(tc[1]) == "table" then
-                out.spent = tc[1].spent
-                out.unspent = tc[1].quantity
+                out.spent = ns.Plain(tc[1].spent)
+                out.unspent = ns.Plain(tc[1].quantity)
             end
 
             -- Purchased nodes
             local nodeIDs = call(TR.GetTreeNodes, treeID)
-            if type(nodeIDs) == "table" then
-                lastApiUsed.talentNodesScanned = #nodeIDs
-                for _, nodeID in ipairs(nodeIDs) do
-                    local ni = call(TR.GetNodeInfo, configID, nodeID)
-                    local rank = ni and (ni.activeRank or ni.ranksPurchased or 0) or 0
-                    if rank > 0 then
-                        local entryID = (ni.activeEntry and ni.activeEntry.entryID)
-                            or (type(ni.entryIDs) == "table" and ni.entryIDs[1])
-                        local spellID, name
-                        local ei = entryID and call(TR.GetEntryInfo, configID, entryID)
-                        local def = ei and ei.definitionID and call(TR.GetDefinitionInfo, ei.definitionID)
-                        if type(def) == "table" then
-                            spellID = def.overriddenSpellID or def.spellID
-                            name = def.overrideName or spellNameOf(spellID)
-                        end
-                        local g
-                        if type(ni.groupIDs) == "table" then -- tab group is not always first
-                            for _, gid in ipairs(ni.groupIDs) do
-                                if groupSet[gid] then g = gid break end
-                            end
-                        end
-                        out.nodes[#out.nodes + 1] = {
-                            n = nodeID, r = rank, m = ni.maxRanks, s = spellID, name = name, g = g,
-                        }
+            if out.spent == nil or type(nodeIDs) ~= "table" then return nil end
+            lastApiUsed.talentNodesScanned = #nodeIDs
+            local sum = 0
+            for _, nodeID in ipairs(nodeIDs) do
+                local ni = call(TR.GetNodeInfo, configID, nodeID)
+                local rank = type(ni) == "table" and (ni.activeRank or ni.ranksPurchased)
+                if not rank then return nil end
+                sum = sum + rank
+                if rank > 0 then
+                    local entryID = (ni.activeEntry and ni.activeEntry.entryID)
+                        or (type(ni.entryIDs) == "table" and ni.entryIDs[1])
+                    local spellID, name
+                    local ei = entryID and call(TR.GetEntryInfo, configID, entryID)
+                    local def = ei and ei.definitionID and call(TR.GetDefinitionInfo, ei.definitionID)
+                    if type(def) == "table" then
+                        spellID = def.overriddenSpellID or def.spellID
+                        name = def.overrideName or spellNameOf(spellID)
                     end
+                    local g
+                    if type(ni.groupIDs) == "table" then -- tab group is not always first
+                        for _, gid in ipairs(ni.groupIDs) do
+                            if groupSet[gid] then g = gid break end
+                        end
+                    end
+                    out.nodes[#out.nodes + 1] = {
+                        n = nodeID, r = rank, m = ni.maxRanks, s = spellID, name = name, g = g,
+                    }
                 end
             end
+            if sum ~= out.spent then return nil end -- a part of the tree only (as ns.TalentNodes in HelloLink/Strip.lua)
             lastApiUsed.talentLeaves = #out.nodes
         end
     end
 
-    -- Branch B: classic API fallback (absent on Forever; kept for other flavours)
-    if #out.nodes == 0 and not out.configID then
-        local nTabs = call(_G.GetNumTalentTabs)
-        if type(nTabs) == "number" and nTabs > 0 then
-            out.src = "GetNumTalentTabs"
-            lastApiUsed.talents = out.src
-            lastApiUsed.talentTabs = nTabs
-            for t = 1, nTabs do
-                local _, tabName, _, _, pts = call(_G.GetTalentTabInfo, t) -- 1.13+: id,name,desc,icon,points
-                if type(tabName) ~= "string" then tabName, pts = nil, nil end
-                out.tabs[t] = { g = t, name = tabName, points = pts or 0 }
-                for i = 1, (call(_G.GetNumTalents, t) or 0) do
-                    local tName, _, _, _, rank, maxRank = call(_G.GetTalentInfo, t, i)
-                    if tName and type(rank) == "number" and rank > 0 then
-                        out.nodes[#out.nodes + 1] = { n = t * 100 + i, r = rank, m = maxRank, name = tName, g = t }
-                    end
-                end
-            end
-            lastApiUsed.talentLeaves = #out.nodes
-        end
-    end
+    if not out.src then return nil end
 
     -- Unspent fallback
     if out.unspent == nil then
@@ -246,34 +237,15 @@ local function collectSkills()
     lastApiUsed.skills = "none"
     lastApiUsed.skillCount = 0
 
-    -- Branch A: classic GetNumSkillLines / GetSkillLineInfo (capture all returns)
-    local n = call(_G.GetNumSkillLines)
-    if type(n) == "number" and n > 0 and type(_G.GetSkillLineInfo) == "function" then
-        lastApiUsed.skills = "GetSkillLineInfo"
-        for i = 1, n do
-            local raw = callAll(_G.GetSkillLineInfo, i) or {}
-            -- classic: name, header, isExpanded, skillRank, numTempPoints, skillModifier, skillMaxRank, ...
-            local name = type(raw[1]) == "string" and raw[1] or nil
-            local isHeader = raw[2]
-            local rank = type(raw[4]) == "number" and raw[4] or nil
-            local maxRank = type(raw[7]) == "number" and raw[7] or nil
-            if name and not isHeader and rank then
-                skills[#skills + 1] = { name = name, rank = rank, max = maxRank or 0 }
-            end
-        end
-        lastApiUsed.skillCount = #skills
-        if #skills > 0 then return skills end
-    end
-
-    -- Branch B: C_SkillInfo (this client's, seen in /hello debug on 16 Nov 2026). A count, a
-    -- line, a rank or a maximum the client cannot give (missing, failed or secret) makes the
-    -- whole read unknown: nil, so the section keeps its last read and says stale. A maximum
+    -- Branch A: C_SkillInfo (this client's, seen in /hello debug on 16 Nov 2026). A count, a
+    -- line, a rank or a maximum the client cannot give (missing, failed or secret), or a count
+    -- of 0 (every character has skill lines), makes the whole read unknown: nil, so the section keeps its last read and says stale. A maximum
     -- of 0, or a list without that line, would be a false value (#157). The strip's skills
     -- object reads the same lines as strictly and was read whole in the game.
     local SI = _G.C_SkillInfo
     if type(SI) == "table" and type(SI.GetNumSkillLines) == "function" then
         lastApiUsed.skills = "C_SkillInfo"
-        n = call(SI.GetNumSkillLines)
+        local n = call(SI.GetNumSkillLines)
         if type(n) ~= "number" then return nil end
         for i = 1, n do
             local info = call(SI.GetSkillLineInfo, i)
@@ -298,10 +270,10 @@ local function collectSkills()
             end
         end
         lastApiUsed.skillCount = #skills
-        if #skills > 0 then return skills end
+        return #skills > 0 and skills or nil
     end
 
-    -- Branch C: GetProfessions / GetProfessionInfo (Cataclysm+)
+    -- Branch B: GetProfessions / GetProfessionInfo (Cataclysm+)
     if type(_G.GetProfessions) == "function" and type(_G.GetProfessionInfo) == "function" then
         lastApiUsed.skills = "GetProfessions"
         -- GetProfessions returns up to 5 indices (prof1, prof2, archaeology, fishing, cooking)
@@ -324,47 +296,39 @@ local function collectSkills()
         lastApiUsed.skillCount = #skills
     end
 
-    return skills
+    return #skills > 0 and skills or nil
 end
 
+-- A list with no whole faction row is no read: nil. With every header closed the client lists headers only, so the
+-- last read stays, stale, until the player opens one: an empty list would say that the character has no reputation.
 local function collectReputations()
     local reps = {}
+    local function add(name, standing, value, lo, hi)
+        if not (name and standing and value and lo and hi) then return false end
+        reps[#reps + 1] = { name = name, standing = standing, value = value, min = lo, max = hi }
+        return true
+    end
     lastApiUsed.reputations = "none"
     local R = _G.C_Reputation
     if type(R) == "table" and type(R.GetNumFactions) == "function"
         and type(R.GetFactionDataByIndex) == "function" then
         lastApiUsed.reputations = "C_Reputation"
-        local n = call(R.GetNumFactions) or 0
-        for i = 1, n do
+        for i = 1, call(R.GetNumFactions) or 0 do
             local fd = call(R.GetFactionDataByIndex, i)
-            if type(fd) == "table" and fd.name and not fd.isHeader then
-                reps[#reps + 1] = {
-                    name = fd.name,
-                    standing = fd.reaction or fd.standingID,
-                    value = fd.currentStanding or fd.barValue,
-                    min = fd.currentReactionThreshold or fd.barMin,
-                    max = fd.nextReactionThreshold or fd.barMax,
-                }
-            end
+            if type(fd) ~= "table" then return nil end
+            for _, v in pairs(fd) do if isSecret(v) then return nil end end
+            if not fd.isHeader and not add(fd.name, fd.reaction or fd.standingID, fd.currentStanding or fd.barValue,
+                fd.currentReactionThreshold or fd.barMin, fd.nextReactionThreshold or fd.barMax) then return nil end
         end
-        lastApiUsed.repCount = #reps
-        return reps
-    end
-    lastApiUsed.reputations = "GetFactionInfo"
-    local n = call(_G.GetNumFactions) or 0
-    for i = 1, n do
-        local raw = callAll(_G.GetFactionInfo, i) or {}
-        local name = type(raw[1]) == "string" and raw[1] or nil
-        local isHeader = raw[9]
-        if name and not isHeader then
-            reps[#reps + 1] = {
-                name = name, standing = raw[3],
-                value = raw[6], min = raw[4], max = raw[5],
-            }
+    else
+        lastApiUsed.reputations = "GetFactionInfo"
+        for i = 1, call(_G.GetNumFactions) or 0 do
+            local raw = callAll(_G.GetFactionInfo, i)
+            if not raw or not raw[9] and not add(raw[1], raw[3], raw[6], raw[4], raw[5]) then return nil end
         end
     end
     lastApiUsed.repCount = #reps
-    return reps
+    return #reps > 0 and reps or nil
 end
 
 -- Quest complete flag. Forever's C_QuestLog.GetInfo (1.60.1) has NO isComplete
@@ -503,6 +467,8 @@ local function questWatchKey(id, title)
 end
 
 local ABANDONED_CAP = 40
+local EMPTY_AGAIN = 10 -- s after an empty log that was not taken: read it again
+local emptySince       -- GetTime() of that read
 
 -- `full` is true for a whole-character snapshot; the quest-log event path passes false
 -- and re-reads the turned-in history only when a quest left the log.
@@ -522,6 +488,7 @@ local function collectQuests(prevQ, full)
             objectivesDone = done,
             objectivesTotal = tot,
             progress = progress,
+            failed = type(QL) == "table" and call(QL.IsFailed, questID) == true,
         })
         log[#log + 1] = {
             id = questID, title = title, level = level or 0,
@@ -533,11 +500,15 @@ local function collectQuests(prevQ, full)
         if questID then handedIn[questID] = nil end
     end
 
+    local unread = false -- no count, or a line the client counts and does not give
     if type(QL) == "table" and type(QL.GetNumQuestLogEntries) == "function" then
-        local n = call(QL.GetNumQuestLogEntries) or 0
-        for i = 1, n do
+        local n = call(QL.GetNumQuestLogEntries)
+        unread = n == nil
+        for i = 1, n or 0 do
             local info = call(QL.GetInfo, i)
-            if type(info) == "table" and info.title and not info.isHeader then
+            if type(info) ~= "table" or not info.title then
+                unread = true
+            elseif not info.isHeader then
                 local level = info.level
                 if (not level or level == 0) and type(_G.GetQuestLogTitle) == "function" then
                     local raw = callAll(_G.GetQuestLogTitle, i) or {}
@@ -565,6 +536,7 @@ local function collectQuests(prevQ, full)
         end
     end
     lastApiUsed.questCount = #log
+    if #log == 0 and unread then return nil end -- not an empty log, however often it is read
 
     local c = ns.Char()
     local watch = c.questWatch
@@ -594,6 +566,21 @@ local function collectQuests(prevQ, full)
         end
         return turnedIn(id, completedSet, type(completed) == "table" and (completedTotal or 0) <= #completed)
     end
+
+    -- Several quests gone at once, not handed in, and none left: a log that has not loaded, or a true end. The first
+    -- such read is no answer (nil keeps the last log and its watch); a later one is, and it comes even with no event.
+    local unsure = 0
+    if #log == 0 and left then
+        for i = 1, #left do if isTurnedIn(left[i].id) ~= true then unsure = unsure + 1 end end
+    end
+    if unsure > 1 then
+        if not emptySince then
+            emptySince = GetTime()
+            ns.After(EMPTY_AGAIN, function() ns.AfterCombat("quests", ns.PatchQuests) end)
+        end
+        if GetTime() == emptySince then return nil end
+    end
+    emptySince = nil
 
     -- Abandoned = left the log and the client says it was NOT turned in. A quest the
     -- client cannot vouch for either way is not recorded (never guessed). An entry is
@@ -628,7 +615,8 @@ local function collectQuests(prevQ, full)
             end
         end
     end
-    ns.TrimHead(abandoned, ABANDONED_CAP, 0)
+    -- An empty log cuts nothing: if it was only slow to load, its quests leave this list again at the next read.
+    if #log > 0 then ns.TrimHead(abandoned, ABANDONED_CAP, 0) end
     c.questWatch = seen
 
     return {
@@ -873,7 +861,6 @@ local function playedNow()
     local level = played.level and (played.level + (now - (played.levelAt or now)))
     return total and floor(total + 0.5), level and floor(level + 0.5)
 end
-ns.PlayedNow = playedNow
 
 local function timePlayedTable(prev)
     local total, level = playedNow()
@@ -911,7 +898,6 @@ local function atLevelCap()
     local cap = call(_G.GetMaxLevelForPlayerExpansion) or call(_G.GetMaxPlayerLevel)
     return type(cap) == "number" and cap > 0 and lvl >= cap
 end
-ns.AtLevelCap = atLevelCap
 
 -- A read of money==0 AND xp==0 AND xpMax==0 is the logout wipe, not real data. A
 -- level-capped character legitimately reads xp==0 / xpMax==0, so that pair only counts
@@ -920,12 +906,24 @@ local function isValidXPMoney(xp, xpMax, money)
     if xp == nil and xpMax == nil and money == nil then return false end
     local x = xp or 0
     local xm = xpMax or 0
-    local m = money or 0
     if x == 0 and xm == 0 then
-        if m == 0 then return false end
+        if money == 0 then return false end -- nil is money withheld, not the wipe
         return atLevelCap()
     end
     return true
+end
+
+-- A section whose value the client did not give now. Read before (`prev` has the whole value and its time): stale,
+-- with that time, and true. Never read: unavailable, with no time, and false.
+local function withheld(snap, name, prev, value)
+    local at
+    if prev and value ~= nil then
+        local row = prev.freshness and prev.freshness[name]
+        -- a snapshot written before 0.6.0 has no per-section times: its own time is the best known
+        if prev.freshness then at = row and row.observedAt else at = prev.t end
+    end
+    ns.SetFresh(snap, name, at and "stale" or "unavailable", at)
+    return at ~= nil
 end
 
 -- A collector that throws keeps the previous snapshot's value instead of losing it.
@@ -986,21 +984,21 @@ local function collectSnapshot(reason, prev)
     snap.xp, snap.xpMax, snap.rested = xp, xpMax, call(GetXPExhaustion)
     snap.money = money
     snap.zone = zoneText()
-    if liveOK then
+    -- a read that is good as a whole can still lack one value: only its own section keeps the last one
+    if liveOK and snap.level and xp and xpMax then
         ns.SetFresh(snap, "level", "ok")
+    elseif withheld(snap, "level", prev, prev and prev.level and prev.xp and prev.xpMax) then
+        snap.level, snap.xp, snap.xpMax, snap.rested = prev.level, prev.xp, prev.xpMax, prev.rested
+    end
+    if liveOK and money then
         ns.SetFresh(snap, "gold", "ok")
+    elseif withheld(snap, "gold", prev, prev and prev.money) then
+        snap.money = prev.money
+    end
+    if liveOK then
         ns.SetFresh(snap, "zone", "ok")
-    else
-        if prev then
-            snap.level, snap.xp, snap.xpMax, snap.rested = prev.level, prev.xp, prev.xpMax, prev.rested
-            snap.money = prev.money
-            snap.zone, snap.subzone = prev.zone, prev.subzone
-        end
-        local pf = prev and prev.freshness
-        local pt = prev and prev.t
-        ns.SetFresh(snap, "level", prev and "stale" or "unavailable", pf and pf.level and pf.level.observedAt or pt)
-        ns.SetFresh(snap, "gold", prev and "stale" or "unavailable", pf and pf.gold and pf.gold.observedAt or pt)
-        ns.SetFresh(snap, "zone", prev and "stale" or "unavailable", pf and pf.zone and pf.zone.observedAt or pt)
+    elseif withheld(snap, "zone", prev, prev and prev.zone) then
+        snap.zone, snap.subzone = prev.zone, prev.subzone
     end
     local stats, st = collectField(prev, "stats", collectStats)
     putSection(snap, prev, "stats", "stats", stats, st)
@@ -1318,7 +1316,7 @@ function ns.PatchMoney()
     local snap = c.snapshot
     if not snap then return end
     local money = call(GetMoney)
-    if money == nil then return end
+    if money == nil then withheld(snap, "gold", snap, snap.money) return end -- the last read, kept
     -- Reject a zero-wipe if we previously had non-zero money
     if money == 0 and type(snap.money) == "number" and snap.money > 0 then return end
     snap.money = money
@@ -1331,9 +1329,8 @@ function ns.PatchEquipped()
     local c = ns.Char()
     local snap = c.snapshot
     if not snap then return end
-    local eq, n = collectEquipped()
-    -- Don't wipe a populated equipped table with an empty one
-    if n == 0 and type(snap.equipped) == "table" and next(snap.equipped) ~= nil then return end
+    local eq = collectEquipped(snap.equipped)
+    if eq == nil then return ns.SetFresh(snap, "gear", "stale") end -- the last read, kept
     snap.equipped = eq
     snap.t = time()
     ns.SetFresh(snap, "gear", "ok")
@@ -1374,9 +1371,10 @@ function ns.PatchTalents()
     local snap = c.snapshot
     if not snap then return end
     local ok, tal = pcall(collectTalents)
-    if not ok or type(tal) ~= "table" then return end
-    -- no API answered: keep what we have (a real respec still answers, with no nodes)
-    if not tal.src and type(snap.talents) == "table" and snap.talents.src then return end
+    if not ok or tal == nil then
+        if snap.talents ~= nil then ns.SetFresh(snap, "talents", "stale") end -- the last read, kept
+        return
+    end
     snap.talents = tal
     snap.t = time()
     ns.SetFresh(snap, "talents", "ok")
@@ -1388,7 +1386,10 @@ function ns.PatchQuests()
     local snap = c.snapshot
     if not snap then return end
     local ok, q = pcall(collectQuests, snap.quests, false)
-    if not ok or type(q) ~= "table" then return end
+    if not ok or type(q) ~= "table" then
+        if snap.quests ~= nil then ns.SetFresh(snap, "quests", "stale") end -- the last read, kept
+        return
+    end
     snap.quests = q
     snap.t = time()
     ns.SetFresh(snap, "quests", "ok")
@@ -1403,20 +1404,26 @@ function ns.RefreshLiveFields()
     local xpMax = call(UnitXPMax, "player")
     local money = call(GetMoney)
     if isValidXPMoney(xp, xpMax, money) then
-        snap.xp = xp
-        snap.xpMax = xpMax
-        snap.money = money
-        snap.level = call(UnitLevel, "player") or snap.level
-        snap.rested = call(GetXPExhaustion)
-        snap.stats = collectStats()
+        local level, stats = call(UnitLevel, "player"), collectStats(snap.stats)
+        if level and xp and xpMax then
+            snap.level, snap.xp, snap.xpMax, snap.rested = level, xp, xpMax, call(GetXPExhaustion)
+            ns.SetFresh(snap, "level", "ok")
+        else
+            withheld(snap, "level", snap, snap.level and snap.xp and snap.xpMax)
+        end
+        if money then
+            snap.money = money
+            ns.SetFresh(snap, "gold", "ok")
+        else
+            withheld(snap, "gold", snap, snap.money)
+        end
+        snap.stats = stats or snap.stats
         snap.zone = zoneText() or snap.zone
         snap.subzone = call(GetSubZoneText) or snap.subzone
         stampPlayed(snap, snap, snap.t)
         snap.t = time()
         snap._valid = true
-        ns.SetFresh(snap, "level", "ok")
-        ns.SetFresh(snap, "gold", "ok")
-        ns.SetFresh(snap, "stats", "ok")
+        ns.SetFresh(snap, "stats", stats and "ok" or snap.stats and "stale" or "unavailable")
         ns.SetFresh(snap, "zone", "ok")
     end
     return snap
@@ -1892,6 +1899,13 @@ ns.On("SKILL_LINES_CHANGED", function()
     ns.Debounce("skills", 2, diffSkillsSoon)
 end)
 
+-- The client's text for a chat line ("%s", "%d", "%1$s") as a pattern from the line's start. `text` is the pattern
+-- of a "%s".
+local function linePattern(fmt, text)
+    local pat = fmt:gsub("%%%d%$", "%%"):gsub("([%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")
+    return "^" .. pat:gsub("%%s", function() return text end):gsub("%%d", "(%%d+)")
+end
+
 -- The client's own format string ("Your skill in %s has increased to %d.") turned into
 -- a pattern, so the line parses in every locale that keeps that argument order.
 local skillUpPattern
@@ -1901,11 +1915,7 @@ local function skillUpMatch(msg)
         local fmt = _G.SKILL_RANK_UP
         if type(fmt) == "string" then
             local s, d = fmt:find("%s", 1, true), fmt:find("%d", 1, true)
-            if s and d and s < d then
-                local pat = fmt:gsub("([%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")
-                pat = pat:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
-                skillUpPattern = "^" .. pat
-            end
+            if s and d and s < d then skillUpPattern = linePattern(fmt, "(.+)") end
         end
     end
     if skillUpPattern then
@@ -1959,6 +1969,22 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
     ns.PushEvent("profession_cast", { skill = skill, spellID = spellID, spell = name })
 end)
 
+-- The client's own texts for what the player got or made. A line that fits none of them is another
+-- player's, or cannot be told: it is not recorded (never guessed).
+local OWN_LOOT = { "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE",
+    "LOOT_ITEM_CREATED_SELF", "LOOT_ITEM_CREATED_SELF_MULTIPLE", "TRADESKILL_LOG_FIRSTPERSON" }
+-- One item link, its colour as |cffRRGGBB or |cnNAME:. The item's place in a text takes nothing else, and the text
+-- must be the whole line: where it starts with the item, another player's line has a name there.
+local ITEM_LINK = "|c[^|]+|Hitem:[^|]+|h%[[^|]*%]|h|r"
+
+-- The item link of the player's own loot line, or nil.
+local function ownLoot(msg)
+    for i = 1, #OWN_LOOT do
+        local fmt = _G[OWN_LOOT[i]]
+        if type(fmt) == "string" and msg:find(linePattern(fmt, ITEM_LINK) .. "$") then return msg:match(ITEM_LINK) end
+    end
+end
+
 local function lootFromProfession(msg)
     if ns.InCombat() then return end
     if not pendingProf or (GetTime() - pendingProf.at) > 3 then
@@ -1966,12 +1992,9 @@ local function lootFromProfession(msg)
         return
     end
     msg = ns.Plain(msg)
-    if type(msg) ~= "string" then return end
-    local link = msg:match("(|c%x+|Hitem:.-|h%[.-%]|h|r)")
-    ns.PushEvent("profession_loot", {
-        skill = pendingProf.skill, item = link or msg:sub(1, 80),
-        spellID = pendingProf.spellID,
-    })
+    local link = type(msg) == "string" and ownLoot(msg)
+    if not link then return end
+    ns.PushEvent("profession_loot", { skill = pendingProf.skill, item = link, spellID = pendingProf.spellID })
     pendingProf = nil
 end
 

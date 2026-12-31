@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-31: The reader's signed build runs on the Mac Studio too
+- Decision: `reader-artifact.yml` builds and signs the reader on the runner of the Mac Studio, not on a GitHub Mac. `tools/reader-artifact.sh` takes that build; it still checks GitHub's signed provenance: this repository, this workflow, that commit.
+- Why: Owner, 31 Dec 2026, in this lane's chat: "all studio, no need github anymore. act now". GitHub's `xcode-27` machines took no job twice that day (16:26 and 19:45), and the swap of the evening waited on one.
+- Scope: It replaces the last sentence of the next entry's scope. What is weaker: a program that runs as the owner's user on the Studio could change a build before it is signed. The limits on who may open a pull request stay as they are.
+
 ## 2026-12-31: The Mac Studio runs this repository's Mac CI job
 - Decision: The CI job that needs macOS (`capture-tool` in `ci.yml`) runs on a runner of this repository on the owner's Mac Studio, not on a GitHub Mac. The repository stays public and where it is. The lane chose this way, not a move to the organisation as a private repository: on its plan GitHub signs no build of a private repository, and the reader's install needs that signature.
 - Why: Owner, 31 Dec 2026, in this lane's chat: "why we use github's mac? we use local ci runner. we use this studio for ci.", then "it doesn't matter we public/private. it should be convenience ourselves". The way is the lane's own choice under those words.

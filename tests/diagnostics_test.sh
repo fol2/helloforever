@@ -31,7 +31,7 @@ fresh() {   # a clean install of HEAD's add-ons in $T/AddOns and a reader built 
     rm -rf "$T/AddOns" "$T/reader"; mkdir -p "$T/AddOns" "$T/reader"
     # shellcheck disable=SC2086
     git -C "$repo" archive HEAD $addons | tar -x -C "$T/AddOns" || exit 1
-    find "$T/AddOns" -name '*.md' -exec rm {} +   # as the package (`hellolink package`: the .toc and its files)
+    find "$T/AddOns" -name '*.md' -exec rm {} +   # the game loads only the .toc and its files
     git -C "$repo" rev-parse HEAD > "$T/reader/VERSION"
 }
 first=$(echo "$addons" | head -1)

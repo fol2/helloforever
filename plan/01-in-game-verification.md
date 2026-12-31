@@ -5,8 +5,8 @@ and API shapes on Forever 1.60.1 are assumptions until the game confirms them. T
 treats every client API as optional, so a wrong assumption does not break it: it shows up
 as a missing section or event. `/hello selftest` lists exactly those.
 
-**Install.** `reader/target/release/hellolink package --root <dir>`, with `<dir>` the 0.6.0 tree (`git archive <0.6.0's commit> | tar -x -C <dir>`; that tree has no packer of its own), builds `<dir>/dist/HelloForever-0.6.0.zip` and prints
-SHA-256 sums; unzip into `Interface/AddOns/`, `/reload`. Do this on every machine that
+**Install.** `git archive --format=zip -o dist/HelloForever-0.6.0.zip <0.6.0's commit> HelloForever` (`mkdir -p dist` first); unzip it into
+`Interface/AddOns/`, `/reload`. Do this on every machine that
 plays, with the same build (the offline pipeline reports it when they differ).
 
 **State on 12 Nov 2026.** 0.6.0 was installed on the development Mac (a real folder now,
@@ -1182,5 +1182,43 @@ logout, and print only counts.
 - [ ] One learnt and one not learnt recipe of the window, each in its own list.
 - [ ] A recipe learnt at a trainer with no profession window open: after the logout it is in `learned`, and `at` did not change.
 - [ ] Another player's profession link opened: no record changes.
+
+Result: not run yet.
+
+## 47. The ammunition's count at 200 and at 50 (HelloLink 0.23.1.29, #847)
+
+What the mock client proved: `tests/strip1_addon_test.lua`. By the owner's play, on the hunter.
+
+- [ ] A fight in which the arrows of the ammunition slot pass 200, with no loot: `objects.4.text` in `/state` changes once, to 199
+      (or the count about 1 s later).
+- [ ] The same at 50.
+- [ ] A fight away from both marks: `objects.4.text` does not change by a shot.
+
+Result: not run yet.
+
+## 48. Values the client withholds, and failed quests (HelloForever 0.24.1)
+
+What the mock client proved: `tests/fights_harness_more.lua`, sections 16n to 16q. By the owner's play.
+
+- [ ] `/hello selftest`: `C_QuestLog.IsFailed` is among the missing APIs, or not. Not missing: fail a timed or an escort quest, and
+      after a `/reload` its saved state is `failed`.
+- [ ] `/hello snap` right after a fight, then a `/reload`: `freshness.stats` is `ok`. `stale` says that a getter gave nothing;
+      write which one.
+- [ ] After a login and 6 minutes of play: `stats`, `level`, `gold`, `gear`, `talents`, `professions`, `reputation` and `quests` are all
+      `ok`. A section that stays `stale` has a rule here that is too strict for this client. `reputation` needs one header
+      open in the reputation window.
+- [ ] A talent point spent, then 10 s: `talents` is `ok` with the new points (the ranks add up to the points spent).
+- [ ] The last two quests abandoned within 5 s, then 20 s with no quest taken: after a `/reload` the log is empty, both are in
+      `abandoned`, and `quests` is `ok`.
+- [ ] Fishing, one catch looted within 3 s of the cast's event: one `profession_loot`. In a group, another player's loot gives none.
+
+Result: not run yet.
+
+## 49. One look after a long time hidden (HelloLink 0.23.1.30)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, its last check.
+
+- [ ] `/hlink strip off`, 30 minutes or more, `/hlink strip on`, with the assistant on: `/dump HelloLinkAssist.left` before
+      and a few seconds after differ by one, not by three or more.
 
 Result: not run yet.

@@ -13,7 +13,6 @@
 mod common;
 
 use hellolink::capture::{CAPTURE_SOURCE, build_capture, capture_source};
-use hellolink::package::sha256;
 use hellolink::slots::install_from;
 use std::collections::BTreeMap;
 use std::fs;
@@ -834,26 +833,6 @@ fn an_installed_reader_does_not_start_while_an_install_holds_the_lock() {
 
 // ---- package ----
 
-#[test]
-fn sha256_against_fips_180_vectors() {
-    assert_eq!(
-        sha256(b""),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
-    assert_eq!(
-        sha256(b"abc"),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
-    assert_eq!(
-        sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-    );
-    assert_eq!(
-        sha256(&vec![b'a'; 1_000_000]),
-        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
-    );
-}
-
 /// A root with the addon and the changelog of this checkout; `change` breaks it.
 fn root(name: &str, change: &dyn Fn(&Path)) -> PathBuf {
     let root = folder(name);
@@ -898,120 +877,13 @@ fn toc_version() -> String {
     line["## Version:".len()..].trim().to_string()
 }
 
-fn zip_of(root: &Path) -> PathBuf {
-    let dist = root.join("dist");
-    dist.join(&names(&dist)[0])
-}
-
-/// Each entry's name and general-purpose flags, read from the zip's central directory as the
-/// zip format (APPNOTE 4.3.12) lays it out: signature 0x02014b50, flags at +8, the name's
-/// length at +28, the extra and comment lengths at +30 and +32, the name at +46.
-fn zip_flags(zip: &[u8]) -> Vec<(String, u16)> {
-    let le16 = |at: usize| u16::from_le_bytes([zip[at], zip[at + 1]]) as usize;
-    let mut out = vec![];
-    let mut at = 0;
-    while at + 46 <= zip.len() {
-        if zip[at..at + 4] == [0x50, 0x4b, 0x01, 0x02] {
-            let (n, e, c) = (le16(at + 28), le16(at + 30), le16(at + 32));
-            let name = String::from_utf8_lossy(&zip[at + 46..at + 46 + n]).into_owned();
-            out.push((name, le16(at + 8) as u16));
-            at += 46 + n + e + c;
-        } else {
-            at += 1;
-        }
-    }
-    out
-}
-
 #[test]
-fn the_release_zip_is_the_python_one() {
-    // a name beyond ASCII too: Python marked it UTF-8 in the zip (flag bit 11)
-    let rs = root("package", &|r: &Path| {
-        fs::write(r.join("HelloForever/\u{c9}quipement.lua"), "-- gear\n").unwrap();
-        let toc = r.join("HelloForever/HelloForever.toc");
-        let was = fs::read_to_string(&toc).unwrap();
-        fs::write(&toc, format!("{was}\u{c9}quipement.lua\n")).unwrap();
-    });
+fn package_makes_no_zip() {
+    let rs = root("package-no-check", &|_| {});
     let done = package(&rs, &["--no-tests"], &[]);
-    assert!(done.status.success(), "{}", text(&done.stderr));
-    let out = text(&done.stdout);
-    let lines: Vec<&str> = out.lines().collect();
-    let v = toc_version();
-    assert_eq!(
-        lines[0],
-        format!("HelloForever {v}: TOC, VERSION_FALLBACK, SOURCE_REVISION and CHANGELOG agree")
-    );
-    // the zip's own line is its SHA-256, and the same source gives the same zip
-    let zip = zip_of(&rs);
-    let zipped = fs::read(&zip).unwrap();
-    assert_eq!(
-        lines[1],
-        format!("{}  dist/HelloForever-{v}.zip", sha256(&zipped))
-    );
-    let again = package(&rs, &["--no-tests"], &[]);
-    assert_eq!(
-        text(&again.stdout),
-        out,
-        "the same source gives the same zip"
-    );
-    // then each file's SHA-256, as tools/package.py printed them: the TOC, then the files it
-    // loads, sorted by name
-    let toc = fs::read_to_string(rs.join("HelloForever/HelloForever.toc")).unwrap();
-    let mut files = vec!["HelloForever.toc".to_string()];
-    files.extend(
-        toc.lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .map(String::from),
-    );
-    files[1..].sort();
-    let want: Vec<String> = files
-        .iter()
-        .map(|f| {
-            let bytes = fs::read(rs.join("HelloForever").join(f)).unwrap();
-            format!("{}  HelloForever/{f}", sha256(&bytes))
-        })
-        .collect();
-    assert_eq!(lines[2..], want, "the per-file SHA-256 lines");
-    // Info-ZIP reads it: the CRCs hold, each entry's bytes are the file's, and each entry is
-    // as Python's zipfile wrote it: mode 0644, made on Unix, deflated, 1 Jan 2020 00:00
-    let z = zip.to_str().unwrap();
-    let tested = run("unzip", &["-tq", z], &[]);
-    assert!(tested.status.success(), "{}", text(&tested.stdout));
-    for f in &files {
-        let entry = format!("HelloForever/{f}");
-        let bytes = run("unzip", &["-p", z, &entry], &[]).stdout;
-        assert_eq!(
-            bytes,
-            fs::read(rs.join(&entry)).unwrap(),
-            "{entry}: its bytes"
-        );
-    }
-    let listed = text(&run("zipinfo", &[z], &[]).stdout);
-    let entries: Vec<&str> = listed
-        .lines()
-        .filter(|l| l.starts_with('?') || l.starts_with('-'))
-        .collect();
-    assert_eq!(entries.len(), files.len(), "{listed}");
-    for line in entries {
-        let w: Vec<&str> = line.split_whitespace().collect();
-        assert_eq!(
-            (w[0], w[2], w[5], w[6], w[7]),
-            ("?rw-r--r--", "unx", "defN", "20-Jan-01", "00:00"),
-            "{line}"
-        );
-    }
-    // the entries in the order of the SHA-256 lines; the name beyond ASCII is marked UTF-8
-    // (bit 11), the others are not
-    let entries: Vec<String> = zip_flags(&zipped).into_iter().map(|(n, _)| n).collect();
-    let order: Vec<String> = files.iter().map(|f| format!("HelloForever/{f}")).collect();
-    assert_eq!(
-        entries, order,
-        "the TOC first, then its files sorted by name"
-    );
-    for (name, flags) in zip_flags(&zipped) {
-        assert_eq!(flags & 0x800 != 0, !name.is_ascii(), "{name}: flag bit 11");
-    }
+    assert_eq!(done.status.code(), Some(1), "it needs --check");
+    assert!(text(&done.stderr).contains("usage: hellolink package --check"));
+    assert!(!rs.join("dist").exists());
 }
 
 #[test]
@@ -1102,7 +974,7 @@ fn the_release_checks_fail_as_the_python_ones() {
     ];
     for (label, change) in cases {
         let rs = root(&format!("package-{}", label.replace(' ', "-")), &*change);
-        let done = package(&rs, &["--no-tests"], &[]);
+        let done = package(&rs, &["--check", "--no-tests"], &[]);
         let (code, _, said) = python_said(&format!("fails: {label}"));
         assert_eq!(code, Some(1), "{label}: what Python did");
         assert_eq!(
@@ -1117,7 +989,7 @@ fn the_release_checks_fail_as_the_python_ones() {
 }
 
 #[test]
-fn the_tests_run_before_the_zip_as_in_python() {
+fn the_release_check_runs_the_tests_as_in_python() {
     for (label, script, ok) in [
         (
             "passing",
@@ -1136,9 +1008,7 @@ fn the_tests_run_before_the_zip_as_in_python() {
         fs::create_dir_all(&fake).unwrap();
         common::executable(&fake.join("lua5.1"), script);
         let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap());
-        // a failing suite stops the release before the zip; a passing one is seen in --check
-        let args: &[&str] = if ok { &["--check"] } else { &[] };
-        let done = package(&rs, args, &[("PATH", &path)]);
+        let done = package(&rs, &["--check"], &[("PATH", &path)]);
         let (code, said_out, said_err) = python_said(&format!("tests: {label}"));
         assert!(!rs.join("dist").exists(), "{label}");
         assert_eq!(done.status.success(), ok, "{label}");

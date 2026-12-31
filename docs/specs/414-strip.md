@@ -235,7 +235,7 @@ varints, in this order:
 |---|---|---|
 | 1 | result | seq, result (as above), units, total (copper; a buy's `ok`, else 0 and 0) |
 | 2 | quote | seq, item id, quantity, unit price, total |
-| 3 | listing | seq, item id, auction id, quantity, buyout (copper); one a listing (gear search) |
+| 3 | listing | seq, item id, auction id, quantity, buyout (copper); one a listing (gear search), the first 63 rows at most (414 section 15.1) |
 | 4 | bid | seq, auction id, result |
 | 5 | mail taken | seq, sender kind, item id (0: the mail's money), count, money |
 | 6 | sold | seq, item id, count, money |

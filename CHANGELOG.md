@@ -2,6 +2,63 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-31 (side faults do not stop it)
+
+**Fixed** (`watch`, `docs/STRIP.md` section 10, `reader/README.md`).
+- A `--record` that cannot be opened or written (a full disk) is said once and recording stops; the reader reads on. Before, it
+  ended, and every local program lost the live state.
+- A note that cannot be written to stderr no longer ends the reader, the `--names` one too. An event that cannot be written to stdout still does.
+- One capture whose session squares were misread no longer empties the objects held: a newer version in the directory makes the
+  held copy `stale` again, and a fight record is not taken twice.
+- With no capture tool, the reader tries it again 30 minutes after the end of each try and goes back to the stream. Before, it
+  stayed on screenshots until its next start. A build that left a pipe's
+  reader thread ends the reader, so that tries leave no more of them.
+- A row lost again within a minute of a find says `waiting` again, with its reason.
+- `hellolink rows` gives the objects of formats 2 and 3; before, `object` was `null`.
+- Streams that stop right after their first frames count as failures in a row, and the third restarts the capture service. Before,
+  one frame ended the count, so a service that interrupted each stream after 0.1 s was never restarted.
+
+## HelloForever 0.24.1 — 2026-12-31 (a value the client withholds never replaces a good one)
+
+**Fixed** (`docs/SCHEMA.md`, Snapshot freshness). When the client gives no stat, money, level, XP, gear, talents, skills or
+reputation, the saved section keeps its last read and says `stale`. Before, the value was saved as absent or the list as empty,
+marked `ok`, and later fights could name a wrong gear or talent id. A part of a talent tree or of the reputation list is no read. A
+section that was never read says `unavailable`, with no time. At the level cap, a withheld money no longer stops the refresh of the
+rest. A quest log that reads empty after two quests or more, not turned in, keeps the last log until a second empty read, 10 s later at
+the latest out of combat; an empty log no longer pushes real entries out of the 40 abandoned quests. A log that the
+client counts but does not give stays `stale`. A failed quest is `failed` where
+the client has `C_QuestLog.IsFailed`. `profession_loot` takes the player's own loot lines only. `/hello snap` says when nothing was
+saved, and `/hello assist mute` keeps the key's case.
+**Removed.** The talent and skill calls of older clients, which this client does not have. The saved-data version stays 6.
+Found by reading, not seen in the game. Live check: `plan/01` section 48.
+
+## HelloLink 0.23.1.30 — 2026-12-31 (one look after a long time hidden)
+
+**Fixed** (`docs/specs/115.md` section 6). After hours with the strip off or the interface hidden, HelloLink looks at one slot, not at
+one for each time that passed: 4 hours took 27 of the 200 slots within a second on the mock client. The strip's format does not
+change. Found by reading, not seen in the game. Live check: `plan/01` section 49.
+
+## HelloTrade 0.4.51 — 2026-12-31 (a long search keeps its first rows)
+
+**Fixed** (`docs/specs/414.md` section 15.1). A listing search posts messages for its first 63 rows only. Before, a search with 64
+rows or more pushed its own first rows out of the 64 messages kept, and still ended `ok`; a trial on the mock client with 100 rows
+kept rows 38 to 100. Every row is still in the log, and a new log line gives the count when rows are not on the strip. The strip's
+fields do not change. Not seen in the game. Live check: `plan/06`, L61.
+
+## The reader — 2026-12-31 (a failed slot request does not stop it)
+
+**Fixed** (`watch --addons`, `reader/README.md`). When the request for fewer bits a square cannot be written (a full disk, a lock held
+for more than 10 s), the reader says so on stderr, reads on, and asks again after a minute at the earliest. Before, it stopped, and
+every local program lost the live state.
+**Removed.** `hellolink package` makes no zip and needs `--check`: `git archive` makes the zip (`plan/03-release.md`).
+
+## HelloLink 0.23.1.29 — 2026-12-27 (the ammunition's count at 200 and at 50)
+
+**Fixed** (`docs/STRIP.md` section 6, object 4; #847). The shot that takes the ammunition under 200, and the one that takes it under
+50, now sends the bags object with its count. Before, no shot sent it (#44), so in a long fight a reader's "low" came late and its
+number was too high. No other shot sends it: 250 shots with no other change of the bags send it at most twice. Objects 14 and 15, the
+strip's format and the reader do not change. Found by reading, not seen in the game. Live check: `plan/01` section 47.
+
 ## HelloTrade 0.4.50 — 2026-12-23 (`owned` ends at its whole answer)
 
 **Changed** (`docs/specs/414.md` section 14.3; #837). `owned` ends in the frame in which the client holds the whole list that answers

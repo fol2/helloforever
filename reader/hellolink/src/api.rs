@@ -14,6 +14,7 @@
 //! GET /trade/scan  the last complete trade scan (docs/plans/414-T2.md, step 7); 404 before one
 //! GET /trade/owned the newest complete owned list (docs/specs/414-strip.md, section 8); with
 //!               ?seq=N the newest held list an `owned` command of that seq made; 404 without one
+//! GET /merchant the last whole merchant read (#481, docs/STRIP.md, section 10); 404 before one
 //! GET /frames   the frames of the game's window (#409, src/frames.rs): the capability, the
 //!               order (or null), saving, strip_dropped and the reason
 //! POST /frames/start?every=&scale=&seconds=&cap=&dir=   a new order (409 with the capability
@@ -224,7 +225,9 @@ impl Present {
                 Ok(()) => self.names_unwritten = false,
                 Err(e) => {
                     let _ = std::fs::remove_file(&tmp);
-                    eprintln!(
+                    // not eprintln!: it panics when stderr cannot be written either (a full disk)
+                    let _ = writeln!(
+                        io::stderr(),
                         "hellolink: the names could not be kept in {}: {e}",
                         path.display()
                     );
@@ -475,7 +478,6 @@ impl Api {
         lock(&self.present).listeners.len()
     }
 
-    /// What /state gives now.
     /// Keeps the names of object 25 in `path`, starting from what it holds.
     pub fn keep_names(&self, path: &std::path::Path) -> Result<(), String> {
         let mut p = lock(&self.present);
@@ -496,6 +498,7 @@ impl Api {
         Ok(())
     }
 
+    /// What /state gives now.
     pub fn snapshot(&self) -> Value {
         Value::Object(lock(&self.present).value())
     }

@@ -445,6 +445,22 @@ fn asking_for_the_fall_back() {
         [json!({"kind": "ask", "session": 4712, "bits": 3})],
         "a new session that is as bad asks again"
     );
+    // a request that could not be written is made again a minute later, not at the next frame
+    w.ask_failed(2.0);
+    let mut bad = |seq: u32, at: f64| {
+        let image = shot(Shot {
+            seq,
+            bend: Some(crush),
+            session: 4712,
+            ..Shot::default()
+        });
+        asks(w.feed(&image, at)).len()
+    };
+    assert_eq!(
+        [bad(6, 2.02), bad(7, 61.9), bad(8, 62.0), bad(9, 62.02)],
+        [0, 0, 1, 0],
+        "a failed request: again after 60 s, once"
+    );
     let mut w = Watcher::default();
     let images = [seq(1), seq(2), seq(3)];
     let events: Vec<Event> = (0..250)
@@ -554,6 +570,43 @@ fn object_30_goes_to_the_fights_queue_not_to_object_events() {
     assert!(
         events.iter().all(|e| e["id"] != 30),
         "no object, stale-object or fresh-object event for 30: {events:?}"
+    );
+}
+
+/// One capture whose session squares read as another session, and whose frame failed: the objects and fight records
+/// held stay known, so a newer version in the directory still makes the held copy old. A session whose frames all
+/// fail still asks for fewer bits.
+#[test]
+fn a_misread_session_square_keeps_what_is_held() {
+    let bad = |seq: u16| {
+        let mut row = row3(seq, 9, 1, 0, 1, b"x");
+        (row.session, row.frame, row.why) = (Some(4712), None, Some("frame check failed".into()));
+        row
+    };
+    let mut w = Watcher::default();
+    let bags = pack_object(Some("{}"), Packing::Plain);
+    let fight = pack_object(Some(r#"{"key":"hf1-j5","rev":1}"#), Packing::Plain);
+    w.feed_row(Some(row3(1, 9, 1, 0, 1, &bags)), 0.0);
+    w.feed_row(Some(row3(2, 30, 1, 0, 1, &fight)), 0.1);
+    assert_eq!(w.take_fights().len(), 1);
+    w.feed_row(Some(bad(3)), 0.2);
+    w.feed_row(Some(row3(4, 30, 1, 0, 1, &fight)), 0.3);
+    assert!(
+        w.take_fights().is_empty(),
+        "the same send is not a second record"
+    );
+    // the directory names version 2 of object 9, whose first chunk of two comes
+    let events = w.feed_row(Some(row3(5, 9, 2, 0, 2, b"{")), 0.4);
+    assert_eq!(stale_objects(&events).len(), 1, "{events:?}");
+
+    let asks: Vec<Event> = (0..205u16)
+        .flat_map(|i| w.feed_row(Some(bad(6 + i)), 0.5 + f64::from(i) * 0.02))
+        .filter(|e| e["kind"] == "ask")
+        .collect();
+    assert_eq!(
+        asks,
+        [json!({"kind": "ask", "session": 4712, "bits": 3})],
+        "a new session with no good frame asks for fewer bits, once"
     );
 }
 

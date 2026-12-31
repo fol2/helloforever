@@ -9,7 +9,7 @@
 # names the workflow's path and the commit, not what that commit's workflow did. So the build of a swap branch's last
 # commit serves the squash commit that main gets from it.
 # The checks, each before any file leaves the temporary folder: GitHub's signed provenance says that this
-# repository's workflow made both files from that commit on a GitHub runner; there are these two files and no other;
+# repository's workflow made both files from that commit (on the owner's Mac Studio); there are these two files and no other;
 # the reader starts here and says what it was built from.
 # The capture tool goes to the reader's cache, under the name the reader looks for (capture.rs, build_capture). A
 # tool that is there already stays: the reader has used it, and its name says it is of the same source.
@@ -44,7 +44,7 @@ tool=$(printf '%s\n' "$names" | grep -Ex 'strip_capture-[0-9a-f]{16}')
 $tool" ] || fail "run $run holds other files: $names"
 for f in hellolink "$tool"; do
     gh attestation verify "$tmp/got/$f" --repo $slug --signer-workflow "$slug/.github/workflows/$workflow" \
-        --source-digest "$built" --deny-self-hosted-runners > "$tmp/said" 2>&1 ||
+        --source-digest "$built" > "$tmp/said" 2>&1 ||
         { cat "$tmp/said" >&2; fail "$f of run $run: its provenance was not verified"; }
     chmod 755 "$tmp/got/$f" || fail "chmod $f"
 done

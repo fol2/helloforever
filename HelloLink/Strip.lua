@@ -730,7 +730,7 @@ do
         b[at + 1] = 1
         return tenths(b, at + 1, v)
     end
-    S2.RANGE_SPELL, S2.RANGE_ITEM = 75, 18904
+    S2.RANGE_SPELL = 75
     S2.ANCHOR_AGE = 5   -- seconds: the build's frame may be this old at most (it is one frame old, 0.1 s, in play)
 
     local plateBuf = {}
@@ -2491,7 +2491,7 @@ end
 -- ammunition's count left out. Each shot takes one from that count; without the key the object
 -- was sent again about every two seconds of a fight (seen 13 Nov 2026, #44). So the
 -- ammunition's count in the object, and the slot a stack of it freed, are those of the last
--- other change of the bags.
+-- other change of the bags, or in object 4 of the shot that passed 200 or 50 (bagsWrite).
 -- `ok, id` of the ammunition (inventory slot 0): id nil with none. `ok` false when the client
 -- cannot say: then a shot cannot be told from another change, and the object is not read (#138).
 local function ammoId()
@@ -2540,16 +2540,19 @@ local function bagsRead()
 end
 
 -- Object 4 in binary (docs/specs/232.md, part E): the record of free and items, each item a
--- tuple of id and count. Into `k` the key (#44): the ammunition's count as 0, and the
--- slots that hold it counted as free.
+-- tuple of id and count. Into `k` the key (#44): the slots that hold the ammunition counted as
+-- free, and in place of its count 0, 1 under 200 or 2 under 50. So the shot that passes a mark of
+-- a reader's "low" sends the count, and no other shot does.
 local function bagsWrite(b, forKey)
     local B = ns.Strip2.bin
+    local left = BG.ammo and BG.count[BG.ammo] or 0
+    local band = left < 50 and 2 or left < 200 and 1 or 0
     b[1] = 3
     local at = B.svar(b, 1, floor(BG.free + (forKey and BG.ammoSlots or 0)))
     at = B.uvar(b, at, #BG.ids)
     for _, id in ipairs(BG.ids) do
         at = B.svar(b, at, floor(id))
-        at = B.svar(b, at, (forKey and id == BG.ammo) and 0 or floor(BG.count[id]))
+        at = B.svar(b, at, (forKey and id == BG.ammo) and band or floor(BG.count[id]))
     end
     return at
 end
@@ -2582,8 +2585,8 @@ end
 -- Object 14: the equipped gear, slots 1 to 19 (#138). Each: the item, its permanent enchant and
 -- random suffix from its link, and its durability [current, max] (null for an item without).
 -- Slot 0 is the ammunition, `{"item": id, "count": n}` (seen 18 Nov 2026: 3030 and 2783), left
--- out when empty. A shot takes one from its count, so the key leaves the count out (as objects 4
--- and 15 do, #44): the count sent is that of the last other change of the gear.
+-- out when empty. A shot takes one from its count, so the key leaves the count out (as object
+-- 15's does, #44; object 4's keeps two marks of it): the count sent is that of the last other change of the gear.
 -- nil (cannot read) when a call fails or answers a secret.
 do
 -- The gear as read, kept in place a build (#175): by slot 1 to 19, the item (false: empty), its
@@ -5126,11 +5129,11 @@ local function onUpdate(_, elapsed)
         advance(now)
         drawFrame(now)
     end
-    local due = LOOKS[lookIndex] or (LOOKS[#LOOKS] + 600 * (lookIndex - #LOOKS))
-    if now - loadedAt >= due then
-        lookIndex = lookIndex + 1
-        look()
+    local due = false   -- the row hidden for hours: one look for all the times that passed, not a slot for each
+    while now - loadedAt >= (LOOKS[lookIndex] or (LOOKS[#LOOKS] + 600 * (lookIndex - #LOOKS))) do
+        lookIndex, due = lookIndex + 1, true
     end
+    if due then look() end
 end
 
 ----------------------------------------------------------------------

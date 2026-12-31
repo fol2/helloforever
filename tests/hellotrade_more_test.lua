@@ -418,6 +418,19 @@ do
   check("no addon error (0.4.5)", #errors == 0)
 end
 
+-- 0.4.51, the review of #853: a row past the 63rd is not on the strip, and a `bid` still takes it.
+reset()
+fire("AUCTION_HOUSE_SHOW")
+ht("gear on")
+local many = ht("search 9")
+found = {}
+for i = 1, 65 do found[i] = { 1000 + i, 100 + i } end
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(9))
+check("0.4.51: a search with 65 rows: ok", res(many) == "ok")
+ht("bid 1065 165")
+check("0.4.51: ... a bid on its 65th row is sent", calls[#calls] == "bid 1065 165")
+check("no addon error (0.4.51)", #errors == 0)
+
 out(("== %d checks, %d failed"):format(results, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]

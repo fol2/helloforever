@@ -34,7 +34,7 @@ the tests a row names prove that the capability works.
 | T-strip | HelloTrade | `strip bits\|squares\|scan`: the trade strip's settings | tests/hellotrade_test.lua tests/hellotrade_scanoff_test.lua | ht:strip |
 | T-buy | HelloTrade | `buy ID QTY MAX [upto]`: buy a commodity | tests/hellotrade_test.lua tests/hellotrade_upto_test.lua | ht:buy |
 | T-bid | HelloTrade | `bid`: buy out an item auction (off, the trading lane's T8) | tests/hellotrade_test.lua tests/hellotrade_listlog_test.lua | manual:off by the trading lane's decision; prove before it is used again |
-| T-search | HelloTrade | `search ITEM`: an item's rows | tests/hellotrade_040_test.lua tests/hellotrade_searchkey_test.lua tests/hellotrade_searchfast_test.lua | ht:search |
+| T-search | HelloTrade | `search ITEM`: an item's rows | tests/hellotrade_040_test.lua tests/hellotrade_searchkey_test.lua tests/hellotrade_searchfast_test.lua tests/hellotrade_listlog_test.lua | ht:search |
 | T-price | HelloTrade | `price ITEM`: a commodity's lowest price | tests/hellotrade_price_test.lua | ht:price |
 | T-bag | HelloTrade | `bag ITEM SLOT`: put a bag in a slot | tests/hellotrade_040_test.lua tests/hellotrade_swap_test.lua | ht:bag |
 | T-destroy | HelloTrade | `destroy ITEM LEVEL SUFFIX COUNT`: destroy one stack with no vendor value | tests/hellotrade_destroy_test.lua | ht:destroy |
@@ -78,7 +78,7 @@ the tests a row names prove that the capability works.
 | C-replay | reader | `hellolink replay FILE [--pulls] [--plates]` | reader/hellolink/tests/replay.rs | manual:replay the day's record |
 | C-rows | reader | `hellolink rows` | reader/hellolink/tests/strip1.rs | manual:rows of a saved frame |
 | C-install | reader | `hellolink install`: the slot add-on files | reader/hellolink/tests/install.rs | ivm |
-| C-package | reader | `hellolink package [--check]`: the release | reader/hellolink/tests/install.rs | manual:the release check in CI |
+| C-package | reader | `hellolink package --check`: the release checks | reader/hellolink/tests/install.rs | manual:the release check in CI |
 | C-health | reader | `hellolink health` | reader/hellolink/tests/health.rs | manual:health over the day's record |
 | C-installreader | reader | `hellolink install-reader`: the live reader's install | reader/hellolink/tests/install.rs | ivm |
 | C-depth | reader | `hellolink depth`: a record's depth rows | reader/hellolink/tests/depth.rs | manual:depth over the day's record |
@@ -93,7 +93,7 @@ the tests a row names prove that the capability works.
 | O-fights | reader | `--fights`: a line for each new revision of a fight record (strip object 30), its index and the `fight` event | reader/hellolink/tests/fights_writer.rs reader/hellolink/tests/watch.rs | manual:docs/FIGHTS.md over an hour of play (plan 449, step (d)) |
 | O-names | reader | the names a hash stands for | reader/hellolink/tests/names.rs | state:names |
 | O-start | reader | the start: looks at the listed game's window back to back until one sees the row, then one stream of the window to live, narrowed by `band` lines (#651); after a silence, one stream with no look first (#810) | reader/hellolink/tests/processes/follow.rs | manual:the `start:` note, the first decided state under 1 s after the strip's first frame |
-| O-service | reader | the restart of macOS's capture service (replayd) by the reader itself, gated: 3 captures in a row with nothing, or 2 looks in a row with no frame, the game running, once for each game process, 10 minutes apart (#770, #777); one line when the frames come back, with the seconds and the last error (#792) | reader/hellolink/tests/processes/follow.rs reader/hellolink/tests/processes/cli.rs | manual:the reader's log after a blind capture: one `capture service: restarted` line, then one `the capture stream answers again` line, and `/state` live |
+| O-service | reader | the restart of macOS's capture service (replayd) by the reader itself, gated: 3 captures in a row that failed (a failed stream, also one that stopped right after its first frames, or a look with no frame), or 2 looks in a row with no frame, the game running, once for each game process, 10 minutes apart (#770, #777); one line when the frames come back, with the seconds and the last error (#792) | reader/hellolink/tests/processes/follow.rs reader/hellolink/tests/processes/cli.rs | manual:the reader's log after a blind capture: one `capture service: restarted` line, then one `the capture stream answers again` line, and `/state` live |
 | F-snapshot | HelloForever | the character snapshot | tests/fights_harness_v4.lua tests/id_freshness.lua | sv:HelloForever:snapshot |
 | F-fights | HelloForever | fights, resets and the fight log | tests/fights_harness_v4.lua tests/fights_harness_more.lua | sv:HelloForever:fightLog |
 | F-outbox | HelloForever | the strip's outbox: each stored record handed on for HelloLink, its saved counts, `/hello fights test` (#449) | tests/fights_harness_v4.lua | sv:HelloForever:fightStrip |

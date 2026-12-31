@@ -1453,6 +1453,77 @@ fn watch_with_a_record() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Stderr that takes no line about the request for fewer bits (a full disk).
+struct Refusing(Buf);
+
+impl Write for Refusing {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if String::from_utf8_lossy(data).contains("the strip of session") {
+            return Err(io::Error::other("no space left"));
+        }
+        self.0.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A request for fewer bits that fails, then is written a minute later, both with a stderr that cannot be
+/// written: the reader reads on after each (review of #854).
+#[test]
+fn the_request_for_fewer_bits_never_stops_the_reader() {
+    let addons = folder("ask-again");
+    let slot = addons.join("HelloLink_S001");
+    let (lock, inbox) = (slot.join(".lock"), slot.join("Inbox.lua"));
+    fs::create_dir_all(&lock).unwrap(); // a folder: the lock cannot be opened
+    fs::write(
+        &inbox,
+        hellolink::slots::inbox_file(0, "", 1, None, None, 0),
+    )
+    .unwrap();
+    let (clock, out, err) = (Rc::new(Cell::new(1000.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.err = Box::new(Refusing(err.clone()));
+    w.locate = Box::new(|_, _| Ok(Ok(found(1, &display(1, true)))));
+    let (c, i, n) = (clock.clone(), inbox.clone(), Rc::new(Cell::new(0u32)));
+    w.stream = Box::new(move |_, _| {
+        let (c, i, n, lock) = (c.clone(), i.clone(), n.clone(), lock.clone());
+        lazily(move |_| {
+            n.set(n.get() + 1);
+            c.set(c.get() + 1.0);
+            if n.get() == 30 {
+                assert!(lock.is_dir(), "the first request failed");
+                fs::remove_dir(&lock).unwrap(); // the next request can be written
+            }
+            let asked = fs::read_to_string(&i).unwrap().contains("strip = {");
+            assert!(!asked || c.get() > 1060.0, "asked again before a minute");
+            if n.get() > 200 {
+                return Some(Err(Halt::Stop));
+            }
+            let bend: Option<fn([u8; 3]) -> [u8; 3]> = if asked { None } else { Some(crush) };
+            Some(Ok(Some(crate::common::shot(Shot {
+                seq: n.get(),
+                bend,
+                ..Shot::default()
+            }))))
+        })
+    });
+    let dir = addons.to_string_lossy().into_owned();
+    follow(&args(&["--json", "--display", "--addons", &dir]), &mut w).unwrap();
+    assert!(
+        fs::read_to_string(&inbox)
+            .unwrap()
+            .contains("strip = { session = 4711, depth = 2 }"),
+        "the second request is in the slot"
+    );
+    assert!(
+        out.events()
+            .iter()
+            .any(|e| e["kind"] == "state" && e["seq"] == 200),
+        "the reader reads on after it"
+    );
+}
+
 // --- the flags of step 2c ---
 
 #[test]
@@ -1547,6 +1618,207 @@ fn the_colour_reaches_every_capture_and_the_record() {
             "{argv:?}: the record's first line names the colour space"
         );
     }
+}
+
+/// `watch --record RECORD` of three good frames, after a search that notes two captures when `notes`; `before` runs
+/// at the search. The seqs of the states, and stderr.
+fn record_to(record: &Path, notes: bool, before: impl FnOnce() + 'static) -> (Vec<Value>, String) {
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    let mut before = Some(before);
+    w.locate = Box::new(move |_, note| {
+        if let Some(before) = before.take() {
+            before();
+        }
+        if notes {
+            note(None);
+            note(None);
+        }
+        Ok(Ok(found(1, &display(1, true))))
+    });
+    let c = clock.clone();
+    w.stream = Box::new(move |_, _| {
+        let c = c.clone();
+        lazily(move |n| {
+            c.set(c.get() + 0.1);
+            Some(match u32::try_from(n) {
+                Ok(n) if n < 3 => Ok(Some(display(n + 1, true))),
+                _ => Err(Halt::Stop),
+            })
+        })
+    });
+    let got = follow(
+        &args(&["--json", "--record", &record.to_string_lossy()]),
+        &mut w,
+    );
+    assert_eq!(got, Ok(()), "the record never ends the watch");
+    let seqs = out.events().into_iter().map(|e| e["seq"].clone());
+    (seqs.filter(|s| !s.is_null()).collect(), err.text())
+}
+
+#[test]
+fn a_record_that_cannot_be_written_does_not_stop_watch() {
+    let dir = folder("record-fails");
+    for (name, notes) in [("search", true), ("stream", false)] {
+        // a pipe whose other end closes after the header: each later write fails
+        let pipe = dir.join(name);
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let end = pipe.clone();
+        let header = std::thread::spawn(move || {
+            let mut line = String::new();
+            io::BufRead::read_line(
+                &mut io::BufReader::new(fs::File::open(end).unwrap()),
+                &mut line,
+            )
+            .unwrap();
+            line
+        });
+        let (seqs, err) = record_to(&pipe, notes, move || {
+            assert!(header.join().unwrap().contains("\"record\""));
+        });
+        assert_eq!(seqs, [1, 2, 3], "{name}: the reader reads on");
+        assert_eq!(
+            err.matches("the record cannot be written").count(),
+            1,
+            "{name}: said once ({err})"
+        );
+    }
+    // a folder: it cannot be opened
+    let (seqs, err) = record_to(&dir, true, || {});
+    assert_eq!(seqs, [1, 2, 3], "the reader starts with no record");
+    assert_eq!(
+        err.matches("the record cannot be written").count(),
+        1,
+        "said once ({err})"
+    );
+}
+
+/// An output that takes nothing, as a full disk.
+struct Full;
+
+impl Write for Full {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::other("no space left"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::Error::other("no space left"))
+    }
+}
+
+#[test]
+fn a_note_that_cannot_be_written_does_not_stop_watch_and_an_event_does() {
+    let run = |full_out: bool| {
+        let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+        let mut w = world(&clock, &out, &err);
+        match full_out {
+            true => w.out = Box::new(Full),
+            false => w.err = Box::new(Full),
+        }
+        w.capture_tool = Box::new(|_| Err("no tool".into())); // said on stderr
+        w.sleep = sleep_until(&clock, 5.0);
+        let mut seq = 0;
+        w.screencapture = Box::new(move |_| {
+            seq += 1;
+            Ok(Some(display(seq, true)))
+        });
+        let got = follow(&args(&["--json"]), &mut w);
+        (got, kinds(&out.events()))
+    };
+    let (got, kinds) = run(false);
+    assert_eq!(got, Ok(()), "stderr is full: the reader reads on");
+    assert!(kinds.iter().filter(|k| *k == "state").count() > 10);
+    let (got, _) = run(true);
+    assert!(got.is_err(), "stdout is full: the watch ends");
+}
+
+#[test]
+fn the_slow_fall_back_tries_the_capture_tool_again() {
+    let (clock, out, err) = (Rc::new(Cell::new(0.0)), Buf::default(), Buf::default());
+    let mut w = world(&clock, &out, &err);
+    w.sleep = sleep_until(&clock, 9000.0);
+    let did = Rc::new(RefCell::new(vec![]));
+    let (c, d) = (clock.clone(), did.clone());
+    let mut tries = 0;
+    w.capture_tool = Box::new(move |_| {
+        d.borrow_mut().push(("build", c.get()));
+        c.set(c.get() + 300.0); // a build cut at its limit
+        tries += 1;
+        match tries {
+            3 => Ok(PathBuf::from("tool")),
+            _ => Err("swiftc took more than 300 s".into()),
+        }
+    });
+    let (c, d) = (clock.clone(), did.clone());
+    w.game = Box::new(move || {
+        d.borrow_mut().push(("game", c.get()));
+        Ok(Some(1))
+    });
+    let (c, d) = (clock.clone(), did.clone());
+    w.screencapture = Box::new(move |_| {
+        d.borrow_mut().push(("shot", c.get()));
+        c.set(c.get() + 0.8);
+        Ok(None)
+    });
+    w.locate = Box::new(|_, _| Ok(Ok(found(1, &display(1, true)))));
+    let d = did.clone();
+    w.stream = Box::new(move |_, _| {
+        d.borrow_mut().push(("stream", 0.0));
+        lazily(|n| {
+            Some(match n {
+                0 => Ok(Some(display(1, true))),
+                _ => Err(Halt::Stop),
+            })
+        })
+    });
+    follow(&args(&["--json"]), &mut w).unwrap();
+    let did = did.borrow();
+    let builds: Vec<f64> = did
+        .iter()
+        .filter(|(what, _)| *what == "build")
+        .map(|(_, at)| *at)
+        .collect();
+    assert_eq!(builds.len(), 3, "tried until it is there ({builds:?})");
+    assert!(
+        builds
+            .windows(2)
+            .all(|b| (2100.0..2102.0).contains(&(b[1] - b[0]))),
+        "half an hour after the end of the last try ({builds:?})"
+    );
+    let last = did.iter().rposition(|(what, _)| *what == "build").unwrap();
+    assert!(
+        did[last..].iter().any(|(what, _)| *what == "stream")
+            && did[last..].iter().all(|(what, _)| *what != "shot"),
+        "then the stream, and no screenshot"
+    );
+    assert!(
+        did.windows(2)
+            .all(|two| two[1].0 != "shot" || two[0].0 == "game"),
+        "a game check right before each screenshot, after a build too"
+    );
+    assert!(kinds(&out.events()).contains(&"state".into()));
+}
+
+#[test]
+fn a_row_lost_again_within_a_minute_says_waiting_again() {
+    let rig = Rig::new();
+    find_run(
+        &rig,
+        &["--json"],
+        |t| (!(2.0..8.0).contains(&t) && !(20.0..30.0).contains(&t)).then_some(0),
+        34.0,
+        |_, _, _| {},
+    );
+    let told = rig.told.borrow();
+    let at: Vec<f64> = told
+        .iter()
+        .filter(|(_, e)| e["why"] == "no row in the game's window yet")
+        .map(|(at, _)| *at)
+        .collect();
+    assert!(
+        at.len() == 2 && (2.0..8.0).contains(&at[0]) && (20.0..30.0).contains(&at[1]),
+        "`waiting` once for each loss: the row was found between them ({at:?})"
+    );
 }
 
 // review of #292: the hour of `--colour display` must be the stream's. With no capture tool,
@@ -6461,6 +6733,151 @@ fn a_new_game_process_gets_its_restart_10_minutes_after_the_last_one() {
     assert!(
         restarts.len() == 2 && (600.0..602.0).contains(&(restarts[1] - restarts[0])),
         "the new process's restart waits for 600 s since the last one ({restarts:?})"
+    );
+}
+
+/// A run in which stream n gives frames for `lives[n]` s and is then interrupted; every later
+/// stream, and every one after a restart of the capture service, goes on.
+fn interrupted_after(lives: &'static [f64]) -> Rig {
+    let rig = service_rig();
+    let (h, restarts) = (rig.hands.clone(), rig.restarts.clone());
+    let (seq, first) = (Cell::new(0), Cell::new((usize::MAX, 0.0)));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 60.0 {
+            return stop();
+        }
+        if first.get().0 != tool {
+            first.set((tool, h.now()));
+        }
+        match lives.get(tool) {
+            Some(life) if restarts.borrow().is_empty() && h.now() - first.get().1 >= *life => {
+                interrupted()
+            }
+            _ => good(&h, &seq, tool),
+        }
+    });
+    rig
+}
+
+#[test]
+fn streams_that_stop_right_after_their_first_frames_restart_the_capture_service() {
+    // 31 Dec 2026, replayd up for 1 day 6 h: each stream gave frames for about 0.1 s and was
+    // interrupted, 21 times in 2 minutes. Its first frame ended the count, so no restart came
+    // until a person ended replayd.
+    let rig = interrupted_after(&[0.1; 40]);
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 3,
+        "one restart, after the third short stream (restarts at {restarts:?})"
+    );
+    assert!(
+        rig.commands().len() == 4 && live_after(&rig, restarts[0] + 5.0),
+        "the next stream stays ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_stream_that_stays_ends_the_count_of_the_failed_ones() {
+    // two short streams, one of 3 s, a short one: the third one's own end is the first of a new
+    // count, so the count never reaches 3
+    let rig = interrupted_after(&[0.1, 0.1, 3.0, 0.1]);
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        rig.commands().len() == 5 && restarts.is_empty(),
+        "5 streams and no restart ({restarts:?}, {:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn frames_read_late_from_a_short_stream_do_not_make_it_one_that_stayed() {
+    // each stream's two frames are 0.05 s apart on the display; the reader was busy for 0.6 s
+    // between them (a listing of the window), and the capture thread kept the second
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 20.0 {
+            return stop();
+        }
+        if !restarts.borrow().is_empty() {
+            return good(&h, &seq, tool);
+        }
+        seq.set(seq.get() + 1);
+        let shown = match n {
+            0 => h.now() + 1.0,
+            1 => {
+                h.advance(0.6);
+                h.now() + 0.45
+            }
+            _ => return interrupted(),
+        };
+        let ns = std::time::Duration::from_secs_f64(shown).as_nanos();
+        cut_hlc2(seq.get(), Some(0), h.band(tool), 0, ns.try_into().unwrap())
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 3,
+        "one restart, after the third short stream (restarts at {restarts:?})"
+    );
+}
+
+#[test]
+fn a_first_frame_read_late_does_not_make_a_stream_that_stayed_short() {
+    // two streams with no frame, then one whose frames are 0.55 s apart on the display; the first
+    // waited 0.2 s in the queue, the last 0.01 s. That stream's own end is the first of a new count
+    let rig = service_rig();
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 10.0 {
+            return stop();
+        }
+        if tool > 2 {
+            return good(&h, &seq, tool);
+        }
+        h.advance(0.36);
+        let waited = match (tool, n) {
+            (2, 0) => 0.2,
+            (2, 1) => 0.01,
+            _ => return interrupted(),
+        };
+        seq.set(seq.get() + 1);
+        let ns = std::time::Duration::from_secs_f64(1.0 + h.now() - waited).as_nanos();
+        cut_hlc2(seq.get(), Some(0), h.band(tool), 0, ns.try_into().unwrap())
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        rig.commands().len() == 4 && restarts.is_empty(),
+        "4 streams and no restart ({restarts:?}, {:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_window_that_grew_is_no_failure_of_the_capture_service() {
+    // two interrupted streams, then one whose first frame shows that the window has another size
+    let rig = service_rig();
+    let (size, h, seq) = (rig.size.clone(), rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 10.0 {
+            return stop();
+        }
+        if tool < 2 {
+            h.advance(0.1);
+            return interrupted();
+        }
+        if tool == 2 {
+            size.set((1280, 300));
+        }
+        h.advance(1.0 / 60.0);
+        seq.set(seq.get() + 1);
+        Some(Ok(Some(window_cut(seq.get(), Some(250), h.band(tool)))))
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        rig.commands().len() == 4 && rig.err.text().contains("1280 x 300") && restarts.is_empty(),
+        "the window listed again, and no restart ({restarts:?}, {:?})",
+        rig.commands()
     );
 }
 
