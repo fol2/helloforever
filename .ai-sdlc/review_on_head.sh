@@ -3,8 +3,9 @@
 #
 #   review_on_head.sh <pr-number> <head-sha> [--repo owner/name]
 #
-# Reads the PR's comments with gh, oldest first. A comment is a review only when its first
-# non-blank line is exactly the verdict (`VERDICT: APPROVE`, `VERDICT: REQUEST CHANGES`, or the
+# Reads the PR's comments with gh, oldest first. Only a comment by the owner, a member or a
+# collaborator of the repository counts: anyone may comment on a public one. A comment is a
+# review only when its first non-blank line is exactly the verdict (`VERDICT: APPROVE`, `VERDICT: REQUEST CHANGES`, or the
 # `**Verdict:**` form) and its second non-blank line is exactly `Reviewed head: <sha>` (12 to 40
 # hex characters, backticks allowed). Nothing else in the comment is parsed: no Markdown, no
 # fences, no quotes. The check holds when unsure: a comment that carries the two lines on top and
@@ -34,7 +35,7 @@ if [ -n "${REVIEW_ON_HEAD_COMMENTS:-}" ]; then
   bodies=$(cat "$REVIEW_ON_HEAD_COMMENTS" && printf x) || exit 2
 else
   command -v gh >/dev/null || { echo "REVIEW-ON-HEAD RECORD ERROR: gh not installed" >&2; exit 2; }
-  set -- gh pr view "$pr" --json comments --jq '.comments[] | .body + "\u001e"'
+  set -- gh pr view "$pr" --json comments --jq '.comments[] | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")) | .body + "\u001e"'
   [ -n "$repo" ] && set -- "$@" --repo "$repo"
   bodies=$("$@" && printf x) || { echo "REVIEW-ON-HEAD RECORD ERROR: gh pr view failed for #$pr" >&2; exit 2; }
 fi
