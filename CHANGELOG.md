@@ -2,6 +2,25 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.24.1 — not released (a value the client withholds never replaces a good one)
+
+**Fixed** (`docs/SCHEMA.md`, Snapshot freshness). When the client gives no stat, money, level, XP, gear, talents, skills or
+reputation, the saved section keeps its last read and says `stale`. Before, the value was saved as absent or the list as empty,
+marked `ok`, and later fights could name a wrong gear or talent id. A part of a talent tree or of the reputation list is no read. A
+section that was never read says `unavailable`, with no time. At the level cap, a withheld money no longer stops the refresh of the
+rest. A quest log that reads empty after two quests or more, not turned in, keeps the last log until a second empty read, 10 s later at
+the latest out of combat; an empty log no longer pushes real entries out of the 40 abandoned quests. A failed quest is `failed` where
+the client has `C_QuestLog.IsFailed`. `profession_loot` takes the player's own loot lines only. `/hello snap` says when nothing was
+saved, and `/hello assist mute` keeps the key's case.
+**Removed.** The talent and skill calls of older clients, which this client does not have. The saved-data version stays 6.
+Found by reading, not seen in the game. Live check: `plan/01` section 48.
+
+## HelloLink 0.23.1.30 — not released (one look after a long time hidden)
+
+**Fixed** (`docs/specs/115.md` section 6). After hours with the strip off or the interface hidden, HelloLink looks at one slot, not at
+one for each time that passed: 4 hours took 27 of the 200 slots within a second on the mock client. The strip's format does not
+change. Found by reading, not seen in the game. Live check: `plan/01` section 49.
+
 ## HelloTrade 0.4.51 — 2026-12-31 (a long search keeps its first rows)
 
 **Fixed** (`docs/specs/414.md` section 15.1). A listing search posts messages for its first 63 rows only. Before, a search with 64

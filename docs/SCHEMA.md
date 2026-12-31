@@ -232,14 +232,31 @@ gear / quests / talents / pet.
 - `unavailable`: the client has no API for it, or it was never read. A section
   that was never read has **no** `observedAt`.
 
+From 0.24.1 a value the client withholds (nil, failed or secret) never replaces a good
+one: the whole section keeps its last read and is `stale`. In `stats` this is a value that
+the last read has and whose getter the client still has. The same holds for:
+
+- `gear`: no slot with an item.
+- `talents`: no config, points spent or node, a node with no rank, or ranks that do not
+  add up to the points spent. A respec to 0 points is a good read.
+- `professions`: no skill line.
+- `reputation`: no faction row (headers only), or a row that is not a header and lacks
+  its name, standing or values. While the player keeps every header closed, the client
+  lists headers only and the section stays `stale`.
+- `quests`: the first empty log after a log with two quests or more that the client does
+  not call turned in ("Quests", below).
+
+Before, these were saved as `ok`, with the value absent or the list empty. A `level` or
+`gold` that was never read had a time and said `stale`; now it is `unavailable`.
+
 | Section | Snapshot fields | Notes |
 |---------|-----------------|--------|
 | `level` | `level`, `xp`, `xpMax`, `rested` | |
 | `gold` | `money` | `PLAYER_MONEY` → `PatchMoney` |
-| `gear` | `equipped` | slot name → item link |
+| `gear` | `equipped` | slot name → item link. One slot with no link cannot be told from an empty slot |
 | `bags` | `bags` | occupied slots `{ bag, slot, id, count, link }`; bags 0–NUM_BAG_SLOTS; not bank. Refreshed on `BAG_UPDATE_DELAYED` (`BAG_UPDATE` where that event does not exist) |
 | `stats` | `stats` | |
-| `talents` | `talents` | re-read on `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE` / `CHARACTER_POINTS_CHANGED` as well as on full snapshots |
+| `talents` | `talents` | re-read on `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE` / `CHARACTER_POINTS_CHANGED` as well as on full snapshots. A tab's `points` is absent when it was not read (0.24.1; 0 before) |
 | `professions` | `skills` | rows `{ name, rank, max, id?, cat? }`: `id` is the skill line id and `cat` its category id where the client gives them (they tell a profession from a class or weapon line). 0.5.0 rows carried the whole API table as `_raw`; it is no longer stored |
 | `reputation` | `reputations` | |
 | `quests` | `quests` | object, see below (was an array in 0.5.0) |
@@ -266,7 +283,7 @@ quests = {
   },
   completed = { questID, ... } | nil,   -- turned-in history, ascending; nil = no history API
   completedTotal = number | nil,        -- ids the client reported; > #completed when capped (4000)
-  abandoned = { { id, title, observedAt }, ... },  -- cap 40
+  abandoned = { { id, title, observedAt }, ... },  -- cap 40, put back when the log has a quest
 }
 ```
 
@@ -285,7 +302,7 @@ says nothing: the quest is in the log, state `unknown`.
 | `accepted` | In the log, no objective progress | objectives exist, none finished and none moved; or `isComplete == false` |
 | `in_progress` | In the log, some progress | an objective is finished or has `have > 0`, but not all are finished |
 | `ready` | In the log, ready to turn in | `IsQuestComplete` / `C_QuestLog.IsComplete` true, or `GetQuestLogTitle` isComplete `1`, or all objectives finished |
-| `failed` | In the log, failed | isComplete `-1` |
+| `failed` | In the log, failed | `C_QuestLog.IsFailed` true (0.24.1, where the client has it), or isComplete `-1` |
 | `completed` | Turned in (history, not in log) | `C_QuestLog.IsQuestFlaggedCompleted` / `GetAllCompletedQuestIDs` / `GetQuestsCompleted` |
 | `abandoned` | Was in the log at the last read, is not now, and the client says it was **not** turned in | `questWatch` diff + `IsQuestFlaggedCompleted` / history list |
 | `unknown` | In the log but complete flag and objectives are missing | **not guessed** |
@@ -303,6 +320,11 @@ summed across objectives (`10/10` boars plus an unfinished "speak with X" is
   up as turned in (the completed flag can arrive after the quest has left the
   log). The list therefore means "left the log without a turn-in and has not
   come back", newest last.
+- An empty log (0.24.1). When two quests or more are gone, not turned in, and none is
+  left, the first such read is not taken: the log may not have loaded. A later empty read
+  is, and the addon makes one itself after 10 s. An empty log never cuts the list to 40,
+  so the list can be longer until the log has a quest again. If the log was only slow to
+  load, its quests leave the list at the next read and no older entry is lost.
 
 - A repeatable quest is never flagged completed by the client. A quest id seen
   in `QUEST_TURNED_IN` counts as turned in until the quest is in the log again,
@@ -544,7 +566,7 @@ Appended to `characters[key].events` (existing cap 500):
 |--------|------|--------|
 | `skill_up` | `CHAT_MSG_SKILL` or `SKILL_LINES_CHANGED` rank diff (the same rank is logged once) | `skill`, `rank`, `from?` (or `raw` if the chat line matched neither the client's `SKILL_RANK_UP` format nor the English text) |
 | `profession_cast` | `UNIT_SPELLCAST_SUCCEEDED` by the player, **out of combat**, whose spell name **equals** a skill line the character has (`Fishing`, `Mining`, `Skinning`) or is one of `Herb Gathering` → `Herbalism`, `Smelting` → `Mining`, `Disenchant` → `Enchanting`, `Pick Lock` → `Lockpicking` | `skill`, `spellID`, `spell` |
-| `profession_loot` | `CHAT_MSG_LOOT` / `CHAT_MSG_TRADESKILLS` within 3 s of a profession cast, **out of combat** | `skill`, `item`, `spellID` |
+| `profession_loot` | `CHAT_MSG_LOOT` / `CHAT_MSG_TRADESKILLS` within 3 s of a profession cast, **out of combat**, the player's own line: the whole line is one of the client's own texts (`LOOT_ITEM_SELF` and its kin) with an item link in the item's place (0.24.1). A line that cannot be told is not recorded. Before, another player's line could be taken | `skill`, `item`, `spellID` |
 
 In-combat `UNIT_SPELLCAST_SUCCEEDED` / loot are ignored (Auto Shot would
 otherwise flood). Spell names are matched exactly, never as substrings: the
