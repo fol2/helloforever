@@ -162,6 +162,58 @@ impl Notes {
     }
 }
 
+/// The quickest stamped state of a session, which `lag` is measured from (docs/STRIP.md, section 10).
+#[derive(Debug, Default)]
+pub struct Quickest {
+    session: Value,
+    /// When it was told, and the game's stamp (ms modulo 65536).
+    from: Option<(Instant, f64)>,
+    /// When the last stamped state was told.
+    last: Option<Instant>,
+    /// Stamped states in a row that seemed quicker than it by more than SURE.
+    doubted: u32,
+}
+
+impl Quickest {
+    /// The stamp wraps every 65.536 s, so a frame held for long, or an old one drawn again, can look like one
+    /// quicker by up to half of that. One quicker by more than SURE (ms) is taken as the new measure only
+    /// after AGAIN states in a row; a single such frame would else make every later lag wrong.
+    const WRAP: f64 = 65_536.0;
+    const SURE: f64 = 1000.0;
+    const AGAIN: u32 = 20;
+
+    /// The seconds from the quickest state of `session` to one told at `now` with the game's stamp
+    /// `ms`, less the time the game's own clock moved between them. The game may hold a frame
+    /// after it built it, and so may the capture and the reader: all of that is in it, and none in
+    /// `age`. None when the stamp cannot tell it: after half a wrap or more with no stamped state, or in doubt.
+    pub fn lag(&mut self, session: &Value, now: Instant, ms: f64) -> Option<f64> {
+        if self.session != *session {
+            *self = Quickest {
+                session: session.clone(),
+                ..Quickest::default()
+            };
+        }
+        let since = |t: Instant| now.saturating_duration_since(t).as_secs_f64() * 1000.0;
+        let gap = self.last.replace(now).map_or(0.0, since);
+        if let Some((when, first)) = self.from {
+            if gap >= Self::WRAP / 2.0 {
+                return None;
+            }
+            let late = (since(when) - (ms - first)).rem_euclid(Self::WRAP);
+            if late < Self::WRAP / 2.0 {
+                self.doubted = 0;
+                return Some(late / 1000.0);
+            }
+            if Self::WRAP - late > Self::SURE && self.doubted < Self::AGAIN {
+                self.doubted += 1;
+                return None;
+            }
+        }
+        (self.from, self.doubted) = (Some((now, ms)), 0);
+        Some(0.0)
+    }
+}
+
 #[derive(Default)]
 struct Present {
     state: Value,
@@ -177,10 +229,9 @@ struct Present {
     names_unwritten: bool,
     condition: &'static str,
     when: Option<Instant>,
-    /// The quickest stamped state of its session: the session, when it was told, and the game's
-    /// stamp (ms modulo 65536). `lag` is measured from it.
-    quickest: Option<(Value, Instant, f64)>,
-    /// How much later than that the last state came, in seconds; None for a frame with no stamp.
+    /// What `lag` is measured from.
+    quickest: Quickest,
+    /// How much later than that the last state came, in seconds; None when it is not known.
     lag: Option<f64>,
     /// The trade block (docs/plans/414-T2.md, step 6), when it was told, and the last complete scan.
     trade: Value,
@@ -271,26 +322,6 @@ impl Present {
         }
     }
 
-    /// The seconds from the quickest state of `session` to one told at `now` with the game's stamp
-    /// `ms`, less the time the game's own clock moved between them. The game may hold a frame
-    /// after it built it, and so may the capture and the reader: all of that is in it, and none in
-    /// `age`. A quicker state is the new measure. The stamp wraps every 65.536 s: a lag of up to
-    /// half of that is told apart from a quicker state.
-    fn lag_of(&mut self, session: &Value, now: Instant, ms: f64) -> f64 {
-        const WRAP: f64 = 65_536.0;
-        if let Some((of, when, first)) = &self.quickest
-            && of == session
-        {
-            let passed = now.saturating_duration_since(*when).as_secs_f64() * 1000.0;
-            let late = (passed - (ms - first)).rem_euclid(WRAP);
-            if late < WRAP / 2.0 {
-                return late / 1000.0;
-            }
-        }
-        self.quickest = Some((session.clone(), now, ms));
-        0.0
-    }
-
     /// The present: state, levels, objects, condition, age, lag.
     fn value(&self) -> Map<String, Value> {
         let objects: Map<String, Value> = self.objects.iter().cloned().collect();
@@ -303,7 +334,7 @@ impl Present {
         out.insert("objects".into(), Value::Object(objects));
         out.insert("condition".into(), json!(self.condition));
         out.insert("age".into(), json!(age));
-        // only beside a frame with the game's stamp
+        // only when the frame's stamp can tell it (`Quickest::lag`)
         if let Some(lag) = self.lag {
             out.insert("lag".into(), json!((lag * 100.0).round() / 100.0));
         }
@@ -573,7 +604,7 @@ impl Api {
                 }
                 let now = Instant::now();
                 let ms = event["fast"]["time"]["ms"].as_f64();
-                p.lag = ms.map(|ms| p.lag_of(&session, now, ms));
+                p.lag = ms.and_then(|ms| p.quickest.lag(&session, now, ms));
                 p.session = session;
                 p.state = event.clone();
                 p.when = Some(now);
