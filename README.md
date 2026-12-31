@@ -4,14 +4,15 @@ Open-source **WoW Forever** addons by James To.
 
 Client: World of Warcraft Forever build **1.60.1** (TOC **16001**).
 
-| Folder | Status | What it does |
-|--------|--------|--------------|
-| [`HelloForever/`](HelloForever/) | **v0.21.0** (tags v0.1.0 → v0.5.0) | XP panel and fight history window, character snapshot / timeline, plus lossless fight capture from Blizzard's `C_DamageMeter` (all meter types, sources, spells, death recaps). Reads when combat ends so chain pulls are not missed. Keeps the usual fight against each enemy at your level and compares each new fight with it. The assistant (off by default): a bar of advice cards, and a window with every setting. |
-| [`HelloLink/`](HelloLink/) | **v2.9.0** | The live-state strip: one row of coloured squares, 1 pixel high in format 3 (the only format since 2.0.0; formats 1 and 2 are legacy, still read by the reader), along the top of the game, which a program outside reads from the screen (the character's live state, no reload). `/hlink strip off` hides it; `/hlink settings` (or the game's AddOns options) has every strip setting without typing. Format and reader: [`docs/STRIP.md`](docs/STRIP.md). Read in the game on 13 Nov 2026 ([results](plan/05-assistant-link.md)). |
-| [`HelloCast/`](HelloCast/) | **v0.1.0** | Keys that cast one spell on one unit (`player`, `party1` to `party4`) for a program outside the game, which reads what is bound from HelloLink's strip (object 31). Off until `/hcast on`, per character. Spec: [`docs/specs/685.md`](docs/specs/685.md), part B. |
-| [`HelloAim/`](HelloAim/) | **Proposal only** — see [`HelloAim/PLAN.md`](HelloAim/PLAN.md) | Planned fixed strip of secure action buttons with a non-clickable highlight overlay. Will read Matty7500Hunter / MHP-Hunter-Helper's recommendation and highlight which button to press. **No code shipped yet.** |
+| Folder | What it does |
+|--------|--------------|
+| [`HelloForever/`](HelloForever/) | XP panel and fight history window, character snapshot / timeline, plus lossless fight capture from Blizzard's `C_DamageMeter` (all meter types, sources, spells, death recaps). Reads when combat ends so chain pulls are not missed. Keeps the usual fight against each enemy at your level and compares each new fight with it. The assistant (off by default): a bar of advice cards, and a window with every setting. |
+| [`HelloLink/`](HelloLink/) | The live-state strip: one row of coloured squares, 1 pixel high in format 3 (the only format since 2.0.0; formats 1 and 2 are legacy, still read by the reader), along the top of the game, which a program outside reads from the screen (the character's live state, no reload). `/hlink strip off` hides it; `/hlink settings` (or the game's AddOns options) has every strip setting without typing. Format and reader: [`docs/STRIP.md`](docs/STRIP.md). Read in the game on 13 Nov 2026 ([results](plan/05-assistant-link.md)). |
+| [`HelloTrade/`](HelloTrade/) | Runs a trading app's commands (`/ht`) in the game: buys and posts at the auction house, lists and cancels own auctions, takes mail, sells to a vendor. These commands spend the character's money. It decides nothing itself, and it is off until `/ht <seq> mode on`. Spec: [`docs/specs/414.md`](docs/specs/414.md). |
+| [`HelloCast/`](HelloCast/) | Keys that cast one spell on one unit (`player`, `party1` to `party4`) for a program outside the game, which reads what is bound from HelloLink's strip (object 31). Off until `/hcast on`, per character. Spec: [`docs/specs/685.md`](docs/specs/685.md), part B. |
+| [`HelloAim/`](HelloAim/) | **Proposal only**, see [`HelloAim/PLAN.md`](HelloAim/PLAN.md). Planned fixed strip of secure action buttons with a non-clickable highlight overlay. Will read Matty7500Hunter / MHP-Hunter-Helper's recommendation and highlight which button to press. **No code shipped yet.** |
 
-Version-by-version HelloForever detail: [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md).
+The version of each addon is in its `.toc` file. What changed in each version: [`CHANGELOG.md`](CHANGELOG.md), and for HelloForever [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md).
 
 ## Install (HelloForever)
 
@@ -20,7 +21,7 @@ Version-by-version HelloForever detail: [`HelloForever/HISTORY.md`](HelloForever
 3. Restart the client or `/reload`.
 4. Enable **HelloForever** on the character select screen.
 
-## What you see in game (v0.21.0)
+## What you see in game
 
 - **XP panel** — level, XP bar with the rested stretch behind it, XP/hour, time to the
   next level and the last fight (name, length, DPS). At the level cap it shows gold/hour
@@ -52,7 +53,7 @@ Version-by-version HelloForever detail: [`HelloForever/HISTORY.md`](HelloForever
   subjects, and a sample card. With HelloLink, a program on your computer can add cards,
   and `/hello ask session` (or the window's button) asks it.
 
-## HelloForever slash commands (v0.21.0)
+## HelloForever slash commands
 
 | Command | Effect |
 |---------|--------|
@@ -86,45 +87,6 @@ Version-by-version HelloForever detail: [`HelloForever/HISTORY.md`](HelloForever
 
 SavedVariables: `WTF/Account/<account>/SavedVariables/HelloForever.lua`.
 
-### Version timeline (summary)
-
-| Version | Focus |
-|---------|--------|
-| **0.1.0** | `/hello` + XP/hour frame |
-| **0.2.0** | Per-character snapshot + delta timeline + combatlog setting |
-| **0.2.1** | Multi-branch collectors, `/hello debug`, live money/gear patches |
-| **0.2.2** | Forever Camelot `C_Traits` talent snapshot |
-| **0.2.3** | Stamp `addonVersion` + client build into SV / snapshots |
-| **0.3.0** | First `C_DamageMeter` fights module (summaries, cap 200) |
-| **0.4.0** | Lossless fight log, instant post-combat read, compressed day buckets |
-| **0.5.0** | New XP panel + fight history window, session stats, level log; split into modules; cheaper capture; data-loss and stale-snapshot fixes |
-| 0.6.0 | Version/schema envelope on every export; unique fight IDs; per-section freshness; quest states; hunter pet; fight context + profession events |
-| 0.7.0 | What a pull cost and used, on every fight: XP, health, mana and pet health before and after, the target's name / level / classification, cast counts for the player and the pet, and the names of the spells in the record |
-| **0.7.1** | Fix: fights the client still lists after a meter reset (every login) are no longer filed a second time |
-| **0.8.0** | Opt-in `/hello afkreload`: reload the UI once when you go AFK, so the saved data reaches the disk |
-| **0.8.1** | Removed `/hello afkreload`: the client refuses a reload without a key press, so it could not work |
-| **0.9.0** | Keeps the last 10 fights against each enemy at your level (the fight baseline) |
-| **0.10.0** | `/hello baseline on`: one chat line per fight, against the usual fight |
-| **0.11.0** | The baseline goes on HelloLink's live-state strip (object 12) |
-| **0.12.0** | The assistant, step 1: the bar, its window, the `fight` card, in English and Cantonese |
-| **0.13.0** | The assistant, step 2: cards from outside through HelloLink 0.2.0, `/hello ask`, strip object 13 |
-| **0.13.1** | The assistant's state line while it is off |
-| **0.19.0** | Each character's record holds its GUID, so two characters with one first name stay apart |
-| **0.20.0** | The client's combat log is on at every login by default (a stored off or auto is switched to on once) |
-| **0.20.1** | The combat log is written with Advanced Combat Logging (unit health, power, position) |
-| **0.21.0** | At each visit to the auction house, the depth of every item (units listed, the cheapest price levels) is saved |
-| **0.18.4** | A character's history goes on in one record when the client gives no realm |
-| **0.18.3** | The assistant: a subject taken back from mute shows its standing card at once |
-| **0.18.2** | Saved data: a skill line that cannot be read in full is not written with a maximum of 0 |
-| **0.18.1** | Saved data: an unknown bag count, bag size, XP or level is not written as a number |
-| **0.18.0** | A settings window: every setting without typing |
-| **0.17.0** | The assistant's `bags` card |
-| **0.16.0** | The assistant's `ammo` card |
-| **0.15.0** | The assistant's `gold` card |
-| **0.14.0** | The assistant's `target` card |
-
-Git tags `v0.1.0` … `v0.4.0` mark each addon source tree for reviewers (`git diff v0.3.0 v0.4.0 -- HelloForever`).
-
 ### Design notes — fight capture
 
 Forever does not deliver CLEU to addons, and Details' segment writer is disabled.
@@ -137,7 +99,7 @@ session survival across `/reload`, chain-pull splitting, pets as sources, death
 recap fields, Details resets), and the UI has only been exercised against the
 mock client in `tests/`. See HISTORY.md.
 
-### Layout (v0.21.0)
+### Layout
 
 | File | Role |
 |------|------|
@@ -146,6 +108,8 @@ mock client in `tests/`. See HISTORY.md.
 | `Fights.lua` | Fight log v4 (reader, storage, trim, reports); stamps pre-pull context hashes on each fight; the fight baseline |
 | `UI.lua` | XP panel, tooltip, menu, fight history window, addon compartment hooks |
 | `Assistant.lua` | The assistant: cards, the bar, its window, the languages (`docs/specs/115.md`) |
+| `Outbox.lua` | The fight records of this session, for HelloLink to send on the strip (`docs/specs/449.md`) |
+| `Sheet.lua` | The character sheet and the auras a fight was pulled with (`docs/SCHEMA.md`, "Fight context") |
 | `Commands.lua` | `/hello` |
 
 Export schema (envelope, fight ID, snapshot sections) is documented in
