@@ -16,6 +16,13 @@ for more than 10 s), the reader says so on stderr, reads on, and asks again afte
 every local program lost the live state.
 **Removed.** `hellolink package` makes no zip and needs `--check`: `git archive` makes the zip (`plan/03-release.md`).
 
+## HelloLink 0.23.1.29 — 2026-12-27 (the ammunition's count at 200 and at 50)
+
+**Fixed** (`docs/STRIP.md` section 6, object 4; #847). The shot that takes the ammunition under 200, and the one that takes it under
+50, now sends the bags object with its count. Before, no shot sent it (#44), so in a long fight a reader's "low" came late and its
+number was too high. No other shot sends it: 250 shots with no other change of the bags send it at most twice. Objects 14 and 15, the
+strip's format and the reader do not change. Found by reading, not seen in the game. Live check: `plan/01` section 47.
+
 ## HelloTrade 0.4.50 — 2026-12-23 (`owned` ends at its whole answer)
 
 **Changed** (`docs/specs/414.md` section 14.3; #837). `owned` ends in the frame in which the client holds the whole list that answers

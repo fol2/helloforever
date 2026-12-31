@@ -1184,3 +1184,14 @@ logout, and print only counts.
 - [ ] Another player's profession link opened: no record changes.
 
 Result: not run yet.
+
+## 47. The ammunition's count at 200 and at 50 (HelloLink 0.23.1.29, #847)
+
+What the mock client proved: `tests/strip1_addon_test.lua`. By the owner's play, on the hunter.
+
+- [ ] A fight in which the arrows of the ammunition slot pass 200, with no loot: `objects.4.text` in `/state` changes once, to 199
+      (or the count about 1 s later).
+- [ ] The same at 50.
+- [ ] A fight away from both marks: `objects.4.text` does not change by a shot.
+
+Result: not run yet.
