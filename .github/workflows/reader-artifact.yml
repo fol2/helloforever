@@ -7,8 +7,8 @@
 # Each file gets a signed build provenance (actions/attest): which repository, workflow and commit made it.
 # `tools/reader-artifact.sh` fetches the files of a commit, checks that provenance and lays them out for the install.
 #
-# Runner: `xcode-27` (arm64), macOS 27 with the macOS 27 SDK, as the game machine has. A tool linked with an older
-# SDK can get older behaviour from ScreenCaptureKit.
+# Runner: the owner's Mac Studio (docs/owner-decisions.md, 2026-12-31), as `capture-tool` in ci.yml. It has macOS 27
+# and its SDK, as the game machine has: a tool linked with an older SDK can get older behaviour from ScreenCaptureKit.
 name: Reader artifact
 
 on:
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, helloforever]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -37,28 +37,18 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.98.1
         run: |
+          export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
           mkdir -p "$RUNNER_TEMP/out"
           (cd reader && cargo build --release --locked)
           cp reader/target/release/hellolink "$RUNNER_TEMP/out/hellolink"
-      - name: Build the capture tool, by the reader itself
-        # `watch` builds the tool before anything else, into the home folder's cache, under a name that holds the
-        # source's digest (capture.rs, build_capture). So the flags and the name are the reader's own. HOME is a
-        # new folder; with no game the reader then only waits, and it is stopped.
+      - name: Build the capture tool, as the reader builds it
+        # The command and the name of capture.rs, build_capture (the name holds the source's digest: FNV-1a, 64 bits). Not
+        # by `watch`, which could capture beside the live reader of this Mac. With another name the reader does not find
+        # the tool, and builds its own.
         run: |
-          home=$RUNNER_TEMP/home; cache=$home/Library/Caches/HelloLink; mkdir -p "$home"
-          HOME=$home "$RUNNER_TEMP/out/hellolink" watch > "$RUNNER_TEMP/watch.log" 2>&1 &
-          reader=$!
-          i=0
-          until ls "$cache"/strip_capture-* > /dev/null 2>&1; do
-            i=$((i + 1))
-            if [ $i -gt 120 ] || ! kill -0 $reader 2> /dev/null; then
-              cat "$RUNNER_TEMP/watch.log"; kill $reader 2> /dev/null; echo "::error::no capture tool"; exit 1
-            fi
-            sleep 1
-          done
-          kill $reader; wait $reader || true
-          cp "$cache"/strip_capture-* "$RUNNER_TEMP/out/"
+          digest=$(/usr/bin/perl -0777 -ne 'use integer; my $h = 0xcbf29ce484222325; $h = ($h ^ $_) * 0x100000001b3 for unpack "C*"; printf "%016x", $h' tools/strip_capture.swift)
+          swiftc -O -swift-version 5 tools/strip_capture.swift -o "$RUNNER_TEMP/out/strip_capture-$digest"
           ls -l "$RUNNER_TEMP/out"
       - name: Both programs run
         run: |

@@ -57,8 +57,8 @@ nothing() { holds "$1: nothing is put in place" absent; }
 fresh; check "a commit with the build's reader files gets the build" 0 "run 7, built from $built .*verified" "$same"
 holds "the reader is in place and runs" [ "$("$T/out/hellolink")" = 00000000deadbeef ]
 holds "the capture tool is in the cache and can run" [ -x "$T/cache/$tool" ]
-holds "both files were verified, each for this repository, workflow and commit, built on GitHub's runner" \
-    [ "$(grep -c -- "--repo fol2/helloforever --signer-workflow fol2/helloforever/.github/workflows/reader-artifact.yml --source-digest $built --deny-self-hosted-runners" "$T/verified")" = 2 ]
+holds "both files were verified, each for this repository, workflow and commit" \
+    [ "$(grep -c -- "--repo fol2/helloforever --signer-workflow fol2/helloforever/.github/workflows/reader-artifact.yml --source-digest $built" "$T/verified")" = 2 ]
 
 fresh; check "another reader file: no build" 1 "^STOP: no CI build" "$reader"; nothing "another reader file"
 fresh; check "another capture source: no build" 1 "^STOP: no CI build" "$capture"; nothing "another capture source"
