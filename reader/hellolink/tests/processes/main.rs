@@ -18,6 +18,7 @@ mod assistant;
 mod capture;
 mod cli;
 mod fake_capture;
+mod fall_back;
 mod follow;
 mod pid_change;
 mod slots;
