@@ -6736,6 +6736,60 @@ fn a_new_game_process_gets_its_restart_10_minutes_after_the_last_one() {
     );
 }
 
+/// A run in which stream n gives frames for `lives[n]` s and is then interrupted; every later
+/// stream, and every one after a restart of the capture service, goes on.
+fn interrupted_after(lives: &'static [f64]) -> Rig {
+    let rig = service_rig();
+    let (h, restarts) = (rig.hands.clone(), rig.restarts.clone());
+    let (seq, first) = (Cell::new(0), Cell::new((usize::MAX, 0.0)));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 60.0 {
+            return stop();
+        }
+        if first.get().0 != tool {
+            first.set((tool, h.now()));
+        }
+        match lives.get(tool) {
+            Some(life) if restarts.borrow().is_empty() && h.now() - first.get().1 >= *life => {
+                interrupted()
+            }
+            _ => good(&h, &seq, tool),
+        }
+    });
+    rig
+}
+
+#[test]
+fn streams_that_stop_right_after_their_first_frames_restart_the_capture_service() {
+    // 31 Dec 2026, replayd up for 1 day 6 h: each stream gave frames for about 0.1 s and was
+    // interrupted, 21 times in 2 minutes. Its first frame ended the count, so no restart came
+    // until a person ended replayd.
+    let rig = interrupted_after(&[0.1; 40]);
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 3,
+        "one restart, after the third short stream (restarts at {restarts:?})"
+    );
+    assert!(
+        rig.commands().len() == 4 && live_after(&rig, restarts[0] + 5.0),
+        "the next stream stays ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_stream_that_stays_ends_the_count_of_the_failed_ones() {
+    // two short streams, one of 3 s, a short one: the third one's own end is the first of a new
+    // count, so the count never reaches 3
+    let rig = interrupted_after(&[0.1, 0.1, 3.0, 0.1]);
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        rig.commands().len() == 5 && restarts.is_empty(),
+        "5 streams and no restart ({restarts:?}, {:?})",
+        rig.commands()
+    );
+}
+
 #[test]
 fn a_refused_band_is_no_failure_of_the_capture_service() {
     // the tool refused the row's band (a window of another size): the window is listed again, and
