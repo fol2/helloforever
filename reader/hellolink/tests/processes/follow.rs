@@ -6736,6 +6736,151 @@ fn a_new_game_process_gets_its_restart_10_minutes_after_the_last_one() {
     );
 }
 
+/// A run in which stream n gives frames for `lives[n]` s and is then interrupted; every later
+/// stream, and every one after a restart of the capture service, goes on.
+fn interrupted_after(lives: &'static [f64]) -> Rig {
+    let rig = service_rig();
+    let (h, restarts) = (rig.hands.clone(), rig.restarts.clone());
+    let (seq, first) = (Cell::new(0), Cell::new((usize::MAX, 0.0)));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 60.0 {
+            return stop();
+        }
+        if first.get().0 != tool {
+            first.set((tool, h.now()));
+        }
+        match lives.get(tool) {
+            Some(life) if restarts.borrow().is_empty() && h.now() - first.get().1 >= *life => {
+                interrupted()
+            }
+            _ => good(&h, &seq, tool),
+        }
+    });
+    rig
+}
+
+#[test]
+fn streams_that_stop_right_after_their_first_frames_restart_the_capture_service() {
+    // 31 Dec 2026, replayd up for 1 day 6 h: each stream gave frames for about 0.1 s and was
+    // interrupted, 21 times in 2 minutes. Its first frame ended the count, so no restart came
+    // until a person ended replayd.
+    let rig = interrupted_after(&[0.1; 40]);
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 3,
+        "one restart, after the third short stream (restarts at {restarts:?})"
+    );
+    assert!(
+        rig.commands().len() == 4 && live_after(&rig, restarts[0] + 5.0),
+        "the next stream stays ({:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_stream_that_stays_ends_the_count_of_the_failed_ones() {
+    // two short streams, one of 3 s, a short one: the third one's own end is the first of a new
+    // count, so the count never reaches 3
+    let rig = interrupted_after(&[0.1, 0.1, 3.0, 0.1]);
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        rig.commands().len() == 5 && restarts.is_empty(),
+        "5 streams and no restart ({restarts:?}, {:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn frames_read_late_from_a_short_stream_do_not_make_it_one_that_stayed() {
+    // each stream's two frames are 0.05 s apart on the display; the reader was busy for 0.6 s
+    // between them (a listing of the window), and the capture thread kept the second
+    let rig = service_rig();
+    let (h, restarts, seq) = (rig.hands.clone(), rig.restarts.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 20.0 {
+            return stop();
+        }
+        if !restarts.borrow().is_empty() {
+            return good(&h, &seq, tool);
+        }
+        seq.set(seq.get() + 1);
+        let shown = match n {
+            0 => h.now() + 1.0,
+            1 => {
+                h.advance(0.6);
+                h.now() + 0.45
+            }
+            _ => return interrupted(),
+        };
+        let ns = std::time::Duration::from_secs_f64(shown).as_nanos();
+        cut_hlc2(seq.get(), Some(0), h.band(tool), 0, ns.try_into().unwrap())
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        restarts.len() == 1 && starts_before(&rig, restarts[0]) == 3,
+        "one restart, after the third short stream (restarts at {restarts:?})"
+    );
+}
+
+#[test]
+fn a_first_frame_read_late_does_not_make_a_stream_that_stayed_short() {
+    // two streams with no frame, then one whose frames are 0.55 s apart on the display; the first
+    // waited 0.2 s in the queue, the last 0.01 s. That stream's own end is the first of a new count
+    let rig = service_rig();
+    let (h, seq) = (rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, n| {
+        if h.now() > 10.0 {
+            return stop();
+        }
+        if tool > 2 {
+            return good(&h, &seq, tool);
+        }
+        h.advance(0.36);
+        let waited = match (tool, n) {
+            (2, 0) => 0.2,
+            (2, 1) => 0.01,
+            _ => return interrupted(),
+        };
+        seq.set(seq.get() + 1);
+        let ns = std::time::Duration::from_secs_f64(1.0 + h.now() - waited).as_nanos();
+        cut_hlc2(seq.get(), Some(0), h.band(tool), 0, ns.try_into().unwrap())
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        rig.commands().len() == 4 && restarts.is_empty(),
+        "4 streams and no restart ({restarts:?}, {:?})",
+        rig.commands()
+    );
+}
+
+#[test]
+fn a_window_that_grew_is_no_failure_of_the_capture_service() {
+    // two interrupted streams, then one whose first frame shows that the window has another size
+    let rig = service_rig();
+    let (size, h, seq) = (rig.size.clone(), rig.hands.clone(), Cell::new(0));
+    rig.run(&["--json"], GAME_WINDOW_INDEX, move |tool, _| {
+        if h.now() > 10.0 {
+            return stop();
+        }
+        if tool < 2 {
+            h.advance(0.1);
+            return interrupted();
+        }
+        if tool == 2 {
+            size.set((1280, 300));
+        }
+        h.advance(1.0 / 60.0);
+        seq.set(seq.get() + 1);
+        Some(Ok(Some(window_cut(seq.get(), Some(250), h.band(tool)))))
+    });
+    let restarts = rig.restarts.borrow().clone();
+    assert!(
+        rig.commands().len() == 4 && rig.err.text().contains("1280 x 300") && restarts.is_empty(),
+        "the window listed again, and no restart ({restarts:?}, {:?})",
+        rig.commands()
+    );
+}
+
 #[test]
 fn a_refused_band_is_no_failure_of_the_capture_service() {
     // the tool refused the row's band (a window of another size): the window is listed again, and
