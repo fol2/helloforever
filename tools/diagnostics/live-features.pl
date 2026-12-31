@@ -12,7 +12,7 @@
 #   HT_LOG  the trading log (the app's file, outside this repo), one JSON object a line, each with `t` (epoch
 #           seconds): `{"t":..,"seq":N,"line":"/ht N VERB ..."}` when sent, then `{"t":..,"seq":N,"result":"ok"}`
 #           (or another outcome, or `null`: no answer). A result belongs to the last line sent with its seq.
-#           Unset: the ht rows are NONE. Set but not to be opened: exit 2.
+#           Unset: the ht rows are NONE. Set but it does not open or read: exit 2.
 #   SINCE   epoch seconds (an install's time): evidence older than it does not count.
 #   READER  default http://127.0.0.1:8787.  WOW  default /Applications/World of Warcraft/_forever_.
 # No shell: curl and installed-vs-main.sh run by list form. It only reads (GET, files); it never asks /band, which
@@ -76,8 +76,9 @@ my $blind = !$state ? "the reader gives no /state (HTTP $scode)"
 my %PROOF = (cancel => { none => 1 }, cached => { none => 1 });
 my %NOANSWER_DEFINED = map { $_ => 1 } qw(ownkeys send mail);
 my (%ok, %last);
-if ($ENV{HT_LOG}) {
-    open my $lf, '<', $ENV{HT_LOG} or do { print "ERROR HT_LOG does not open: $!\n"; exit 2 };
+if (defined $ENV{HT_LOG}) {
+    my $no_log = sub { print "ERROR HT_LOG does not open or read: $!\n"; exit 2 };
+    open my $lf, '<', $ENV{HT_LOG} or $no_log->();
     my %verb;
     while (my $l = <$lf>) {
         my $j = hash_of($l) or next;
@@ -88,6 +89,7 @@ if ($ENV{HT_LOG}) {
         $last{$v} = [$j->{t}, $res, $j->{seq}, $.];
         $ok{$v} = [$j->{t}, $j->{seq}, $., $res] if $res eq 'ok' || $PROOF{$v}{$res};
     }
+    $no_log->() if $lf->error || -d $lf;   # a read that failed; a folder opens, and its read says nothing
     close $lf;
 }
 
@@ -121,7 +123,7 @@ for my $r (@rows) {
     }
     elsif ($kind eq 'ht') {
         my ($o, $l) = ($ok{$arg}, $last{$arg});
-        if (!$ENV{HT_LOG}) { $why = 'HT_LOG not set' }
+        if (!defined $ENV{HT_LOG}) { $why = 'HT_LOG not set' }
         elsif ($l && ($l->[1] eq 'no answer' || ($l->[1] eq 'noanswer' && !$NOANSWER_DEFINED{$arg}))
             && fresh($l->[0])) {
             ($s, $why) = ('RED', "seq $l->[2]: $l->[1] at " . hm($l->[0]) . ($o ? '; last proof ' . hm($o->[0]) : ''));
