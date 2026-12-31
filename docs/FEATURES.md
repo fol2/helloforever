@@ -78,7 +78,7 @@ the tests a row names prove that the capability works.
 | C-replay | reader | `hellolink replay FILE [--pulls] [--plates]` | reader/hellolink/tests/replay.rs | manual:replay the day's record |
 | C-rows | reader | `hellolink rows` | reader/hellolink/tests/strip1.rs | manual:rows of a saved frame |
 | C-install | reader | `hellolink install`: the slot add-on files | reader/hellolink/tests/install.rs | ivm |
-| C-package | reader | `hellolink package [--check]`: the release | reader/hellolink/tests/install.rs | manual:the release check in CI |
+| C-package | reader | `hellolink package --check`: the release checks | reader/hellolink/tests/install.rs | manual:the release check in CI |
 | C-health | reader | `hellolink health` | reader/hellolink/tests/health.rs | manual:health over the day's record |
 | C-installreader | reader | `hellolink install-reader`: the live reader's install | reader/hellolink/tests/install.rs | ivm |
 | C-depth | reader | `hellolink depth`: a record's depth rows | reader/hellolink/tests/depth.rs | manual:depth over the day's record |

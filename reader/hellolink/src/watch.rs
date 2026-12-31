@@ -120,6 +120,8 @@ pub struct Watcher {
     /// The last step a fall-back was asked for, as (session, the row's bits): once for each
     /// step, since the addon keeps its session at a step (docs/specs/232.md, part C).
     asked: Option<(Option<u32>, Option<u8>)>,
+    /// No `ask` before this time: the last request could not be written (`ask_failed`).
+    ask_after: f64,
     misses: u32,
     /// When the last new seq came.
     fresh_at: Option<f64>,
@@ -161,6 +163,7 @@ impl Default for Watcher {
             levels: None,
             more: None,
             asked: None,
+            ask_after: f64::MIN,
             misses: 0,
             fresh_at: None,
             stale: false,
@@ -183,6 +186,13 @@ impl Watcher {
     /// record's JSON for formats 0 and 1; formats 254 (too large) and 255 (not readable) have none.
     pub fn take_fights(&mut self) -> Vec<(u8, Option<String>)> {
         std::mem::take(&mut self.fights)
+    }
+
+    /// The last `ask` could not be written: ask again, a minute after `now` at the earliest (each try can wait
+    /// `slots::LOCK_WAIT` for the lock).
+    pub fn ask_failed(&mut self, now: f64) {
+        self.asked = None;
+        self.ask_after = now + 60.0;
     }
 
     /// What time alone makes old.
@@ -285,6 +295,7 @@ impl Watcher {
         }
         if let Some(r) = &row
             && self.quality.note(r)
+            && now >= self.ask_after
             && self.asked != Some((r.session, r.bits()))
         {
             self.asked = Some((r.session, r.bits()));

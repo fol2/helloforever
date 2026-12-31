@@ -450,6 +450,53 @@ fn watch_serves_the_api_and_asks_through_the_slots() {
     );
 }
 
+/// A request for fewer bits that cannot be written is said on stderr, and the reader reads on.
+#[test]
+fn a_request_that_cannot_be_written_does_not_stop_watch() {
+    let addons = folder("no-lock-addons");
+    let slot = addons.join("HelloLink_S001");
+    fs::create_dir_all(slot.join(".lock")).unwrap(); // a folder: the lock cannot be opened
+    let inbox = hellolink::slots::inbox_file(0, "", 1, None, None, 0);
+    fs::write(slot.join("Inbox.lua"), &inbox).unwrap();
+    let crushed: Vec<String> = (2..=40).map(|n| format!("{n}:crush")).collect();
+    // a look that sees the row comes before the window's own stream (#651, the row first); the crushed frames ask
+    // for a new search, which finds good ones
+    let script = format!(
+        "list 0 2560 4\nstream 1\nstream 1 {} hold\nlist 0 2560 4\nstream 41\nstream 41 42 hold\n",
+        crushed.join(" ")
+    );
+    let dir = addons.to_string_lossy().into_owned();
+    let mut w = Watch::with(
+        "no-lock",
+        &script,
+        &["--capture", FAKE, "--addons", &dir],
+        &[],
+        true,
+    );
+    let read_on = w.until("\"seq\": 41", 30.0);
+    let status = w.interrupt(8.0);
+    let err = fs::read_to_string(w.state.join("err")).unwrap_or_default();
+    assert!(
+        read_on.is_ok(),
+        "a good frame after the failed request is read ({err})"
+    );
+    assert!(
+        status.is_some_and(|s| s.success()),
+        "Ctrl-C still ends it cleanly ({status:?})"
+    );
+    assert_eq!(
+        err.matches("the strip of session 4711 was not asked to fall back to 3 bits a square")
+            .count(),
+        1,
+        "said once, not at every frame ({err})"
+    );
+    assert_eq!(
+        fs::read(slot.join("Inbox.lua")).unwrap(),
+        inbox,
+        "the slot is as it was"
+    );
+}
+
 #[test]
 fn ctrl_c_while_the_slots_are_locked() {
     let addons = folder("locked-addons");

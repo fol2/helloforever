@@ -138,9 +138,8 @@ luacheck HelloForever HelloLink tests   # lint (.luacheckrc)
 sh tests/run_all.sh                     # every CI step at once; run it before each push
 ```
 
-`reader/target/release/hellolink package` (build it with `cargo build --release --locked` in `reader/`) checks that the TOC version, `VERSION_FALLBACK`,
-`SOURCE_REVISION` and the changelog agree, runs the tests and builds
-`dist/HelloForever-<version>.zip` with SHA-256 sums (`--check` for the checks alone).
+`reader/target/release/hellolink package --check` (build it with `cargo build --release --locked` in `reader/`) checks that the TOC version, `VERSION_FALLBACK`,
+`SOURCE_REVISION` and the changelog agree and runs the tests.
 Work that still needs the game client or more GitHub access is listed in [`plan/`](plan/).
 
 The harness also writes the SavedVariables file a client would save (second
