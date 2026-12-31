@@ -25,7 +25,7 @@ block() { log block "$1"; echo "BLOCKED: $1" >&2; exit 2; }
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in fix/*)
   case "$rel" in tests/*|*/tests/*|*test_*.py|*_test.go|*.test.*|*.spec.*)
-    git diff --quiet origin/main...HEAD -- 'tests/' ':(glob)**/test_*.py' \
+    git diff --quiet origin/main...HEAD -- ':(glob)**/tests/**' ':(glob)**/test_*.py' \
       ':(glob)**/*_test.go' ':(glob)**/*.test.*' ':(glob)**/*.spec.*' 2>/dev/null ||
       block "fix task: the failing test is committed; fix the code, not the test. If the test is wrong, say so and stop." ;;
   esac ;;
