@@ -15,6 +15,8 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
   reader thread ends the reader, so that tries leave no more of them.
 - A row lost again within a minute of a find says `waiting` again, with its reason.
 - `hellolink rows` gives the objects of formats 2 and 3; before, `object` was `null`.
+- Streams that stop right after their first frames count as failures in a row, and the third restarts the capture service. Before,
+  one frame ended the count, so a service that interrupted each stream after 0.1 s was never restarted.
 
 ## HelloTrade 0.4.51 — 2026-12-31 (a long search keeps its first rows)
 

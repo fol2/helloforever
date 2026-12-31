@@ -566,6 +566,10 @@ const SERVICE_LOOKS: usize = 2;
 /// looks with no frame take under a minute. A game that keeps ending gives at most 6 an hour.
 const SERVICE_AGAIN: f64 = 600.0;
 
+/// Seconds between a stream's first frame and one that ends the count of failures: on 31 Dec 2026
+/// the service interrupted each stream 0.10 to 0.17 s after its first frame, 21 times in 2 minutes.
+const STREAM_STAYS: f64 = 0.5;
+
 /// One look in this many of a game start also reads the whole window, for a row that the player
 /// moved down; the others read the top 64 lines (the owner, 12 Dec 2026: a 4K window is 59 MB).
 const WHOLE_WINDOW_EVERY: usize = 10;
@@ -728,7 +732,7 @@ struct Start {
 /// nothing, and the last restart.
 #[derive(Default)]
 struct Service {
-    /// Failed streams since a stream's last frame. A look's frame does not clear them: the
+    /// Failed streams since the last one that stayed (STREAM_STAYS). A look's frame does not clear them: the
     /// window's own stream starts only after a look that saw the row, also on 9 Dec 2026, when
     /// each such stream gave no frame.
     streams: usize,
@@ -763,9 +767,13 @@ impl Service {
         self.stall = Some((since.or(self.frame).unwrap_or(now), one_line(why)));
     }
 
-    /// A stream's frame: the failures before it do not count. Gives the stall that it ends.
-    fn answered(&mut self, now: f64) -> Option<(f64, String)> {
-        (self.streams, self.looks) = (0, 0);
+    /// A frame of a stream whose first one came at `first`: once the stream stays, the failures
+    /// before it do not count. Gives the stall that it ends.
+    fn answered(&mut self, first: f64, now: f64) -> Option<(f64, String)> {
+        self.looks = 0;
+        if now - first >= STREAM_STAYS {
+            self.streams = 0;
+        }
         self.frame = Some(now);
         self.stall.take()
     }
@@ -1191,6 +1199,9 @@ const OFF_WAIT: f64 = 1.2;
 
 /// The stderr of a `--shots` tool whose band is outside the window (#409, section 2).
 const BAND_OUTSIDE: &str = "shots: band outside window";
+
+/// The start of the reason of a failed start whose row's band the tool refused (`refused_row`).
+const ROW_REFUSED: &str = "the capture tool refused the band";
 
 /// Why an order ends when the game is a new process at `shots: ready`, or while that reply may
 /// still be queued (#409, section 4, step 3; review of #667).
@@ -2369,8 +2380,8 @@ impl Reader<'_> {
         let seek = self.seek.as_ref().filter(|s| s.finding)?;
         let refused = seek.refused?;
         Some(format!(
-            "the capture tool refused the {}; the window is listed again",
-            band_line(refused)
+            "{ROW_REFUSED}{}; the window is listed again",
+            band_line(refused).trim_start_matches("band")
         ))
     }
 
@@ -2608,6 +2619,7 @@ impl Reader<'_> {
         let mut checked = began;
         // #409, section 3: the last strip frame's time, and whether layout records came since
         let (mut strip_at, mut layouts) = (began, false);
+        let mut first = None; // the clock at this stream's first frame
         while let Some(item) = stream.next() {
             let mut frame = match item {
                 // the window's own stream: a whole window that is no longer inside the window (it
@@ -2714,7 +2726,8 @@ impl Reader<'_> {
             } else if frame.is_some() {
                 (strip_at, layouts) = (now, false);
                 // the capture service answers (#770), and a stall ends (#792)
-                if let Some((since, error)) = self.service.answered(now) {
+                let first = *first.get_or_insert(now);
+                if let Some((since, error)) = self.service.answered(first, now) {
                     self.note(&format!(
                         "the capture stream answers again after {:.0} s (last error: {error})",
                         now - since
@@ -3091,7 +3104,7 @@ impl Reader<'_> {
             let events = self.watcher.idle(now);
             self.no_row(&why, events, now)?;
             // a refused rectangle is the window's size, not the capture service
-            if !failure.contains(BAND_OUTSIDE) {
+            if !failure.contains(BAND_OUTSIDE) && !failure.starts_with(ROW_REFUSED) {
                 self.service.streams += 1;
                 self.service.failed(&failure, now);
                 self.service_failed(&why)?;

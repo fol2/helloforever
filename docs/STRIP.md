@@ -79,8 +79,9 @@ pixels high and starts at the game's top-left corner by default; the player can 
      starts in a row the reference reader says so on stderr, once a run (#113). Since #770 it
      also restarts the service by itself. It does so after 3 captures in a row that gave nothing:
      a failed stream, or a look at the game's window with no frame. Two looks in a row with no
-     frame are enough (#777): each waits up to 30 s for its frame. A frame of a stream ends the
-     count. A frame of a look ends only the count of the looks: the window's own stream starts
+     frame are enough (#777): each waits up to 30 s for its frame. A stream ends the count once it has given frames for
+     0.5 s: on 31 Dec 2026 each stream gave frames for about 0.1 s and was then interrupted, 21 times in 2 minutes.
+     A frame of a look ends only the count of the looks: the window's own stream starts
      only after a look that saw the row. A rectangle that the tool refused is not counted. The
      game must run, checked right before the restart. One restart comes for each process of the
      game, and 10 minutes at least lie between two in a run. A refused restart counts as one, and
