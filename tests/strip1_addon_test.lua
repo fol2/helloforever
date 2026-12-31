@@ -7316,5 +7316,16 @@ do
   row, events = keptRow, keptEvents
 end
 
+-- Last, because it moves the clock by hours: the looks after a long time with the row hidden (a slot add-on each).
+do
+  slash("strip depth auto"); tick(0.1); tick(600); tick(0.1)
+  local looks, realLoad = 0, C_AddOns.LoadAddOn
+  C_AddOns.LoadAddOn = function(...) looks = looks + 1 return realLoad(...) end
+  slash("strip off"); tick(4 * 3600); slash("strip on")
+  for _ = 1, 40 do tick(0.1) end
+  check("4 hours with the strip off: one look when it is on again, not one for each time that passed", looks == 1, looks)
+  C_AddOns.LoadAddOn = realLoad
+end
+
 print_real(("== %d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)
