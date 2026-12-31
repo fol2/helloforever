@@ -227,7 +227,7 @@ clock times masked, the remembered place); `hellolink/tests/processes/stream_par
 step 3c deleted it, with `tests/parity.sh` (the two readers compared on many more cells files).
 One line more on stderr: since 21 Nov 2026 `watch` writes first `started <local time with its offset>,
 hellolink <build>` (the commit that `VERSION` beside the program names, else `built from
-<digest>`), so a log kept across restarts (JevCompanion appends one) reads run by run. The
+<digest>`), so a log kept across restarts (the local program appends to one) reads run by run. The
 parity test checks that line's form and compares the rest.
 
 The width fit sums complex numbers as Python 3.14 does (with Neumaier's compensation). Python

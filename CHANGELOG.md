@@ -2,6 +2,12 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — not released (`lag`: how late the game's picture came)
+
+**Added** (the reader, `docs/STRIP.md` section 10). `/state` has `lag` beside `age`: how many seconds later than the
+quickest frame of its session the last frame came, by the game's own stamp. `age` starts at the reader's read, so a frame that
+the game held before it drew it looked fresh. The picture's real age is at least `age` + `lag`.
+
 ## HelloTrade 0.4.50 — 2026-12-23 (`owned` ends at its whole answer)
 
 **Changed** (`docs/specs/414.md` section 14.3; #837). `owned` ends in the frame in which the client holds the whole list that answers
