@@ -130,5 +130,6 @@ jobs:
           [ "$code" = 1 ]
       - name: The capture tool's rules on macOS
         run: |
+          export TMPDIR="$RUNNER_TEMP"   # the rules leave folders there; the runner empties it
           swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o "$RUNNER_TEMP/strip_rules"
           "$RUNNER_TEMP/strip_rules"
