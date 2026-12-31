@@ -23,6 +23,8 @@ pub fn failed(row: &Row) -> bool {
 /// Section 3, "Falling back": when a reader asks the addon for fewer bits a square.
 #[derive(Debug, Default)]
 pub struct Quality {
+    /// The session of the frames counted, as the row's squares say it: a session with no good frame counts too.
+    session: Option<u32>,
     /// The last 200 frames above 3 bits: true for one that passed, false for one that did not.
     recent: Vec<bool>,
     /// A frame above 3 bits was read at least once.
@@ -269,10 +271,19 @@ impl Watcher {
         let mut events = vec![];
         if let Some(r) = &row
             && r.depth.is_some()
+            && r.session != self.quality.session
+        {
+            self.quality = Quality {
+                session: r.session,
+                ..Quality::default()
+            };
+        }
+        // only a good frame proves its row's session: squares misread once must not drop what is held
+        if let Some(r) = &row
+            && r.frame.is_some()
             && r.session != self.session
         {
             (self.session, self.seq, self.levels, self.more) = (r.session, None, None, None);
-            self.quality = Quality::default();
             self.stale_objects.clear();
             self.dir_old.clear();
             self.keys.drop_key();
@@ -285,7 +296,7 @@ impl Watcher {
             self.format = r.format;
         }
         if let Some(r) = &row
-            && r.depth.is_some()
+            && r.frame.is_some()
             && self
                 .shape
                 .replace((r.format, r.depth))

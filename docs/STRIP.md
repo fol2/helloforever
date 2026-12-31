@@ -68,7 +68,9 @@ pixels high and starts at the game's top-left corner by default; the player can 
      of 2, 4, 8 and 16 s, then every 30 s, and says `waiting` with the reason meanwhile. It
      never falls back to `screencapture` while it has a capture program (#103; owner, 15 Nov
      2026: "i always wanted streaming not capturing"): a fall-back of whole-display
-     screenshots added load and lost the row again and again under load.
+     screenshots added load and lost the row again and again under load. With no capture program (its build
+     failed) it takes screenshots, and tries the program again 30 minutes after the end of each try; once it is there, the
+     stream reads the row.
    - Seen on 15 Nov 2026, with the capture service (`replayd`) running for 1 day 16 h: first
      frames took 4 to 11 s, and another tool's screenshots failed. After `killall replayd`
      (macOS starts it again at once), 5 of 6 first frames came in 1.06 to 2.03 s, and 1 of 6
@@ -126,7 +128,7 @@ Numbers are unsigned, big-endian.
 | Bytes | Field | Meaning |
 |---|---|---|
 | 1 | version | 1. Refuse another. |
-| 2 | session | 1 to 65535: one more at every UI load. When it changes, forget every object and partial object. It must equal the session squares of the row. |
+| 2 | session | 1 to 65535: one more at every UI load. When it changes in a frame that passed its check, forget every object and partial object. It must equal the session squares of the row. |
 | 1 | dwell | How long a chunk stays on the row, in hundredths of a second, 5 to 100. |
 | 2 | seq | One more, wrapping, each time the frame's bytes change. |
 | 1 | fastLen | Bytes of the fast block: 58 in version 1. Skip bytes you do not know at its end. |
@@ -775,7 +777,8 @@ with no change is `{"t": ...}` alone. The captures with which the reader looks f
 the row was not on it. The stream gives a capture when its rectangle changes; the rectangle runs
 from the row to the display's right edge, so a change of the game beside the row also gives a
 line. An estimate, not measured: with ten new frames a second (the default dwell) and a frame
-of about 330 bytes, a record grows about 25 MB an hour. The record holds the character's state: the
+of about 330 bytes, a record grows about 25 MB an hour. A record that cannot be opened or written (a full
+disk) is said once on stderr; the reader reads on and records nothing more until its next start. The record holds the character's state: the
 place, the money, the bags, the name in object 10. It stays on this computer; never commit one.
 
 To read a record back, `reader/target/release/hellolink replay <file>` feeds it through the

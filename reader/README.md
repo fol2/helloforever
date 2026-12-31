@@ -188,7 +188,9 @@ catches it (`signal-hook`, the crate's one dependency for it: catching a signal 
 code, which this crate forbids), stops its capture, deletes the fall-back's files and ends
 with exit 0, as Python's KeyboardInterrupt does. Its output goes through a writer thread and a
 queue of 256 lines, so a program that stops reading the output does not keep Ctrl-C waiting.
-Ctrl-C while the capture tool is built ends `watch`; it does not start the fall-back.
+Ctrl-C while the capture tool is built ends `watch`; it does not start the fall-back. On the
+fall-back, `watch` tries the tool again 30 minutes after the end of each try. A note that cannot be written to stderr, or
+a `--record` that cannot be written, does not end `watch`; an event that cannot be written to stdout does.
 
 When the reader leaves a stream (a new search, the first frame's limit, Ctrl-C), it closes it:
 a capture that failed by itself meanwhile (its own exit code, not SIGTERM or SIGKILL) is a
@@ -467,6 +469,7 @@ kept in `hellolink/tests/assistant/`, the clock time of "the strip since" masked
 | a second run appends to the file with a header of its own | `the_recorder_on_the_watcher_capture_by_capture` |
 | watch --record FILE writes a header, every capture of the search, then each capture of the stream | `watch_with_a_record` |
 | watch without --record writes no file | `watch_with_a_record` |
+| a record that cannot be opened or written is said once, and the reader reads on (Python: it ends) | `a_record_that_cannot_be_written_does_not_stop_watch` |
 | the slow fall-back records the image of a display without the row, then the one with it, once each | `watch_with_a_record` |
 
 `tests/strip_slow_start_test.py`, `strip_capture_late_test.py` (in `capture.rs`):
