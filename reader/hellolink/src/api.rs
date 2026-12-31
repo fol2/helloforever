@@ -163,58 +163,6 @@ impl Notes {
     }
 }
 
-/// The quickest stamped state of a session, which `lag` is measured from (docs/STRIP.md, section 10).
-#[derive(Debug, Default)]
-pub struct Quickest {
-    session: Value,
-    /// When it was told, and the game's stamp (ms modulo 65536).
-    from: Option<(Instant, f64)>,
-    /// When the last stamped state was told.
-    last: Option<Instant>,
-    /// Stamped states in a row that seemed quicker than it by more than SURE.
-    doubted: u32,
-}
-
-impl Quickest {
-    /// The stamp wraps every 65.536 s, so a frame held for long, or an old one drawn again, can look like one
-    /// quicker by up to half of that. One quicker by more than SURE (ms) is taken as the new measure only
-    /// after AGAIN states in a row; a single such frame would else make every later lag wrong.
-    const WRAP: f64 = 65_536.0;
-    const SURE: f64 = 1000.0;
-    const AGAIN: u32 = 20;
-
-    /// The seconds from the quickest state of `session` to one told at `now` with the game's stamp
-    /// `ms`, less the time the game's own clock moved between them. The game may hold a frame
-    /// after it built it, and so may the capture and the reader: all of that is in it, and none in
-    /// `age`. None when the stamp cannot tell it: after half a wrap or more with no stamped state, or in doubt.
-    pub fn lag(&mut self, session: &Value, now: Instant, ms: f64) -> Option<f64> {
-        if self.session != *session {
-            *self = Quickest {
-                session: session.clone(),
-                ..Quickest::default()
-            };
-        }
-        let since = |t: Instant| now.saturating_duration_since(t).as_secs_f64() * 1000.0;
-        let gap = self.last.replace(now).map_or(0.0, since);
-        if let Some((when, first)) = self.from {
-            if gap >= Self::WRAP / 2.0 {
-                return None;
-            }
-            let late = (since(when) - (ms - first)).rem_euclid(Self::WRAP);
-            if late < Self::WRAP / 2.0 {
-                self.doubted = 0;
-                return Some(late / 1000.0);
-            }
-            if Self::WRAP - late > Self::SURE && self.doubted < Self::AGAIN {
-                self.doubted += 1;
-                return None;
-            }
-        }
-        (self.from, self.doubted) = (Some((now, ms)), 0);
-        Some(0.0)
-    }
-}
-
 #[derive(Default)]
 struct Present {
     state: Value,
@@ -230,10 +178,6 @@ struct Present {
     names_unwritten: bool,
     condition: &'static str,
     when: Option<Instant>,
-    /// What `lag` is measured from.
-    quickest: Quickest,
-    /// How much later than that the last state came, in seconds; None when it is not known.
-    lag: Option<f64>,
     /// The trade block (docs/plans/414-T2.md, step 6), when it was told, and the last complete scan.
     trade: Value,
     trade_when: Option<Instant>,
@@ -323,7 +267,7 @@ impl Present {
         }
     }
 
-    /// The present: state, levels, objects, condition, age, lag.
+    /// The present: state, levels, objects, condition, age.
     fn value(&self) -> Map<String, Value> {
         let objects: Map<String, Value> = self.objects.iter().cloned().collect();
         let age = self
@@ -335,10 +279,6 @@ impl Present {
         out.insert("objects".into(), Value::Object(objects));
         out.insert("condition".into(), json!(self.condition));
         out.insert("age".into(), json!(age));
-        // only when the frame's stamp can tell it (`Quickest::lag`)
-        if let Some(lag) = self.lag {
-            out.insert("lag".into(), json!((lag * 100.0).round() / 100.0));
-        }
         // only beside a state of format 2 or 3: format 1's /state is as it was
         if !self.names.is_empty()
             && self
@@ -603,12 +543,9 @@ impl Api {
                 if !p.session.is_null() && p.session != session {
                     p.objects.clear(); // the UI loaded again: its objects come anew
                 }
-                let now = Instant::now();
-                let ms = event["fast"]["time"]["ms"].as_f64();
-                p.lag = ms.and_then(|ms| p.quickest.lag(&session, now, ms));
                 p.session = session;
                 p.state = event.clone();
-                p.when = Some(now);
+                p.when = Some(Instant::now());
                 // format 2: a state whose keyframe is old is not live (docs/specs/213.md, section 9)
                 let old = event
                     .get("keyAge")
@@ -758,14 +695,10 @@ fn state_body(objects: &[(String, Value)], p: &Map<String, Value>, life: &Life) 
             format!("{}: {{{}}}", dumps(&json!(k)), fields.join(", "))
         })
         .collect();
-    // the picture's lag, then format 2: the keyframe's age now and the names, after `age`
-    // (docs/specs/213.md, section 9)
+    // format 2: the keyframe's age now and the names, after `age` (docs/specs/213.md, section 9)
     let mut key_age = p
-        .get("lag")
-        .map_or(String::new(), |l| format!(", \"lag\": {}", dumps(l)));
-    if let Some(age) = p.get("keyAge") {
-        key_age += &format!(", \"keyAge\": {}", dumps(age));
-    }
+        .get("keyAge")
+        .map_or(String::new(), |a| format!(", \"keyAge\": {}", dumps(a)));
     if let Some(names) = p.get("names") {
         key_age += &format!(", \"names\": {}", dumps(names));
     }

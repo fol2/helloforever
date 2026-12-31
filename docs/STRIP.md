@@ -1268,7 +1268,6 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
      "objects": {"4": {"format": 1, "text": "{\"free\": 12, ...}", "stale": false}},
      "condition": "live",
      "age": 0.12,
-     "lag": 0.03,
      "started": 1797771600.25,
      "beatAge": 0.31}
 
@@ -1278,19 +1277,6 @@ its width). A display's rectangle is streamed as it is (a display's band of 5 pi
   presence is no sign of a change. A `levels` event comes when the level squares or the further
   triples changed with no new seq (the party's go black at a roster change, `docs/specs/685.md`,
   A2), and the state's `more` takes it: `null` is not known, never the old members' health.
-- `lag` is how many seconds later than the quickest frame of its session the last state's frame came to the
-  reader, by the game's own stamp (the time section). `age` starts at the reader's read, so it leaves out all
-  time before: a game that stands still between the building of a frame and its drawing, macOS's
-  capture, and the reader's queue and decode. That time is in `lag`. **The picture's real age is at least
-  `age` + `lag`**: judge how fresh a value is by the sum. It does not show the delay that every frame
-  has (the quickest frame counts as 0), and it is too small until a quick frame of the session has come.
-  The stamp wraps every 65.536 s, so the key is absent when the stamp cannot tell the lag: for the first frame after
-  32.768 s or more with none, and for a frame that seems quicker than the quickest by more than 1 s (a frame held for
-  long, or an old one drawn again, looks so). After 20 such frames in a row the next is taken as the quickest: so a
-  session whose first frame was held gets its `lag` after them. With no `lag`, do not take the picture as fresh.
-  The rule takes both clocks, the game's and the Mac's, to run
-  at one rate: on 24 Dec 2026, in the reader's records, they drifted at most 17 ms in a slot and 6 ms over
-  about 5 h. The key is absent too for a frame with no time section.
 - `objects` has the last of each object by its id (section 6): `format` and `text` as the
   reader's `object` event gives them, and `stale` as its `stale-object` and `fresh-object`
   events say. `text` is the object's own JSON, as text. The objects are dropped when a state
