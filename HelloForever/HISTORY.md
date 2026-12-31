@@ -829,7 +829,30 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.0 — the sheet and the auras a fight was pulled with (current)
+## v0.24.1 — a value the client withholds never replaces a good one (current)
+
+- `Snapshot.lua`: a collector returns nil when the client withheld a value, so the section keeps its last read, `stale`:
+  `stats` (a value the last read has and whose getter exists), `level`, `gold`, `gear`, `talents`, `professions` and
+  `reputation`, on the full snapshot and on the refreshes. Rested XP may be nil. A tab's `points` is absent when not read.
+- Talents: each node must give a rank, and the ranks must add up to the points spent, as HelloLink reads them. A respec to
+  0 points is still taken. Reputation: a list with headers only, or a faction row that is not whole, is no read.
+- `level`, `gold` and `zone` are `stale` only when they were read before; else `unavailable` with no `observedAt`.
+  `PLAYER_MONEY` with no money given marks `gold` stale. XP and its maximum of 0 with no money given is the level cap, not
+  the log-out wipe (all three 0), which is still refused.
+- A quest log with a count but no line, or with no count, is no read: the last log stays, `stale`, until it can be read.
+- An empty quest log after two quests or more that are not turned in keeps the last log and its watch once. A later
+  empty read is taken, and the addon makes one after 10 s. An empty log does not cut the abandoned list to 40: before, a log
+  that had not loaded pushed real entries out. `C_QuestLog.IsFailed` gives the state `failed`.
+- `profession_loot` takes only a line that is, whole, one of the client's own-loot texts with an item link (either colour
+  form) in the item's place; with none of these texts, no line.
+- `Commands.lua`, `Assistant.lua`: `/hello snap` says when nothing was saved; `mute` and `unmute` keep the key's case; the
+  help of `scan fast` says 200 ms a frame (0.23.4); `/hello selftest` names `C_QuestLog.IsFailed`.
+- Removed: the talent tabs and skill lines of older clients, absent here (`plan/05`), and the names nothing read
+  (`ns.AtLevelCap`, `ns.PlayedNow`, `ns.FIGHT_KEY_FORMAT`, `ns.FRESH_*`, `UI.ShowTooltip`). Kept, their absence not proved:
+  `GetFactionInfo`, `GetQuestsCompleted`, the old container calls, `GetProfessions`.
+- Found by reading. Not seen in the game: that the client withholds any of these (`plan/01` section 48).
+
+## v0.24.0 — the sheet and the auras a fight was pulled with
 
 - `Sheet.lua` (new), `Fights.lua`, `Snapshot.lua`, `Commands.lua`: context blobs of kind `sheet` and `auras`, and in each
   record's `context` their ids, the Unix second of each read, and `pending`, `sheetLate`, `aurasLate` (`docs/SCHEMA.md`, #489

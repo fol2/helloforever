@@ -222,7 +222,6 @@ local function showTooltip(owner, anchor)
     if not ns.settings.locked then tip:AddLine("Drag to move", 0.5, 0.5, 0.5) end
     tip:Show()
 end
-UI.ShowTooltip = showTooltip
 
 local function hideTooltip()
     if _G.GameTooltip then _G.GameTooltip:Hide() end

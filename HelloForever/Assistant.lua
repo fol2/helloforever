@@ -743,7 +743,8 @@ function Assist.Debug()
         #list > 0 and concat(list, ", ") or "none"))
 end
 
-function Assist.Command(rest)
+-- `rest` is in lower case; `typed` is the same text as the player wrote it.
+function Assist.Command(rest, typed)
     local verb, arg = (rest or ""):match("^(%S*)%s*(.-)%s*$")
     if verb == "" then
         Assist.Open()
@@ -756,6 +757,7 @@ function Assist.Command(rest)
         for _, c in ipairs(list) do say(c.text .. SEP .. c.basis) end
     elseif verb == "mute" or verb == "unmute" then
         if arg == "" then return say("use /hello assist " .. verb .. " <key>") end
+        arg = (typed or rest):match("^%S*%s*(.-)%s*$")
         setMuted(arg, verb == "mute")
         say(arg .. (verb == "mute" and " muted." or " unmuted."))
     elseif verb == "test" then

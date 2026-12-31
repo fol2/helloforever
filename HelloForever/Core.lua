@@ -124,8 +124,8 @@ end
 -- the source of truth at runtime (GetAddOnMetadata); the fallback is only
 -- used if metadata is missing (e.g. a truncated load).
 ----------------------------------------------------------------------
-ns.VERSION_FALLBACK = "0.24.0"
-ns.SOURCE_REVISION = "0.24.0" -- bump at each release; a constant is enough
+ns.VERSION_FALLBACK = "0.24.1"
+ns.SOURCE_REVISION = "0.24.1" -- bump at each release; a constant is enough
 ns.SCHEMA_VERSION = 6        -- SavedVariables / export envelope (see docs/SCHEMA.md)
 
 local VERSION_FALLBACK = ns.VERSION_FALLBACK
@@ -210,7 +210,6 @@ end
 -- seq is always present on hf1 keys so uniqueness does not look like an
 -- optional suffix on a two-part id (the form wow-data previously rejected).
 ----------------------------------------------------------------------
-ns.FIGHT_KEY_FORMAT = "hf1"
 ns.FIGHT_KEY_PCRE = "^(?:hf1-[0-9a-f]{8}-\\d+-\\d+-\\d+|\\d+-\\d+(?:-\\d+)?)$"
 
 function ns.MakeFightKey(installId, start, sid, seq)
@@ -283,8 +282,6 @@ function ns.HashPet(pet)
     end
     return "p-" .. ns.Hash(table.concat(parts, "|"))
 end
-
-ns.FRESH_OK, ns.FRESH_UNAVAIL, ns.FRESH_STALE = "ok", "unavailable", "stale"
 
 -- observedAt is the last SUCCESSFUL read of a section. "stale" / "unavailable" keep
 -- the time already recorded (or `at`); a section that was never read has no observedAt.

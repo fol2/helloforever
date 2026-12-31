@@ -98,7 +98,7 @@ local HELP = {
     "/hello levels [n]          level-up log",
     "/hello announce on|off     one chat line per captured fight",
     "/hello baseline on|off|reset  after a fight: how it went against the usual fight",
-    "/hello scan fast on|off   the auction scan: ask at the open, read 10,000 a frame (a trading machine)",
+    "/hello scan fast on|off   the auction scan: ask at the open, read for 200 ms a frame (a trading machine)",
     "/hello scan probe <id>|off  keep one item's rows from the whole auction list after the scan and at the close",
     "/hello assist [on|off|list|test|lang <code>|mute <key>|unmute <key>|outside on|off]  the assistant (/hello assist opens its window)",
     "/hello ask <topic>         ask the companion (the topic: session)",
@@ -147,7 +147,9 @@ commands.snap = function()
         say("in combat: snapshot queued until the fight ends.")
         return
     end
+    local before = ns.Char().snapshot
     local snap = ns.TakeSnapshot("slash")
+    if snap == before then return say("snapshot not saved: the client gave no level, XP or money. The last one stays.") end
     say(("snapshot saved (level %s, %s, valid=%s)."):format(
         tostring(snap.level), tostring(snap.zone), tostring(snap._valid)))
 end
@@ -174,6 +176,7 @@ local API_PROBES = {
     { "quest objectives", "C_QuestLog.GetQuestObjectives" },
     { "quest ready flag", "C_QuestLog.IsComplete" },
     { "quest ready flag", "IsQuestComplete" },
+    { "quest failed flag", "C_QuestLog.IsFailed" },
     { "quest history", "C_QuestLog.IsQuestFlaggedCompleted" },
     { "quest history", "C_QuestLog.GetAllCompletedQuestIDs" },
     { "bags", "C_Container.GetContainerItemInfo" },
@@ -388,9 +391,9 @@ commands.ask = function(rest)
     if ns.Assist and not pcall(ns.Assist.Ask, rest) then say("the assistant failed; /hello debug says more.") end
 end
 
-commands.assist = function(rest)
+commands.assist = function(rest, typed)
     -- The assistant never breaks a command (docs/specs/115.md, decision 8).
-    if ns.Assist and not pcall(ns.Assist.Command, rest) then say("the assistant failed; /hello debug says more.") end
+    if ns.Assist and not pcall(ns.Assist.Command, rest, typed) then say("the assistant failed; /hello debug says more.") end
 end
 
 commands.ui = function()
@@ -437,11 +440,11 @@ SlashCmdList["HELLOFOREVER"] = function(msg)
     msg = (msg or ""):match("^%s*(.-)%s*$") or ""
     local cmd, rest = msg:match("^(%S+)%s*(.*)$")
     cmd = cmd and cmd:lower() or ""
-    rest = (rest or ""):lower()
+    rest = rest or ""
     if not ns.db then ns.InitDB() end
     local fn = commands[cmd]
     if fn then
-        fn(rest)
+        fn(rest:lower(), rest) -- the second as it was typed: a muted subject's key has its case
         return
     end
     if cmd ~= "" then say("unknown command '" .. cmd .. "'.") end
