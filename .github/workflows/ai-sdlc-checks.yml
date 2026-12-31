@@ -22,3 +22,5 @@ jobs:
     uses: ./.github/workflows/ai-sdlc-checks-impl.yml
     with:
       base: main
+      # every tests folder, the reader's too (reader/hellolink/tests), not the root's alone
+      test_paths: ":(glob)**/tests/** :(glob)**/test_*.py :(glob)**/*_test.go :(glob)**/*.test.* :(glob)**/*.spec.*"
