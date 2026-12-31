@@ -262,6 +262,10 @@ function GetZoneText() return "Darkshore" end
 function GetSubZoneText() return "Blackwood Den" end
 function GetBuildInfo() return "1.60.1", "70862", "Nov 3 2026", 16001 end
 function UnitStat() return 10, 10 end
+LOOT_ITEM = "%s receives loot: %s."
+LOOT_ITEM_SELF = "You receive loot: %s."
+LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+LOOT_ITEM_CREATED_SELF = "You create: %s."
 local loadedAddons = { HelloForever = true }
 C_AddOns = {
   GetAddOnMetadata = function(name, field)
@@ -711,7 +715,7 @@ do
   local oldSpellName = C_Spell.GetSpellName
   C_Spell.GetSpellName = function(id) return id == 7620 and "Fishing" or oldSpellName(id) end
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", nil, 7620)
-  fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:1::::::::1::::|h[FakeFish]|h|r")
+  fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:1::::::::1::::|h[FakeFish]|h|r.")
   C_Spell.GetSpellName = oldSpellName
   local kinds = {}
   for _, e in ipairs(C().events) do kinds[e.kind] = true end
@@ -1297,7 +1301,7 @@ do
   local profCast
   for i = #ev, 1, -1 do if ev[i].kind == "profession_cast" then profCast = ev[i] break end end
   check("profession_cast OOC fishing", profCast and profCast.skill == "Fishing" and profCast.spellID == 7620)
-  fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:1::::::::1::::|h[FakeFish]|h|r")
+  fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:1::::::::1::::|h[FakeFish]|h|r.")
   local profLoot
   for i = #ev, 1, -1 do if ev[i].kind == "profession_loot" then profLoot = ev[i] break end end
   check("profession_loot after fishing cast", profLoot and profLoot.skill == "Fishing" and type(profLoot.item) == "string")
@@ -1425,15 +1429,28 @@ do
 
   -- talents: a change between snapshots must reach the fight context
   local rank = 1
-  GetNumTalentTabs = function() return 1 end
-  GetTalentTabInfo = function() return 1, "Beast Mastery", "", "icon", rank end
-  GetNumTalents = function() return 1 end
-  GetTalentInfo = function() return "Improved Aspect of the Hawk", "icon", 1, 1, rank, 5 end
+  C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end, GetCombatConfigIDForSpecGroup = function() return 77 end }
+  C_Traits = {
+    GetConfigInfo = function(id) return id == 77 and { type = 4, name = "Combat", treeIDs = { 900 } } or nil end,
+    GetGroupDisplayInfoByTreeID = function() return { { groupID = 11, displayName = "Beast Mastery", orderIndex = 1 },
+      { groupID = 12, displayName = "Survival", orderIndex = 2 } } end,
+    GetGroupCurrencyInfo = function() return { { traitNodeGroupID = 11, currencyInfos = { { spent = rank } } } } end,
+    GetTreeCurrencyInfo = function() return { { spent = rank, quantity = 5 - rank } } end,
+    GetTreeNodes = function() return { 501, 502 } end,
+    GetNodeInfo = function(_, node) return { activeRank = node == 501 and rank or 0, ranksPurchased = 0, maxRanks = 5,
+      activeEntry = { entryID = 601 }, groupIDs = { 99, 11 } } end,
+    GetEntryInfo = function() return { definitionID = 701 } end,
+    GetDefinitionInfo = function() return { spellID = 19552 } end,
+  }
   ns.TakeSnapshot("manual")
   snap = C().snapshot
   local ids = C().contextIds
   local t0, g0, talentsAt = ids.talents, ids.gear, snap.freshness.talents.observedAt
-  check("talents read through the classic fallback", snap.talents.src == "GetNumTalentTabs" and #snap.talents.nodes == 1)
+  local tal = snap.talents
+  local src = "SpecInfo.GetCombatConfigIDForSpecGroup+C_Traits"
+  check("talents read through C_Traits: the bought node, its tab, the points", tal.src == src and #tal.nodes == 1
+    and tal.nodes[1].n == 501 and tal.nodes[1].r == 1 and tal.nodes[1].s == 19552 and tal.nodes[1].g == 11
+    and tal.spent == 1 and tal.unspent == 4 and tal.tabs[1].points == 1 and tal.tabs[2].points == 0)
   advance(6)
   rank = 2
   fire("TRAIT_CONFIG_UPDATED"); advance(0.2)
@@ -1441,9 +1458,13 @@ do
     C().snapshot.talents.nodes[1].r == 2 and C().contextIds.talents ~= t0 and C().contextIds.gear == g0
       and C().snapshot.freshness.talents.observedAt > talentsAt
       and C().contextBlobs[C().contextIds.talents].kind == "talents")
-  GetNumTalentTabs, GetTalentTabInfo, GetNumTalents, GetTalentInfo = nil, nil, nil, nil
+  C_Traits, C_SpecializationInfo = nil, nil
+  local fresh2 = C().snapshot.freshness.talents
+  local wasOk, readAt = fresh2.status == "ok", fresh2.observedAt
+  advance(2)
   ns.PatchTalents()
-  check("no talent API answering keeps the last good talents", C().snapshot.talents.src == "GetNumTalentTabs")
+  check("no talent API answering keeps the last good talents, stale, with their time", wasOk and C().snapshot.talents.src == src
+    and #C().snapshot.talents.nodes == 1 and fresh2.status == "stale" and fresh2.observedAt == readAt)
 
   -- bags: the burst event, once
   bagItems[0][2] = { id = 117, count = 3, link = "|Hitem:117|h[Tough Jerky]|h" }

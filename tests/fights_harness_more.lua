@@ -738,6 +738,360 @@ do
     ups() - u0)
   C_SkillInfo = nil
 end
+
+realprint("== 16n. saved data: a value the client withholds never replaces a good one with status ok")
+do
+  local function sn() return C().snapshot end
+  local function fr(name) return sn().freshness[name] end
+  local function kept(name, at) return fr(name).status == "stale" and fr(name).observedAt == at end
+
+  -- the character sheet
+  local realStat, crit = UnitStat, 12.5
+  GetCritChance = function() return crit end
+  UnitAttackPower = function() return 100, 20, 0 end
+  -- The time of a good read of the section, 2 s ago: each path below starts from a fresh section, so it cannot pass on the
+  -- `stale` that the path before it left (review of #859). -1 when the section is not fresh.
+  local function fresh(name)
+    slash("snap")
+    advance(2)
+    return fr(name).status == "ok" and fr(name).observedAt or -1
+  end
+  local at = fresh("stats")
+  check("stats: read, fresh; a getter this client does not have is only absent", sn().stats.str == 10 and sn().stats.crit == 12.5
+    and sn().stats.ap == 120 and sn().stats.dodge == nil and fr("stats").status == "ok")
+  UnitStat = function() return 11, S() end
+  slash("snap")
+  check("stats: a stat the client keeps secret: the last read stays, stale, with its time (snapshot)", sn().stats.str == 10 and kept("stats", at))
+  UnitStat = realStat
+  at = fresh("stats")
+  UnitStat = function() return 11, S() end
+  ns.RefreshLiveFields()
+  check("...and at the periodic refresh, which still takes the money", sn().stats.str == 10 and kept("stats", at) and fr("gold").observedAt > at)
+  UnitStat = realStat
+  at = fresh("stats")
+  crit = nil
+  ns.RefreshLiveFields()
+  check("stats: a chance it no longer gives: the last read stays, stale", sn().stats.crit == 12.5 and kept("stats", at))
+  crit = 12.5
+  at = fresh("stats")
+  UnitAttackPower = function() return 100, S(), 0 end
+  ns.RefreshLiveFields()
+  check("stats: a secret buff: no attack power without it", sn().stats.ap == 120 and kept("stats", at))
+  UnitAttackPower, GetCritChance = nil, nil
+  ns.RefreshLiveFields()
+  check("stats: getters that are gone do not keep the section stale", fr("stats").status == "ok" and sn().stats.crit == nil)
+
+  -- money, xp, level
+  local money, xp, xpMax, lvl = P.money, P.xp, P.xpMax, P.level
+  at = fresh("gold")
+  P.money = S()
+  slash("snap")
+  check("money withheld: kept, stale; the level section is fresh", sn().money == money and kept("gold", at) and fr("level").status == "ok")
+  P.money = money
+  at = fresh("gold")
+  P.money = S()
+  ns.RefreshLiveFields()
+  check("...and at the refresh", sn().money == money and kept("gold", at) and fr("level").observedAt > at)
+  P.money = money
+  at = fresh("gold")
+  P.money = S()
+  ns.PatchMoney()
+  check("...and at a change of the money", sn().money == money and kept("gold", at))
+  P.money = money
+  at = fresh("level")
+  P.xp = nil
+  slash("snap")
+  check("xp withheld: level, xp and its maximum kept, stale; the money is fresh", sn().xp == xp and sn().level == lvl and kept("level", at) and fr("gold").status == "ok")
+  P.xp = xp
+  at = fresh("level")
+  P.xp = nil
+  ns.RefreshLiveFields()
+  check("...and at the refresh", sn().xp == xp and kept("level", at))
+  P.xp = xp
+  at = fresh("level")
+  P.level = S()
+  slash("snap")
+  check("a level withheld: kept, stale", sn().level == lvl and kept("level", at))
+  P.level = lvl
+
+  -- at the level cap xp and its maximum are 0: only a money of 0 beside them is the log-out wipe
+  P.xp, P.xpMax, P.capped = 0, 0, true
+  at = fresh("gold")
+  P.money = S()
+  ns.RefreshLiveFields()
+  check("at the level cap, money withheld: the refresh still takes the rest", at > 0 and sn().money == money and kept("gold", at)
+    and fr("level").observedAt > at and fr("stats").observedAt > at and fr("zone").observedAt > at)
+  P.money = money
+  at = fresh("gold")
+  P.money = S()
+  slash("snap")
+  check("...and so does a full snapshot", at > 0 and sn().money == money and kept("gold", at) and fr("level").observedAt > at)
+  P.money = money
+  at = fresh("gold")
+  P.money = 0
+  ns.RefreshLiveFields()
+  slash("snap")
+  check("...and the all-zero log-out wipe is refused on both", at > 0 and sn().money == money and fr("gold").observedAt == at
+    and fr("level").observedAt == at and fr("zone").observedAt == at)
+  P.xp, P.xpMax, P.capped, P.money = xp, xpMax, false, money
+
+  -- a section never read has no time and is not stale, however often it is asked
+  local whole = sn()
+  local function never(name, withhold, give)
+    C().snapshot = nil
+    withhold()
+    local good = true
+    local function look() good = good and fr(name).status == "unavailable" and fr(name).observedAt == nil end
+    slash("snap") look()
+    advance(2)
+    slash("snap") look()
+    ns.RefreshLiveFields() look()
+    ns.PatchMoney() look()
+    give()
+    slash("snap")
+    check(name .. " never read: unavailable, with no time, at each snapshot and refresh; then the first read is ok",
+      good and fr(name).status == "ok" and fr(name).observedAt ~= nil)
+  end
+  never("gold", function() P.money = S() end, function() P.money = money end)
+  never("level", function() P.xp = S() end, function() P.xp = xp end)
+  C().snapshot = whole
+  local realRest = GetXPExhaustion
+  GetXPExhaustion = function() return nil end
+  slash("snap")
+  check("no rested xp is an answer: fresh", fr("level").status == "ok" and sn().rested == nil)
+  GetXPExhaustion = realRest
+
+  -- gear
+  at = fresh("gear")
+  local gear, bow, realLink = C().contextIds.gear, equipped[16], GetInventoryItemLink
+  GetInventoryItemLink = function() return nil end
+  slash("snap")
+  check("gear: no slot readable: kept, stale, and the context id does not move", sn().equipped.mainhand == bow and kept("gear", at) and C().contextIds.gear == gear)
+  GetInventoryItemLink = realLink
+  at = fresh("gear")
+  GetInventoryItemLink = function() return nil end
+  ns.PatchEquipped()
+  check("...and at an equipment change", sn().equipped.mainhand == bow and kept("gear", at))
+  GetInventoryItemLink = realLink
+  slash("snap")
+
+  -- talents
+  local rank, no = 3, {}
+  local function given(name, v) if no[name] then return nil end return v end
+  C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end, GetCombatConfigIDForSpecGroup = function() return given("config", 77) end }
+  C_Traits = {
+    GetConfigInfo = function() return { type = 4, name = "Combat", treeIDs = { 900 } } end,
+    GetGroupDisplayInfoByTreeID = function() return { { groupID = 11, displayName = "Beast Mastery", orderIndex = 1 } } end,
+    GetGroupCurrencyInfo = function() return given("groups", rank > 0 and { { traitNodeGroupID = 11, currencyInfos = { { spent = rank } } } } or {}) end,
+    GetTreeCurrencyInfo = function() return given("tree", { { spent = rank, quantity = 5 - rank } }) end,
+    GetTreeNodes = function() if no.anyNode then return {} end return given("nodes", { 501, 502 }) end,
+    GetNodeInfo = function(_, id)
+      if id == 502 then return { activeRank = not no.rank and 0 or nil, maxRanks = 5, groupIDs = { 11 } } end
+      return given("node", { activeRank = no.wholeRank and rank - 1 or rank, maxRanks = 5, groupIDs = { 11 } })
+    end,
+  }
+  at = fresh("talents")
+  local tid = C().contextIds.talents
+  check("talents: read, fresh", #sn().talents.nodes == 1 and sn().talents.tabs[1].points == 3 and fr("talents").status == "ok")
+  -- anyNode: the tree gives an empty list; rank: a node with no rank field; wholeRank: ranks that do not add up to the points
+  for _, name in ipairs({ "config", "nodes", "node", "tree", "anyNode", "rank", "wholeRank" }) do
+    local function same() return #sn().talents.nodes == 1 and sn().talents.nodes[1].r == 3 and sn().talents.spent == 3
+      and kept("talents", at) and C().contextIds.talents == tid end
+    no = { [name] = true }
+    slash("snap")
+    local full = same()
+    no = {}
+    at = fresh("talents")
+    no = { [name] = true }
+    ns.PatchTalents()
+    check("talents: no " .. name .. ": kept, stale, the context id does not move, on both paths", full and same())
+    no = {}
+    at = fresh("talents")
+  end
+  no = { groups = true }
+  slash("snap")
+  check("talents: points of the tabs not read: absent, never 0", sn().talents.tabs[1].points == nil and sn().talents.spent == 3)
+  no, rank = {}, 0
+  slash("snap")
+  check("talents: a real respec to no nodes is taken", #sn().talents.nodes == 0 and sn().talents.tabs[1].points == 0
+    and fr("talents").status == "ok" and C().contextIds.talents ~= tid)
+  C_Traits, C_SpecializationInfo = nil, nil
+
+  -- reputation
+  local count, rows = 3, { { name = "Alliance", isHeader = true }, { name = "Darnassus", reaction = 5, currentStanding = 3100, currentReactionThreshold = 3000, nextReactionThreshold = 9000 },
+    { name = "Ironforge", reaction = 5, currentStanding = 3200, currentReactionThreshold = 3000, nextReactionThreshold = 9000 } }
+  C_Reputation = { GetNumFactions = function() return count end, GetFactionDataByIndex = function(i) return rows[i] end }
+  slash("snap")
+  check("reputation: read, fresh", #sn().reputations == 2 and fr("reputation").status == "ok")
+  at = fr("reputation").observedAt
+  advance(2)
+  local iron = rows[3]
+  local function repKept(what) slash("snap") check("reputation: " .. what .. ": kept, stale", #sn().reputations == 2 and sn().reputations[2].value == 3200 and kept("reputation", at)) end
+  count = nil repKept("no count")
+  count = 0 repKept("a count of 0")
+  count = 3 rows[3] = nil repKept("a row not given")
+  rows[3] = { name = "Ironforge", reaction = 5, currentStanding = S() } repKept("a secret standing")
+  rows[3] = { reaction = 5, currentStanding = 3300, currentReactionThreshold = 3000, nextReactionThreshold = 9000 } repKept("a row with no name")
+  rows[3] = { name = "Ironforge", reaction = 5, currentReactionThreshold = 3000, nextReactionThreshold = 9000 } repKept("a row with no standing")
+  rows[3] = iron
+  count = 1 repKept("headers only")
+  rows[1].isCollapsed = true repKept("every header closed by the player")
+  count = 2 slash("snap")
+  check("reputation: one header open again: read, fresh", #sn().reputations == 1 and fr("reputation").status == "ok")
+  C_Reputation = nil
+  local old = { { "Alliance", nil, nil, nil, nil, nil, nil, nil, true }, { "Darnassus", nil, 5, 3000, 9000, 3100, nil, nil, false } }
+  local realNum, realInfo = GetNumFactions, GetFactionInfo
+  GetNumFactions, GetFactionInfo = function() return count end, function(i) return unpack(old[i], 1, 9) end
+  at = fresh("reputation")
+  check("reputation, the older call: read, fresh", #sn().reputations == 1 and sn().reputations[1].value == 3100 and at > 0)
+  count = 1 slash("snap")
+  local headers = #sn().reputations == 1 and kept("reputation", at)
+  count, old[2][6] = 2, nil slash("snap")
+  check("...and headers only, or a row with no standing: kept, stale", headers and #sn().reputations == 1 and sn().reputations[1].value == 3100 and kept("reputation", at))
+  GetNumFactions, GetFactionInfo = realNum, realInfo
+  C_Reputation = nil
+  slash("snap")
+
+  -- skills: a count of 0
+  local n = 1
+  C_SkillInfo = { GetNumSkillLines = function() return n end, GetSkillLineInfo = function() return { name = "Fishing", rank = 80, maxRank = 150 } end }
+  slash("snap")
+  at = fr("professions").observedAt
+  advance(2)
+  n = 0
+  slash("snap")
+  check("skills: a count of 0: the last read stays, stale", sn().skills[1] and sn().skills[1].rank == 80 and kept("professions", at))
+  C_SkillInfo = nil
+end
+
+realprint("== 16o. quests: an empty read keeps the last log; a failed quest is failed")
+do
+  local real, realAb = questLog, C().snapshot.quests.abandoned
+  local function q() return C().snapshot.quests end
+  questLog = {}
+  for i = 1, 20 do questLog[i] = { title = "Live " .. i, level = 9, isHeader = false, questID = 5000 + i, objectives = {} } end
+  ns.PatchQuests()
+  q().abandoned = {}
+  for i = 1, 31 do q().abandoned[i] = { id = 6000 + i, title = "Old " .. i, observedAt = 1794000000 } end
+  local live = questLog
+  local function status() return C().snapshot.freshness.quests.status end
+  local function whole() return #q().abandoned == 31 and q().abandoned[1].id == 6001 and #q().log == 20 and status() == "ok" end
+  questLog = {}
+  ns.PatchQuests()
+  local held = #q().log == 20 and #q().abandoned == 31 and status() == "stale"
+  ns.PatchQuests()
+  check("the log reads empty: the last log stays, stale, also at a second read in the same frame", held
+    and #q().log == 20 and #q().abandoned == 31 and status() == "stale", #q().log)
+  questLog = live
+  ns.PatchQuests()
+  check("the next read: all 31 abandoned quests are still there, none of the live ones", whole(), #q().abandoned)
+  questLog = {}
+  slash("snap")
+  check("...and on a full snapshot", #q().log == 20 and #q().abandoned == 31 and status() == "stale")
+  -- a log that reads empty twice while it loads: the second read is taken, and the cap waits for a log with a quest
+  advance(2)
+  ns.PatchQuests()
+  check("a later empty read is taken: the log is empty, and no abandoned entry is dropped for it", #q().log == 0 and status() == "ok"
+    and #q().abandoned == 51 and q().abandoned[1].id == 6001, #q().abandoned)
+  questLog = live
+  ns.PatchQuests()
+  check("...so a log that was only slow to load gets its quests back and loses no entry", whole(), #q().abandoned)
+  questLog = {}
+  ns.PatchQuests()
+  held = status() == "stale"
+  advance(15)
+  check("an empty log is read again with no event: it does not stay stale", held and #q().log == 0 and status() == "ok")
+  questLog = { { title = "New", level = 9, isHeader = false, questID = 5100, objectives = {} } }
+  ns.PatchQuests()
+  check("...and the next quest taken puts the cap of 40 back, the newest kept", #q().abandoned == 40 and q().abandoned[1].id == 6012, #q().abandoned)
+
+  -- the last two handed in before the log is read: one by its event, one by the client's history
+  for _, path in ipairs({ ns.PatchQuests, function() slash("snap") end }) do
+    questLog = { live[2], live[3] }
+    ns.PatchQuests()
+    questLog = {}
+    fire("QUEST_TURNED_IN", 5002, 0, 0)
+    completedQuests[#completedQuests + 1] = 5003
+    path()
+    local last = q().abandoned[#q().abandoned].id
+    check("both hand-ins confirmed: the empty log is taken at once, none is called abandoned", #q().log == 0 and status() == "ok"
+      and last ~= 5002 and last ~= 5003)
+    completedQuests[#completedQuests] = nil
+  end
+  questLog = { live[1] }
+  ns.PatchQuests()
+  questLog = {}
+  ns.PatchQuests()
+  check("one quest left and the log is empty: that is an answer", #q().log == 0 and q().abandoned[#q().abandoned].id == 5001)
+
+  questLog = { { title = "Escort", level = 9, isHeader = false, questID = 7001, isComplete = nil,
+    objectives = { { text = "Escort: 0/1", type = "event", finished = false, numFulfilled = 0, numRequired = 1 } } } }
+  local answer, asked = true, 0
+  local function isFailed(id) asked = asked + 1 return id == 7001 and answer end
+  C_QuestLog.IsFailed = isFailed
+  ns.PatchQuests()
+  check("a quest the client calls failed is failed", q().log[1].state == "failed", q().log[1].state)
+  answer, asked = S(), 0
+  ns.PatchQuests()
+  check("a secret answer is asked for, and is no failure", asked > 0 and q().log[1].state == "accepted" and status() == "ok", asked)
+  answer = true
+  ns.PatchQuests()
+  local was = q().log[1].state
+  C_QuestLog.IsFailed = nil
+  ns.PatchQuests()
+  check("...nor is a client without the call, after one that said failed", was == "failed" and q().log[1].state == "accepted" and status() == "ok", was)
+  questLog, q().abandoned = real, realAb
+  ns.PatchQuests()
+end
+
+realprint("== 16p. profession loot is the player's own")
+do
+  C_SkillInfo = { GetNumSkillLines = function() return 1 end, GetSkillLineInfo = function() return { name = "Fishing", rank = 80, maxRank = 150 } end }
+  slash("snap")
+  local oldSpellName = C_Spell.GetSpellName
+  C_Spell.GetSpellName = function(id) return id == 7620 and "Fishing" or oldSpellName(id) end
+  local ev = C().events
+  local function item(name) return "|cffffffff|Hitem:1::::::::1::::|h[" .. name .. "]|h|r" end
+  local function loot(...)
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", nil, 7620)
+    local n = #ev
+    for i = 1, select("#", ...) do fire("CHAT_MSG_LOOT", (select(i, ...))) end
+    return #ev - n, ev[#ev].item
+  end
+  local n, what = loot("Bob receives loot: " .. item("Sword") .. ".", "You receive loot: " .. item("Trout") .. "x2.")
+  check("another player's loot is not mine, and does not take the place of my own line", n == 1 and what:find("Trout", 1, true) ~= nil, what)
+  local realSelf, realMany, realMade = LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE, LOOT_ITEM_CREATED_SELF
+  LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "Ihr erhaltet (Beute): %1$s.", nil
+  n, what = loot("Bob erh\195\164lt Beute: " .. item("Schwert") .. ".", "Ihr erhaltet (Beute): " .. item("Forelle") .. ".")
+  check("by the client's own text, in its language", n == 1 and what:find("Forelle", 1, true) ~= nil, what)
+  -- a text that starts with the item: another player's line has a name before it, or more after it
+  LOOT_ITEM_SELF = "%1$sを手に入れました。"
+  n, what = loot("Bobは" .. item("Sword") .. "を手に入れました。", item("Trout") .. "を手に入れました。")
+  check("a text that starts with the item: another player's line before it is not mine", n == 1 and what == item("Trout"), what)
+  LOOT_ITEM_SELF = "%s: erhalten"
+  n, what = loot(item("Sword") .. ": erhalten von Bob", item("Trout") .. ": erhalten")
+  check("...nor is a line that goes on after my text", n == 1 and what == item("Trout"), what)
+  LOOT_ITEM_SELF = realSelf
+  local named = "|cnIQ1:|Hitem:6291::::::::30:1485:::::::::|h[Raw Brilliant Smallfish]|h|r"
+  n, what = loot("You receive loot: something.", "You receive loot: " .. named .. ".")
+  check("a line with no item link does not count; the link with a named colour does, whole", n == 1 and what == named, what)
+  LOOT_ITEM_SELF, LOOT_ITEM_CREATED_SELF = nil, nil
+  check("a client without those texts: nobody's loot is called mine", (loot("You receive loot: " .. item("Trout") .. ".")) == 0)
+  LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE, LOOT_ITEM_CREATED_SELF = realSelf, realMany, realMade
+  C_Spell.GetSpellName, C_SkillInfo = oldSpellName, nil
+end
+
+realprint("== 16q. /hello snap says when nothing was saved")
+do
+  slash("snap")
+  check("a snapshot that is saved says so", printed[#printed]:find("snapshot saved", 1, true) ~= nil)
+  local xp, xpMax, money, old = P.xp, P.xpMax, P.money, C().snapshot
+  P.xp, P.xpMax, P.money = 0, 0, 0
+  slash("snap")
+  check("a refused read: not called saved, and the old one stays", C().snapshot == old
+    and printed[#printed]:find("snapshot saved", 1, true) == nil and printed[#printed]:find("not saved", 1, true) ~= nil, printed[#printed])
+  P.xp, P.xpMax, P.money = xp, xpMax, money
+end
 ]==]
 
 local chunk = assert(loadstring(src:sub(1, at - 1) .. more .. src:sub(at), "=fights_harness_v4+more"))
