@@ -554,7 +554,7 @@ const NO_ROW_YET: &str = "no row in the game's window yet";
 const NO_FRAME_YET: &str = "the game's window gives no frame (a capture error, or macOS's capture \
                             service, replayd, gives none: tools/diagnostics/README.md)";
 
-/// Captures in a row that gave nothing before the reader restarts macOS's capture service (#770).
+/// Captures in a row that failed before the reader restarts macOS's capture service (#770).
 const SERVICE_FAILS: usize = 3;
 
 /// Looks in a row with no frame that are enough alone (#777): each waits START_WAIT. On the
@@ -565,6 +565,10 @@ const SERVICE_LOOKS: usize = 2;
 /// effect shows well within it: the strip came back 8 to 19 s after the restarts by hand, and 2
 /// looks with no frame take under a minute. A game that keeps ending gives at most 6 an hour.
 const SERVICE_AGAIN: f64 = 600.0;
+
+/// Seconds between a stream's first frame and one that ends the count of failures: on 31 Dec 2026
+/// the service interrupted each stream 0.10 to 0.17 s after its first frame, 21 times in 2 minutes.
+const STREAM_STAYS: f64 = 0.5;
 
 /// One look in this many of a game start also reads the whole window, for a row that the player
 /// moved down; the others read the top 64 lines (the owner, 12 Dec 2026: a 4K window is 59 MB).
@@ -728,7 +732,7 @@ struct Start {
 /// nothing, and the last restart.
 #[derive(Default)]
 struct Service {
-    /// Failed streams since a stream's last frame. A look's frame does not clear them: the
+    /// Failed streams since the last one that stayed (STREAM_STAYS). A look's frame does not clear them: the
     /// window's own stream starts only after a look that saw the row, also on 9 Dec 2026, when
     /// each such stream gave no frame.
     streams: usize,
@@ -763,9 +767,13 @@ impl Service {
         self.stall = Some((since.or(self.frame).unwrap_or(now), one_line(why)));
     }
 
-    /// A stream's frame: the failures before it do not count. Gives the stall that it ends.
-    fn answered(&mut self, now: f64) -> Option<(f64, String)> {
-        (self.streams, self.looks) = (0, 0);
+    /// A stream's frame, `age` s after its first: once the stream stays, the failures before it do
+    /// not count. Gives the stall that it ends.
+    fn answered(&mut self, age: f64, now: f64) -> Option<(f64, String)> {
+        self.looks = 0;
+        if age >= STREAM_STAYS {
+            self.streams = 0;
+        }
         self.frame = Some(now);
         self.stall.take()
     }
@@ -1192,6 +1200,9 @@ const OFF_WAIT: f64 = 1.2;
 /// The stderr of a `--shots` tool whose band is outside the window (#409, section 2).
 const BAND_OUTSIDE: &str = "shots: band outside window";
 
+/// In the reason of each failed start that the window's size caused (`seek_step`, `refused_row`).
+const LISTED_AGAIN: &str = "the window is listed again";
+
 /// Why an order ends when the game is a new process at `shots: ready`, or while that reply may
 /// still be queued (#409, section 4, step 3; review of #667).
 const NEW_PROCESS: &str = "the game is a new process";
@@ -1269,7 +1280,7 @@ impl Reader<'_> {
         self.service.new_game();
     }
 
-    /// A capture gave nothing, counted in `service`; `why` is the last one's reason. A failed
+    /// A capture failed, counted in `service`; `why` is the last one's reason. A failed
     /// stream and a look with no frame both come here: with no frame in any look, no stream starts
     /// and none fails (12 Dec 2026). When the gate opens, macOS's capture service is restarted, and
     /// one note says it. Restarted or not, the caller goes on with its retry as before.
@@ -2357,7 +2368,7 @@ impl Reader<'_> {
         {
             let (lw, lh) = seek.size;
             return Err(Halt::Failed(format!(
-                "the game's window is {w} x {h} now, not {lw} x {lh} as listed: it is listed again"
+                "the game's window is {w} x {h} now, not {lw} x {lh} as listed: {LISTED_AGAIN}"
             )));
         }
         Ok(Seen::Taken)
@@ -2369,7 +2380,7 @@ impl Reader<'_> {
         let seek = self.seek.as_ref().filter(|s| s.finding)?;
         let refused = seek.refused?;
         Some(format!(
-            "the capture tool refused the {}; the window is listed again",
+            "the capture tool refused the {}; {LISTED_AGAIN}",
             band_line(refused)
         ))
     }
@@ -2608,6 +2619,7 @@ impl Reader<'_> {
         let mut checked = began;
         // #409, section 3: the last strip frame's time, and whether layout records came since
         let (mut strip_at, mut layouts) = (began, false);
+        let mut first = None; // this stream's first frame: its `display_ns`, and when it was read
         while let Some(item) = stream.next() {
             let mut frame = match item {
                 // the window's own stream: a whole window that is no longer inside the window (it
@@ -2711,10 +2723,18 @@ impl Reader<'_> {
                 if now - strip_at >= LAYOUT_WAIT && (answered || self.seek.is_none()) {
                     return Ok(Left::Layout);
                 }
-            } else if frame.is_some() {
+            } else if let Some(bmp) = &frame {
                 (strip_at, layouts) = (now, false);
+                // the stream's age by the display's times, as a frame may have waited in the
+                // queue; by the clock when a frame has none
+                let ns = bmp.head().map_or(0, |h| h.display_ns);
+                let (first_ns, first_at) = *first.get_or_insert((ns, now));
+                let age = match first_ns != 0 && ns != 0 {
+                    true => ns.saturating_sub(first_ns) as f64 / 1e9,
+                    false => now - first_at,
+                };
                 // the capture service answers (#770), and a stall ends (#792)
-                if let Some((since, error)) = self.service.answered(now) {
+                if let Some((since, error)) = self.service.answered(age, now) {
                     self.note(&format!(
                         "the capture stream answers again after {:.0} s (last error: {error})",
                         now - since
@@ -3090,8 +3110,11 @@ impl Reader<'_> {
             let now = self.now();
             let events = self.watcher.idle(now);
             self.no_row(&why, events, now)?;
-            // a refused rectangle is the window's size, not the capture service
-            if !failure.contains(BAND_OUTSIDE) {
+            // the window's size, not the capture service
+            if ![BAND_OUTSIDE, LISTED_AGAIN]
+                .iter()
+                .any(|w| failure.contains(w))
+            {
                 self.service.streams += 1;
                 self.service.failed(&failure, now);
                 self.service_failed(&why)?;
