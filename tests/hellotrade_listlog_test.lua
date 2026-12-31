@@ -66,6 +66,28 @@ l = lines(("%d listing:"):format(s2))
 check("search again: only the rows it got, under its own seq", #l == 1
   and l[1]:find(("%d listing: item 9, auction 42, quantity 1, buyout 700"):format(s2), 1, true) ~= nil)
 
+-- 0.4.51: 64 messages are kept, so a search posts its first 63 rows and its result; the rows after them stay in the log.
+local function rowsKept(seq)   -- how many `listing` messages of the seq are kept, the first and the last one's auction
+  local n, first, last = 0, nil, nil
+  for _, x in ipairs(HelloTrade.messages) do
+    if x.kind == "listing" and x.seq == seq then n = n + 1; first = first or x.auction; last = x.auction end
+  end
+  return n, first, last
+end
+for _, rows in ipairs({ 63, 64, 100 }) do
+  advance(11)
+  local many = ht("search 9 5 0")
+  found = { { 42, 700, 1 } }
+  for i = 2, rows do found[i] = { 1000 + i, 700 + i, 1 } end
+  fire("ITEM_SEARCH_RESULTS_UPDATED", key(9, 5, 0), nil)
+  local n, first, last = rowsKept(many)
+  check(("search with %d rows: ok, its first row is kept, 63 rows at most"):format(rows),
+    res(many) == "ok" and n == 63 and first == 42 and last == 1063)
+  check(("search with %d rows: every row in the log"):format(rows), #lines(("%d listing:"):format(many)) == rows)
+  check(("search with %d rows: the log says when rows are not on the strip"):format(rows),
+    #lines(("%d search: %d rows, the first 63 on the strip"):format(many, rows)) == (rows > 63 and 1 or 0))
+end
+
 -- failed: the auction house's error after the call.
 b = bid("42 700")
 fire("AUCTION_HOUSE_SHOW_ERROR", 3)
