@@ -210,7 +210,7 @@ pub enum Halt {
     Failed(String),
     /// The world ends the watch (a test's end).
     Stop,
-    /// The output or the record cannot be written: the watch ends with this error.
+    /// The output cannot be written: the watch ends with this error.
     Fatal(String),
 }
 
@@ -554,7 +554,7 @@ const NO_ROW_YET: &str = "no row in the game's window yet";
 const NO_FRAME_YET: &str = "the game's window gives no frame (a capture error, or macOS's capture \
                             service, replayd, gives none: tools/diagnostics/README.md)";
 
-/// Captures in a row that gave nothing before the reader restarts macOS's capture service (#770).
+/// Captures in a row that failed before the reader restarts macOS's capture service (#770).
 const SERVICE_FAILS: usize = 3;
 
 /// Looks in a row with no frame that are enough alone (#777): each waits START_WAIT. On the
@@ -565,6 +565,10 @@ const SERVICE_LOOKS: usize = 2;
 /// effect shows well within it: the strip came back 8 to 19 s after the restarts by hand, and 2
 /// looks with no frame take under a minute. A game that keeps ending gives at most 6 an hour.
 const SERVICE_AGAIN: f64 = 600.0;
+
+/// Seconds between a stream's first frame and one that ends the count of failures: on 31 Dec 2026
+/// the service interrupted each stream 0.10 to 0.17 s after its first frame, 21 times in 2 minutes.
+const STREAM_STAYS: f64 = 0.5;
 
 /// One look in this many of a game start also reads the whole window, for a row that the player
 /// moved down; the others read the top 64 lines (the owner, 12 Dec 2026: a 4K window is 59 MB).
@@ -728,7 +732,7 @@ struct Start {
 /// nothing, and the last restart.
 #[derive(Default)]
 struct Service {
-    /// Failed streams since a stream's last frame. A look's frame does not clear them: the
+    /// Failed streams since the last one that stayed (STREAM_STAYS). A look's frame does not clear them: the
     /// window's own stream starts only after a look that saw the row, also on 9 Dec 2026, when
     /// each such stream gave no frame.
     streams: usize,
@@ -763,9 +767,13 @@ impl Service {
         self.stall = Some((since.or(self.frame).unwrap_or(now), one_line(why)));
     }
 
-    /// A stream's frame: the failures before it do not count. Gives the stall that it ends.
-    fn answered(&mut self, now: f64) -> Option<(f64, String)> {
-        (self.streams, self.looks) = (0, 0);
+    /// A stream's frame, `age` s after its first: once the stream stays, the failures before it do
+    /// not count. Gives the stall that it ends.
+    fn answered(&mut self, age: f64, now: f64) -> Option<(f64, String)> {
+        self.looks = 0;
+        if age >= STREAM_STAYS {
+            self.streams = 0;
+        }
         self.frame = Some(now);
         self.stall.take()
     }
@@ -1176,6 +1184,10 @@ enum Step {
     On,
 }
 
+/// Seconds from the end of a try for the capture tool to the next one, on the screenshots. Long: a build can take
+/// capture::BUILD_WAIT (300 s), and nothing is read meanwhile.
+const TOOL_AGAIN: f64 = 1800.0;
+
 /// Seconds with no frame that make a stream silent when it is left with nothing new: two idle turns.
 const SILENT: f64 = 1.0;
 
@@ -1187,6 +1199,9 @@ const OFF_WAIT: f64 = 1.2;
 
 /// The stderr of a `--shots` tool whose band is outside the window (#409, section 2).
 const BAND_OUTSIDE: &str = "shots: band outside window";
+
+/// In the reason of each failed start that the window's size caused (`seek_step`, `refused_row`).
+const LISTED_AGAIN: &str = "the window is listed again";
 
 /// Why an order ends when the game is a new process at `shots: ready`, or while that reply may
 /// still be queued (#409, section 4, step 3; review of #667).
@@ -1204,14 +1219,24 @@ impl Reader<'_> {
         self.world.out.flush().map_err(unwritten)
     }
 
+    /// A line on stderr. Err is Ctrl-C only: a note that cannot be written (a full disk) never stops the reader.
     fn note(&mut self, text: &str) -> Result<(), Halt> {
         // one write, one line: the API's notes go to stderr through a writer of their own
         let line = format!("{text}\n");
-        self.world
-            .err
-            .write_all(line.as_bytes())
-            .map_err(unwritten)?;
-        self.world.err.flush().map_err(unwritten)
+        let err = &mut self.world.err;
+        match err.write_all(line.as_bytes()).and_then(|()| err.flush()) {
+            Err(_) if interrupted() => Err(Halt::Stop),
+            _ => Ok(()),
+        }
+    }
+
+    /// After a write of the record: one that failed is said, and nothing more is recorded in this run.
+    fn recorded(&mut self, done: io::Result<()>) -> Result<(), Halt> {
+        let Err(e) = done else { return Ok(()) };
+        self.record = None;
+        self.note(&format!(
+            "the record cannot be written ({e}): nothing more is recorded until the next start"
+        ))
     }
 
     /// None while the game runs; else why no picture may be taken (#348).
@@ -1255,7 +1280,7 @@ impl Reader<'_> {
         self.service.new_game();
     }
 
-    /// A capture gave nothing, counted in `service`; `why` is the last one's reason. A failed
+    /// A capture failed, counted in `service`; `why` is the last one's reason. A failed
     /// stream and a look with no frame both come here: with no frame in any look, no stream starts
     /// and none fails (12 Dec 2026). When the gate opens, macOS's capture service is restarted, and
     /// one note says it. Restarted or not, the caller goes on with its retry as before.
@@ -1579,7 +1604,8 @@ impl Reader<'_> {
         };
         let row = read_row(bmp, self.watcher.hint);
         if let Some(record) = &mut self.record {
-            record.note(row.as_ref(), now).map_err(fatal)?;
+            let done = record.note(row.as_ref(), now);
+            self.recorded(done)?;
         }
         self.join(bmp, row.as_ref());
         // the start note's strip time (#651): a stream's first frame that showed the row, when no
@@ -1757,7 +1783,7 @@ impl Reader<'_> {
     /// A note for the record, from a look or the fall-back: the row and the time now. `act` also
     /// gets the Unix clock, for a row's Unix time at its receipt (`look_for_row`).
     fn noting<T>(&mut self, act: impl FnOnce(&mut World, Note, Clock) -> T) -> Result<T, Halt> {
-        let mut broken = None;
+        let mut wrote = Ok(());
         let record = &mut self.record;
         let world = &mut *self.world;
         let mut now = std::mem::replace(&mut world.now, Box::new(|| 0.0));
@@ -1766,34 +1792,49 @@ impl Reader<'_> {
             world,
             &mut |row| {
                 if let Some(record) = record.as_mut()
-                    && let Err(e) = record.note(row, now())
+                    && wrote.is_ok()
                 {
-                    broken.get_or_insert(e);
+                    wrote = record.note(row, now());
                 }
             },
             &mut *unix,
         );
         world.now = now;
         world.unix = unix;
-        match broken {
-            Some(e) => Err(fatal(e)),
-            None => Ok(done),
-        }
+        self.recorded(wrote)?;
+        Ok(done)
     }
 
-    /// The slow fall-back, only when there is no capture tool at all (no stream can run).
-    fn by_screencapture(&mut self, why: &str) -> Result<Infallible, Halt> {
+    /// The slow fall-back, only while there is no capture tool at all (no stream can run). It tries the tool again
+    /// TOOL_AGAIN s after the end of the last try, and returns it once it is there.
+    fn by_screencapture(&mut self, why: &str) -> Result<PathBuf, Halt> {
         self.note(&format!(
             "no capture tool ({why}): one screencapture a frame, which is slow"
         ))?;
         self.no_stream = true;
         self.watcher.hint = None;
         let mut first = true;
+        let mut tried = self.now();
         loop {
             if !first {
                 (self.world.sleep)(0.2)?;
             }
             first = false;
+            // before the game check: a build can take minutes
+            if self.now() - tried >= TOOL_AGAIN {
+                match (self.world.capture_tool)(self.args.capture.as_deref()) {
+                    Ok(tool) => {
+                        self.note("the capture tool is there now: the stream again")?;
+                        self.no_stream = false;
+                        self.watcher.hint = None; // a place on a display's image
+                        return Ok(tool);
+                    }
+                    Err(_) if interrupted() => return Err(Halt::Stop),
+                    // each try could leave one more (World::reader_left)
+                    Err(why) if (self.world.reader_left)() => return Err(Halt::Fatal(why)),
+                    Err(_) => tried = self.now(), // the reason was said at the start
+                }
+            }
             if self.waited_for_game()? {
                 continue;
             }
@@ -2075,6 +2116,7 @@ impl Reader<'_> {
                 self.service.looks = 0;
             }
             if looked == Looked::Row {
+                self.waiting.0 = None; // found: the next loss is said at once
                 // the look's row, when its frame decoded, is the state at once: the stream's
                 // start, its first frame and the row's band take seconds (the mini, 9 Dec 2026)
                 if let Some(got) = seen.filter(|g| g.row.frame.is_some()) {
@@ -2293,7 +2335,8 @@ impl Reader<'_> {
             return Ok(Seen::Read(bmp)); // its line is written where it is fed
         }
         if let Some(record) = &mut self.record {
-            record.note(row.as_ref(), now).map_err(fatal)?;
+            let done = record.note(row.as_ref(), now);
+            self.recorded(done)?;
         }
         self.join(&bmp, row.as_ref());
         // a frame of the whole window whose row decoded is fed: the state stays fresh while the
@@ -2325,7 +2368,7 @@ impl Reader<'_> {
         {
             let (lw, lh) = seek.size;
             return Err(Halt::Failed(format!(
-                "the game's window is {w} x {h} now, not {lw} x {lh} as listed: it is listed again"
+                "the game's window is {w} x {h} now, not {lw} x {lh} as listed: {LISTED_AGAIN}"
             )));
         }
         Ok(Seen::Taken)
@@ -2337,7 +2380,7 @@ impl Reader<'_> {
         let seek = self.seek.as_ref().filter(|s| s.finding)?;
         let refused = seek.refused?;
         Some(format!(
-            "the capture tool refused the {}; the window is listed again",
+            "the capture tool refused the {}; {LISTED_AGAIN}",
             band_line(refused)
         ))
     }
@@ -2576,6 +2619,7 @@ impl Reader<'_> {
         let mut checked = began;
         // #409, section 3: the last strip frame's time, and whether layout records came since
         let (mut strip_at, mut layouts) = (began, false);
+        let mut first = None; // this stream's first frame: its `display_ns`, and when it was read
         while let Some(item) = stream.next() {
             let mut frame = match item {
                 // the window's own stream: a whole window that is no longer inside the window (it
@@ -2671,17 +2715,26 @@ impl Reader<'_> {
                 frame = None;
                 layouts = true;
                 if let Some(record) = &mut self.record {
-                    record.missed("layout", now).map_err(fatal)?;
+                    let done = record.missed("layout", now);
+                    self.recorded(done)?;
                 }
                 // the window's own stream before its first frame: the first frame's limit, a
                 // failed start (#651)
                 if now - strip_at >= LAYOUT_WAIT && (answered || self.seek.is_none()) {
                     return Ok(Left::Layout);
                 }
-            } else if frame.is_some() {
+            } else if let Some(bmp) = &frame {
                 (strip_at, layouts) = (now, false);
+                // the stream's age by the display's times, as a frame may have waited in the
+                // queue; by the clock when a frame has none
+                let ns = bmp.head().map_or(0, |h| h.display_ns);
+                let (first_ns, first_at) = *first.get_or_insert((ns, now));
+                let age = match first_ns != 0 && ns != 0 {
+                    true => ns.saturating_sub(first_ns) as f64 / 1e9,
+                    false => now - first_at,
+                };
                 // the capture service answers (#770), and a stall ends (#792)
-                if let Some((since, error)) = self.service.answered(now) {
+                if let Some((since, error)) = self.service.answered(age, now) {
                     self.note(&format!(
                         "the capture stream answers again after {:.0} s (last error: {error})",
                         now - since
@@ -3057,8 +3110,11 @@ impl Reader<'_> {
             let now = self.now();
             let events = self.watcher.idle(now);
             self.no_row(&why, events, now)?;
-            // a refused rectangle is the window's size, not the capture service
-            if !failure.contains(BAND_OUTSIDE) {
+            // the window's size, not the capture service
+            if ![BAND_OUTSIDE, LISTED_AGAIN]
+                .iter()
+                .any(|w| failure.contains(w))
+            {
                 self.service.streams += 1;
                 self.service.failed(&failure, now);
                 self.service_failed(&why)?;
@@ -3086,31 +3142,28 @@ impl Reader<'_> {
             Err(why) if self.args.colour == Colour::Display => Err(Halt::Fatal(format!(
                 "--colour display needs the capture stream, which cannot run: {why}"
             ))),
-            Err(why) => self.by_screencapture(&why),
+            // the build left a pipe's reader thread: no more tries (World::reader_left)
+            Err(why) if (self.world.reader_left)() => Err(Halt::Fatal(why)),
+            Err(why) => {
+                let tool = self.by_screencapture(&why)?;
+                self.streaming(&tool)
+            }
         }
     }
 }
 
-/// `watch` itself. It returns when the world stops it, or with an error when the output or
-/// the record cannot be written.
+/// `watch` itself. It returns when the world stops it, or with an error when the output cannot
+/// be written.
 pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
     if !(1..=120).contains(&args.fps) {
         return Err("--fps must be 1 to 120".into());
     }
-    let record = match &args.record {
-        // closed with the process; written a line at a time
-        Some(path) => Some(
-            Recorder::new(path, None, args.colour)
-                .map_err(|e| format!("--record {}: {e}", path.display()))?,
-        ),
-        None => None,
-    };
     let find = args.window() && world.find;
     let mut reader = Reader {
         args,
         world,
         watcher: Watcher::default(), // one for the whole run: it remembers a session
-        record,
+        record: None,
         pulls: args
             .pulls
             .as_ref()
@@ -3152,6 +3205,14 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         true => frames::Capability::On,
         false => frames::Capability::Off,
     });
+    if let Some(path) = &args.record {
+        // closed with the process; written a line at a time
+        match Recorder::new(path, None, args.colour) {
+            Ok(record) => reader.record = Some(record),
+            // the note's Err is Ctrl-C, which `run` sees too
+            Err(e) => drop(reader.recorded(Err(e))),
+        }
+    }
     let done = reader.run();
     reader.world.frames.saving_off();
     // the pull open when the reader stops: its end was not seen

@@ -225,7 +225,9 @@ impl Present {
                 Ok(()) => self.names_unwritten = false,
                 Err(e) => {
                     let _ = std::fs::remove_file(&tmp);
-                    eprintln!(
+                    // not eprintln!: it panics when stderr cannot be written either (a full disk)
+                    let _ = writeln!(
+                        io::stderr(),
                         "hellolink: the names could not be kept in {}: {e}",
                         path.display()
                     );

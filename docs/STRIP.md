@@ -68,18 +68,21 @@ pixels high and starts at the game's top-left corner by default; the player can 
      of 2, 4, 8 and 16 s, then every 30 s, and says `waiting` with the reason meanwhile. It
      never falls back to `screencapture` while it has a capture program (#103; owner, 15 Nov
      2026: "i always wanted streaming not capturing"): a fall-back of whole-display
-     screenshots added load and lost the row again and again under load.
+     screenshots added load and lost the row again and again under load. With no capture program (its build
+     failed) it takes screenshots, and tries the program again 30 minutes after the end of each try; once it is there, the
+     stream reads the row.
    - Seen on 15 Nov 2026, with the capture service (`replayd`) running for 1 day 16 h: first
      frames took 4 to 11 s, and another tool's screenshots failed. After `killall replayd`
      (macOS starts it again at once), 5 of 6 first frames came in 1.06 to 2.03 s, and 1 of 6
      gave none in 40 s. What made the starts slow is not known. A restart is cheap to try;
      in that run the reference reader took its stream again by itself. After three failed
      starts in a row the reference reader says so on stderr, once a run (#113). Since #770 it
-     also restarts the service by itself. It does so after 3 captures in a row that gave nothing:
-     a failed stream, or a look at the game's window with no frame. Two looks in a row with no
-     frame are enough (#777): each waits up to 30 s for its frame. A frame of a stream ends the
-     count. A frame of a look ends only the count of the looks: the window's own stream starts
-     only after a look that saw the row. A rectangle that the tool refused is not counted. The
+     also restarts the service by itself. It does so after 3 captures in a row that failed: a failed
+     stream, also one that stopped right after its first frames, or a look at the game's window with no frame. Two looks in a row
+     with no frame are enough (#777): each waits up to 30 s for its frame. A stream ends the count once it has given frames for
+     0.5 s: on 31 Dec 2026 each stream gave frames for about 0.1 s and was then interrupted, 21 times in 2 minutes.
+     A frame of a look ends only the count of the looks: the window's own stream starts
+     only after a look that saw the row. A rectangle that the tool refused and a window that changed its size are not counted. The
      game must run, checked right before the restart. One restart comes for each process of the
      game, and 10 minutes at least lie between two in a run. A refused restart counts as one, and
      changes nothing else. Each is one line on stderr that starts with `capture service: `
@@ -126,7 +129,7 @@ Numbers are unsigned, big-endian.
 | Bytes | Field | Meaning |
 |---|---|---|
 | 1 | version | 1. Refuse another. |
-| 2 | session | 1 to 65535: one more at every UI load. When it changes, forget every object and partial object. It must equal the session squares of the row. |
+| 2 | session | 1 to 65535: one more at every UI load. When it changes in a frame that passed its check, forget every object and partial object. It must equal the session squares of the row. |
 | 1 | dwell | How long a chunk stays on the row, in hundredths of a second, 5 to 100. |
 | 2 | seq | One more, wrapping, each time the frame's bytes change. |
 | 1 | fastLen | Bytes of the fast block: 58 in version 1. Skip bytes you do not know at its end. |
@@ -775,7 +778,8 @@ with no change is `{"t": ...}` alone. The captures with which the reader looks f
 the row was not on it. The stream gives a capture when its rectangle changes; the rectangle runs
 from the row to the display's right edge, so a change of the game beside the row also gives a
 line. An estimate, not measured: with ten new frames a second (the default dwell) and a frame
-of about 330 bytes, a record grows about 25 MB an hour. The record holds the character's state: the
+of about 330 bytes, a record grows about 25 MB an hour. A record that cannot be opened or written (a full
+disk) is said once on stderr; the reader reads on and records nothing more until its next start. The record holds the character's state: the
 place, the money, the bags, the name in object 10. It stays on this computer; never commit one.
 
 To read a record back, `reader/target/release/hellolink replay <file>` feeds it through the

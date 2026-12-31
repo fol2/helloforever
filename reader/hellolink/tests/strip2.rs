@@ -400,6 +400,30 @@ fn a_format_2_row_of_1_pixel_squares_is_read_at_either_depth() {
     assert_eq!((row.more.len(), row.frame.is_some()), (0, true));
 }
 
+/// `hellolink rows` on format 2 images: an object whose second chunk came first.
+#[test]
+fn the_rows_of_format_2_images_give_their_objects() {
+    let mut obj = vec![0, b'h', b'i'];
+    obj.extend(check(&obj));
+    let image = |index: u8, data: &[u8]| {
+        // the vector's delta frame up to its object part, then object 5, version 1, 2 chunks
+        let mut frame = bytes("0212670A1235003407028000800A0342");
+        frame.extend([5, 0, 1, index, 2, data.len() as u8]);
+        frame.extend(data);
+        frame.extend(check(&frame));
+        row_image(6, &[], &frame)
+    };
+    let images = [image(1, &obj[2..]), image(0, &obj[..2])];
+    let mut out = vec![];
+    hellolink::rows::rows_of_images(&images, 0.1, &mut out).unwrap();
+    let objects: Vec<Value> = String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap()["object"].clone())
+        .collect();
+    assert_eq!(objects, [Value::Null, json!([5, 0, "hi"])]);
+}
+
 #[test]
 fn a_frame_of_version_1_in_a_format_2_row_is_refused() {
     // the depth square says format 2: the frame must be version 2

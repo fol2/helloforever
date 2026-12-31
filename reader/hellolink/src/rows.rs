@@ -3,6 +3,7 @@
 
 use crate::bitmap::Bitmap;
 use crate::strip1::{Assembler, Fast, Row, read_row};
+use crate::strip2::Joiner;
 use hellolink_format::three;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -262,12 +263,22 @@ pub fn row_line(i: usize, row: Option<&Row>, done: Option<&crate::strip1::Done>)
 /// Reads the row of each image in turn, as captures `step` seconds apart, and writes one
 /// line an image: what the row holds, and an object when one completes.
 pub fn rows_of_images(images: &[Bitmap], step: f64, out: &mut impl Write) -> io::Result<()> {
-    let mut joiner = Assembler::default();
+    let mut joiner = Assembler::default(); // format 1
+    let (mut joiner2, mut session) = (Joiner::default(), None); // formats 2 and 3
     for (i, bmp) in images.iter().enumerate() {
         let row = read_row(bmp, None);
         let mut done = None;
         if let Some(frame) = row.as_ref().and_then(|r| r.frame.as_ref()) {
-            done = joiner.feed(frame, i as f64 * step);
+            let now = i as f64 * step;
+            if session.replace(frame.session) != Some(frame.session) {
+                joiner2 = Joiner::default();
+            }
+            joiner2.strict = frame.version == 3;
+            done = match (&frame.two, &frame.chunk) {
+                (None, _) => joiner.feed(frame, now),
+                (Some(_), Some(chunk)) => joiner2.feed(chunk, now),
+                (Some(_), None) => None,
+            };
         }
         writeln!(out, "{}", row_line(i, row.as_ref(), done.as_ref()))?;
     }

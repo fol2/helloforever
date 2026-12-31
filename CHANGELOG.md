@@ -2,6 +2,22 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — not released (side faults do not stop it)
+
+**Fixed** (`watch`, `docs/STRIP.md` section 10, `reader/README.md`).
+- A `--record` that cannot be opened or written (a full disk) is said once and recording stops; the reader reads on. Before, it
+  ended, and every local program lost the live state.
+- A note that cannot be written to stderr no longer ends the reader, the `--names` one too. An event that cannot be written to stdout still does.
+- One capture whose session squares were misread no longer empties the objects held: a newer version in the directory makes the
+  held copy `stale` again, and a fight record is not taken twice.
+- With no capture tool, the reader tries it again 30 minutes after the end of each try and goes back to the stream. Before, it
+  stayed on screenshots until its next start. A build that left a pipe's
+  reader thread ends the reader, so that tries leave no more of them.
+- A row lost again within a minute of a find says `waiting` again, with its reason.
+- `hellolink rows` gives the objects of formats 2 and 3; before, `object` was `null`.
+- Streams that stop right after their first frames count as failures in a row, and the third restarts the capture service. Before,
+  one frame ended the count, so a service that interrupted each stream after 0.1 s was never restarted.
+
 ## HelloTrade 0.4.51 — 2026-12-31 (a long search keeps its first rows)
 
 **Fixed** (`docs/specs/414.md` section 15.1). A listing search posts messages for its first 63 rows only. Before, a search with 64
