@@ -34,7 +34,7 @@ the tests a row names prove that the capability works.
 | T-strip | HelloTrade | `strip bits\|squares\|scan`: the trade strip's settings | tests/hellotrade_test.lua tests/hellotrade_scanoff_test.lua | ht:strip |
 | T-buy | HelloTrade | `buy ID QTY MAX [upto]`: buy a commodity | tests/hellotrade_test.lua tests/hellotrade_upto_test.lua | ht:buy |
 | T-bid | HelloTrade | `bid`: buy out an item auction (off, the trading lane's T8) | tests/hellotrade_test.lua tests/hellotrade_listlog_test.lua | manual:off by the trading lane's decision; prove before it is used again |
-| T-search | HelloTrade | `search ITEM`: an item's rows | tests/hellotrade_040_test.lua tests/hellotrade_searchkey_test.lua tests/hellotrade_searchfast_test.lua | ht:search |
+| T-search | HelloTrade | `search ITEM`: an item's rows | tests/hellotrade_040_test.lua tests/hellotrade_searchkey_test.lua tests/hellotrade_searchfast_test.lua tests/hellotrade_listlog_test.lua | ht:search |
 | T-price | HelloTrade | `price ITEM`: a commodity's lowest price | tests/hellotrade_price_test.lua | ht:price |
 | T-bag | HelloTrade | `bag ITEM SLOT`: put a bag in a slot | tests/hellotrade_040_test.lua tests/hellotrade_swap_test.lua | ht:bag |
 | T-destroy | HelloTrade | `destroy ITEM LEVEL SUFFIX COUNT`: destroy one stack with no vendor value | tests/hellotrade_destroy_test.lua | ht:destroy |
