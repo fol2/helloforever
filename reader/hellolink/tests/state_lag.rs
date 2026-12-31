@@ -6,12 +6,12 @@
     reason = "a test program: a failed unwrap in a helper is the test's failure (clippy.toml's allow-*-in-tests reaches #[test] functions only)"
 )]
 
-use hellolink::api::Api;
+use hellolink::api::{Api, Quickest};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn present(port: u16) -> Value {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -30,6 +30,66 @@ fn state(session: u16, seq: u16, ms: Option<u32>) -> Value {
         state["fast"]["time"] = json!({ "ms": ms });
     }
     state
+}
+
+/// The lags of one session's states on a clock of the test's: (told at, the frame built at), in ms.
+fn lags(states: &[(u64, u64)]) -> Vec<Option<f64>> {
+    let (start, mut quickest) = (Instant::now(), Quickest::default());
+    states
+        .iter()
+        .map(|&(told, built)| {
+            let ms = (built % 65_536) as f64;
+            quickest
+                .lag(&json!(7), start + Duration::from_millis(told), ms)
+                .map(|s| (s * 1000.0).round() / 1000.0)
+        })
+        .collect()
+}
+
+#[test]
+fn one_frame_held_for_long_leaves_the_next_lags_right() {
+    // held 40 s, then 70 s: longer than half a wrap and than a whole one (review of #855)
+    for held in [32_768, 40_000, 65_000, 70_000, 140_000] {
+        let t = 100 + held;
+        assert_eq!(
+            lags(&[(0, 0), (t, 100), (t + 100, t + 100), (t + 700, t + 200)]),
+            [Some(0.0), None, Some(0.0), Some(0.5)],
+            "held for {held} ms: not known, then from the first measure again"
+        );
+    }
+    assert_eq!(
+        lags(&[(0, 0), (32_000, 100), (32_100, 32_100)]),
+        [Some(0.0), Some(31.9), Some(0.0)],
+        "held for less than half a wrap: told"
+    );
+}
+
+#[test]
+fn an_old_frame_drawn_again_leaves_the_next_lags_right() {
+    // states every 10 s to 50 s, then the frame of 10 s again, then a fresh one
+    let mut states: Vec<(u64, u64)> = (0..=5).map(|i| (i * 10_000, i * 10_000)).collect();
+    states.extend([(50_100, 10_000), (50_200, 50_200)]);
+    let got = lags(&states);
+    assert_eq!(got[6..], [None, Some(0.0)], "{got:?}");
+}
+
+#[test]
+fn a_quicker_frame_is_the_new_measure() {
+    assert_eq!(
+        lags(&[(1000, 0), (1100, 600), (2100, 1100)]),
+        [Some(0.0), Some(0.0), Some(0.5)],
+        "quicker by 0.5 s: the new measure at once"
+    );
+    // the first frame was held for 5 s: the fresh ones after it are doubted 20 times, then taken
+    let states: Vec<(u64, u64)> = [(5000, 0)]
+        .into_iter()
+        .chain((1..=22).map(|i| (5000 + i * 100, 5000 + i * 100)))
+        .chain([(7700, 7200)])
+        .collect();
+    let got = lags(&states);
+    assert_eq!(got[0], Some(0.0));
+    assert!(got[1..=20].iter().all(Option::is_none), "{got:?}");
+    assert_eq!(got[21..], [Some(0.0), Some(0.0), Some(0.5)], "{got:?}");
 }
 
 #[test]
@@ -62,12 +122,11 @@ fn a_picture_the_game_held_has_a_lag_and_a_small_age() {
         "and `age` does not show it ({now})"
     );
 
-    // its stamp is 20 s after the first's, more than the time that passed: quicker than the first
+    // its stamp is 20 s after the first's, more than the time that passed: a held frame can look so
     api.tell(&state(7, 4, Some((65_500 + 20_000) % 65_536)));
-    assert_eq!(
-        lag(),
-        Some(0.0),
-        "a quicker frame than every one before it is the new measure"
+    assert!(
+        present(port).get("lag").is_none(),
+        "a frame that seems quicker by 20 s: in doubt, no `lag`"
     );
 
     // an object of the next session may come before its first state: that state starts anew
