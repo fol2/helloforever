@@ -23,6 +23,12 @@ every local program lost the live state.
 number was too high. No other shot sends it: 250 shots with no other change of the bags send it at most twice. Objects 14 and 15, the
 strip's format and the reader do not change. Found by reading, not seen in the game. Live check: `plan/01` section 47.
 
+## The reader — not released (`lag`: how late the game's picture came)
+
+**Added** (the reader, `docs/STRIP.md` section 10). `/state` has `lag` beside `age`: how many seconds later than the
+quickest frame of its session the last frame came, by the game's own stamp. `age` starts at the reader's read, so a frame that
+the game held before it drew it looked fresh. The picture's real age is at least `age` + `lag`.
+
 ## HelloTrade 0.4.50 — 2026-12-23 (`owned` ends at its whole answer)
 
 **Changed** (`docs/specs/414.md` section 14.3; #837). `owned` ends in the frame in which the client holds the whole list that answers
