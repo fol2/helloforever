@@ -1458,16 +1458,22 @@ impl Reader<'_> {
                 // the low byte, as the cast gave it
                 let bits = event["bits"].as_u64().map_or(3, |b| b.to_le_bytes()[0]);
                 // keeps the text and its seq
-                // Ctrl-C while the lock is waited for is the end, not a failure
-                slots::write(addons, None, Some((session, bits)), None).map_err(|e| {
-                    match interrupted() {
-                        true => Halt::Stop,
-                        false => Halt::Fatal(e),
+                match slots::write(addons, None, Some((session, bits)), None) {
+                    Ok(_) => self.note(&format!(
+                        "asked the strip of session {session} to fall back to {bits} bits a square"
+                    ))?,
+                    // Ctrl-C while the lock is waited for is the end, not a failure
+                    Err(_) if interrupted() => return Err(Halt::Stop),
+                    // never stops the reader, not even when stderr cannot be written (a full disk)
+                    Err(e) => {
+                        let failed_at = self.now();
+                        self.watcher.ask_failed(failed_at);
+                        let _ = self.note(&format!(
+                            "the strip of session {session} was not asked to fall back to {bits} bits a square \
+                             (again after a minute): {e}"
+                        ));
                     }
-                })?;
-                self.note(&format!(
-                    "asked the strip of session {session} to fall back to {bits} bits a square"
-                ))?;
+                }
             }
             again |= event["kind"] == "relocate";
             if event["kind"] == "ring"

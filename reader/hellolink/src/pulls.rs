@@ -4,8 +4,8 @@
 //! `append` writes a line.
 
 use serde_json::{Value, json};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// The format's version (docs/PULLS.md).
@@ -442,29 +442,11 @@ pub fn file_for(dir: &Path, t0: f64) -> PathBuf {
 /// creating the folder. A file that does not end in a newline (a write that failed part way) gets
 /// one first, so the half line stays alone.
 pub fn append(dir: &Path, line: &Value) -> io::Result<PathBuf> {
-    use std::io::{Read, Seek, SeekFrom};
     fs::create_dir_all(dir)?;
     let at = line["t0"].as_f64().or_else(|| line["t"].as_f64());
     let path = file_for(dir, at.unwrap_or(0.0));
-    let mut f = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(&path)?;
-    let len = f.metadata()?.len();
-    let mut text = String::new();
-    if len > 0 {
-        let mut last = [0u8];
-        f.seek(SeekFrom::Start(len - 1))?;
-        f.read_exact(&mut last)?;
-        if last[0] != b'\n' {
-            text.push('\n');
-        }
-    }
-    text.push_str(&serde_json::to_string(line).map_err(io::Error::other)?);
-    text.push('\n');
-    f.write_all(text.as_bytes())?;
-    f.flush()?;
+    let text = serde_json::to_string(line).map_err(io::Error::other)?;
+    crate::fights::append_line(&path, &text)?;
     Ok(path)
 }
 

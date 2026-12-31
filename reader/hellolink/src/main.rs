@@ -10,7 +10,7 @@
 //!     hellolink assist --addons DIR [--reader URL] [--log FILE] [--history HELLOFOREVER.LUA]
 //!     hellolink install ADDONS [--slots N]               HelloLink and its slots; the game closed
 //!     hellolink install-reader [--to DIR] [--checkout DIR]   this program, outside any checkout
-//!     hellolink package [--check] [--no-tests] [--root DIR]  check and zip a HelloForever release
+//!     hellolink package --check [--no-tests] [--root DIR]    check a HelloForever release
 //!     hellolink replay RECORD [--pulls DIR] [--plates DIR]   a `watch --record` file back into events (and pulls, plates)
 //!     hellolink health RECORD FROM TO [--clock unix|t]    the strip's health over a span of a record (Unix s, or a run's t)
 //!     hellolink depth [--levels 2,4,6,7] IMAGE...        the rows of `/hlink probe depth` in screenshots
@@ -251,21 +251,17 @@ fn run(args: &[String]) -> Result<(), String> {
             .cloned()
             .partition(|a| flags.contains(&a.as_str()));
         let (opts, rest) = parse(&rest)?;
-        if !rest.is_empty() || opts.keys().any(|k| k != "root") {
-            return Err("usage: hellolink package [--check] [--no-tests] [--root DIR]".into());
+        let has = |f: &str| given.iter().any(|g| g == f);
+        if !has("--check") || !rest.is_empty() || opts.keys().any(|k| k != "root") {
+            return Err("usage: hellolink package --check [--no-tests] [--root DIR]".into());
         }
         let root = opts.get("root").map_or(install::CHECKOUT, String::as_str);
-        let has = |f: &str| given.iter().any(|g| g == f);
-        let output = match has("--check") {
-            true => package::Output::CheckOnly,
-            false => package::Output::Zip,
-        };
         let tests = match has("--no-tests") {
             true => package::Tests::Skip,
             false => package::Tests::Run,
         };
         let mut say = |line: String| println!("{line}");
-        return package::package(root.as_ref(), output, tests, &mut say);
+        return package::package(root.as_ref(), tests, &mut say);
     }
     if cmd == "install" {
         let (opts, rest) = parse(rest)?;

@@ -39,9 +39,8 @@ One crate, `hellolink`: a library and a binary.
 - `src/install.rs`: `install-reader`: this program and the capture source, installed outside
   any checkout with a VERSION file that names the commit. An installed program builds the
   capture tool from the source beside it (`capture::capture_source`).
-- `src/package.rs`: `package`: the release checks, the two Lua suites, the zip (deflated with
-  `miniz_oxide`; CRC-32 and SHA-256 written here, checked against the FIPS 180 vectors and
-  Python's `hashlib`).
+- `src/package.rs`: `package --check`: the release checks and the two Lua suites. It makes no zip
+  (`plan/03-release.md` uses `git archive`).
 - `src/bin/fake_capture.rs`: a stand-in for the capture tool, for the tests only (its head says
   what it does).
 - `src/main.rs`: the commands.
@@ -60,7 +59,7 @@ hellolink assist --addons DIR [--reader URL] [--log FILE] [--history HELLOFOREVE
 hellolink history HELLOFOREVER.LUA                       # each character's fights and usual times
 hellolink install ADDONS [--slots N]                     # HelloLink and its slots
 hellolink install-reader [--to DIR] [--checkout DIR]     # this program, outside any checkout
-hellolink package [--check] [--no-tests] [--root DIR]    # check and zip a release
+hellolink package --check [--no-tests] [--root DIR]      # check a release
 hellolink built-from                                     # the digest it was built from
 ```
 
@@ -126,8 +125,8 @@ language gives it (the record of the port; the Python is gone since step 3c):
   but with its keys sorted, where Python keeps the order it read them in; both tools read
   either. The slot files are the same byte for byte.
 - A write waits for another writer's lock 10 s at most (Python: without a limit), and Ctrl-C
-  ends the wait; then it fails and writes nothing. In `watch --addons` that ends `watch`, as a
-  failed write ends the Python one.
+  ends the wait; then it fails and writes nothing. In `watch --addons` the
+  reader says so on stderr, reads on, and asks again after a minute at the earliest (a failed write ended the Python one).
 - A `.parts.json` that cannot be read (not JSON, a number beyond 64 bits, not an object) is
   refused and nothing is written; Python reads the slots then as old ones, and drops the parts
   it cannot carry over. A missing one is an old slot in both.
@@ -147,8 +146,7 @@ language gives it (the record of the port; the Python is gone since step 3c):
   committed does not stop it. A `--to` resolved as Python's `resolve()`; an option where a
   value goes (`--to --checkout`, `--to -h`, `--to --7`) is refused, as argparse does (`-`,
   `-7` and `-.5` are values). `install` onto its own source
-  (a `HelloLink` link to the checkout) is refused (Python: shutil's same-file error). `package` writes other zip bytes than Python's zlib (so its first SHA-256
-  line differs); the entries, their times, modes, CRCs and bytes are the same.
+  (a `HelloLink` link to the checkout) is refused (Python: shutil's same-file error).
 - A request's whole head has the 10 s limit (Python: each read); the first `Host` counts, as in
   Python.
 
@@ -437,12 +435,10 @@ checks of the Python install and of the process scan (`ps`, `lsof`): the lock re
 scan. The slots: `the_slot_install_is_the_python_install` (the
 files, bytes and modes `tools/hellolink.py install` made over an earlier install, written into
 the test before step 3c deleted it),
-`the_slot_counts_the_install_refuses`, `a_slot_install_onto_its_own_source_changes_nothing`. The release: `the_release_zip_is_the_python_one`,
+`the_slot_counts_the_install_refuses`, `a_slot_install_onto_its_own_source_changes_nothing`. The release: `package_makes_no_zip`,
 `check_only_writes_no_zip`, `the_release_checks_fail_as_the_python_ones` (the same messages
-for six broken roots), `the_tests_run_before_the_zip_as_in_python`,
-`sha256_against_fips_180_vectors`. What `tools/package.py` said is kept in
-`hellolink/tests/package/`, the version as `{V}`; the zip is read by Info-ZIP (`unzip -t`,
-`unzip -p`, `zipinfo`) and, for the UTF-8 flag, by a scan of its central directory.
+for six broken roots), `the_release_check_runs_the_tests_as_in_python`. What `tools/package.py` said is kept in
+`hellolink/tests/package/`, the version as `{V}`.
 
 `tests/hellolink_strip_test.py` (in `hellolink/tests/bitmap.rs`): the bitmap's six refusals and
 the screenshot fall-back's clean-up (`a_bitmap_refuses_what_is_not_one`,

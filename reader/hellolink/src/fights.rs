@@ -421,7 +421,7 @@ fn index_line(key: &str, rev: u64) -> String {
 }
 
 /// Appends `text` as lines of their own: after a newline when the file does not end with one.
-fn append_line(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn append_line(path: &Path, text: &str) -> io::Result<()> {
     let mut f = OpenOptions::new()
         .create(true)
         .read(true)

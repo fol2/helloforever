@@ -2,6 +2,13 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## The reader — 2026-12-31 (a failed slot request does not stop it)
+
+**Fixed** (`watch --addons`, `reader/README.md`). When the request for fewer bits a square cannot be written (a full disk, a lock held
+for more than 10 s), the reader says so on stderr, reads on, and asks again after a minute at the earliest. Before, it stopped, and
+every local program lost the live state.
+**Removed.** `hellolink package` makes no zip and needs `--check`: `git archive` makes the zip (`plan/03-release.md`).
+
 ## HelloTrade 0.4.50 — 2026-12-23 (`owned` ends at its whole answer)
 
 **Changed** (`docs/specs/414.md` section 14.3; #837). `owned` ends in the frame in which the client holds the whole list that answers
