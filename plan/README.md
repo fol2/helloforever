@@ -32,14 +32,15 @@ The order of the work is in [`docs/roadmap.md`](../docs/roadmap.md).
 - **Installed now:**
   - **31 Dec 2026, 20:55:13 to 20:55:24: HelloForever 0.24.1, HelloLink 0.23.1.30, HelloTrade 0.4.51 and the reader be95b696 on the
     mini** (#855, which joins #848, #853, #854, #858, #861 and #864). By the lead session's message, its app closed at 20:55:07, after
-    the 20:48 slot ended well. The swap script's log (`dist/swap11` there): at 20:55:14 the game closed and no reader running; #855
+    the 20:48 slot ended well; that message is the go too. The swap script's log (`dist/swap11` there): at 20:55:14 the game closed and no reader running; #855
     merged; the parts in at 20:55:22 to 20:55:24; `installed-vs-main.sh` after that: all GREEN. The saved files were copied first (hard
     rule 11). The reader is the first one built and signed on the Mac Studio (`docs/owner-decisions.md`, 2026-12-31); its provenance was
     verified. The first slot, 21:18, by the lead session's message: done, the identity read at 21:15:57, the features gate passed, a
     scan and orders, the game closed at 21:21:50. The way back: `sh dist/swap11/swap11.sh mini "$PWD" back`; the earlier add-ons stand in
     `_forever_/Interface/*-before-swap11`, the earlier reader in the newest `reader-previous-*`.
-  - **31 Dec 2026, 20:00:03 to 20:00:08: the same parts on the Mac Studio**, where the owner plays; no trade runs there. The reader was
-    built there from b80d203e, whose add-on and reader files equal main's be95b696. All GREEN. Not seen yet: these parts with the game open
+  - **31 Dec 2026, 20:00:03 to 20:00:08: the same parts on the Mac Studio**, where the owner plays; no trade runs there. The go: the
+    lead session's message (no app, reader, assistant or game there at 19:59:54). The swap script's log: at 20:00:03 the game closed and no
+    reader or assistant running; the saved files copied first; all in at 20:00:08. The reader was built there from b80d203e, whose add-on and reader files equal main's be95b696. All GREEN. Not seen yet: these parts with the game open
     on that Mac.
   - **24 Dec 2026, 03:26:30 to 03:26:32: HelloTrade 0.4.50 on the mini** (#840: `owned` ends in the frame of its own answer, else at
     its 10 s, #837). The reader and the other add-ons did not change. By the lead session's message, the game was closed from
