@@ -248,6 +248,7 @@ The strip and reader API is owned jointly with the companion's app session, whic
 5. `--plates` v2 (#401, closed): the spec `docs/specs/401.md` (#408), the reader (#410, installed on both Macs) and HelloLink 0.21.0.2 (#411, installed on both Macs on 30 Nov 2026). Next: the game checks of `plan/05` section 33, in the owner's next play near hostile creatures. #412 is its accepted test limit.
 6. #395, point 2, when a display read shows it again: the reader's replayed events and `record-chunks` on the record (`tools/diagnostics/README.md`, "An object's health"), compare the bad frame's bytes with a good one's.
 7. For reference: HelloLink is on the shared 0.x line (#387, `docs/owner-decisions.md`, 29 Nov 2026). HelloForever 0.21.1 (#425) moved the shared part; HelloLink 0.21.0.3 (#422) is the last on 0.21.0, and the next HelloLink-only release is 0.21.1.1.
+8. From `docs/handoff.md`, Next steps, step 3 (moved here on 31 Dec 2026; "above" and "this file" mean that file): Done on 13 Dec 2026: RA2 (#731), RA16 (#736), RA20 (#737), RA23 (#733), #489's spec (#738), hard rule 12's hook (#739); RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 
 ## How the new session starts
 

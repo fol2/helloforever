@@ -2,7 +2,7 @@
 
 The state a new lead session needs to take over this repository. It restates no rule: each rule line points to the record that governs it, and each state line names its source. A PR that changes what is installed, what is open or what comes next updates this file in the same PR. History goes to `docs/handoff-history.md`, `CHANGELOG.md`, `plan/README.md` (Installed now) or `docs/solutions/`, never here.
 
-Last updated: 31 Dec 2026, about 10:15 London (this lane is live on the Mac Studio).
+Last updated: 31 Dec 2026, about 14:45 London (this lane is live on the Mac Studio).
 
 The lanes' common rules are in the companion's handoff index on this Mac (`docs/handoff/README.md` in the companion's private repository under `~/Coding`; the local memory names it). Read it first. Talk to the owner in Hong Kong Cantonese; write all repo text in UK English, ASD-STE100 style.
 
@@ -33,7 +33,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
   - #848, HelloLink 0.23.1.29, the ammunition's count at 200 and at 50 (#847): head 7513e65b, approved, CI green. It merges only in the swap that installs the next HelloLink release, on the lead session's word; then its live check, `plan/01` section 47.
   - #843, `lag` in `/state`: head eeaa3280. It waits for the swap in which a program reads it, on the lead session's word, and needs a new review and a rehearsed swap first.
   - #830 (parked, over the strip's paint limit) and #807 (`feat/fight-cells`): left unmerged, both in conflict with `main`.
-- **On GitHub as history only**, with no open pull request (pushed 30 Dec): `fix/ra8-two-looks` (its content is in #776 and #781) and `feat/sheet-context-2` (in #817). Nothing in them waits to be merged.
+- **On GitHub as history only**, with no open pull request (pushed 30 Dec): `feat/sheet-context-2` (its content is in #817). Nothing in it waits to be merged.
 - **The MacBook Pro is off; the mini is the trading Mac** (13 Dec 2026, about 02:20): `docs/handoff-history.md`, State now, first entry.
 - **Installed on the mini** (`plan/README.md`, Installed now, its 14, 17, 19, 21, 22, 23 and 24 Dec lines): HelloCast 0.1.0, HelloForever 0.24.0, HelloLink 0.23.1.28 (23 Dec 19:26:41, #836), HelloTrade 0.4.50 (24 Dec 03:26:31, #840) and reader 2afa1edd (23 Dec 19:26:40, #836). The readers since 22 Dec 00:57:51 are built and signed by CI (#766). `installed-vs-main.sh` on 24 Dec at 03:26:32: all GREEN; first slot: 04:18. Checked again on 30 Dec at 14:23 and 14:55: all GREEN against 34e862db. Parked on 23 Dec (its PR): #830, object 10 again for 120 s after a login, over the strip's paint limit. The live results of #776: `plan/01`, sections 39 and 40. Object 35's live result: `plan/01`, section 38. HelloLink 0.23.1.22's live result: `plan/01`, section 37. HelloTrade 0.4.44 went in alone at 08:30:45 (a live-fault fix, #751). The 14:48 slot refused (HelloForever merged and not installed); the 14:30 swap's probe was the 15:18 slot. Since 14 Dec an add-on or reader change merges only in the swap that installs it (`LESSONS.md`). The next swap: `docs/code-standards.md`, This machine.
 
@@ -71,13 +71,16 @@ The ids in brackets (RA, PK) are labels of the companion lead session's roadmap 
 0. Now (31 Dec 2026): nothing is half done. No add-on or reader goes to the mini on 31 Dec (the lead session). Wait for the lead session's word on the next swap (#848, and #843 when a program reads `lag`). Rehearse that swap's kit before it. Then the live checks: `plan/01` sections 37 and 42 to 47, `plan/05` section 35, `plan/06` L55, and those of #829 and #833. For #449 step d: no fight record is on the mini yet (30 Dec, 14:23: no `fights` folder).
 1. Installed 14 Dec 14:30 (#750: HelloTrade 0.4.45 and the reader of format 4); its probe is the 15:18 slot (14:48 refused: HelloForever 0.23.9 merged and not installed). Then its live checks, `plan/06` L53 and L54; L55 needs why 1.
 2. #449 (RA3) by `docs/plans/449.md` (#752): steps a (#753), b and c (#756, #754 joined into it) merged and installed on the mini (14 Dec 14:48 and 16:31). Next: d, the live check (a fight on the character, the reader run with `--fights DIR`; the app must pass that flag: without it the reader drops object 30; the app's change that passes it, with `~/Library/Application Support/HelloLink/fights/`, is merged on the app's side and goes live at the lead session's next app install, which sends "app installed"; the first record may wait for the owner's own play, because the trade character seldom fights), then e (the app). Then: RA15 (reader frames by default for live walks); RA6 (RA9 is done; RA7 has live checks only, above).
-3. Done on 13 Dec 2026: RA2 (#731), RA16 (#736), RA20 (#737), RA23 (#733), #489's spec (#738), hard rule 12's hook (#739); RA1 (above); RA5 (#475 closed); RA12 (this file); RA13 (`LESSONS.md` has 15 entries; its first `###` heading is the entry template); RA14, the local ops scripts (outside this repository): all executable, `build-reader-mini.sh`'s stop time works under sh and zsh, `install-reader.sh` runs `installed-vs-main.sh` after an install on the mini.
 
 ## How the new session starts
 
 1. Open Claude Code in `~/Coding/helloforever` on the Mac Studio, named `HelloForever`. A worktree for an open branch: `git worktree add .claude/worktrees/<name> <branch>`.
 2. Read, in this order: the companion's handoff index; `AGENTS.md`; `LESSONS.md`; `docs/autonomy-ledger.md`; this file; `docs/owner-decisions.md`; the local memory index.
-3. Check, and read each answer: on a new machine or checkout, first `git config --local user.email` (it must be the GitHub noreply address; `docs/owner-decisions.md`, 2026-12-01); `git fetch --prune && git status && gh pr list`; on the mini, outside the slot windows, `sh tools/diagnostics/installed-vs-main.sh` (exit 0; no fetch by hand there). It compares with `main` as the mini last fetched it, so read the commit on its first line: when that is not the Studio's `origin/main`, `git diff --name-only <that commit> origin/main` on the Studio must show no add-on or reader change; the reader's `/state` (`docs/handoff-history.md`, Next steps, step 1, says how to read it). The local skill `helloforever-ops` (`state.sh`) reads the reader in one call.
+3. Check, and read each answer:
+   - On the Studio, on a new machine or checkout first: `git config --local user.email` (it must be the GitHub noreply address; `docs/owner-decisions.md`, 2026-12-01).
+   - On the Studio: `git fetch --prune && git status && gh pr list`.
+   - On the mini, outside the slot windows: `sh tools/diagnostics/installed-vs-main.sh` (exit 0; no fetch by hand there). It compares with `main` as the mini last fetched it, so read the commit on its first line: when that is not the Studio's `origin/main`, `git diff --name-only <that commit> origin/main` on the Studio must show no add-on or reader change.
+   - From the Studio, outside the slot windows: the reader's `/state` (`docs/handoff-history.md`, Next steps, step 1, says how to read it). The local skill `helloforever-ops` (`state.sh mini`) reads the reader in one call.
 4. Tell the other lanes "HelloForever is live in this session".
 5. Carry on with Next steps. Keep this file short and current.
 
