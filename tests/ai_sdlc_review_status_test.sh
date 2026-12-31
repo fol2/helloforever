@@ -99,5 +99,31 @@ comments "$c"
 check "the real script: an awk that fails is an error, not a head waiting for its review (#84, review)" \
     "$(run "" 0 0 "$c" broken | cut -d' ' -f2)" "error"
 
+# Who wrote a comment (#855's audit): anyone may comment on a public repository, so only the owner's, a member's or a
+# collaborator's counts. A `gh` that answers `pr view` as the real one does: its --jq over the comments' JSON.
+mkdir "$tmp/gh"
+cat > "$tmp/gh/gh" <<'GH'
+#!/bin/sh
+while [ $# -gt 0 ]; do [ "$1" = --jq ] && { jq -r "$2" "$GH_JSON"; exit; }; shift; done
+exit 9
+GH
+chmod 755 "$tmp/gh/gh"
+# said ASSOCIATION VERDICT ...: the script's exit code with one comment for each pair, oldest first
+said() {
+    while [ $# -gt 0 ]; do
+        jq -n --arg a "$1" --arg b "VERDICT: $2
+Reviewed head: $A" '{authorAssociation: $a, body: $b}'
+        shift 2
+    done | jq -s '{comments: .}' > "$tmp/comments.json"
+    PATH="$tmp/gh:$PATH" GH_JSON="$tmp/comments.json" sh "$ROOT/.ai-sdlc/review_on_head.sh" 1 "$A" --repo o/r > /dev/null 2>&1
+    echo $?
+}
+for who in OWNER MEMBER COLLABORATOR; do check "an APPROVE by $who counts" "$(said $who APPROVE)" 0; done
+for who in NONE CONTRIBUTOR FIRST_TIME_CONTRIBUTOR; do
+    check "an APPROVE by $who does not count" "$(said $who APPROVE)" 1
+done
+check "a stranger's APPROVE does not lift the owner's REQUEST CHANGES" "$(said OWNER "REQUEST CHANGES" NONE APPROVE)" 1
+check "a stranger's REQUEST CHANGES does not hold the owner's APPROVE" "$(said OWNER APPROVE NONE "REQUEST CHANGES")" 0
+
 echo "== $n checks, $failed failed"
 [ "$failed" -eq 0 ]

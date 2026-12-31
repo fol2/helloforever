@@ -110,6 +110,10 @@ check "a /state field present is GREEN" 0 "^GREEN +T-hover +trade.hover in /stat
 check "a /state field absent is NONE" 0 "^NONE +S-fast +state.fast.position not in /state now" seen S-fast
 check "no HT_LOG: an ht row is NONE" 0 "^NONE +T-ping +HT_LOG not set" env -u HT_LOG READER=http://127.0.0.1:9 /usr/bin/perl "$lf" T-ping
 check "a bad READER: the check cannot run" 2 "^ERROR READER" env READER='http://x;rm' /usr/bin/perl "$lf" T-ping
+check "an HT_LOG that does not open: the check cannot run" 2 "^ERROR HT_LOG" env HT_LOG="$T/none.jsonl" /usr/bin/perl "$lf" T-ping
+# a check of nothing is no pass: a prefix that names no row, alone and beside one that does
+check "a prefix with no row: the check cannot run" 2 "^ERROR no row .*ZZ-" strict ZZ-
+check "a prefix with no row beside a good one: the check cannot run" 2 "^ERROR no row .*t-" strict T-cancel t-
 
 echo "== $n checks, $bad failed"
 [ "$bad" -eq 0 ]
