@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2026-12-31: The Mac Studio runs this repository's Mac CI job
+- Decision: The CI job that needs macOS (`capture-tool` in `ci.yml`) runs on a runner of this repository on the owner's Mac Studio, not on a GitHub Mac. The repository stays public and where it is. The lane chose this way, not a move to the organisation as a private repository: on its plan GitHub signs no build of a private repository, and the reader's install needs that signature.
+- Why: Owner, 31 Dec 2026, in this lane's chat: "why we use github's mac? we use local ci runner. we use this studio for ci.", then "it doesn't matter we public/private. it should be convenience ourselves". The way is the lane's own choice under those words.
+- Scope: The Mac job of `ci.yml`. The runner works as the owner's user, so only collaborators may open a pull request (`pull_request_creation_policy` = `collaborators_only`), and every outside contributor's run needs an approval. Before either setting is loosened, take the runner off. The Linux jobs and the AI-SDLC checks stay on GitHub's free machines. The reader's signed build stays on a GitHub machine: `tools/reader-artifact.sh` refuses one from a self-hosted runner.
+
 ## 2026-12-13: Every lane may do every task that helps the goal, without asking the owner
 - Decision: While the owner is away from the desktop (from 13 Dec 2026, for about three weeks), every lane does each task that helps the goal without his approval and without questions to him. Work that needs his play is done another way (captured frames, the trading character's own trips, a walk leg) or parked with a record. Only the companion's lead session sends him messages (one daily report).
 - Why: Owner, 13 Dec 2026, relayed by the companion's lead session: "I explicitly approve you and all other lanes for all the tasks that is helping our goal." and "I am not with the desktop anymore". The parts on play and messages are the lead session's paraphrase of the same instruction.
