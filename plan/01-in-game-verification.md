@@ -1195,3 +1195,30 @@ What the mock client proved: `tests/strip1_addon_test.lua`. By the owner's play,
 - [ ] A fight away from both marks: `objects.4.text` does not change by a shot.
 
 Result: not run yet.
+
+## 48. Values the client withholds, and failed quests (HelloForever 0.24.1)
+
+What the mock client proved: `tests/fights_harness_more.lua`, sections 16n to 16q. By the owner's play.
+
+- [ ] `/hello selftest`: `C_QuestLog.IsFailed` is among the missing APIs, or not. Not missing: fail a timed or an escort quest, and
+      after a `/reload` its saved state is `failed`.
+- [ ] `/hello snap` right after a fight, then a `/reload`: `freshness.stats` is `ok`. `stale` says that a getter gave nothing;
+      write which one.
+- [ ] After a login and 6 minutes of play: `stats`, `level`, `gold`, `gear`, `talents`, `professions`, `reputation` and `quests` are all
+      `ok`. A section that stays `stale` has a rule here that is too strict for this client. `reputation` needs one header
+      open in the reputation window.
+- [ ] A talent point spent, then 10 s: `talents` is `ok` with the new points (the ranks add up to the points spent).
+- [ ] The last two quests abandoned within 5 s, then 20 s with no quest taken: after a `/reload` the log is empty, both are in
+      `abandoned`, and `quests` is `ok`.
+- [ ] Fishing, one catch looted within 3 s of the cast's event: one `profession_loot`. In a group, another player's loot gives none.
+
+Result: not run yet.
+
+## 49. One look after a long time hidden (HelloLink 0.23.1.30)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, its last check.
+
+- [ ] `/hlink strip off`, 30 minutes or more, `/hlink strip on`, with the assistant on: `/dump HelloLinkAssist.left` before
+      and a few seconds after differ by one, not by three or more.
+
+Result: not run yet.
