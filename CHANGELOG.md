@@ -2,6 +2,12 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.33 — 2027-01-01 (the arrow's step: still to do, or left behind)
+
+**Added** (`docs/STRIP.md` section 6, object 7). `active` is `true` while RestedXP shows the arrow's step, a sticky one too, `false` once
+the step is done or passed, and `null` with no step. Before, a reader could not tell a sticky step before the current one from an arrow
+left behind. The reader does not change. Live check: `plan/01` section 52.
+
 ## HelloLink 0.23.1.32 — 2027-01-01 (the flight taken)
 
 **Added** (`docs/STRIP.md` section 6, object 28). `flight` says which flight the player took: the taxi node ids from the departure over

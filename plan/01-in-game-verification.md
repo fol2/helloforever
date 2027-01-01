@@ -1243,3 +1243,12 @@ source (`Blizzard_FlightMap`, the mirror at 28a0b34, 1.60.1 build 71427).
 - [ ] Click a flight that the client refuses (no money): `flight` goes after 20 s.
 
 Result: not run yet.
+
+## 52. The arrow's step, active or left behind (HelloLink 0.23.1.33)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the three checks that name "active".
+
+- [ ] With a sticky step shown and the arrow at it: object 7's `active` is `true`, and its `step` is under the current step.
+- [ ] That step done: `active` is `false`, or the arrow is at another step with `true`.
+
+Result: not run yet.

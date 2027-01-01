@@ -3223,8 +3223,11 @@ local function waypointText()
     if not finite(index) or index < 0 or index ~= floor(index) then index = nil end
     -- the guide's name (seen 14 Nov 2026: currentGuide.name "29-32 Duskwood")
     local guide = guideText(rawField(rawField(rawget(_G, "RXP"), "currentGuide"), "name"), 200)
-    return ('{"source": "RXPGuides", "guide": %s, "map": %s, "x": %s, "y": %s, "title": %s, "step": %s, "text": %s}'):format(
-        guide and jsonString(guide) or "null", jsonNumber(map), jsonNumber(x / 100 * 65535 + 0.5), jsonNumber(y / 100 * 65535 + 0.5),
+    -- RestedXP sets step.active on each step it shows now, a sticky one too, and clears it when the step is done or
+    -- passed; a hidden arrow keeps its old element, so false is an arrow left behind
+    local active = usable(step) and tostring(rawField(step, "active") == true) or "null"
+    return ('{"source": "RXPGuides", "active": %s, "guide": %s, "map": %s, "x": %s, "y": %s, "title": %s, "step": %s, "text": %s}'):format(
+        active, guide and jsonString(guide) or "null", jsonNumber(map), jsonNumber(x / 100 * 65535 + 0.5), jsonNumber(y / 100 * 65535 + 0.5),
         title and jsonString(title) or "null", index and jsonNumber(index) or "null", text and jsonString(text) or "null")
 end
 
