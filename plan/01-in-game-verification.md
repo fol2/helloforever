@@ -1231,3 +1231,15 @@ What the mock client proved: `tests/hellolink_auraarea_test.lua`, the checks nam
 - [ ] `/hlink auras on`, then `/reload`: the area shows, and again after the reload. `/hlink auras off` hides it.
 
 Result: not run yet.
+
+## 51. The flight taken (HelloLink 0.23.1.32)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks named "flight:". The client's functions are from its own UI
+source (`Blizzard_FlightMap`, the mirror at 28a0b34, 1.60.1 build 71427).
+
+- [ ] Take a flight with a hop. Object 28's `flight` has the departure, each hop and the destination as ids, none of them `null` (this
+      proves that the map can still be read right after the click).
+- [ ] `/reload` in the air: the same `flight` comes back. At the landing it goes.
+- [ ] Click a flight that the client refuses (no money): `flight` goes after 20 s.
+
+Result: not run yet.
