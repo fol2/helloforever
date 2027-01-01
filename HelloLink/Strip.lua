@@ -2850,6 +2850,75 @@ ns.Strip2.stampWindows = function(now)
     for _, key in ipairs(ns.Strip2.NPC_WINDOWS) do
         if w[key] and w[key].at == nil then w[key].at = now end
     end
+    ns.Strip2.flightStep(now)
+end
+-- `flight`: { path, to, at } from the click on the flight map until the landing. `path`: the departure's node id, each
+-- hop's and the destination's, false for one not read. The hook runs after the client's own call, also when another
+-- add-on makes it; the routes are read as Blizzard_FlightMap reads them. `since`: the first update that saw it.
+ns.Strip2.flightTaken = function(slot)
+    slot = plain(slot)
+    local here, to, ids = false, nil, {}
+    local okM, map = read("GetTaxiMapID")
+    local okN, nodes = read("C_TaxiMap.GetAllTaxiNodes", okM and map or 0)
+    for _, node in ipairs(okN and usable(nodes) and nodes or {}) do
+        local okI, id = field(node, "nodeID")
+        local okS, at = field(node, "slotIndex")
+        local okT, state = field(node, "state")
+        local okW, name = field(node, "name")
+        if okI and okS and finite(id) and finite(at) then
+            ids[at] = id
+            if okT and state == 0 then here = id end   -- Enum.FlightPathState.Current
+            if at == slot and okW then to = name end
+        end
+    end
+    local path = { here, slot and ids[slot] or false }
+    local okR, routes = read("GetNumRoutes", slot)
+    if okR and finite(routes) and routes > 1 then
+        path = { here }
+        for r = 1, routes do
+            local ok, stop = read("TaxiGetNodeSlot", slot, r, false)
+            path[r + 1] = ok and stop and ids[stop] or false
+        end
+        path[routes + 1] = ids[slot] or false
+    end
+    if to == nil and slot then to = get("TaxiNodeName", slot) end
+    ns.Strip2.flight, ns.Strip2.flightSince, ns.Strip2.flown = { path = path, to = guideText(to, 200) }, nil, false
+    ns.Strip2.flightWait = 20
+    mark(28)
+end
+-- At each update: the click's time, and the end: the landing, or 20 s with no take-off. Saved for a /reload in the air.
+ns.Strip2.flightStep = function(now)
+    local S2 = ns.Strip2
+    local f = S2.flight
+    if not f then return end
+    if f.at == nil then f.at = now end
+    if not S2.flightSince then S2.flightSince, db.flight = now, f end
+    local ok, on = read("UnitOnTaxi", "player")
+    if ok and on then
+        S2.flown = true
+    elseif ok and S2.flown or not S2.flown and now - S2.flightSince >= S2.flightWait then
+        S2.flight, db.flight = nil, nil
+        mark(28)
+    end
+end
+-- After each loading screen. A /reload keeps the client's clock and the saved flight; a login does not.
+ns.Strip2.flightBack = function(isReload)
+    local f = ns.Strip2.flight or isReload and db.flight
+    db.flight = nil
+    if type(f) ~= "table" or type(f.path) ~= "table" or #f.path < 2 then return end
+    if f.at and not finite(f.at) then f.at = false end
+    ns.Strip2.flight, ns.Strip2.flightSince, ns.Strip2.flown = f, nil, false
+    ns.Strip2.flightWait = 3   -- the taxi flag may come a moment after the loading screen
+    mark(28)
+end
+ns.Strip2.flightText = function(f)
+    local ids = {}
+    for i, id in ipairs(f.path) do ids[i] = finite(id) and jsonNumber(id) or "null" end
+    return ('{"path": [%s], "to_name": %s, "at": %s}'):format(concat(ids, ", "), f.to and jsonString(f.to) or "null",
+        f.at and ("%.3f"):format(f.at) or "null")
+end
+if type(_G.hooksecurefunc) == "function" and type(rawget(_G, "TakeTaxiNode")) == "function" then
+    pcall(_G.hooksecurefunc, "TakeTaxiNode", function(slot) pcall(ns.Strip2.flightTaken, slot) end)
 end
 -- The strip turns on (review of #572): its row was hidden, so no update ran since a window opened
 -- unstamped, and its open time is not known.
@@ -2858,10 +2927,13 @@ ns.Strip2.unknownOpens = function()
     for _, key in ipairs(ns.Strip2.NPC_WINDOWS) do
         if w[key] and w[key].at == nil then w[key].at = false end
     end
+    local f = ns.Strip2.flight
+    if f and f.at == nil then f.at = false end
 end
 ns.Strip2.windowText = function()
     local w = ns.Strip2.windows
-    if not (w.merchant or w.loot or w.quest or w.gossip or w.bank or w.taxi) then return "null" end
+    local flight = ns.Strip2.flight
+    if not (w.merchant or w.loot or w.quest or w.gossip or w.bank or w.taxi or flight) then return "null" end
     local function npcWindow(v)
         if not v then return "null" end
         return ('{"npc": %s, "at": %s}'):format(v.npc or "null", v.at and ("%.3f"):format(v.at) or "null")
@@ -2928,8 +3000,8 @@ ns.Strip2.windowText = function()
         quest = ('{"page": "%s", "id": %s, "title": %s, "xp": %s, "money": %s, "rewards": %s, "choices": %s}'):format(w.quest, jsonNumber(id),
             guideText(title, 200) and jsonString(title) or "null", jsonNumber(xp), jsonNumber(money), jsonNumber(rewards), jsonNumber(choices))
     end
-    return ('{"merchant": %s, "loot": %s, "quest": %s, "gossip": %s, "bank": %s, "taxi": %s}'):format(merchant, lootText, quest,
-        npcWindow(w.gossip), npcWindow(w.bank), npcWindow(w.taxi))
+    return ('{"merchant": %s, "loot": %s, "quest": %s, "gossip": %s, "bank": %s, "taxi": %s%s}'):format(merchant, lootText, quest,
+        npcWindow(w.gossip), npcWindow(w.bank), npcWindow(w.taxi), flight and ', "flight": ' .. ns.Strip2.flightText(flight) or "")
 end
 
 -- Object 29: the open merchant's whole list as HelloForever read it (#481). HelloForever states it,
@@ -3151,8 +3223,11 @@ local function waypointText()
     if not finite(index) or index < 0 or index ~= floor(index) then index = nil end
     -- the guide's name (seen 14 Nov 2026: currentGuide.name "29-32 Duskwood")
     local guide = guideText(rawField(rawField(rawget(_G, "RXP"), "currentGuide"), "name"), 200)
-    return ('{"source": "RXPGuides", "guide": %s, "map": %s, "x": %s, "y": %s, "title": %s, "step": %s, "text": %s}'):format(
-        guide and jsonString(guide) or "null", jsonNumber(map), jsonNumber(x / 100 * 65535 + 0.5), jsonNumber(y / 100 * 65535 + 0.5),
+    -- RestedXP sets step.active on each step it shows now, a sticky one too, and clears it when the step is done or
+    -- passed; a hidden arrow keeps its old element, so false is an arrow left behind
+    local active = usable(step) and tostring(rawField(step, "active") == true) or "null"
+    return ('{"source": "RXPGuides", "active": %s, "guide": %s, "map": %s, "x": %s, "y": %s, "title": %s, "step": %s, "text": %s}'):format(
+        active, guide and jsonString(guide) or "null", jsonNumber(map), jsonNumber(x / 100 * 65535 + 0.5), jsonNumber(y / 100 * 65535 + 0.5),
         title and jsonString(title) or "null", index and jsonNumber(index) or "null", text and jsonString(text) or "null")
 end
 
@@ -5271,6 +5346,7 @@ local EVENTS = {
     LEARNED_SPELL_IN_TAB = function() mark(10) ns.bookChanged = true end,
     PLAYER_ENTERING_WORLD = function(isLogin, isReload)   -- after every loading screen: an instance too
         mark(3) mark(10) mark(20) mark(21) mark(35)
+        ns.Strip2.flightBack(plain(isReload) == true)
         -- the completed quests and the login's record only at a login or a reload, not at each instance
         if plain(isLogin) == true or plain(isReload) == true then
             mark(19)

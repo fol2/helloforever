@@ -127,9 +127,22 @@ fn a_row_of_1_pixel_squares_scaled_up_reads_as_written() {
     // chunk near the picture's edge may have lost one there, and is refused)
     let (w, h) = (row.len() + 400, 6);
     let src = game(&v, &row, w, h);
-    // 4/3 as on the mini, and 1.2. At 1.25, 1.5 and 1.75 the finder's edges blend into a digit of
-    // their own (red and green into yellow), so no finder is found there: not read yet.
-    for ratio in [4.0 / 3.0, 1.2] {
+    // 4/3 as on the mini, 1.75 as on the Studio (1 Jan 2027), the MacBook Pro's 4112 / 3456, and others. At 1.25, 1.5
+    // and 1.75 the finder's edges blend into a digit of their own (red and green into yellow).
+    for ratio in [
+        4.0 / 3.0,
+        1.2,
+        1.75,
+        1.5,
+        1.25,
+        4112.0 / 3456.0,
+        1.11,
+        1.137,
+        1.416,
+        1.617,
+        1.871,
+        1.99,
+    ] {
         let bmp = scale(&src, w, h, ratio);
         let read = read_row(&bmp, None);
         assert!(
@@ -147,6 +160,12 @@ fn a_row_of_1_pixel_squares_scaled_up_reads_as_written() {
         // the row's place and side are the capture's pixels, for the band and the next read
         let (x0, top, side) = read.grid.unwrap();
         assert!((side - ratio).abs() < 0.01, "at {ratio}: the side {side}");
+        if ratio == 1.75 {
+            assert!(
+                (side - ratio).abs() < 1e-9,
+                "a near fraction is exact: {side}"
+            ); // the trade area is placed by it
+        }
         assert!(
             x0.abs() < 1.0 && top == 0,
             "at {ratio}: the place {x0}, {top}"
@@ -164,8 +183,7 @@ fn a_row_of_1_pixel_squares_scaled_up_reads_as_written() {
 fn a_ratio_the_finder_cannot_tell_keeps_every_chunk() {
     // review of #706: the finder's six squares give the ratio to about a sixth, and a ratio a
     // little off still passes the fixed part's check but drops the chunk. The game's width is a
-    // whole number, so a display's ratio need not be a small fraction: 5120 / 3842. (The MacBook
-    // Pro's earlier mode, 4112 / 3456, is not read: docs/STRIP.md, section 1.) The first case's
+    // whole number, so a display's ratio need not be a small fraction: 5120 / 3842. The first case's
     // frame with a chunk added, so that the frame runs on past its fixed part.
     use hellolink_format::three::{Chunk, pack, unpack};
     const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -200,22 +218,52 @@ fn a_ratio_the_finder_cannot_tell_keeps_every_chunk() {
         squares(&case)
     };
     let row = row_of(&frame);
-    // 5120 / 3843: the redesign's review saw the 4/3 trial read a chunk's id as 0, "no chunk"
-    for (backing, game_width) in [(5120usize, 3842usize), (5120, 3843), (5120, 3840)] {
+    // a row longer than any in play (about 910 squares before the chunk, at 3 bits): two sections that no reader knows
+    // make the fixed part about 940 squares, then the longest chunk
+    let (fill, most) = ([0x6bu8; 255], [0xa7u8; 255]);
+    let mut more = sections.clone();
+    more.extend([(200, &fill[..]), (201, &fill[..])]);
+    let most = Chunk {
+        data: &most,
+        ..chunk
+    };
+    let long = pack(f.session, f.dwell, f.seq, &more, Some(&most)).unwrap();
+    let long_row = row_of(&long);
+    // 5120 / 3843: the redesign's review saw the 4/3 trial read a chunk's id as 0, "no chunk". Then the Studio's
+    // display (1 Jan 2027), the MacBook Pro's earlier one, and widths whose ratio is no small fraction
+    for (backing, game_width) in [
+        (5120usize, 3842usize),
+        (5120, 3843),
+        (5120, 3840),
+        (6720, 3840),
+        (6720, 3839),
+        (6720, 3843),
+        (6720, 4480),
+        (6720, 4477),
+        (4800, 3840),
+        (4112, 3456),
+        (5120, 4266),
+        (6016, 3384),
+        (7680, 3862),
+        (4500, 4080),
+    ] {
         let ratio = backing as f64 / game_width as f64;
-        let src = game(&v, &row, game_width, 6);
-        let read = read_row(&scale(&src, game_width, 6, ratio), None).unwrap();
-        assert_eq!(
-            (read.why.as_deref(), read.raw.as_deref()),
-            (None, Some(&frame[..])),
-            "at {backing} / {game_width}: the whole frame"
-        );
-        let got = read.frame.unwrap().chunk.unwrap();
-        assert_eq!(
-            (got.oid, got.version, &got.data[..]),
-            (6, 43329, &data[..]),
-            "at {backing} / {game_width}: the chunk"
-        );
+        for (row, frame, data) in [(&row, &frame, &data[..]), (&long_row, &long, most.data)] {
+            let src = game(&v, row, game_width, 6);
+            let read = read_row(&scale(&src, game_width, 6, ratio), None);
+            let read = read.unwrap_or_else(|| panic!("at {backing} / {game_width}: no row"));
+            assert_eq!(
+                (read.why.as_deref(), read.raw.as_deref()),
+                (None, Some(&frame[..])),
+                "at {backing} / {game_width}: the whole frame"
+            );
+            let got = read.frame.unwrap().chunk.unwrap();
+            assert_eq!(
+                (got.oid, got.version, &got.data[..]),
+                (6, 43329, data),
+                "at {backing} / {game_width}: the chunk"
+            );
+        }
     }
     // review of #706, rounds 2 and 3 (the redesign note): at 5120 / 4266 the true ratio fell
     // between the sharpening's steps, and the frame came back without its chunk. A scaled read
