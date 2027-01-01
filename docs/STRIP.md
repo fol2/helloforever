@@ -51,9 +51,11 @@ pixels high and starts at the game's top-left corner by default; the player can 
    capture is taken only with a checked chunk. So no caller gets a part of a frame. The row's place and side come back in capture pixels. Limits: the row on the window's top
    line from its left edge (the default place), one lane; a ratio whose fixed part no tried ratio (the measured side and
    those fractions) reads, which is a ratio more than about 0.004 from each of them, and even some
-   nearer (5120 / 3844, 0.0014 from 4/3) (the MacBook Pro's earlier 4112 / 3456) is not read; at
-   1.25, 1.5 and 1.75 the finder's edges blend into digits of their own, so no finder is found there
-   yet. The trade area (`docs/specs/414-strip.md`) is not read in such a capture.
+   nearer (5120 / 3844, 0.0014 from 4/3) is not read that way. **When no row is read so** (1 Jan 2027), the reference
+   reader takes the picture's top-left corner, undoes the filter there at each ratio from 1.1 to 1.994 in steps of
+   0.001, and looks for the finder only then: in the scaled picture itself the finder can blend into other digits (at
+   1.25, 1.5 and 1.75). The first ratio whose fixed part passes is sharpened as above. So no ratio in that range has to
+   be known before (the Studio: 3840 game pixels in 6720, 1.75). The trade area (`docs/specs/414-strip.md`) is not read in such a capture.
 4. Once found, capture only the row's rectangle. Look again when captures stop decoding.
 5. On macOS with ScreenCaptureKit (measured 13 Nov 2026):
    - One stream a display at a time. A second stream on a display stops the first one

@@ -663,6 +663,15 @@ fn read(bmp: &Bitmap, hint: Option<(f64, i64, f64)>, scaled_too: Scaled) -> Opti
     {
         return Some(found);
     }
+    let found = search(bmp, rescue);
+    if rescue && found.as_ref().is_none_or(|r| r.frame.is_none()) {
+        return at_corner(bmp).or(found);
+    }
+    found
+}
+
+/// The first row whose finder stands in the picture as captured. `rescue`: a row that gives no frame is tried scaled.
+fn search(bmp: &Bitmap, rescue: bool) -> Option<Row> {
     for y in 0..bmp.height {
         for m in finder_matches(bmp.digits(y)) {
             let start = m[1].0 as f64;
@@ -759,6 +768,24 @@ fn read(bmp: &Bitmap, hint: Option<(f64, i64, f64)>, scaled_too: Scaled) -> Opti
     }
     None
 }
+
+/// The row of 1-pixel squares at the picture's top-left corner, at any ratio of `SCALED`: the filter is undone first,
+/// at each ratio in turn, and only then is the finder looked for. In the scaled picture itself the finder can blend
+/// into other digits (1.25, 1.5, 1.75: on 1 Jan 2027 the Studio's 3840 game pixels filled 6720, and a first find took
+/// luck). The finder is 8 squares and the fixed part under `FIXED`, so each trial reads only the picture's left end;
+/// the first ratio that reads a frame there goes to `scaled`, which sharpens it on the whole line.
+fn at_corner(bmp: &Bitmap) -> Option<Row> {
+    let line = bmp.top(3);
+    let (finder, fixed) = (line.top(1).left(20), line.left(FIXED));
+    (1100..1995)
+        .map(|r| f64::from(r) / 1000.0)
+        .filter(|&r| finder.unscaled(r, 0, 1).digits(0).starts_with(&FINDER))
+        .find(|&r| scaled_at(&fixed, 0, r).is_some())
+        .and_then(|r| scaled(bmp, 0, &[r]))
+}
+
+/// Capture pixels that hold a row's fixed part at the largest ratio: under 400 squares before the chunk.
+const FIXED: usize = 800;
 
 /// Square sides, in capture pixels, of squares of 1 game pixel scaled up by the window server:
 /// on 11 Dec 2026 the mini's 3840 game pixels filled a window of 5120 (4/3). Under 1.1 the row
