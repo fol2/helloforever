@@ -669,7 +669,14 @@ check("the rest object: 0 when the client gives nothing", has(round, bin(8, '{"r
 RXP = { arrowFrame = { element = { zone = 1434, x = 40.635038182542, y = 3.5139672370787, step = { title = "Step 12" } } } }
 local way = watch(30)
 check("the waypoint: the map, and x and y as the position has them (per cent of the map to 0..65535); the step's title",
-  has(way, '[7, 0, "{\\"source\\": \\"RXPGuides\\", \\"guide\\": null, \\"map\\": 1434, \\"x\\": 26630, \\"y\\": 2303, \\"title\\": \\"Step 12\\", \\"step\\": null, \\"text\\": null}"]'))
+  has(way, '[7, 0, "{\\"source\\": \\"RXPGuides\\", \\"active\\": false, \\"guide\\": null, \\"map\\": 1434, \\"x\\": 26630, \\"y\\": 2303, \\"title\\": \\"Step 12\\", \\"step\\": null, \\"text\\": null}"]'))
+-- RestedXP shows the step now (a sticky one too): step.active is true; nil once it is done or passed.
+RXP.arrowFrame.element.step.active = true
+check("the arrow's step is one that the guide shows now: active true", has(watch(32), '\\"RXPGuides\\", \\"active\\": true, \\"guide\\": null, '))
+RXP.arrowFrame.element.step.active = nil
+check("the step done, the arrow's element left behind: active false", has(watch(32), '\\"RXPGuides\\", \\"active\\": false, \\"guide\\": null, '))
+RXP.arrowFrame.element.step = nil
+check("an arrow with no step (the corpse): active null", has(watch(32), '\\"RXPGuides\\", \\"active\\": null, \\"guide\\": null, '))
 RXP.arrowFrame.element = { zone = 1437, x = 10, y = 60.5, title = 'Kill "Crocs"', step = { arrowtext = "not this" } }
 check("another place within about a second, with no client event; the element's own title first, a quote escaped",
   has(watch(32), '\\"map\\": 1437, \\"x\\": 6554, \\"y\\": 39649, \\"title\\": \\"Kill \\\\\\"Crocs\\\\\\"\\", '))
@@ -701,9 +708,9 @@ end
 -- The guide's name (#64; seen 14 Nov 2026: currentGuide.name "29-32 Duskwood").
 RXP.currentGuide = { name = "29-32 Duskwood", key = "RestedXP Forever Guide (A)|Speedrun Guide 30-40|29-32 Duskwood" }
 RXP.arrowFrame.element = { zone = 1431, x = 50, y = 50 }
-check("the waypoint names the guide", has(watch(32), '{\\"source\\": \\"RXPGuides\\", \\"guide\\": \\"29-32 Duskwood\\", \\"map\\": 1431, '))
+check("the waypoint names the guide", has(watch(32), ', \\"guide\\": \\"29-32 Duskwood\\", \\"map\\": 1431, '))
 RXP.currentGuide = { name = "bad \255" }
-check("a guide name that is not UTF-8 is left out", has(watch(32), '{\\"source\\": \\"RXPGuides\\", \\"guide\\": null, \\"map\\": 1431, '))
+check("a guide name that is not UTF-8 is left out", has(watch(32), ', \\"guide\\": null, \\"map\\": 1431, '))
 -- Object 11 (#74): the guide's next steps.
 check("with no current step the steps object says null", has(watch(30), '[11, 0, "null"]'))
 RXP.currentGuide = { name = "G", steps = {
