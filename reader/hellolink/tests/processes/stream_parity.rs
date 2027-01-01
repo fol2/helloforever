@@ -18,6 +18,9 @@ use std::time::{Duration, Instant};
 const DONE: &str = "fake: done";
 /// The line of a stream's first frame after a failure (#792).
 const ANSWERS: &str = "the capture stream answers again after ";
+/// What the basics' third failure in a row gives (#770, and since #864 frames of under 0.5 s end no count).
+const NO_RESTART: &str = "capture service: not restarted: a stand-in game (HELLOLINK_GAME_PROCESS) \
+     (3 failed captures in a row, the last: the capture stream does not answer (fake: done))\n";
 /// The limit of a run.
 const RUN_WAIT: Duration = Duration::from_secs(60);
 
@@ -198,8 +201,12 @@ fn run(name: &str) {
     );
     // The frames that come back give a line (#792) that the Python reader did not write: it names the
     // failure of the line before it, and it is taken off. Only the basics' script has one.
+    // NO_RESTART comes right after the script's last failure, before the kill or not: taken off at the end only.
     let (mut rest, mut answers) = (Vec::new(), 0);
-    for line in err[first..].split_inclusive(|c| *c == b'\n') {
+    let ran = err[first..]
+        .strip_suffix(NO_RESTART.as_bytes())
+        .unwrap_or(&err[first..]);
+    for line in ran.split_inclusive(|c| *c == b'\n') {
         if !line.starts_with(ANSWERS.as_bytes()) {
             rest.push(String::from_utf8_lossy(line).into_owned());
             continue;

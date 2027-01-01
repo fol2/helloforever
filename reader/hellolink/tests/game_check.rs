@@ -20,7 +20,6 @@ impl Drop for Holder {
 
 #[test]
 fn a_command_line_that_names_the_game_is_not_the_game() {
-    let before = hellolink::capture::game_runs();
     let path = format!(
         "/Nowhere-{}/World of Warcraft.app/Contents/MacOS/World of Warcraft",
         std::process::id()
@@ -37,10 +36,10 @@ fn a_command_line_that_names_the_game_is_not_the_game() {
         Ok(true),
         "the holder runs, and its command line names the game's path"
     );
+    // that path as the install: a real game that runs on this Mac is not it, and hides no failure
     assert_eq!(
-        hellolink::capture::game_runs(),
-        before,
-        "a shell that names the game's path does not make the game run (whether the game runs \
-         on this machine or not)"
+        hellolink::capture::game_runs_for(Some(std::path::Path::new(&path))),
+        Ok(false),
+        "a shell that names the game's path does not make the game run"
     );
 }
