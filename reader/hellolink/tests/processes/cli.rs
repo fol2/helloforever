@@ -533,6 +533,44 @@ fn ctrl_c_while_the_slots_are_locked() {
     );
 }
 
+/// `watch --fights DIR --addons ADDONS` keeps DIR/builds.jsonl from the saved file (docs/FIGHTS.md).
+#[test]
+fn watch_keeps_the_build_records_of_the_saved_file() {
+    let root = folder("builds");
+    let (addons, fights) = (root.join("Interface/AddOns"), root.join("fights"));
+    let saves = root.join("WTF/Account/ONE/SavedVariables");
+    fs::create_dir_all(&addons).unwrap();
+    fs::create_dir_all(&saves).unwrap();
+    fs::write(
+        saves.join("HelloForever.lua"),
+        "HelloForeverDB = {\n[\"characters\"] = {\n[\"A-B\"] = {\n[\"guid\"] = \"G\",\n[\"contextBlobs\"] = {\n\
+         [\"g-1\"] = {\n[\"kind\"] = \"gear\",\n[\"data\"] = {\n[\"head\"] = \"h\",\n},\n[\"t\"] = 1,\n},\n},\n},\n},\n}\n",
+    )
+    .unwrap();
+    let args = [
+        "--capture",
+        FAKE,
+        "--addons",
+        addons.to_str().unwrap(),
+        "--fights",
+        fights.to_str().unwrap(),
+    ];
+    let mut w = Watch::with(
+        "builds-watch",
+        "list 0 2560 4\nstream 1 hold\n",
+        &args,
+        &[],
+        true,
+    );
+    let end = Instant::now() + Duration::from_secs(20);
+    let text = || fs::read_to_string(fights.join("builds.jsonl")).unwrap_or_default();
+    while !text().ends_with('\n') && Instant::now() < end {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(w.interrupt(5.0).is_some_and(|s| s.success()));
+    assert!(text().contains(r#""id":"g-1""#), "{}", text());
+}
+
 /// `history` and `assist --history` (docs/specs/331.md): the flag is taken, and a file that
 /// cannot be read stops the start with its path, not with the usage line.
 #[test]

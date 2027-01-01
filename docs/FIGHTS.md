@@ -46,7 +46,7 @@ example line above shows only a few fields. A reader asks most often for these:
 | Damage taken | `types.DamageTaken`: the same shape (totals per source, and its spells by `bySource`). A split by creature is not a field of its own. |
 | Casts by spell | `pull.casts` (the player) and `pull.petCasts` (the pet): spell id (a string) to count, successful casts only. `pull.castsDropped`: casts of further spells, past 40 different spells, not counted by spell. `spellNames`: spell id to name. |
 | Health and mana at most | `pull.start` and `pull.stop`: `hpMax`, `mpMax` (the primary power: mana for a hunter), `petHpMax`. The pet's power is absent. |
-| Build | `context.gear`, `context.talents`, `context.pet`: hashes (`g-`, `t-`, `p-` and 8 hex). What each hash stands for (the slots, the talents, the pet's summary) is in the saved data only (`contextBlobs`), never on the strip. |
+| Build | `context.gear`, `context.talents`, `context.pet`: hashes (`g-`, `t-`, `p-` and 8 hex). What each hash stands for (the slots, the talents, the pet's summary) is in the saved data (`contextBlobs`) and in `builds.jsonl` (below), never on the strip. |
 | Stats and auras before the pull (HelloForever 0.24.0) | `context.sheet` and `context.auras`: hashes (`s-`, `a-` and 8 hex), with `sheetAt` and `aurasAt`, the Unix second of each read. `context.pending`: a change may not have been read yet. `context.sheetLate`, `context.aurasLate`: a read from after the start, not the pre-pull state. The sheet's hash is that of object 34's text without `at` and `ms`, so a kept version of object 34 can be found by it. The auras' text is in the saved data only. All of these keys are absent where they alone would make the record too large for the strip (`docs/specs/449.md`, Size). `docs/SCHEMA.md`, Fight context. |
 | The pet's kind and level | Absent from the record. The saved snapshot has them (`snapshot.pet`). |
 
@@ -85,6 +85,25 @@ After each line, the reader says and tells (`--serve`'s `/events`) one event:
 sends the event right after its day line, before its index line, and the capture loop says it at its next turn (at the reader's end, after the
 writer has written what was handed to it). Object 30 is never an `object` or `stale-object` event and is not in
 `/state`.
+
+## The build records: `builds.jsonl`
+
+A fight names its gear, talents, pet, sheet and auras by hash. The strip never carries what a hash stands for, and the add-on keeps only
+the latest 200 of each kind. With `--addons` too, the reader copies each of them to `DIR/builds.jsonl`, append-only, with no limit:
+
+```json
+{"t":1798800000.12,"char":"Player-1-0000ABCD","id":"g-1a2b3c4d","kind":"gear","used":1798799000,"data":{"head":"..."}}
+```
+
+- `t`: the Unix time of the write. `char`: the GUID, `null` when the saved data has none. `used`: the add-on's time of last use at the
+  write; it is not updated. The order of the keys is not fixed.
+- `id`, `kind`, `data`: as in `contextBlobs` (`docs/SCHEMA.md`). A Lua table whose keys are 1 to n is a list, any other an object with text
+  keys. A record with no `data` is not written.
+- Each `(char, id)` has one line, also after a restart of the reader: the file is read at the first write. The same `id` has the same hashed
+  content for every character.
+- **When.** The client writes its saved file at a logout or a `/reload`. The reader looks at the dates of `HelloForever.lua` and its `.bak`
+  of each account each 5 s, and at its start. So a fight's `id` can come before its line.
+- A file that cannot be read or written is said once on stderr. A write is tried again each 5 s, a saved file cut short when it changes.
 
 ## Failures
 

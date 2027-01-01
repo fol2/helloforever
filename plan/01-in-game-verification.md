@@ -1222,3 +1222,54 @@ What the mock client proved: `tests/strip1_addon_test.lua`, its last check.
       and a few seconds after differ by one, not by three or more.
 
 Result: not run yet.
+
+## 50. The aura area is off by default (HelloLink 0.23.1.31)
+
+What the mock client proved: `tests/hellolink_auraarea_test.lua`, the checks named "off by default".
+
+- [ ] Log in with no choice saved: no line of cells below the strip, and object 32's `state` is `off`.
+- [ ] `/hlink auras on`, then `/reload`: the area shows, and again after the reload. `/hlink auras off` hides it.
+
+Result: not run yet.
+
+## 51. The flight taken (HelloLink 0.23.1.32)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the checks named "flight:". The client's functions are from its own UI
+source (`Blizzard_FlightMap`, the mirror at 28a0b34, 1.60.1 build 71427).
+
+- [ ] Take a flight with a hop. Object 28's `flight` has the departure, each hop and the destination as ids, none of them `null` (this
+      proves that the map can still be read right after the click).
+- [ ] `/reload` in the air: the same `flight` comes back. At the landing it goes.
+- [ ] Click a flight that the client refuses (no money): `flight` goes after 20 s.
+
+Result: not run yet.
+
+## 52. The arrow's step, active or left behind (HelloLink 0.23.1.33)
+
+What the mock client proved: `tests/strip1_addon_test.lua`, the three checks that name "active".
+
+- [ ] With a sticky step shown and the arrow at it: object 7's `active` is `true`, and its `step` is under the current step.
+- [ ] That step done: `active` is `false`, or the arrow is at another step with `true`.
+
+Result: not run yet.
+
+## 53. A fight's record has all its parts, once (HelloForever 0.24.2)
+
+What the mock client proved: `tests/fights_harness_more.lua`, the checks named "parts:".
+
+- [ ] After a play with ten fights or more: each new record has `stop`, and each one with a `pull` has `pull.t1` and `pull.stop`.
+- [ ] A record with no `pull` is of a session outside the player's combat: the reader's `--pulls` has no pull at its time.
+- [ ] Each pull in the reader's `--pulls` in which the player did damage has its record, and no fight has two keys, also after a `/reload` and
+      a new login.
+
+Result: not run yet.
+
+## 54. The build records are kept (HelloForever 0.24.3, and the reader)
+
+What the tests proved: `reader/hellolink/tests/builds.rs`; `tests/sheet_context_test.lua`, the checks that name a cap.
+
+- [ ] After a play and a logout: each `context.gear`, `context.talents` and `context.pet` of the new fight records has its line in
+      `builds.jsonl` of the fights folder.
+- [ ] After a restart of the reader: no `(char, id)` has two lines.
+
+Result: not run yet.

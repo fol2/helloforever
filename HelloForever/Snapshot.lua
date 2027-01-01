@@ -1024,8 +1024,9 @@ end
 -- Context blobs: cheap fight → gear/talents/pet/sheet/auras links (hashes, not
 -- copies per fight). The caps keep SavedVariables slim.
 ----------------------------------------------------------------------
-local CONTEXT_CAP = 40                          -- gear, talents and pet together
-local OWN_CAP = { sheet = 200, auras = 200 }    -- a kind with a cap of its own (#489): it evicts no other kind
+-- Each kind on its own. The reader copies them only at a logout or a /reload (docs/FIGHTS.md), so one long session
+-- must not pass it. A kind evicts no other.
+local CONTEXT_CAP = 200
 
 local function compactTalents(tal)
     if type(tal) ~= "table" then return nil end
@@ -1051,17 +1052,13 @@ local function putBlob(c, kind, id, data)
         return id
     end
     blobs[id] = { kind = kind, t = time(), data = data }
-    local own, n = OWN_CAP[kind], 0
-    local function sameGroup(v)
-        if own then return v.kind == kind end
-        return not OWN_CAP[v.kind]
-    end
-    for _, v in pairs(blobs) do if sameGroup(v) then n = n + 1 end end
+    local n = 0
+    for _, v in pairs(blobs) do if v.kind == kind then n = n + 1 end end
     local keep = c.contextIds
-    while n > (own or CONTEXT_CAP) do
+    while n > CONTEXT_CAP do
         local oldest, oldT
         for k, v in pairs(blobs) do
-            if k ~= id and sameGroup(v) and not (keep and (k == keep.gear or k == keep.talents or k == keep.pet)) then
+            if k ~= id and v.kind == kind and not (keep and (k == keep.gear or k == keep.talents or k == keep.pet)) then
                 if not oldT or (v.t or 0) < oldT then oldest, oldT = k, v.t or 0 end
             end
         end
