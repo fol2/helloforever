@@ -1674,8 +1674,19 @@ fn a_record_that_cannot_be_written_does_not_stop_watch() {
             .unwrap();
             line
         });
+        let other = pipe.clone();
         let (seqs, err) = record_to(&pipe, notes, move || {
             assert!(header.join().unwrap().contains("\"record\""));
+            // closed in every process: one that another test starts holds a copy until its exec
+            let flags = rustix::fs::OFlags::WRONLY | rustix::fs::OFlags::NONBLOCK;
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while rustix::fs::open(&other, flags, rustix::fs::Mode::empty()).is_ok() {
+                assert!(
+                    std::time::Instant::now() < end,
+                    "the pipe's other end stays open"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         });
         assert_eq!(seqs, [1, 2, 3], "{name}: the reader reads on");
         assert_eq!(
@@ -2551,7 +2562,14 @@ impl Rig {
         let (size, lists) = (self.size.clone(), self.lists.clone());
         let (from, c5) = (self.listed_from.get(), Arc::clone(&self.hands.clock));
         let (takes, why) = (self.list_takes.get(), self.unlisted_why.borrow().clone());
+        let tape = self.hands.tape.clone();
         w.window_size = Box::new(move |_| {
+            {
+                // a second capture tool that ends makes macOS end the stream of the first (1 Jan 2027)
+                let t = tape.borrow();
+                let closed = t.shut.iter().filter(|l| l.starts_with("close ")).count();
+                assert_eq!(closed, t.commands.len(), "a listing beside a live stream");
+            }
             lists.set(lists.get() + 1);
             let mut clock = c5.lock().unwrap();
             *clock += takes;

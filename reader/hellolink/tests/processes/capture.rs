@@ -70,7 +70,8 @@ fn child(dir: &Path, mark: &str, what: &str) -> (Vec<String>, PathBuf) {
     fs::write(&script, CHILD).unwrap();
     let mark = dir.join(mark);
     let command = vec![
-        "sh".to_string(),
+        // not `sh`: macOS's bash 3.2 misses a TERM that comes as its `wait` starts (1 Jan 2027: 21 of 11,021; dash 0 of 6,568)
+        "/bin/dash".to_string(),
         script.to_string_lossy().into_owned(),
         mark.to_string_lossy().into_owned(),
         what.to_string(),

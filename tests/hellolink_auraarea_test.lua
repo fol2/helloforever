@@ -120,8 +120,8 @@ _G.CreateFrame = function(kind, _, parent, template)
     return f
 end
 
-local function load()
-    _G.HelloLinkDB = {}
+local function load(saved)
+    _G.HelloLinkDB = { auraArea = saved or { on = true } }
     timers = {}
     reset()
     local ns = {}
@@ -162,6 +162,20 @@ end
 ----------------------------------------------------------------------
 -- Geometry (section 3)
 ----------------------------------------------------------------------
+-- Off by default (the owner, 1 Jan 2027): with no choice saved, nothing is made or shown; `on` is saved.
+for _, saved in ipairs({ {}, { off = true } }) do
+    local off, ev = load(saved)
+    off.AuraArea.place(0, 0, 1, 3840, 1)
+    runTimers()
+    fire(ev, "PLAYER_ENTERING_WORLD")
+    runTimers()
+    check(not areaFrame(ev) and not off.AuraArea.holdsMoves()
+        and find(off.AuraArea.manifestText({ key = false }), '"state":"off"'), "off by default: no area, the manifest says off")
+    off.AuraArea.command("on")
+    runTimers()
+    check(areaFrame(ev).shown and _G.HelloLinkDB.auraArea.on == true, "on: the area shows, the choice saved")
+end
+
 local ns, events = load()
 local A = ns.AuraArea
 check(type(A) == "table" and type(A.place) == "function" and type(A.manifestText) == "function", "AuraArea.lua gives ns.AuraArea")
@@ -344,7 +358,7 @@ A.place(50, 0, 1, 3840, 1)
 check(find(A.command("off"), "off"), "off: the reply")
 runTimers()
 check(not area.shown, "off cancels the pending step: the area stays hidden")
-check(find(A.manifestText({ key = false }), '"state":"off"') and _G.HelloLinkDB.auraArea.off == true, "off: saved, the manifest says off")
+check(find(A.manifestText({ key = false }), '"state":"off"') and not _G.HelloLinkDB.auraArea.on, "off: saved, the manifest says off")
 A.command("on")
 runTimers()
 check(area.shown and markerNumber(area) == 8 and find(A.manifestText({ key = false }), '"state":"set"'), "on: a re-layout")
