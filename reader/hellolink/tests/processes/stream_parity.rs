@@ -184,6 +184,15 @@ fn run(name: &str) {
         }
         assert!(got == want, "{name}.{what}, whole, as bytes");
     };
+    // up to the line that says the script is over: the next lines depend on when the kill lands
+    let mut end = 0;
+    for line in out.split_inclusive(|b| *b == b'\n') {
+        end += line.len();
+        if line.windows(DONE.len()).any(|w| w == DONE.as_bytes()) {
+            break;
+        }
+    }
+    out.truncate(end);
     compare("out", Some(out), want("out"));
     // the reader's first line says when it started and which build (a log kept across restarts reads
     // run by run); the Python reader wrote none, so it is checked for its form and taken off
