@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.24.2 — 2027-01-01 (a fight's record has all its parts, once)
+
+**Fixed** (`docs/SCHEMA.md`, Pull stats). Found in the records of the Studio, 31 Dec 2026 and 1 Jan 2027.
+- A fight that the client never announced has the block of its pull. Before, it had no `pull`.
+- The record waits for the end of combat, at most 3 s. Before, about a third of the first revisions had no `stop` and no `pull.t1`.
+- A fight announced again after its read, or listed again after a login, is not filed twice.
+
+Records already written do not change. The saved-data version stays 6. Live check: `plan/01` section 53.
+
 ## HelloLink 0.23.1.33 — 2027-01-01 (the arrow's step: still to do, or left behind)
 
 **Added** (`docs/STRIP.md` section 6, object 7). `active` is `true` while RestedXP shows the arrow's step, a sticky one too, `false` once

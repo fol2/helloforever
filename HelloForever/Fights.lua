@@ -50,6 +50,7 @@ local FL_STALE_MAX = 3         -- re-reads of an "updated" session that found no
 local FL_BAD_MAX = 3           -- re-reads that came back worse (a type failed) before one is stored anyway
 local FL_BAD_WAIT = 5          -- seconds between such retries
 local PULL_LEAD_SEC = 2        -- a session announced this long before combat starts is that pull's
+local REGEN_WAIT_SEC = 3       -- the longest wait for the end of combat after the restriction lifted
 local CAST_LEAD_SEC = 3        -- a cast that landed this long before combat starts opened the pull
 local CAST_RECENT_MAX = 8      -- out-of-combat casts remembered for that
 local CAST_SPELLS_MAX = 40     -- different spells counted per pull (player and pet together)
@@ -352,21 +353,24 @@ function ns.FightsSeen(sid)
     local now = time()
     -- A session we are not tracking (or one announced as new) under an id that carries a
     -- "read" marker. If the client announced a new session, the marker belongs to an
-    -- earlier fight: drop it. If not, keep it and let the read decide (`re`).
+    -- earlier fight: drop it. If not, keep it and let the read decide (`re`). The client also announces
+    -- a session it just ended again: the dropped marker stays on the new one (`was`) for finishRecord.
+    -- The client gives an id again only after its numbering restarts: only then can this be another fight (`reused`).
+    local was, reused = nil, d and d.restart
     if d and (s or tr.newPending) then
+        was = d
         tr.done[sid] = nil
         d = nil
     end
     tr.newPending = nil
     -- the previous open session ended when this one started
     for osid, os in pairs(tr.sessions) do
-        if osid < sid and not os.stop then os.stop = now end
-    end
+        if osid < sid and not os.stop then os.stop = now end    end
     -- Outside a pull (the meter event can beat PLAYER_REGEN_DISABLED) the hashes of this
     -- very moment are the pre-pull context; MH is then sampled when the fight is read.
     local ctx, mh, st
     if pull then ctx, mh, st = pull.ctx, pull.mh, pull.st else ctx = contextNow(c) end
-    tr.sessions[sid] = { start = now, re = d and true or nil, ctx = ctx, mh = mh, pull = st }
+    tr.sessions[sid] = { start = now, re = d and true or nil, ctx = ctx, mh = mh, pull = st, was = was, reused = reused }
     return false
 end
 
@@ -377,7 +381,8 @@ local function stampStop(now)
 end
 
 local function fightsBlocked()
-    if ns.InCombat() then return "combat" end
+    -- `fighting` too: the client ends its lockdown just before PLAYER_REGEN_ENABLED, which stamps the end.
+    if fighting or ns.InCombat() then return "combat" end
     local RA = _G.C_RestrictedActions
     if type(RA) == "table" and type(RA.GetAddOnRestrictionState) == "function" then
         local ok, state = pcall(RA.GetAddOnRestrictionState, RESTRICT_COMBAT)
@@ -991,7 +996,15 @@ local function uniqueKey(c, start, sid)
     return key
 end
 
+-- A tracked session goes before it was read. One announced again outside a pull may be the fight already
+-- read: its marker comes back, to compare with if the session is listed again. Any other is a gap; one from just
+-- before a pull (`lead`), or in it with no restart of the ids seen, may be either, so it gets both. So another
+-- fight on that id, outside the player's combat and never listed again, leaves no gap record.
 local function storeGap(c, sid, s, why)
+    if s.was and (not s.reused or not s.pull or s.lead) then
+        c.fightTrack.done[sid] = s.was
+        if not s.pull then return end
+    end
     local key = uniqueKey(c, s.start or time(), sid)
     local rec = { v = FL_VERSION, key = key, sid = sid, start = s.start, stop = s.stop, gap = why,
         char = ns.CharKey(), noted = time() }
@@ -1059,7 +1072,11 @@ local function expireDone()
 end
 
 local function markDoneGone(tr, now)
+    for _, s in pairs(tr.sessions) do
+        if s.was then s.reused = true end   -- announced on an id of the new numbering, before the list showed it
+    end
     for _, d in pairs(tr.done) do
+        d.restart = true                    -- until it is read again; `gone` can be a hiccup of the list
         if not d.gone then d.gone = now end
         -- A session that had stopped changing is looked at afresh after a reset: without
         -- this, a later change to it would stay unread (the stale counter is spent).
@@ -1089,7 +1106,10 @@ local function plan(c, DM)
     -- An empty list proves nothing (it can be empty for a moment across a loading screen);
     -- if numbering really restarted, the first new session shows it.
     if #list > 0 and maxId < tr.maxDone then
-        for sid in pairs(tr.done) do tr.sessions[sid] = nil end
+        for sid in pairs(tr.done) do
+            local s = tr.sessions[sid]
+            if s and not s.was then tr.sessions[sid] = nil end   -- `was`: not read yet, a gap below if it is gone
+        end
         markDoneGone(tr, time())
         tr.maxDone = 0
         tr.resets = tr.resets + 1
@@ -1097,7 +1117,7 @@ local function plan(c, DM)
     -- Tracked sessions that vanished before we read them: record a gap, then forget them.
     for sid, s in pairs(tr.sessions) do
         if not present[sid] then
-            if not tr.done[sid] then storeGap(c, sid, s, "vanished") end
+            if not tr.done[sid] or s.was then storeGap(c, sid, s, "vanished") end   -- `was`: not read, whatever its marker
             tr.sessions[sid] = nil
         end
     end
@@ -1167,6 +1187,24 @@ local function newRecord(c, a)
             approx = true
         end
         s = { start = start, stop = now, approx = approx }
+        -- Never announced, but read as the last pull ends (so the estimate holds), as long as it, and with no later
+        -- session started in it: fought in that pull.
+        -- shortcut: a nearby fight as long as the pull, when the pull has no session of its own, passes too; use the
+        -- session's end time when the client gives one.
+        local p = not a._key and lastPull and lastPull.st
+        local from = p and p.t0 - PULL_LEAD_SEC
+        if p and p.t1 and now - p.t1 <= 1 and start >= from and start <= p.t0 + PULL_LEAD_SEC then
+            local newest = true
+            for osid, os in pairs(tr.sessions) do
+                local own = os.pull and os.pull.t0 == p.t0 and (os.reused or not os.was)   -- not an earlier fight seen again in it
+                if own or osid > sid and (os.start or 0) >= from then newest = false end
+            end
+            for _, b in ipairs(job.todo) do   -- a later one not announced either
+                local at = floor(now - (num(b.durationSeconds) or 0) + 0.5)
+                if b.sessionID > sid and not tr.sessions[b.sessionID] and at >= from then newest = false end
+            end
+            if newest then s.ctx, s.mh, s.pull = lastPull.ctx, lastPull.mh, p end
+        end
         tr.sessions[sid] = s
     end
     local CM = _G.C_Map
@@ -1339,6 +1377,15 @@ local function fingerprint(rec)
     return ns.Hash(text) .. ":" .. #text
 end
 
+-- The fingerprint of the damage alone, done and taken by each side; nil with no damage.
+-- One fight keeps it when a heal or an interrupt comes after the damage.
+local function damagePrint(rec)
+    local t = rec.types
+    local function total(ty) return type(ty) == "table" and tonumber(ty.totalAmount) or 0 end
+    if total(t.DamageDone) + total(t.DamageTaken) + total(t.EnemyDamageTaken) <= 0 then return nil end
+    return fingerprint({ types = { DamageDone = t.DamageDone, DamageTaken = t.DamageTaken, EnemyDamageTaken = t.EnemyDamageTaken } })
+end
+
 -- The player's own total for one meter type, or nil when this read cannot say (the type
 -- failed, or the player has no row in it).
 local function ownTotal(rec, typeName)
@@ -1404,7 +1451,29 @@ local function finishRecord(c, rec, prev)
     local s = tr.sessions[sid]
     if rec.skipped and next(rec.skipped) == nil then rec.skipped = nil end
     local sig, mono, errs = signature(rec), ownTotals(rec), failedTypes(rec)
-    local fp = fingerprint(rec)
+    local fp, hit = fingerprint(rec), damagePrint(rec)
+    -- Announced or listed again with the same damage: the fight already read. Its next revision, with its own stamps.
+    local was, known = s and s.was or prev and prev.back and prev, false
+    -- After a restart of the ids, a session that started in another pull is another fight, whatever its damage (a
+    -- training dummy). One that only came just before that pull (`lead`) proves nothing: then the damage alone decides.
+    local another = was and s and s.reused and s.pull and not s.lead and s.pull.t0 ~= (was.pull and was.pull.t0)
+    if was and not prev and errs and rec.name == was.name and not another and not rec.error then
+        -- A type failed, so this read may not tell: the marker comes back for the retry below.
+        was.back, s.re, prev, tr.done[sid] = true, true, was, was
+    end
+    if was and was.fp and hit and was.hit == hit and not another and not rec.error then
+        local old = ns.FightsLoad(was.key)
+        if old then
+            known, prev, was.back, was.stale = true, was, true, nil   -- `back` until it is stored: a retry knows it too
+            rec.key, rec.rev = was.key, (was.rev or 1) + 1
+            rec.start, rec.startApprox, rec.stop = old.start, old.startApprox, old.stop
+            rec.context, rec.mh, rec.pull = old.context, old.mh, old.pull
+            rec.lvl, rec.zone, rec.subzone, rec.mapID = old.lvl, old.zone, old.subzone, old.mapID
+            rec.spellNames = spellNames(rec)
+            s = { start = old.start, approx = old.startApprox, stop = old.stop, ctx = old.context, mh = old.mh, pull = old.pull }
+            tr.sessions[sid], tr.done[sid] = s, was
+        end
+    end
     if prev and not rec.error then
         local now = time()
         if worseThan(errs, prev.errs) and (prev.bad or 0) + 1 < FL_BAD_MAX then
@@ -1425,15 +1494,15 @@ local function finishRecord(c, rec, prev)
         -- same name, length and totals. Only a proven identical record is "nothing new" then;
         -- a marker without a fingerprint (written before 0.7.1) proves nothing, so the record
         -- is stored under its own key rather than dropped.
-        if same and back and not (prev.fp and prev.fp == fp) then same = false end
+        if same and back and (another or not (prev.fp and prev.fp == fp)) then same = false end
         if same then
             -- nothing new
-            prev.back, prev.bad, prev.badAt = nil, nil, nil
+            prev.back, prev.restart, prev.bad, prev.badAt = nil, nil, nil, nil
             if not back then prev.stale = (prev.stale or 0) + 1 end
             if s then s.dirty = nil end
             flStatus.unchanged = flStatus.unchanged + 1
             return false
-        elseif back or wentDown(mono, prev.mono) then
+        elseif not known and (back or wentDown(mono, prev.mono)) then
             -- Not the fight we read before: the id left the list and came back with other
             -- content, or the player's own totals went down. Keep the old record and file
             -- this one under its own key. (Guarded so a retried finish does not re-key twice.)
@@ -1479,8 +1548,8 @@ local function finishRecord(c, rec, prev)
     storeRecord(c, rec)
     summarize(c, rec)
     tr.done[sid] = { key = rec.key, dur = rec.dur or 0, name = rec.name, rev = rec.rev, sig = sig, mono = mono, errs = errs,
-        approx = rec.startApprox, pull = rec.pull, fp = fp }
-    if s then s.dirty, s.re = nil, nil end
+        approx = rec.startApprox, pull = rec.pull, fp = fp, hit = hit }
+    if s then s.dirty, s.re, s.was, s.reused = nil, nil, nil, nil end
     if sid > tr.maxDone then tr.maxDone = sid end
     flStatus.stored = flStatus.stored + 1
     return true
@@ -1658,13 +1727,15 @@ function ns.FightsCombatStart()
         if not s.stop and not done[sid] and now - (s.start or 0) <= PULL_LEAD_SEC then
             if not s.mh then s.mh = pull.mh end
             if not s.ctx then s.ctx = pull.ctx end
-            if not s.pull then s.pull = pull.st end
+            if not s.pull then s.pull, s.lead = pull.st, true end
         end
     end
 end
 
 local function lateRegen()
-    if flStatus.state == "wait:combat" and not ns.InCombat() then ns.FightsKick("regen_late") end
+    if flStatus.state ~= "wait:combat" or fighting then return end   -- read by now, or the next pull's end reads
+    if ns.InCombat() then return ns.After(0.5, lateRegen) end
+    ns.FightsKick("regen_late")
 end
 
 function ns.FightsCombatEnd()
@@ -1687,6 +1758,19 @@ function ns.FightsRestriction(rtype, state)
     if plain(rtype) ~= RESTRICT_COMBAT then return end
     state = plain(state)
     if type(state) == "number" and state == 0 then
+        if fighting then
+            -- PLAYER_REGEN_ENABLED comes next and reads. If it does not, read without the end of combat.
+            local p = pull
+            local function late()
+                if not fighting or pull ~= p then return end
+                if ns.InCombat() then return ns.After(REGEN_WAIT_SEC, late) end
+                fighting, pull = false, nil
+                stampStop(time())
+                ns.FightsKick("regen_lost")
+            end
+            ns.After(REGEN_WAIT_SEC, late)
+            return
+        end
         ns.FightsKick("restriction_off")
     else
         stopPoll()
@@ -1723,7 +1807,7 @@ function ns.FightsMeterReset()
     local c = flDB()
     local tr = c.fightTrack
     for sid, s in pairs(tr.sessions) do
-        if not tr.done[sid] then storeGap(c, sid, s, "reset") end
+        if not tr.done[sid] or s.was then storeGap(c, sid, s, "reset") end
     end
     tr.sessions = {}
     markDoneGone(tr, time())
