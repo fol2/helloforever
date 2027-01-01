@@ -14,95 +14,25 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [rust, addon, harness, rest]   # four machines at once (tests/run_all.sh)
+    # The owner's Mac Studio, as capture-tool below (docs/owner-decisions.md, 2027-01-01). Every group in one job: the
+    # Mac has the cores for it. No cache: the checkout empties reader/target.
+    runs-on: [self-hosted, macOS, helloforever]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Keep the Lua packages between runs
-        # apt took 7 to 40 s a job (its lists, its mirrors); the packages from the cache take a
-        # few seconds with dpkg
-        if: matrix.group != 'rust'
-        id: lua-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/lua-debs
-          key: lua-debs-ubuntu-24.04-lua5.1-lua-check-v1
-      - name: Install Lua 5.1 and luacheck
-        if: matrix.group != 'rust'
-        run: |
-          if [ "${{ steps.lua-cache.outputs.cache-hit }}" != true ]; then
-            mkdir -p ~/lua-debs/partial
-            get() { sudo apt-get install -y -qq --download-only --no-install-recommends -o Dir::Cache::archives="$HOME/lua-debs" lua5.1 lua-check; }
-            get || { sudo apt-get update -qq && get; }
-            sudo rm -rf ~/lua-debs/partial ~/lua-debs/lock
-            sudo chown -R "$USER" ~/lua-debs
-          fi
-          # unpacked, not installed: dpkg's scripts and triggers took 13 s of the 15 here
-          root=$HOME/lua-root
-          mkdir -p "$root"
-          for d in ~/lua-debs/*.deb; do dpkg-deb -x "$d" "$root"; done
-          sudo ln -sf "$root/usr/bin/lua5.1" /usr/bin/lua5.1
-          sudo ln -sf "$root/usr/bin/luacheck" /usr/local/bin/luacheck
-          lib=$(dirname "$(find "$root" -name 'liblua5.1.so.0*' | head -n 1)")
-          cmods=$(find "$root" -type d -path '*/lib/*/lua/5.1' | head -n 1)
-          {
-            echo "LD_LIBRARY_PATH=$lib"
-            echo "LUA_PATH=$root/usr/share/lua/5.1/?.lua;$root/usr/share/lua/5.1/?/init.lua;;"
-            echo "LUA_CPATH=$cmods/?.so;;"
-          } >> "$GITHUB_ENV"
-          export LD_LIBRARY_PATH="$lib" LUA_PATH="$root/usr/share/lua/5.1/?.lua;$root/usr/share/lua/5.1/?/init.lua;;" LUA_CPATH="$cmods/?.so;;"
-          ls ~/lua-debs
-          lua5.1 -v && luacheck --version
-      - name: Swift for the capture tool's rules (#409)
-        # The ubuntu-24.04 image has Swift (/usr/share/swift); its folder is put on the PATH in
-        # case the image leaves it out. No install, no cache: nothing to download.
-        if: matrix.group == 'rest'
-        run: |
-          command -v swiftc >/dev/null || echo /usr/share/swift/usr/bin >> "$GITHUB_PATH"
-          PATH=/usr/share/swift/usr/bin:$PATH swiftc --version
-      - name: zsh for the hard rule 12 hook's test (.claude/hooks/code-edit-gate.sh splits words with zsh)
-        if: matrix.group == 'rest'
-        run: command -v zsh >/dev/null || { sudo apt-get install -y -qq zsh || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }; }
-      - name: Keep the Rust reader's build between runs
-        # one cache a group: `addon` keeps the release build only, `rust` the tests' build too
-        if: matrix.group == 'addon' || matrix.group == 'rust'
-        id: rust-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            reader/target
-          # `addon` builds the release only: its key leaves the tests out, so a change to them
-          # alone is an exact hit there
-          key: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('reader/Cargo.lock') }}-${{ matrix.group == 'rust' && hashFiles('reader/**/*.rs', 'reader/**/Cargo.toml', 'reader/hellolink/tests/**') || hashFiles('reader/**/*.rs', 'reader/**/Cargo.toml', '!reader/hellolink/tests/**') }}
-          restore-keys: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('reader/Cargo.lock') }}-
-      - name: Date the reader's sources now, after the cache's restore
-        # A restored build may be newer than this checkout (a run that started later saved it), and
-        # cargo would then take it as fresh for other sources. Dated now, the sources are newer than
-        # any restored build: cargo rebuilds this workspace's crates on every run and takes the
-        # dependencies from the cache. Until #468 the sources were dated to 2000 on an exact hit, and
-        # cargo trusted whatever the cache held: on 2 Dec 2026 one key gave one pass and two fails
-        # (`trade::owned` not found) with the same .rs files. Those runs showed no clear speed gain
-        # from it: the tests step took 61 and 68 s after an exact hit, 64 and 66 s after a partial one.
-        if: matrix.group == 'addon' || matrix.group == 'rust'
-        run: find reader -path reader/target -prune -o -type f -exec touch {} +
-      - name: The group's tests, at once (tests/run_all.sh ${{ matrix.group }})
-        # an incremental release build here only: after a change of the source, cargo reuses
-        # the cached build's work for what did not change (the build for an install stays as
-        # cargo makes it)
+      - name: Every test, at once
+        # nice: the owner can play on this Mac while it runs
         env:
-          CARGO_PROFILE_RELEASE_INCREMENTAL: "true"
-        run: sh tests/run_all.sh ${{ matrix.group }}
+          RUSTUP_TOOLCHAIN: 1.98.1
+        run: |
+          export TMPDIR="$RUNNER_TEMP" PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal -c clippy -c rustfmt --no-self-update
+          nice -n 10 sh tests/run_all.sh
 
   capture-tool:
     # The capture tool's Apple part builds only on macOS. This job builds it as the reader does
-    # (src/capture.rs: swiftc -O -swift-version 5), checks one refusal of the built tool that
-    # needs no screen, and runs the rules on macOS too (#409).
+    # (src/capture.rs: swiftc -O -swift-version 5) and checks two exits of the built
+    # tool that need no screen (#409). Its rules run in the tests above.
     # The owner's Mac Studio (docs/owner-decisions.md, 2026-12-31), as his user and with no container. Safe on a
     # public repository only while pull requests are for collaborators only (pull_request_creation_policy).
     runs-on: [self-hosted, macOS, helloforever]
@@ -128,8 +58,3 @@ jobs:
           code=$?
           echo "exit $code"
           [ "$code" = 1 ]
-      - name: The capture tool's rules on macOS
-        run: |
-          export TMPDIR="$RUNNER_TEMP"   # the rules leave folders there; the runner empties it
-          swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o "$RUNNER_TEMP/strip_rules"
-          "$RUNNER_TEMP/strip_rules"

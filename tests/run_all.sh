@@ -3,9 +3,8 @@
 # The Rust reader is built first (the addon test reads its frames with it); then every other
 # step runs at the same time, its checks and tests among them. Each step's output, time and result is printed when
 # all have ended; exit 1 if any failed.
-# Usage: sh tests/run_all.sh [group]   (lua5.1 or luajit, luacheck, cargo, swiftc, jq and gzip on PATH)
-# With a group (rust, addon, harness, rest) only that group's steps run: CI runs the groups on
-# machines of their own at once, because one machine's four processors were the limit.
+# Usage: sh tests/run_all.sh [group]   (lua5.1, luacheck, cargo, swiftc, jq and gzip on PATH)
+# With a group (rust, addon, harness, rest) only that group's steps run. CI runs them all at once.
 # `rust` checks the Rust reader (format, lint, its tests); `addon` builds it, for the steps that
 # run it (the addon's row read back, the probe's floor rows, the HelloLink spike, the release checks).
 cd "$(dirname "$0")/.." || exit 1
@@ -15,8 +14,8 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/helloforever-ci.XXXXXX") || { echo "run_all: no t
 trap 'rm -rf "$T"' EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$T/addons" "$T/strip" "$T/row" || exit 1
-# a Mac with no lua5.1 (Homebrew has none): LuaJIT, which is Lua 5.1, under that name for this run (RA9)
-command -v lua5.1 >/dev/null || { lj=$(command -v luajit) && mkdir "$T/bin" && ln -s "$lj" "$T/bin/lua5.1" && export PATH="$T/bin:$PATH"; }
+# The game's Lua is 5.1. LuaJIT passes code that the game refuses (`goto`), so it does not stand in.
+lua5.1 -e 'assert(not jit and _VERSION == "Lua 5.1")' 2>/dev/null || { echo "run_all: needs the real Lua 5.1 as lua5.1 (docs/code-standards.md, This machine)" >&2; exit 1; }
 n=0
 step() {   # step <group> <name> <command>: runs in the background; writes <n>.done with its exit code and seconds
     [ -z "$GROUP" ] || [ "$GROUP" = "$1" ] || return 0
@@ -108,6 +107,7 @@ step rest "The capture tool's rules (#409: swiftc -D STRIP_RULES_TEST, the tool'
 step rest "The regression gate's live tools, offline (installed-vs-main.sh, live-features.pl)" "sh tests/diagnostics_test.sh"
 step rest "The reader that CI built: which build is taken, and nothing in place when a check fails (tools/reader-artifact.sh)" "sh tests/reader_artifact_test.sh"
 step rest "The feature register is whole: every verb, section, route and command has a row; its tests run (docs/FEATURES.md)" "lua5.1 tests/features_gate.lua"
+step rest "Every add-on file is good Lua 5.1, the game's Lua" "find HelloForever HelloLink HelloTrade HelloCast -name '*.lua' > '$T/lua' && [ -s '$T/lua' ] && lua5.1 -e 'for f in io.lines() do assert(loadfile(f)) end' < '$T/lua'"
 step rest "Lint" "luacheck HelloForever HelloLink HelloTrade HelloCast tests"
 step addon "Release checks (versions agree, changelog entry, TOC files exist)" "reader/target/release/hellolink package --check --no-tests"
 wait
