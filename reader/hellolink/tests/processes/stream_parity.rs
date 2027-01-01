@@ -201,7 +201,12 @@ fn run(name: &str) {
     let (mut rest, mut answers) = (Vec::new(), 0);
     for line in err[first..].split_inclusive(|c| *c == b'\n') {
         if !line.starts_with(ANSWERS.as_bytes()) {
-            rest.push(String::from_utf8_lossy(line).into_owned());
+            let line = String::from_utf8_lossy(line).into_owned();
+            let over = line.contains(DONE);
+            rest.push(line);
+            if over {
+                break; // the script is over: what the reader says before the kill lands is not compared
+            }
             continue;
         }
         answers += 1;
