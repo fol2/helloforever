@@ -189,7 +189,8 @@ or `nil` if the string is not a fight id.
 Gap records use the same `hf1-…` generator (`uniqueKey`). A record's `rev`
 is a revision of the **same** key (same fight grown / corrected), not a new
 id. A recycled session id that is a different fight gets a new key
-(`rekeyOf` names the one it did not overwrite), still in `hf1-…` form.
+(`rekeyOf` names the one it did not overwrite), still in `hf1-…` form. So does one that may be: the
+same damage, seen in a pull after the numbering restarted (0.24.2).
 
 Lua 5.1 does not have a CSPRNG; `installId` is a 32-bit hash of `time()`,
 `GetTime()`, the profiler clock, two `math.random` draws and the address of a
@@ -384,7 +385,7 @@ Fights do **not** copy full gear. They store hashes captured at
 
 ```text
 record.context = { gear = "g-<8 hex>", talents = "t-<8 hex>", pet = "p-<8 hex>", approx? }
-characters[key].contextBlobs[id] = { kind, t, data }   -- gear, talents, pet: cap 40 together, LRU
+characters[key].contextBlobs[id] = { kind, t, data }   -- cap 200 of each kind, LRU (0.24.3; before: gear, talents, pet 40 together)
 characters[key].contextIds = { gear, talents, pet }    -- latest
 characters[key].fightTrack.sessions[sid].ctx / .mh     -- the stamp of a session not read yet
 ```
@@ -465,7 +466,8 @@ no pet, or not known when `secret` is `["pet"]`.
 object's text without `"at":…,"ms":…,`, and find a strip record's sheet without the saved file.
 
 **Caps**: 200 sheets and 200 aura states a character, each kind on its own, the least recently pulled with first out. They
-evict no gear, talents or pet blob. A record whose blob is gone keeps the id: treat the state as not known.
+evict no gear, talents or pet blob. A record whose blob is gone keeps the id: the reader's `builds.jsonl` may have it
+(`docs/FIGHTS.md`); else treat the state as not known.
 
 ---
 
@@ -505,8 +507,15 @@ Rules for readers:
   of the pull it started in.
 - **`approx = true`**: the record is a different fight found on a reused session id that the
   client never announced. It carries the latest pull's block as the best guess.
-- **No block at all**: the addon never saw the session start (a catch-up read after login),
-  or the record was written by 0.6.0 or earlier.
+- **No block at all**: the session was outside the player's own combat (a fight nearby), the addon never
+  saw it start (a catch-up read after login), or the record was written by 0.6.0 or earlier. From 0.24.2
+  a session that the client never announced, read as the pull ends, has that pull's block; its start stays
+  an estimate (`startApprox`). Before, it had none.
+- **No `casts`** in a block: no cast of the player succeeded in that pull (a ride through enemies).
+- **No `stop` or `t1`**: before 0.24.2 the first revision was often read just before the end of combat was
+  stamped. From 0.24.2 the read waits for it, at most 3 s; without `t1`, the end never came.
+- **The same fight twice**: before 0.24.2 a fight that the client announced or listed again after its read
+  (a heal after the fight, a login) could be filed under a second key. The two have the same damage.
 - Cast counts are successful casts, not hits: a miss still counts, and a channel counts once.
 
 ---

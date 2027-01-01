@@ -18,6 +18,15 @@ Entry format (newest first):
 
 ## Entries
 
+### Read the owner's past decisions and the known limits before you name a cure
+- Cause: on 1 Jan 2027 the Studio's reader was blind at display scale 1.75. This lane asked the owner to type `/hlink strip size 4`. The
+  owner had refused larger squares on 11 Dec 2026 (#704, #705 closed), and the limit itself stood in the backlog as a later item (the
+  handoff, "Other display scales"). The tests covered 4/3 only.
+- Fix: #873 (the filter undone at each possible ratio before the finder is looked for; 12 ratios and 14 pairs of widths tested)
+- Done right: before naming a cure, search the closed PRs and `docs/owner-decisions.md` for the same symptom. Fix the reader, not the
+  player's setup. A known limit that can blind a live machine is a fault to fix, not a backlog line; test the scale of each machine in use.
+- Seen: 1× (2027-01-01)
+
 ### Prove a process check matches the live process before you trust its silence
 - Cause: on 13 Dec 2026 this lane checked that the game was closed with `pgrep -x "World of Warcra"` before and after two add-on installs on the mini (02:27:40, 02:36:50), and recorded "no game process". That pattern never matches: the process is "World of Warcraft" (`pgrep -x` lists the short name but matches the whole one). The check was found at 10:50, when it showed nothing beside a running game (pid 58996). macOS's log points to a closed game at both installs, inferred, not proved: the game's `appDeath` at 02:21:29, no line from it from 02:22 to 02:37, a new process at 02:38:22. The 00:13:56 install's record has the same kind of check; whether its pattern matched is not known.
 - Fix: #724 (both records corrected: what the log shows, and the closed game as an inference)
@@ -87,12 +96,6 @@ Entry format (newest first):
 - Done right: before updating a fix branch from main, check `git diff --name-only <merge-base> origin/main` against the files of the branch's first test commit. When they meet, open a new branch from main, commit the test files first (red), then the code, and close the old PR with a note. Put every test file the fix will need, the runner's line too, in that first commit.
 - Seen: 1× (2026-12-03)
 
-
-### Never tell a build tool its inputs are older than they are; measure a cache shortcut before keeping it
-- Cause: CI dated the reader's sources to 2000 after an exact cache hit, so cargo would reuse the cached build. On 2 Dec 2026 the same cache key gave one pass and two fails (`trade::owned` not found) with identical `.rs` files, on #467 and #462: cargo trusted a build that did not match the sources. Those runs showed no clear speed gain from the shortcut: the tests step took 61 and 68 s after it, 64 and 66 s after a partial hit that rebuilds the workspace's crates.
-- Fix: #468 (the sources dated now after the restore, `.github/workflows/ci.yml`)
-- Done right: let the build tool see the real dates and decide; cache the dependencies, not trust in a workspace build. Before keeping a speed-up, measure it against the plain way on CI, and drop it when it saves under a few seconds.
-- Seen: 1× (2026-12-02)
 
 ### Measure the quantity the spec names, not a proxy that sounds like it
 - Cause: on 1 Dec 2026 this lane reported section 9's "at least 30 frames a second with the house open" as met with 55.3 captures a second from the reader's record. Those are the reader's captures (the stream asks 60), not the game's own frame rate, which the spec asks for: two different quantities. The review of #441 found it; #414 was corrected.
