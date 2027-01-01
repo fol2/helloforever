@@ -127,9 +127,22 @@ fn a_row_of_1_pixel_squares_scaled_up_reads_as_written() {
     // chunk near the picture's edge may have lost one there, and is refused)
     let (w, h) = (row.len() + 400, 6);
     let src = game(&v, &row, w, h);
-    // 4/3 as on the mini, and 1.2. At 1.25, 1.5 and 1.75 the finder's edges blend into a digit of
-    // their own (red and green into yellow), so no finder is found there: not read yet.
-    for ratio in [4.0 / 3.0, 1.2] {
+    // 4/3 as on the mini, 1.75 as on the Studio (1 Jan 2027), the MacBook Pro's 4112 / 3456, and others. At 1.25, 1.5
+    // and 1.75 the finder's edges blend into a digit of their own (red and green into yellow).
+    for ratio in [
+        4.0 / 3.0,
+        1.2,
+        1.75,
+        1.5,
+        1.25,
+        4112.0 / 3456.0,
+        1.1,
+        1.137,
+        1.4142,
+        1.6180,
+        1.871,
+        1.99,
+    ] {
         let bmp = scale(&src, w, h, ratio);
         let read = read_row(&bmp, None);
         assert!(
