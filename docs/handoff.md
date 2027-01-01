@@ -18,7 +18,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 - The add-on merge and install order on the trading Mac: `LESSONS.md`, the entry "Merge an add-on or reader change only in the swap that installs it".
 - Builds and the suite beside a live reader: `docs/code-standards.md`, hard rule 13 and rule 9.
 - Review rounds and the merge: `REVIEW.md`; the commands: `docs/code-standards.md`, Commands.
-- Installs on the mini and the handshake: `docs/handoff-history.md`, Standing rules (the reader install handshake; While the game runs).
+- Installs on the mini and the handshake: `docs/handoff-history.md`, Standing rules (the reader install handshake; While the game runs). Only the install steps there hold: each build step on the mini ended on 1 Jan 2027 (`docs/owner-decisions.md`).
 - Merges after an install on the mini: `docs/code-standards.md`, This machine, the line on "probe passed".
 
 ## State now
@@ -27,7 +27,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
   - Work here: `~/Coding/helloforever`, with worktrees in `.claude/worktrees/` (ignored by Git). On the Studio start and stop no reader, no app and no game: the live ones there are the owner's.
   - An install on either Mac (the mini over SSH, `ssh mini`) needs the lead session's word first. The local skill `helloforever-ops`: on the Studio `state.sh mini` reads the mini over SSH (seen 30 Dec, 14:56); its install and build scripts stop on the Studio and run on the mini itself. The way back of 31 Dec: `dist/swap11/swap11.sh mini "$PWD" back`, on the mini.
   - The clone at `~/Coding/helloforever` on the mini stays: on `main`, clean. Each trade slot's add-on check reads it: do not move, change or delete it. The fetch and fast-forward of an install happen inside that install's window.
-  - On the mini: light reads only, never a build, and nothing at all from :12 to :24 and from :42 to :54 (the trade slots at :18 and :48). The reader of a swap comes from CI (`tools/reader-artifact.sh`), so no build is needed there.
+  - On the mini: light reads only, never a build, a test or a check (`docs/owner-decisions.md`, 2027-01-01), and nothing at all from :12 to :24 and from :42 to :54 (the trade slots at :18 and :48). The reader of a swap comes from CI (`tools/reader-artifact.sh`), so no build is needed there.
   - **The Studio's tools** (30 Dec, 14:56): `gh`, `codex` and `cursor-agent` are signed in; `grok` is not installed (the review's first fall-back does not run here). Rust 1.98.1 is installed, but `cargo` is not on `PATH` (`/opt/homebrew/opt/rustup/bin`). `luacheck` and the real Lua 5.1.5 are installed (`docs/code-standards.md`, This machine). Every CI job runs here, on two runners (#865). The Studio has the owner's live reader since 31 Dec: run the suite with `nice -n 10` (hard rule 13), and hard rule 9 asks for it before a push. The command: `PATH="/opt/homebrew/opt/rustup/bin:$PATH" RUSTUP_TOOLCHAIN=1.98.1 nice -n 10 sh tests/run_all.sh`.
 - **Open pull requests** (31 Dec, by `gh pr list`; all are drafts, their branches are on GitHub):
   - None of this lane is ready to merge.

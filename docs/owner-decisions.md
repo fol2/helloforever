@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2027-01-01: The mini is no development machine: nothing builds, tests or checks there
+- Decision: Every build, test, check and review of this repository runs on the Mac Studio. Only finished files go to the mini, in the day's one swap. What stays there: the trading game with its add-ons and its reader, the copy of the files in a swap and their comparison with `main`, and light reads.
+- Why: Owner, 1 Jan 2027, relayed by the companion's lead session: "mini is no longer a dev machine. all dev goe to studio".
+- Scope: It replaces every earlier entry that lets a build run on the mini, when it is idle or while the MacBook Pro is offline.
+
 ## 2027-01-01: Every test, every check and the signed build run on the Mac Studio
 - Decision: No job of this repository runs on a GitHub machine. The Studio has two runners: `studio-helloforever` runs the code of pull requests and of `main` (`ci.yml`); `studio-helloforever-trusted` runs only what is on `main` or a `swap/` branch: the signed build and the AI-SDLC checks' scripts. Tests may run there beside the owner's own reader, at a lower priority: no trade runs on that Mac.
 - Why: Owner, 31 Dec 2026, in this lane's chat: "all studio, no need github anymore. act now". On 1 Jan 2027 the owner said "all" to the four points of the review of #865. The way (two runners, real Lua 5.1, all test groups in one job) is the lane's.
