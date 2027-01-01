@@ -2901,11 +2901,12 @@ ns.Strip2.flightStep = function(now)
         mark(28)
     end
 end
--- A /reload keeps the client's clock and the flight; a login does not.
+-- After each loading screen. A /reload keeps the client's clock and the saved flight; a login does not.
 ns.Strip2.flightBack = function(isReload)
-    local f = db.flight
+    local f = ns.Strip2.flight or isReload and db.flight
     db.flight = nil
-    if not isReload or type(f) ~= "table" or type(f.path) ~= "table" or #f.path < 2 then return end
+    if type(f) ~= "table" or type(f.path) ~= "table" or #f.path < 2 then return end
+    if f.at and not finite(f.at) then f.at = false end
     ns.Strip2.flight, ns.Strip2.flightSince, ns.Strip2.flown = f, nil, false
     ns.Strip2.flightWait = 3   -- the taxi flag may come a moment after the loading screen
     mark(28)
@@ -5342,11 +5343,11 @@ local EVENTS = {
     LEARNED_SPELL_IN_TAB = function() mark(10) ns.bookChanged = true end,
     PLAYER_ENTERING_WORLD = function(isLogin, isReload)   -- after every loading screen: an instance too
         mark(3) mark(10) mark(20) mark(21) mark(35)
+        ns.Strip2.flightBack(plain(isReload) == true)
         -- the completed quests and the login's record only at a login or a reload, not at each instance
         if plain(isLogin) == true or plain(isReload) == true then
             mark(19)
             recordSeen()
-            ns.Strip2.flightBack(plain(isReload) == true)
             ns.Strip2.login(clock())
         end
         -- #201: the GUID back after a reload with none: its seen entry from the cache, once (review of #298)
