@@ -37,18 +37,14 @@ impl Drop for Named {
 
 #[test]
 fn a_process_named_as_the_game_or_its_launcher_is_not_the_game() {
-    let before = hellolink::capture::game_runs();
-    for arg0 in [
-        "World of Warcraft",
-        "World of Warcraft Launcher",
-        "/Fake/World of Warcraft.app/Contents/MacOS/World of Warcraft",
-    ] {
+    // an install of its own: a real game that runs on this Mac is not it, and hides no failure
+    let program = "/Fake/World of Warcraft.app/Contents/MacOS/World of Warcraft";
+    for arg0 in ["World of Warcraft", "World of Warcraft Launcher", program] {
         let named = Named::start(arg0);
         assert_eq!(
-            hellolink::capture::game_runs(),
-            before,
-            "a process named {arg0:?} does not make the game run (whether the game runs on this \
-             machine or not)"
+            hellolink::capture::game_runs_for(Some(std::path::Path::new(program))),
+            Ok(false),
+            "a process named {arg0:?} does not make the game run"
         );
         let path = hellolink::capture::executable(named.0.id()).unwrap();
         assert!(
