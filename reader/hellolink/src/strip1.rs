@@ -663,6 +663,16 @@ fn read(bmp: &Bitmap, hint: Option<(f64, i64, f64)>, scaled_too: Scaled) -> Opti
     {
         return Some(found);
     }
+    let found = search(bmp, scaled_too);
+    if rescue && found.as_ref().is_none_or(|r| r.frame.is_none()) {
+        return at_corner(bmp).or(found);
+    }
+    found
+}
+
+/// The first row whose finder stands in the picture as captured; one that gives no frame is tried scaled.
+fn search(bmp: &Bitmap, scaled_too: Scaled) -> Option<Row> {
+    let rescue = scaled_too == Scaled::Tried;
     for y in 0..bmp.height {
         for m in finder_matches(bmp.digits(y)) {
             let start = m[1].0 as f64;
@@ -759,6 +769,39 @@ fn read(bmp: &Bitmap, hint: Option<(f64, i64, f64)>, scaled_too: Scaled) -> Opti
     }
     None
 }
+
+/// The row of 1-pixel squares at the picture's top-left corner, at any ratio of `SCALED`: the filter is undone first,
+/// at each ratio in turn, and only then is the finder looked for. In the scaled picture itself the finder can blend
+/// into other digits (1.25, 1.5, 1.75: on 1 Jan 2027 the Studio's 3840 game pixels filled 6720, and a first find took
+/// luck). The finder is 8 squares, so most ratios cost a few pixels. The lowest ratio that reads a frame's fixed part is
+/// a little under the true one, which is then exact: the picture's width over the game's, a whole number.
+fn at_corner(bmp: &Bitmap) -> Option<Row> {
+    let (finder, fixed) = (bmp.top(1).left(20), bmp.top(3).left(FIXED));
+    let low = (2200..3990)
+        .map(|r| f64::from(r) / 2000.0)
+        .filter(|&r| finder.unscaled(r, 0, 1).digits(0).starts_with(&FINDER))
+        .find(|&r| scaled_at(&fixed, 0, r).is_some())?;
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a picture's width, far inside f64 and u32"
+    )]
+    let (width, game) = {
+        let w = bmp.width as f64;
+        (w, (w / (low + 0.008)) as u32..=(w / (low - 0.001)) as u32)
+    };
+    // a near fraction first (7/4): a frame with no chunk cannot tell the widths apart
+    let near = ratios(low)
+        .into_iter()
+        .skip(1)
+        .filter(|r| (low - 0.001..low + 0.008).contains(r));
+    let all: Vec<f64> = near.chain(game.map(|g| width / f64::from(g))).collect();
+    scaled(bmp, 0, &all)
+}
+
+/// Capture pixels that hold a row's fixed part at ratio 2: about 770 squares at 3 bits a square (docs/STRIP.md, HEAD3).
+const FIXED: usize = 1700;
 
 /// Square sides, in capture pixels, of squares of 1 game pixel scaled up by the window server:
 /// on 11 Dec 2026 the mini's 3840 game pixels filled a window of 5120 (4/3). Under 1.1 the row
