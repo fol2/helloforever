@@ -187,6 +187,15 @@ fn run(name: &str) {
         }
         assert!(got == want, "{name}.{what}, whole, as bytes");
     };
+    // up to the line that says the script is over: the next lines depend on when the kill lands
+    let mut end = 0;
+    for line in out.split_inclusive(|b| *b == b'\n') {
+        end += line.len();
+        if line.windows(DONE.len()).any(|w| w == DONE.as_bytes()) {
+            break;
+        }
+    }
+    out.truncate(end);
     compare("out", Some(out), want("out"));
     // the reader's first line says when it started and which build (a log kept across restarts reads
     // run by run); the Python reader wrote none, so it is checked for its form and taken off
@@ -208,7 +217,12 @@ fn run(name: &str) {
         .unwrap_or(&err[first..]);
     for line in ran.split_inclusive(|c| *c == b'\n') {
         if !line.starts_with(ANSWERS.as_bytes()) {
-            rest.push(String::from_utf8_lossy(line).into_owned());
+            let line = String::from_utf8_lossy(line).into_owned();
+            let over = line.contains(DONE);
+            rest.push(line);
+            if over {
+                break; // the script is over: what the reader says before the kill lands is not compared
+            }
             continue;
         }
         answers += 1;
