@@ -1,7 +1,8 @@
 # Copy of the AI-SDLC skill's reusable checks workflow (v3). The skill repository belongs to
 # another owner and cannot be called from here, so this repository keeps a copy. Do not edit it
-# here: replace it with the skill's file when the skill changes. Two things differ: the default
-# runner, and a head that no review names yet is `pending` here, not a failure, with the check
+# here: replace it with the skill's file when the skill changes. Three things differ: the
+# default runner; each fetch of the PR's head is forced (`+refs`), because a runner that keeps its checkout still has the
+# head of the PR before (1 Jan 2027: #868); and a head that no review names yet is `pending` here, not a failure, with the check
 # script run under `sh -e` so that its own failure cannot pass for that (#84).
 #
 # AI-SDLC checks: the PR-time controls that back the must-hold rules, for every agent on every CLI.
@@ -179,7 +180,7 @@ jobs:
           SCRIPTS: ${{ inputs.scripts_dir }}
         run: |
           set -u
-          git fetch -q origin "$BASE" "refs/pull/$PR/head:refs/remotes/pr/head"
+          git fetch -q origin "$BASE" "+refs/pull/$PR/head:refs/remotes/pr/head"
           if ! git show "origin/$BASE:$SCRIPTS/owner_decisions_check.sh" > "$RUNNER_TEMP/owner_decisions_check.sh" 2>/dev/null; then
             echo "::error::$SCRIPTS/owner_decisions_check.sh is not on $BASE: merge the adoption PR (scripts/adopt.sh) before requiring this check"; exit 2
           fi
@@ -203,7 +204,7 @@ jobs:
         run: |
           set -eu
           case "$BRANCH" in fix/*) ;; *) echo "not a fix/ branch: skipped"; exit 0 ;; esac
-          git fetch -q origin "$BASE" "refs/pull/$PR/head:refs/remotes/pr/head"
+          git fetch -q origin "$BASE" "+refs/pull/$PR/head:refs/remotes/pr/head"
           HEAD=pr/head
           # shellcheck disable=SC2086
           first=$(git log --reverse --format=%H "origin/$BASE..$HEAD" -- $TEST_PATHS | head -1)
@@ -235,7 +236,7 @@ jobs:
           SCRIPTS: ${{ inputs.scripts_dir }}
         run: |
           set -u
-          git fetch -q origin "$BASE" "refs/pull/$PR/head:refs/remotes/pr/head"
+          git fetch -q origin "$BASE" "+refs/pull/$PR/head:refs/remotes/pr/head"
           if ! git show "origin/$BASE:$SCRIPTS/secret_scan.sh" > "$RUNNER_TEMP/secret_scan.sh" 2>/dev/null; then
             echo "::error::$SCRIPTS/secret_scan.sh is not on $BASE: merge the adoption PR (scripts/adopt.sh) before requiring this check"; exit 2
           fi
