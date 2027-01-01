@@ -829,7 +829,18 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.1 — a value the client withholds never replaces a good one (current)
+## v0.24.2 — a fight's record has all its parts, once (current)
+
+- `Fights.lua`: nothing is read while the pull is open. The client lifts its restriction before `PLAYER_REGEN_ENABLED`, so
+  a first revision often had no `stop`, `pull.t1` or `pull.stop`. With no end of combat 3 s after the restriction, it is read without.
+- A session with no meter event, read at most 1 s after the pull ended, whose estimated start is within 2 s of the pull's and with no later
+  session started in it, takes the pull's stamps (`pull`, `context`, `mh`). `startApprox` stays.
+- The same damage (`done[sid].hit`, a fingerprint of `DamageDone`, `DamageTaken` and `EnemyDamageTaken`) under a session announced again
+  after its read, or back in the list, is the fight already read: its next revision, with the stored record's own stamps. The marker of
+  a session announced again waits in `sessions[sid].was`. A marker from before 0.24.2 has no `hit`, and is compared as before.
+- Such a session, announced outside a pull, that goes before it is read gives its marker back and no gap record.
+
+## v0.24.1 — a value the client withholds never replaces a good one
 
 - `Snapshot.lua`: a collector returns nil when the client withheld a value, so the section keeps its last read, `stale`:
   `stats` (a value the last read has and whose getter exists), `level`, `gold`, `gear`, `talents`, `professions` and

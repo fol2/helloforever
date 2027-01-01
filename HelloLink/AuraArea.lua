@@ -160,7 +160,7 @@ function A.made() return manifest ~= nil end
 -- Strip.lua holds a move of the row in a fight while this is true: the area is on, or still shown (an off in a
 -- fight hides it only at the end of combat).
 local displayed = false
-function A.holdsMoves() return displayed or not store().off end
+function A.holdsMoves() return displayed or store().on == true end
 
 ----------------------------------------------------------------------
 -- Setup and layout, out of combat only (section 5)
@@ -270,7 +270,7 @@ end
 
 local relayout
 local function apply(mine)
-    if mine ~= token or store().off then return end
+    if mine ~= token or not store().on then return end
     if combat() then pendingLayout = true return end
     if not myRows() then return end
     if not built then build() end
@@ -286,7 +286,7 @@ relayout = function()
     if combat() then
         pendingLayout = true
         if built then paintMarker(0) end
-        if store().off then return end
+        if not store().on then return end
         if not built then
             if state ~= "waiting" then newManifest("waiting") end
         elseif state == "set" or state == "partial" then
@@ -296,7 +296,7 @@ relayout = function()
     end
     if area then area:Hide() end
     displayed = false
-    if store().off then
+    if not store().on then
         if state ~= "off" then newManifest("off") end
         return
     end
@@ -369,15 +369,15 @@ events:SetScript("OnEvent", function(_, event, who)
     end
 end)
 
--- /hlink auras on | off (saved; on by default).
+-- /hlink auras on | off (saved; off by default since 0.23.1.31).
 function A.command(arg)
     local word = (arg or ""):lower():match("^%s*(%S*)")
     if word == "off" then
-        store().off = true
+        store().on = nil
         relayout()
         return combat() and "auras: off; the area hides at the end of combat." or "auras: off."
     elseif word == "on" then
-        store().off = nil
+        store().on = true
         relayout()
         return combat() and "auras: on; the area is laid out at the end of combat." or "auras: on."
     end
