@@ -1950,6 +1950,21 @@ do
   check("flight: ...and it ends at the landing", has(watch(40), NONE) and HelloLinkDB.flight == nil)
   saved({ path = { 22, 23 }, at = now - 60 }, true, false)
   check("flight: a login brings none back", has(watch(40), NONE) and HelloLinkDB.flight == nil)
+  saved({ path = { 22, 23 }, at = now - 60 }, false, true)
+  for _ = 1, 35 do tick(0.1) end
+  check("flight: a /reload after the landing: gone within 3 s", HelloLinkDB.flight == nil)
+  local hopSlot, onTaxi = TaxiGetNodeSlot, UnitOnTaxi
+  GetNumRoutes = function(slot) return #hops[slot] end
+  TaxiGetNodeSlot = function() error("no slot") end
+  TakeTaxiNode(3); P.taxi = true
+  check("flight: hops that cannot be read: null, the destination still known", has(watch(40), '\\"path\\": [22, null, 23]'))
+  land()
+  TaxiGetNodeSlot, GetNumRoutes = hopSlot, nil
+  UnitOnTaxi = function() error("no flag") end
+  TakeTaxiNode(3)
+  for _ = 1, 205 do tick(0.1) end
+  check("flight: a taxi flag that cannot be read: gone after 20 s", HelloLinkDB.flight == nil)
+  UnitOnTaxi = onTaxi
   saved({ path = "x" }, false, true)
   check("flight: a damaged saved value is dropped", has(watch(40), NONE) and HelloLinkDB.flight == nil)
 
