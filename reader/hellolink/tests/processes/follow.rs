@@ -1674,8 +1674,19 @@ fn a_record_that_cannot_be_written_does_not_stop_watch() {
             .unwrap();
             line
         });
+        let other = pipe.clone();
         let (seqs, err) = record_to(&pipe, notes, move || {
             assert!(header.join().unwrap().contains("\"record\""));
+            // closed in every process: one that another test starts holds a copy until its exec
+            let flags = rustix::fs::OFlags::WRONLY | rustix::fs::OFlags::NONBLOCK;
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while rustix::fs::open(&other, flags, rustix::fs::Mode::empty()).is_ok() {
+                assert!(
+                    std::time::Instant::now() < end,
+                    "the pipe's other end stays open"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         });
         assert_eq!(seqs, [1, 2, 3], "{name}: the reader reads on");
         assert_eq!(
