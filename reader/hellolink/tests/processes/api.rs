@@ -15,10 +15,14 @@ fn wait() -> Duration {
     Duration::from_secs_f64(SEND_WAIT)
 }
 
+/// How long a client here waits for an answer: 5 s was once too short with two test runs on one Mac (1 Jan 2027).
+/// Shorter than `HEARTBEAT` (15 s): a heartbeat starts the wait again, so an event that never comes would hang a test.
+const ANSWER_WAIT: Option<Duration> = Some(Duration::from_secs(10));
+
 /// (status, head in lower case, body) of one request.
 fn get(port: u16, path: &str, host: Option<&str>, method: &str) -> (u16, String, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.set_read_timeout(ANSWER_WAIT).unwrap();
     let host = host.map_or(format!("127.0.0.1:{port}"), String::from);
     write!(s, "{method} {path} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
     let mut raw = String::new();
@@ -35,7 +39,7 @@ fn present(port: u16) -> Value {
 /// A connection to /events, its head read: (reader, head in lower case).
 fn listen(port: u16) -> (BufReader<TcpStream>, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.set_read_timeout(ANSWER_WAIT).unwrap();
     write!(s, "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
     let mut f = BufReader::new(s);
     let mut head = String::new();
@@ -444,7 +448,7 @@ fn the_same_answers_as_the_python_server() {
 /// (status, body) of a request with `headers` (each "Name: value").
 fn ask(port: u16, method: &str, path: &str, headers: &[&str]) -> (u16, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.set_read_timeout(ANSWER_WAIT).unwrap();
     let extra: String = headers.iter().map(|h| format!("{h}\r\n")).collect();
     write!(
         s,
@@ -736,20 +740,20 @@ fn the_trade_block_and_the_scan() {
         "the same hover keeps its stamp ({b:?})"
     );
     // another session with the same number is another hover
-    rs.tell_trade(hover(3.1, 2, 2), None, vec![]);
-    let c = hover_age();
-    assert!(
-        c.is_some_and(|c| c < 0.1),
-        "a new session's hover: a new stamp ({c:?})"
-    );
+    // (a new stamp: its age is at most the time since just before the hand-on, however slow the Mac is)
+    let new_stamp = |hover: Value| {
+        let before = Instant::now();
+        rs.tell_trade(hover, None, vec![]);
+        let age = hover_age();
+        let most = before.elapsed().as_secs_f64() + 0.01;
+        (age.is_some_and(|a| a <= most), age, most)
+    };
+    let c = new_stamp(hover(3.1, 2, 2));
+    assert!(c.0, "a new session's hover: a new stamp ({c:?})");
     // a new number in the same session: a new stamp
     thread::sleep(Duration::from_millis(200));
-    rs.tell_trade(hover(3.2, 2, 3), None, vec![]);
-    let d = hover_age();
-    assert!(
-        d.is_some_and(|d| d < 0.1),
-        "a new number: a new stamp ({d:?})"
-    );
+    let d = new_stamp(hover(3.2, 2, 3));
+    assert!(d.0, "a new number: a new stamp ({d:?})");
     // a hand-on with only a new `why` keeps the stamp
     thread::sleep(Duration::from_millis(200));
     let mut why = hover(3.2, 2, 3);
@@ -768,12 +772,8 @@ fn the_trade_block_and_the_scan() {
     );
     assert!(hover_age().is_none(), "no hover, no age");
     thread::sleep(Duration::from_millis(200));
-    rs.tell_trade(hover(3.4, 2, 3), None, vec![]);
-    let g = hover_age();
-    assert!(
-        g.is_some_and(|g| g < 0.1),
-        "back after a block without it: a new stamp ({g:?})"
-    );
+    let g = new_stamp(hover(3.4, 2, 3));
+    assert!(g.0, "back after a block without it: a new stamp ({g:?})");
     rs.tell_trade(json!({"at": null, "age": null, "why": "w"}), None, vec![]);
     let trade = present(rs.port)["trade"].clone();
     assert!(trade["age"].is_null(), "no age before a frame ({trade})");
@@ -1184,7 +1184,7 @@ fn notes_nobody_writes_hold_no_client_and_no_close() {
     let held = Held::default();
     let mut api = Api::start_noted(0, wait(), Some(Box::new(held.clone()))).unwrap();
     // more joins than the notes' queue holds: each client still gets its answer and its snapshot
-    // (`listen` gives up after 5 s)
+    // (`listen` gives up after `ANSWER_WAIT`)
     let clients: Vec<_> = (0..300)
         .map(|_| {
             let (mut f, head) = listen(api.port);
