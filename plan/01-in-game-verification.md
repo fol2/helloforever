@@ -1252,3 +1252,13 @@ What the mock client proved: `tests/strip1_addon_test.lua`, the three checks tha
 - [ ] That step done: `active` is `false`, or the arrow is at another step with `true`.
 
 Result: not run yet.
+
+## 53. A fight's record has all its parts, once (HelloForever 0.24.2)
+
+What the mock client proved: `tests/fights_harness_more.lua`, the checks named "parts:".
+
+- [ ] After a play with ten fights or more: each new record has `stop`, and each one with a `pull` has `pull.t1` and `pull.stop`.
+- [ ] A record with no `pull` is of a session outside the player's combat: the reader's `--pulls` has no pull at its time.
+- [ ] No two records have the same enemies and the same damage, also after a `/reload` and a new login.
+
+Result: not run yet.

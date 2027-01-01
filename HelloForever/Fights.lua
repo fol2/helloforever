@@ -50,6 +50,7 @@ local FL_STALE_MAX = 3         -- re-reads of an "updated" session that found no
 local FL_BAD_MAX = 3           -- re-reads that came back worse (a type failed) before one is stored anyway
 local FL_BAD_WAIT = 5          -- seconds between such retries
 local PULL_LEAD_SEC = 2        -- a session announced this long before combat starts is that pull's
+local REGEN_WAIT_SEC = 3       -- the longest wait for the end of combat after the restriction lifted
 local CAST_LEAD_SEC = 3        -- a cast that landed this long before combat starts opened the pull
 local CAST_RECENT_MAX = 8      -- out-of-combat casts remembered for that
 local CAST_SPELLS_MAX = 40     -- different spells counted per pull (player and pet together)
@@ -352,8 +353,11 @@ function ns.FightsSeen(sid)
     local now = time()
     -- A session we are not tracking (or one announced as new) under an id that carries a
     -- "read" marker. If the client announced a new session, the marker belongs to an
-    -- earlier fight: drop it. If not, keep it and let the read decide (`re`).
+    -- earlier fight: drop it. If not, keep it and let the read decide (`re`). The client also announces
+    -- a session it just ended again: what was dropped stays on the new one (`was`) for finishRecord.
+    local was
     if d and (s or tr.newPending) then
+        was = { s = s, d = d }
         tr.done[sid] = nil
         d = nil
     end
@@ -366,7 +370,7 @@ function ns.FightsSeen(sid)
     -- very moment are the pre-pull context; MH is then sampled when the fight is read.
     local ctx, mh, st
     if pull then ctx, mh, st = pull.ctx, pull.mh, pull.st else ctx = contextNow(c) end
-    tr.sessions[sid] = { start = now, re = d and true or nil, ctx = ctx, mh = mh, pull = st }
+    tr.sessions[sid] = { start = now, re = d and true or nil, ctx = ctx, mh = mh, pull = st, was = was }
     return false
 end
 
@@ -377,7 +381,8 @@ local function stampStop(now)
 end
 
 local function fightsBlocked()
-    if ns.InCombat() then return "combat" end
+    -- `fighting` too: the client ends its lockdown just before PLAYER_REGEN_ENABLED, which stamps the end.
+    if fighting or ns.InCombat() then return "combat" end
     local RA = _G.C_RestrictedActions
     if type(RA) == "table" and type(RA.GetAddOnRestrictionState) == "function" then
         local ok, state = pcall(RA.GetAddOnRestrictionState, RESTRICT_COMBAT)
@@ -1167,6 +1172,17 @@ local function newRecord(c, a)
             approx = true
         end
         s = { start = start, stop = now, approx = approx }
+        -- Never announced, but read as the last pull ends (so the estimate holds), inside it, and with no later
+        -- session started in it: fought in that pull.
+        local p = not a._key and lastPull and lastPull.st
+        local from = p and p.t0 - PULL_LEAD_SEC
+        if p and p.t1 and now - p.t1 <= 1 and start >= from and start <= p.t1 then
+            local newest = true
+            for osid, os in pairs(tr.sessions) do
+                if osid > sid and (os.start or 0) >= from then newest = false end
+            end
+            if newest then s.ctx, s.mh, s.pull = lastPull.ctx, lastPull.mh, p end
+        end
         tr.sessions[sid] = s
     end
     local CM = _G.C_Map
@@ -1339,6 +1355,14 @@ local function fingerprint(rec)
     return ns.Hash(text) .. ":" .. #text
 end
 
+-- The fingerprint of the damage alone, done and taken by each side; nil with no damage of the player.
+-- Two fights never share it; one fight keeps it when a heal or an interrupt comes after the damage.
+local function damagePrint(rec, mono)
+    if (mono.d or 0) <= 0 then return nil end
+    local t = rec.types
+    return fingerprint({ types = { DamageDone = t.DamageDone, DamageTaken = t.DamageTaken, EnemyDamageTaken = t.EnemyDamageTaken } })
+end
+
 -- The player's own total for one meter type, or nil when this read cannot say (the type
 -- failed, or the player has no row in it).
 local function ownTotal(rec, typeName)
@@ -1404,7 +1428,15 @@ local function finishRecord(c, rec, prev)
     local s = tr.sessions[sid]
     if rec.skipped and next(rec.skipped) == nil then rec.skipped = nil end
     local sig, mono, errs = signature(rec), ownTotals(rec), failedTypes(rec)
-    local fp = fingerprint(rec)
+    local fp, hit = fingerprint(rec), damagePrint(rec, mono)
+    local was = s and s.was
+    if was and hit and was.d.hit == hit and not rec.error then
+        -- Announced again, but the fight already read: back to its own stamps, and read as its next revision.
+        was.d.stale = nil
+        if was.s then was.s.dirty = true end
+        tr.sessions[sid], tr.done[sid] = was.s, was.d
+        return false
+    end
     if prev and not rec.error then
         local now = time()
         if worseThan(errs, prev.errs) and (prev.bad or 0) + 1 < FL_BAD_MAX then
@@ -1426,6 +1458,7 @@ local function finishRecord(c, rec, prev)
         -- a marker without a fingerprint (written before 0.7.1) proves nothing, so the record
         -- is stored under its own key rather than dropped.
         if same and back and not (prev.fp and prev.fp == fp) then same = false end
+        if back and prev.fp and hit and prev.hit == hit then same = true end  -- the fight we read, with no more damage
         if same then
             -- nothing new
             prev.back, prev.bad, prev.badAt = nil, nil, nil
@@ -1479,8 +1512,8 @@ local function finishRecord(c, rec, prev)
     storeRecord(c, rec)
     summarize(c, rec)
     tr.done[sid] = { key = rec.key, dur = rec.dur or 0, name = rec.name, rev = rec.rev, sig = sig, mono = mono, errs = errs,
-        approx = rec.startApprox, pull = rec.pull, fp = fp }
-    if s then s.dirty, s.re = nil, nil end
+        approx = rec.startApprox, pull = rec.pull, fp = fp, hit = hit }
+    if s then s.dirty, s.re, s.was = nil, nil, nil end
     if sid > tr.maxDone then tr.maxDone = sid end
     flStatus.stored = flStatus.stored + 1
     return true
@@ -1687,6 +1720,17 @@ function ns.FightsRestriction(rtype, state)
     if plain(rtype) ~= RESTRICT_COMBAT then return end
     state = plain(state)
     if type(state) == "number" and state == 0 then
+        if fighting then
+            -- PLAYER_REGEN_ENABLED comes next and reads. If it does not, read without the end of combat.
+            local p = pull
+            ns.After(REGEN_WAIT_SEC, function()
+                if not fighting or pull ~= p or ns.InCombat() then return end
+                fighting, pull = false, nil
+                stampStop(time())
+                ns.FightsKick("regen_lost")
+            end)
+            return
+        end
         ns.FightsKick("restriction_off")
     else
         stopPoll()
