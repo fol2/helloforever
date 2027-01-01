@@ -2,6 +2,15 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.24.3, and the reader — 2027-01-01 (no gear, talents or pet record is lost)
+
+**Added** (`docs/FIGHTS.md`, The build records). With `--fights` and `--addons`, the reader copies each gear, talents, pet, sheet and
+auras record of the saved file to `builds.jsonl` in the fights folder, once each and with no limit. It sees them at a logout or a
+`/reload`, when the game writes the file.
+
+**Changed** (`docs/SCHEMA.md`, Fight context). The add-on keeps the latest 200 of each kind. Before, it kept 40 of gear, talents and
+pet together, so a long play lost the oldest. The form of the saved data does not change. Live check: `plan/01` section 54.
+
 ## HelloForever 0.24.2 — 2027-01-01 (a fight's record has all its parts, once)
 
 **Fixed** (`docs/SCHEMA.md`, Pull stats). Found in the records of the Studio, 31 Dec 2026 and 1 Jan 2027.

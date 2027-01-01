@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 /// The Lua values the client writes (section 2): no functions, no identifier keys.
 enum Lua {
     Nil,
-    Bool, // no use reads its value
+    Bool(bool),
     Num(f64),
     Str(Vec<u8>),
     Table(Vec<(Lua, Lua)>),
@@ -56,6 +56,33 @@ impl Lua {
         match self {
             Lua::Num(n) => Some(*n),
             _ => None,
+        }
+    }
+    /// A table whose keys are 1 to n is a list, any other an object with text keys.
+    fn json(&self) -> Value {
+        match self {
+            Lua::Nil => Value::Null,
+            Lua::Bool(b) => json!(b),
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a whole number below 2^53: it comes back the same"
+            )]
+            Lua::Num(n) if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 => {
+                json!(*n as i64)
+            }
+            Lua::Num(n) => json!(n),
+            Lua::Str(s) => json!(String::from_utf8_lossy(s)),
+            Lua::Table(t) => match self.list() {
+                Some(list) => list.into_iter().map(Lua::json).collect(),
+                None => Value::Object(
+                    t.iter()
+                        .map(|(k, v)| {
+                            let key = k.text().unwrap_or_else(|| k.json().to_string());
+                            (key, v.json())
+                        })
+                        .collect(),
+                ),
+            },
         }
     }
 }
@@ -147,7 +174,8 @@ impl Parser<'_> {
             _ => {
                 let s = self.i;
                 match self.word() {
-                    b"true" | b"false" => Ok(Lua::Bool),
+                    b"true" => Ok(Lua::Bool(true)),
+                    b"false" => Ok(Lua::Bool(false)),
                     b"nil" => Ok(Lua::Nil),
                     _ => {
                         self.i = s;
@@ -617,6 +645,31 @@ pub fn read_bytes(b: &[u8]) -> Result<History, String> {
         chars.insert(name, ch);
     }
     Ok(History { chars })
+}
+
+/// Each build record of a saved data file (`contextBlobs`, docs/SCHEMA.md) as a line of `builds.jsonl` without its
+/// `t`; one with no data is left out.
+pub fn builds(b: &[u8]) -> Result<Vec<Value>, String> {
+    let db = Parser { b, i: 0 }.file()?;
+    let mut out = vec![];
+    let Some(Lua::Table(chars)) = db.get("characters") else {
+        return Ok(out);
+    };
+    for (_, c) in chars {
+        let Some(Lua::Table(blobs)) = c.get("contextBlobs") else {
+            continue;
+        };
+        for (id, blob) in blobs {
+            let field = |k: &str| blob.get(k).map_or(Value::Null, Lua::json);
+            if let (Some(id), data @ (Value::Object(_) | Value::Array(_) | Value::String(_))) =
+                (id.text(), field("data"))
+            {
+                out.push(json!({"char": c.get("guid").and_then(Lua::text), "id": id, "kind": field("kind"),
+                    "used": field("t"), "data": data}));
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub fn read_str(text: &str) -> Result<History, String> {
