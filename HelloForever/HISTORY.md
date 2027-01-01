@@ -829,7 +829,12 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.3 — 200 gear, talents and pet records each (current)
+## v0.24.4 — a fight that starts just before its pull, on an id used again (current)
+
+- `Fights.lua` `FightsCombatStart`: a session seen again under a kept marker (`re`) at most 2 s before the pull takes the pull's stamps too.
+  Before, the marker shut it out, so `finishRecord` could not tell it from the earlier fight with the same damage.
+
+## v0.24.3 — 200 gear, talents and pet records each
 
 - `Snapshot.lua` `putBlob`: one cap, `CONTEXT_CAP` = 200, for each kind of context blob on its own. Before: 40 of gear, talents and pet
   together. Why: the reader copies the blobs (`builds.jsonl`, `docs/FIGHTS.md`) only when the client writes the saved file, so more than

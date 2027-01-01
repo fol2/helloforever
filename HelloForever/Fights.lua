@@ -1729,7 +1729,7 @@ function ns.FightsCombatStart()
     -- left alone and gets an approx sample when it is read.
     local done, now = c.fightTrack.done, time()
     for sid, s in pairs(c.fightTrack.sessions) do
-        if not s.stop and not done[sid] and now - (s.start or 0) <= PULL_LEAD_SEC then
+        if not s.stop and (s.re or not done[sid]) and now - (s.start or 0) <= PULL_LEAD_SEC then
             if not s.mh then s.mh = pull.mh end
             if not s.ctx then s.ctx = pull.ctx end
             if not s.pull then s.pull, s.lead = pull.st, true end

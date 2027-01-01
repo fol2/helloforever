@@ -2,6 +2,12 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.24.4 — 2027-01-01 (a fight that starts just before its pull, on an id used again)
+
+**Fixed** (`docs/SCHEMA.md`, Pull stats). After the client restarts its session numbers, a fight on an id used again, not announced, whose
+first update came just before the pull, had no pull. With the same damage as the fight before it, it was not stored. Live check: `plan/01`
+section 53.
+
 ## HelloForever 0.24.3, and the reader — 2027-01-01 (no gear, talents or pet record is lost)
 
 **Added** (`docs/FIGHTS.md`, The build records). With `--fights` and `--addons`, the reader copies each gear, talents, pet, sheet and
