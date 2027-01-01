@@ -411,14 +411,17 @@ part("7. the caps: an eviction", function()
     blobs("sheet"))
   check("the auras of every one of those fights stay (used last)", blob(first.auras) ~= nil and blobs("auras") == 1)
   check("sheets evict no gear, talents or pet", first.sheet and blob(gear) and blob(first.talents) and blob(first.pet))
-  for i = 1, 60 do C().contextBlobs["g-old" .. i] = { kind = "gear", t = i, data = {} } end
-  local sheets = blobs("sheet")
+  for i = 1, 260 do C().contextBlobs["g-old" .. i] = { kind = "gear", t = i, data = {} } end
+  for i = 1, 150 do C().contextBlobs["p-old" .. i] = { kind = "pet", t = i, data = {} } end
+  local sheets, pets, talents = blobs("sheet"), blobs("pet"), blobs("talents")
   GetInventoryItemLink = function(_, slot) return slot == 16 and "|Hitem:2506|h[Hornwood Recurve Bow]|h" or nil end
   advance(20)
   fire("PLAYER_EQUIPMENT_CHANGED")
   advance(1)
-  check("gear, talents and pet keep their own cap of 40, and evict no sheet", blobs("gear") + blobs("talents") + blobs("pet") == 40
-    and first.sheet and blobs("sheet") == sheets, blobs("gear") + blobs("talents") + blobs("pet"))
+  check("gear has its own cap of 200, the least recently used gone", blobs("gear") == 200 and not blob("g-old1") and blob("g-old260"),
+    blobs("gear"))
+  check("...and evicts no pet, talents or sheet", pets > 150 and blobs("pet") == pets and blobs("talents") == talents
+    and first.sheet and blobs("sheet") == sheets, blobs("pet"))
 end)
 
 part("8. a /reload in the middle", function()
