@@ -2879,9 +2879,11 @@ ns.Strip2.flightTaken = function(slot)
             local ok, stop = read("TaxiGetNodeSlot", slot, r, false)
             path[r + 1] = ok and stop and ids[stop] or false
         end
+        path[routes + 1] = ids[slot] or false
     end
     if to == nil and slot then to = get("TaxiNodeName", slot) end
     ns.Strip2.flight, ns.Strip2.flightSince, ns.Strip2.flown = { path = path, to = guideText(to, 200) }, nil, false
+    ns.Strip2.flightWait = 20
     mark(28)
 end
 -- At each update: the click's time, and the end: the landing, or 20 s with no take-off. Saved for a /reload in the air.
@@ -2892,10 +2894,9 @@ ns.Strip2.flightStep = function(now)
     if f.at == nil then f.at = now end
     if not S2.flightSince then S2.flightSince, db.flight = now, f end
     local ok, on = read("UnitOnTaxi", "player")
-    if not ok then return end
-    if on then
+    if ok and on then
         S2.flown = true
-    elseif S2.flown or now - S2.flightSince >= 20 then
+    elseif ok and S2.flown or not S2.flown and now - S2.flightSince >= S2.flightWait then
         S2.flight, db.flight = nil, nil
         mark(28)
     end
@@ -2906,11 +2907,12 @@ ns.Strip2.flightBack = function(isReload)
     db.flight = nil
     if not isReload or type(f) ~= "table" or type(f.path) ~= "table" or #f.path < 2 then return end
     ns.Strip2.flight, ns.Strip2.flightSince, ns.Strip2.flown = f, nil, false
+    ns.Strip2.flightWait = 3   -- the taxi flag may come a moment after the loading screen
     mark(28)
 end
 ns.Strip2.flightText = function(f)
     local ids = {}
-    for i, id in ipairs(f.path) do ids[i] = id and jsonNumber(id) or "null" end
+    for i, id in ipairs(f.path) do ids[i] = finite(id) and jsonNumber(id) or "null" end
     return ('{"path": [%s], "to_name": %s, "at": %s}'):format(concat(ids, ", "), f.to and jsonString(f.to) or "null",
         f.at and ("%.3f"):format(f.at) or "null")
 end

@@ -5,7 +5,7 @@ See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema d
 ## HelloLink 0.23.1.32 — 2027-01-01 (the flight taken)
 
 **Added** (`docs/STRIP.md` section 6, object 28). `flight` says which flight the player took: the taxi node ids from the departure over
-each hop to the destination, the destination's name and the time. It is there from the click on the flight map to the landing, and comes
+each hop to the destination, the destination's name and the time; an id not read is `null`. It is there from the click on the flight map to the landing, and comes
 back after a `/reload` in the air. The reader does not change. Not seen in the game. Live check: `plan/01` section 51.
 
 ## HelloLink 0.23.1.31 — 2027-01-01 (the aura area is off by default)
