@@ -15,10 +15,14 @@ fn wait() -> Duration {
     Duration::from_secs_f64(SEND_WAIT)
 }
 
+/// How long a client here waits for an answer. Only a limit for a server that hangs: 5 s was once too short with
+/// two test runs on one Mac (1 Jan 2027).
+const ANSWER_WAIT: Option<Duration> = Some(Duration::from_secs(30));
+
 /// (status, head in lower case, body) of one request.
 fn get(port: u16, path: &str, host: Option<&str>, method: &str) -> (u16, String, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.set_read_timeout(ANSWER_WAIT).unwrap();
     let host = host.map_or(format!("127.0.0.1:{port}"), String::from);
     write!(s, "{method} {path} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
     let mut raw = String::new();
@@ -35,7 +39,7 @@ fn present(port: u16) -> Value {
 /// A connection to /events, its head read: (reader, head in lower case).
 fn listen(port: u16) -> (BufReader<TcpStream>, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.set_read_timeout(ANSWER_WAIT).unwrap();
     write!(s, "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
     let mut f = BufReader::new(s);
     let mut head = String::new();
@@ -444,7 +448,7 @@ fn the_same_answers_as_the_python_server() {
 /// (status, body) of a request with `headers` (each "Name: value").
 fn ask(port: u16, method: &str, path: &str, headers: &[&str]) -> (u16, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.set_read_timeout(ANSWER_WAIT).unwrap();
     let extra: String = headers.iter().map(|h| format!("{h}\r\n")).collect();
     write!(
         s,
@@ -1184,7 +1188,7 @@ fn notes_nobody_writes_hold_no_client_and_no_close() {
     let held = Held::default();
     let mut api = Api::start_noted(0, wait(), Some(Box::new(held.clone()))).unwrap();
     // more joins than the notes' queue holds: each client still gets its answer and its snapshot
-    // (`listen` gives up after 5 s)
+    // (`listen` gives up after `ANSWER_WAIT`)
     let clients: Vec<_> = (0..300)
         .map(|_| {
             let (mut f, head) = listen(api.port);
