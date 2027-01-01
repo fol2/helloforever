@@ -2,6 +2,19 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloLink 0.23.1.31 — 2027-01-01 (the aura area is off by default)
+
+**Changed** (`docs/specs/719.md` section 5). The second line below the strip, the aura area, shows only after `/hlink auras on`, which is
+saved. An area left on by the old default turns off at the update; type `/hlink auras on` once to keep it. With it off, object 32
+says `off` and no cell is made. Live check: `plan/01` section 50.
+
+## The reader — 2027-01-01 (any display scale; no listing beside a live stream)
+
+**Fixed** (`docs/STRIP.md` section 1).
+- A row of 1-pixel squares is found at any display scale from 1.1 to under 1.995. Before, a first find at 1.75 took luck.
+- The window is never listed while its stream runs: on 1 Jan 2027 the Studio's stream stopped 50 to 70 ms after each such listing
+  (3 of 3). Frames that go on for 1 s with no row leave the stream; the window is listed once it is closed.
+
 ## The reader — 2026-12-31 (side faults do not stop it)
 
 **Fixed** (`watch`, `docs/STRIP.md` section 10, `reader/README.md`).

@@ -2551,7 +2551,14 @@ impl Rig {
         let (size, lists) = (self.size.clone(), self.lists.clone());
         let (from, c5) = (self.listed_from.get(), Arc::clone(&self.hands.clock));
         let (takes, why) = (self.list_takes.get(), self.unlisted_why.borrow().clone());
+        let tape = self.hands.tape.clone();
         w.window_size = Box::new(move |_| {
+            {
+                // a second capture tool that ends makes macOS end the stream of the first (1 Jan 2027)
+                let t = tape.borrow();
+                let closed = t.shut.iter().filter(|l| l.starts_with("close ")).count();
+                assert_eq!(closed, t.commands.len(), "a listing beside a live stream");
+            }
             lists.set(lists.get() + 1);
             let mut clock = c5.lock().unwrap();
             *clock += takes;
