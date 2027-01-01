@@ -212,8 +212,8 @@ end)
 
 -- 2. The named tests run. run_all.sh: the command (the last quoted argument) of each active `step` line.
 local commandsRun = {}
--- CI runs every group: the script with no group behind it, on a line that is not a comment
-if not must(".github/workflows/ci.yml"):match("\n[^#\n]*sh tests/run_all%.sh[ ]*\n") then
+-- CI runs every group: a command line of its own, the script with no group behind it
+if not must(".github/workflows/ci.yml"):match("\n *nice %-n %d+ sh tests/run_all%.sh *\n") then
     fail("ci.yml: it does not run tests/run_all.sh whole")
 end
 for line in (must("tests/run_all.sh"):gsub("\\\n%s*", " ")):gmatch("[^\n]+") do   -- a `\` line goes on

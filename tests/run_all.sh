@@ -107,7 +107,7 @@ step rest "The capture tool's rules (#409: swiftc -D STRIP_RULES_TEST, the tool'
 step rest "The regression gate's live tools, offline (installed-vs-main.sh, live-features.pl)" "sh tests/diagnostics_test.sh"
 step rest "The reader that CI built: which build is taken, and nothing in place when a check fails (tools/reader-artifact.sh)" "sh tests/reader_artifact_test.sh"
 step rest "The feature register is whole: every verb, section, route and command has a row; its tests run (docs/FEATURES.md)" "lua5.1 tests/features_gate.lua"
-step rest "Every add-on file is good Lua 5.1, the game's Lua" "find HelloForever HelloLink HelloTrade HelloCast -name '*.lua' | lua5.1 -e 'for f in io.lines() do assert(loadfile(f)) end'"
+step rest "Every add-on file is good Lua 5.1, the game's Lua" "find HelloForever HelloLink HelloTrade HelloCast -name '*.lua' > '$T/lua' && [ -s '$T/lua' ] && lua5.1 -e 'for f in io.lines() do assert(loadfile(f)) end' < '$T/lua'"
 step rest "Lint" "luacheck HelloForever HelloLink HelloTrade HelloCast tests"
 step addon "Release checks (versions agree, changelog entry, TOC files exist)" "reader/target/release/hellolink package --check --no-tests"
 wait

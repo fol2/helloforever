@@ -15,7 +15,6 @@ name: Reader artifact
 on:
   push:
     branches: [main, 'swap/**']
-  workflow_dispatch:
 
 permissions:
   contents: read
