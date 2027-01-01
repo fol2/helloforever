@@ -189,7 +189,8 @@ or `nil` if the string is not a fight id.
 Gap records use the same `hf1-…` generator (`uniqueKey`). A record's `rev`
 is a revision of the **same** key (same fight grown / corrected), not a new
 id. A recycled session id that is a different fight gets a new key
-(`rekeyOf` names the one it did not overwrite), still in `hf1-…` form.
+(`rekeyOf` names the one it did not overwrite), still in `hf1-…` form. So does one that may be: the
+same damage, seen in a pull after the numbering restarted (0.24.2).
 
 Lua 5.1 does not have a CSPRNG; `installId` is a 32-bit hash of `time()`,
 `GetTime()`, the profiler clock, two `math.random` draws and the address of a
@@ -505,8 +506,15 @@ Rules for readers:
   of the pull it started in.
 - **`approx = true`**: the record is a different fight found on a reused session id that the
   client never announced. It carries the latest pull's block as the best guess.
-- **No block at all**: the addon never saw the session start (a catch-up read after login),
-  or the record was written by 0.6.0 or earlier.
+- **No block at all**: the session was outside the player's own combat (a fight nearby), the addon never
+  saw it start (a catch-up read after login), or the record was written by 0.6.0 or earlier. From 0.24.2
+  a session that the client never announced, read as the pull ends, has that pull's block; its start stays
+  an estimate (`startApprox`). Before, it had none.
+- **No `casts`** in a block: no cast of the player succeeded in that pull (a ride through enemies).
+- **No `stop` or `t1`**: before 0.24.2 the first revision was often read just before the end of combat was
+  stamped. From 0.24.2 the read waits for it, at most 3 s; without `t1`, the end never came.
+- **The same fight twice**: before 0.24.2 a fight that the client announced or listed again after its read
+  (a heal after the fight, a login) could be filed under a second key. The two have the same damage.
 - Cast counts are successful casts, not hits: a miss still counts, and a channel counts once.
 
 ---
