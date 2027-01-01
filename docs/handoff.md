@@ -18,7 +18,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
 - The add-on merge and install order on the trading Mac: `LESSONS.md`, the entry "Merge an add-on or reader change only in the swap that installs it".
 - Builds and the suite beside a live reader: `docs/code-standards.md`, hard rule 13 and rule 9.
 - Review rounds and the merge: `REVIEW.md`; the commands: `docs/code-standards.md`, Commands.
-- Installs on the mini and the handshake: `docs/handoff-history.md`, Standing rules (the reader install handshake; While the game runs).
+- Installs on the mini and the handshake: `docs/handoff-history.md`, Standing rules (the reader install handshake; While the game runs). Only the install steps there hold: each build step on the mini ended on 1 Jan 2027 (`docs/owner-decisions.md`).
 - Merges after an install on the mini: `docs/code-standards.md`, This machine, the line on "probe passed".
 
 ## State now
