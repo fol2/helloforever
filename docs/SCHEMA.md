@@ -385,7 +385,7 @@ Fights do **not** copy full gear. They store hashes captured at
 
 ```text
 record.context = { gear = "g-<8 hex>", talents = "t-<8 hex>", pet = "p-<8 hex>", approx? }
-characters[key].contextBlobs[id] = { kind, t, data }   -- gear, talents, pet: cap 40 together, LRU
+characters[key].contextBlobs[id] = { kind, t, data }   -- cap 200 of each kind, LRU (0.24.3; before: gear, talents, pet 40 together)
 characters[key].contextIds = { gear, talents, pet }    -- latest
 characters[key].fightTrack.sessions[sid].ctx / .mh     -- the stamp of a session not read yet
 ```
@@ -466,7 +466,8 @@ no pet, or not known when `secret` is `["pet"]`.
 object's text without `"at":…,"ms":…,`, and find a strip record's sheet without the saved file.
 
 **Caps**: 200 sheets and 200 aura states a character, each kind on its own, the least recently pulled with first out. They
-evict no gear, talents or pet blob. A record whose blob is gone keeps the id: treat the state as not known.
+evict no gear, talents or pet blob. A record whose blob is gone keeps the id: the reader's `builds.jsonl` may have it
+(`docs/FIGHTS.md`); else treat the state as not known.
 
 ---
 

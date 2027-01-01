@@ -1263,3 +1263,13 @@ What the mock client proved: `tests/fights_harness_more.lua`, the checks named "
       a new login.
 
 Result: not run yet.
+
+## 54. The build records are kept (HelloForever 0.24.3, and the reader)
+
+What the tests proved: `reader/hellolink/tests/builds.rs`; `tests/sheet_context_test.lua`, the checks that name a cap.
+
+- [ ] After a play and a logout: each `context.gear`, `context.talents` and `context.pet` of the new fight records has its line in
+      `builds.jsonl` of the fights folder.
+- [ ] After a restart of the reader: no `(char, id)` has two lines.
+
+Result: not run yet.

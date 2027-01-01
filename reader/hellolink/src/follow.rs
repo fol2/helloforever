@@ -108,7 +108,8 @@ options:
                      (docs/PLATES.md); it holds the character's state too
   --fights DIR       append a line for each new revision of a fight record (strip object
                      30) to DIR/<date>.jsonl, with DIR/index.jsonl (docs/FIGHTS.md); it
-                     holds the character's fights too
+                     holds the character's fights too. With --addons, also each gear,
+                     talents and pet record of the saved file, once, to DIR/builds.jsonl
   --names FILE      strip format 2: keep the names the strip sends (object 25) in FILE,
                      and give them in /state as \"names\" (with --serve)
   --colour {srgb,display}
@@ -3158,6 +3159,12 @@ pub fn follow(args: &Args, world: &mut World) -> Result<(), String> {
         return Err("--fps must be 1 to 120".into());
     }
     let find = args.window() && world.find;
+    // runs until this function ends
+    let _builds = args
+        .fights
+        .as_deref()
+        .zip(args.addons.as_deref())
+        .map(|(dir, addons)| crate::builds::start(dir, addons, unix_now));
     let mut reader = Reader {
         args,
         world,
