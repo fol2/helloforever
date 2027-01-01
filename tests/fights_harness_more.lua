@@ -1,6 +1,6 @@
 -- More harness sections for the reset / read-marker fix (0.7.1).
 --
---   luajit tests/fights_harness_more.lua ./HelloForever <out_SV.lua> <out_truth.json>
+--   lua5.1 tests/fights_harness_more.lua ./HelloForever <out_SV.lua> <out_truth.json>
 --
 -- The sections below need the mock client of fights_harness_v4.lua. That file holds the failing
 -- test of a fix and stays as it was committed, so these sections live here and are spliced into

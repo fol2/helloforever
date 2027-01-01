@@ -30,7 +30,7 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
   - On the mini: light reads only, never a build, a test or a check (`docs/owner-decisions.md`, 2027-01-01), and nothing at all from :12 to :24 and from :42 to :54 (the trade slots at :18 and :48). The reader of a swap comes from CI (`tools/reader-artifact.sh`), so no build is needed there.
   - **The Studio's tools** (30 Dec, 14:56): `gh`, `codex` and `cursor-agent` are signed in; `grok` is not installed (the review's first fall-back does not run here). Rust 1.98.1 is installed, but `cargo` is not on `PATH` (`/opt/homebrew/opt/rustup/bin`). `luacheck` and the real Lua 5.1.5 are installed (`docs/code-standards.md`, This machine). Every CI job runs here, on two runners (#865). The Studio has the owner's live reader since 31 Dec: run the suite with `nice -n 10` (hard rule 13), and hard rule 9 asks for it before a push. The command: `PATH="/opt/homebrew/opt/rustup/bin:$PATH" RUSTUP_TOOLCHAIN=1.98.1 nice -n 10 sh tests/run_all.sh`.
 - **Open pull requests** (31 Dec, by `gh pr list`; all are drafts, their branches are on GitHub):
-  - None of this lane is ready to merge.
+  - #, two tests of the reader's game check: it merges only in the next swap (`installed-vs-main.sh` compares all of `reader/`).
   - #843, `lag` in `/state`: head eeaa3280. It waits for the swap in which a program reads it, on the lead session's word, and needs a new review and a rehearsed swap first.
   - #830 (parked, over the strip's paint limit) and #807 (`feat/fight-cells`): left unmerged, both in conflict with `main`.
 - **On GitHub as history only**, with no open pull request (pushed 30 Dec): `feat/sheet-context-2` (its content is in #817). Nothing in it waits to be merged.
