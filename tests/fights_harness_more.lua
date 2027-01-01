@@ -98,6 +98,275 @@ do
   end, twoMobs, distinct) == 1)
 end
 
+realprint("== 16f3. a fight's record has all its parts (seen on the Studio, 31 Dec 2026 and 1 Jan 2027)")
+do
+  local function recOf(name)
+    for i = #C().fightSummary, 1, -1 do
+      if C().fightSummary[i].name == name then return ns.FightsLoad(C().fightSummary[i].key) end
+    end
+  end
+  local function enter() inCombat = true; restrictState = 2; fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 1); fire("PLAYER_REGEN_DISABLED") end
+  local function lift() inCombat = false; restrictState = 0; fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 0) end
+
+  -- the client lifts its restriction before PLAYER_REGEN_ENABLED
+  local n0 = count()
+  pull(746, "Order Boar", 5, {})
+  local calls = dmCalls
+  lift(); fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 746); advance(0.5)
+  check("parts: nothing is read between the lifted restriction and the end of combat", count() == n0 and dmCalls == calls)
+  fire("PLAYER_REGEN_ENABLED"); advance(0.5); settle()
+  local r = recOf("Order Boar")
+  check("parts: the first revision has the end of combat", r and r.rev == 1 and r.stop and r.pull and r.pull.t1 and r.pull.stop)
+  n0 = count()
+  pull(747, "Lost Event Boar", 5, {})
+  lift(); advance(5); settle()
+  check("parts: with no PLAYER_REGEN_ENABLED the fight is still read", count() == n0 + 1 and recOf("Lost Event Boar") ~= nil)
+  fire("PLAYER_REGEN_ENABLED"); advance(5); settle()
+  n0 = count()
+  pull(754, "Long Lockdown Boar", 5, {})
+  lift(); inCombat = true; advance(5); inCombat = false; advance(5); settle()
+  check("parts: ...also when the lockdown ends after the wait", count() == n0 + 1 and recOf("Long Lockdown Boar") ~= nil)
+  fire("PLAYER_REGEN_ENABLED"); advance(5); settle()
+  n0 = count()
+  pull(761, "Late Lockdown Boar", 5, {})
+  lift(); inCombat = true; fire("PLAYER_REGEN_ENABLED"); advance(2); inCombat = false; advance(3); settle()
+  check("parts: ...and when it ends well after PLAYER_REGEN_ENABLED", count() == n0 + 1 and recOf("Late Lockdown Boar") ~= nil)
+  advance(3)
+
+  -- a session with no meter event, read at the end of the pull it was fought in
+  enter()
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", nil, 75)
+  makeSession(748, "Silent Boar", 5, {})
+  advance(5); leave(false); advance(0.5); settle()
+  r = recOf("Silent Boar")
+  check("parts: a session never announced has the block of the pull it was in", r and r.pull and r.pull.casts
+    and r.pull.casts["75"] == 1 and r.pull.approx == nil and r.context.approx == nil and r.startApprox == true)
+  -- ...but not when a later session already started in that pull: then its time is a guess
+  advance(10)
+  makeSession(749, "Nearby Boar", 3, {})
+  pull(750, "Own Boar", 5, {}, { combatSec = 5 }); leave(false); advance(0.5); settle()
+  check("parts: a session from before the pull's own one gets no block", recOf("Nearby Boar") and recOf("Nearby Boar").pull == nil
+    and recOf("Own Boar").pull ~= nil)
+  advance(10)
+  makeSession(755, "Nearby Wolf", 3, {})
+  enter(); makeSession(756, "Silent Wolf", 7.4, {}); advance(5); leave(false); advance(0.5); settle()
+  check("parts: ...nor when that later session was not announced either", recOf("Nearby Wolf") and recOf("Nearby Wolf").pull == nil
+    and recOf("Silent Wolf").pull ~= nil)
+  advance(10)
+  makeSession(762, "Nearby Bear", 3, {})
+  enter(); advance(20); leave(false); advance(0.5); settle()                    -- a ride: a pull with no session of its own
+  check("parts: ...nor when it is much shorter than the pull", recOf("Nearby Bear") and recOf("Nearby Bear").pull == nil)
+  advance(10)
+  pull(764, "Quick Boar", 2, {}, { combatSec = 2 }); leave(false); advance(0.5)
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED"); makeSession(764, "Quick Boar", 2, { heal = 3 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 764)
+  makeSession(765, "Nearby Cat", 1, {}); slash("fights read"); advance(0.2); settle()
+  check("parts: ...nor when the pull has its own session", recOf("Quick Boar").pull and recOf("Nearby Cat")
+    and recOf("Nearby Cat").pull == nil)
+  -- ...nor one whose time is outside the last pull
+  advance(60)
+  makeSession(751, "Later Boar", 5, {})
+  slash("fights read"); advance(0.5); settle()
+  check("parts: a session after the last pull gets no block", recOf("Later Boar") and recOf("Later Boar").pull == nil)
+
+  -- the client announces the session just read again, with a heal from after the fight
+  advance(5)
+  pull(752, "Healed Boar", 5, {}); leave(false); advance(0.5); settle()
+  local first = recOf("Healed Boar")
+  n0 = count()
+  advance(5)
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(752, "Healed Boar", 5, { heal = 9 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 752); advance(5)
+  pull(757, "Next Boar", 5, {}); leave(false); advance(0.5); settle()          -- the next fight's end reads it
+  r = recOf("Healed Boar")
+  check("parts: a read fight announced again is not filed as a second one", count() == n0 + 1 and r.key == first.key)
+  check("parts: ...the heal is its next revision, with its own start, stop and pull", r.rev == 2 and r.types.HealingDone.totalAmount == 9
+    and r.start == first.start and r.stop == first.stop and r.pull and r.pull.t0 == first.pull.t0)
+
+  n0 = count()
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(752, "Healed Boar", 5, { heal = 4 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 752); slash("fights read"); advance(0.5); settle()
+  r = recOf("Healed Boar")
+  check("parts: ...the same damage with a smaller heal is that fight too", count() == n0 and r.key == first.key and r.rev == 3)
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(752, "Healed Boar", 5, { heal = 2 })
+  throwType = 5                                                                 -- one type fails at the first read
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 752); slash("fights read"); advance(0.5)
+  throwType = nil; advance(7); settle()
+  r = recOf("Healed Boar")
+  check("parts: ...also when the first read of it fails in part", count() == n0 and r.key == first.key and r.rev == 4
+    and r.types.HealingDone.totalAmount == 2)
+  for i, typ in ipairs({ 0, 10 }) do                                            -- the damage done; the enemies' damage taken
+    fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+    makeSession(752, "Healed Boar", 5, { heal = 20 + i })
+    throwType = typ
+    fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 752); slash("fights read"); advance(0.5)
+    throwType = nil; advance(7); settle()
+    r = recOf("Healed Boar")
+    check("parts: ...also when type " .. typ .. " of the damage fails at first", count() == n0 and r.key == first.key and r.rev == 4 + i
+      and r.types.HealingDone.totalAmount == 20 + i and r.pull and r.pull.t0 == first.pull.t0)
+  end
+  -- the player only heals: the group's damage tells
+  local function healOnly(heal)
+    makeSession(763, "Group Boar", 5, { heal = heal })
+    for _, t in ipairs({ 0, 1, 7 }) do
+      local s = sessions[763].T[t].sources[1]
+      s.sourceGUID, s.name, s.isLocalPlayer = "Player-1-GROUP", "Groupmate", false
+    end
+  end
+  advance(5)
+  pull(763, "Group Boar", 5, {}); healOnly(5); leave(false); advance(0.5); settle()
+  first, n0 = recOf("Group Boar"), count()
+  advance(5)
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED"); healOnly(9); fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 763)
+  slash("fights read"); advance(0.5); settle()
+  r = recOf("Group Boar")
+  check("parts: a fight in which the player only healed is not filed twice either", count() == n0 and r.key == first.key and r.rev == 2
+    and r.types.HealingDone.totalAmount == 9 and r.pull.t0 == first.pull.t0)
+  -- two pulls of one training dummy: the same enemy, spells and damage, on one id after a reset
+  local function restart() sessions[758] = nil; fire("DAMAGE_METER_RESET"); advance(10) end
+  advance(5)
+  pull(758, "Dummy", 5, {}); leave(false); advance(0.5); settle()
+  local d1 = recOf("Dummy")
+  n0 = count()
+  restart()
+  pull(758, "Dummy", 5, {}); leave(false); advance(0.5); settle()
+  r = recOf("Dummy")
+  check("parts: the same damage in another pull is another fight", count() == n0 + 1 and r.key ~= d1.key and r.pull.t0 > d1.pull.t0)
+  restart()
+  pull(758, "Dummy", 5, {}); throwType = 5; leave(false); advance(0.5); throwType = nil; advance(7); settle()
+  check("parts: ...also when its first read fails in part", count() == n0 + 2 and recOf("Dummy").pull.t0 > r.pull.t0)
+  -- ...and when only the list shows the restart: no reset event, the id lower than the last one read
+  do
+    advance(5); pull(770, "High Boar", 5, {}); leave(false); advance(0.5); settle()
+    local all, last, n = sessions, recOf("Dummy"), count()
+    sessions = {}
+    advance(10)
+    pull(758, "Dummy", 5, {}); leave(false); advance(0.5); settle()
+    check("parts: ...also after a restart that only the list shows", count() == n + 1 and recOf("Dummy").key ~= last.key
+      and recOf("Dummy").pull.t0 > last.pull.t0)
+    all[758] = sessions[758]; sessions = all
+  end
+  -- a heal after the fight, announced just before the next pull
+  advance(10)
+  pull(759, "Heal Lead Boar", 5, {}); leave(false); advance(0.5); settle()
+  first, n0 = recOf("Heal Lead Boar"), count()
+  advance(5)
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(759, "Heal Lead Boar", 5, { heal = 9 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 759); advance(1)
+  pull(760, "After Heal Boar", 5, {}); leave(false); advance(0.5); settle()
+  r = recOf("Heal Lead Boar")
+  check("parts: a heal just before the next pull stays with its own fight", count() == n0 + 1 and r.key == first.key and r.rev == 2
+    and r.pull.t0 == first.pull.t0 and recOf("After Heal Boar").pull.t0 > first.pull.t0)
+  -- ...or in the next pull, between the announcement of its session and that session's first update
+  advance(10)
+  pull(766, "Heal Inside Boar", 5, {}); leave(false); advance(0.5); settle()
+  first, n0 = recOf("Heal Inside Boar"), count()
+  advance(10)
+  enter(); fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(766, "Heal Inside Boar", 5, { heal = 9 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 766)
+  makeSession(767, "Around Heal Boar", 5, {})
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 767); advance(5); leave(false); advance(0.5); settle()
+  r = recOf("Heal Inside Boar")
+  local around = recOf("Around Heal Boar")
+  check("parts: a heal at the start of the next pull stays with its own fight", count() == n0 + 1 and r.key == first.key and r.rev == 2
+    and r.types.HealingDone.totalAmount == 9 and r.pull.t0 == first.pull.t0)
+  check("parts: ...and the next fight has its own pull", around and around.pull and around.pull.t0 > first.pull.t0 and around.stop)
+  -- ...also when the client never announces that pull's session, when the first read of the heal fails in part, when the pull
+  -- is a ride, and when the meter is reset in it
+  for i, case in ipairs({ "is never announced (after a list empty for a moment)", "is never announced and the heal's first read fails",
+    "does not exist", "goes at a reset" }) do
+    advance(10)
+    local all = sessions
+    if i == 1 then sessions = {}; slash("fights read"); advance(1); settle(); sessions = { [766] = all[766] } end
+    enter(); fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+    makeSession(766, "Heal Inside Boar", 5, { heal = 20 + i })
+    fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 766)
+    if i < 3 then makeSession(767 + i, "Silent Bear " .. i, 5, {}) end
+    if i == 4 then sessions[769] = nil; fire("DAMAGE_METER_RESET") end             -- 769: stored with a failed type above
+    advance(5); if i == 2 then throwType = 0 end
+    n0 = count(); leave(false); advance(0.5); throwType = nil; advance(7); settle()
+    r = recOf("Heal Inside Boar")
+    check("parts: a heal in the next pull, whose own session " .. case, count() == n0 + (i < 3 and 1 or 0) and r.key == first.key
+      and r.types.HealingDone.totalAmount == 20 + i and r.pull.t0 == first.pull.t0)
+    local silent = i < 3 and recOf("Silent Bear " .. i)
+    if i < 3 then check("parts: ...and that session has the block of its pull", silent and silent.pull and silent.pull.t0 > first.pull.t0) end
+    if i == 1 then all[766], all[768] = sessions[766], sessions[768]; sessions = all; slash("fights read"); advance(1); settle() end
+  end
+
+  -- listed again after a login, with one more interrupt and no more damage
+  advance(5)
+  pull(753, "Login Boar", 5, {}); leave(false); advance(0.5); settle()
+  local before, n1 = recOf("Login Boar"), count()
+  local function login() fire("DAMAGE_METER_RESET"); fire("PLAYER_ENTERING_WORLD", true, false); advance(4); settle() end
+  sessions[753].T[5] = { sources = { src(PGUID, nil, "FakeHunter", "HUNTER", 1, 5, true) }, spells = { { spell(19503, 1, 5) } } }
+  local zoneWas, lvlWas = GetRealZoneText, P.level
+  GetRealZoneText = function() return "Elsewhere" end
+  P.level = lvlWas + 1
+  login()
+  GetRealZoneText, P.level = zoneWas, lvlWas
+  r = recOf("Login Boar")
+  check("parts: ...its place and level stay those of the fight", r.zone == before.zone and r.lvl == before.lvl)
+  check("parts: a fight listed again after a login is not filed twice", count() == n1 and r.key == before.key)
+  check("parts: ...the interrupt is its next revision, with its own stamps", r.rev == 2 and r.types.Interrupts.totalAmount == 1
+    and r.start == before.start and r.stop == before.stop and r.pull and r.pull.t0 == before.pull.t0 and r.context.approx == nil)
+  login()
+  check("parts: ...and the next login adds nothing", count() == n1 and recOf("Login Boar").rev == 2)
+  check("parts: ...nor does it use up one of the re-reads", (C().fightTrack.done[753].stale or 0) == 0)
+  sessions[753].T[5].spells[1][1].spellID = 19504                               -- the same totals and row counts
+  login()
+  r = recOf("Login Boar")
+  check("parts: ...a change that moves no total is a revision too", count() == n1 and r.rev == 3
+    and r.types.Interrupts.bySource[1].combatSpells[1].spellID == 19504)
+  -- announced again, and the login comes before any read
+  local gaps = ns.fightStatus.gaps
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED"); fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 753)
+  login()
+  check("parts: announced again, then a login: no second record and no gap", count() == n1 and ns.fightStatus.gaps == gaps)
+  -- a heal announced just before the next pull, and a reset before its read, with the session still listed
+  first = recOf("Heal Lead Boar")
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(759, "Heal Lead Boar", 5, { heal = 12 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 759); advance(1)
+  enter(); fire("DAMAGE_METER_RESET"); leave(false); advance(0.5); settle()
+  r = recOf("Heal Lead Boar")
+  check("parts: a heal before the next pull and a reset: still its own fight", r.key == first.key and r.rev == first.rev + 1
+    and r.types.HealingDone.totalAmount == 12 and r.pull.t0 == first.pull.t0)
+  -- another fight on that id, announced just before its pull, and a reset before its read
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED"); fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 753); advance(1)
+  enter(); sessions[753] = nil; gaps = ns.fightStatus.gaps
+  fire("DAMAGE_METER_RESET")
+  check("parts: an unread session of the player's pull is a gap at a reset", ns.fightStatus.gaps == gaps + 1)
+  leave(false); advance(0.5); settle()
+  -- ...also when its first read failed in part and the reset comes before the retry
+  pull(753, "Login Boar", 5, {}); leave(false); advance(0.5); settle()
+  advance(10)
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(753, "Login Boar", 5, { extraSpells = 2 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 753); advance(1)
+  enter(); throwType = 0; leave(false); advance(0.5); throwType = nil
+  sessions[753] = nil; gaps = ns.fightStatus.gaps
+  fire("DAMAGE_METER_RESET")
+  check("parts: ...also when its first read failed in part", ns.fightStatus.gaps == gaps + 1)
+  -- ...and when the client restarts its numbering with no reset event
+  pull(753, "Login Boar", 5, {}); leave(false); advance(0.5); settle()
+  advance(10)
+  fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  makeSession(753, "Login Boar", 5, { extraSpells = 3 })
+  fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 753); advance(1)
+  enter(); throwType = 0; leave(false); advance(0.5); throwType = nil
+  local listed = sessions
+  sessions = {}; makeSession(1, "First Boar", 5, {}); gaps = ns.fightStatus.gaps
+  slash("fights read"); advance(0.5); settle()
+  check("parts: ...and when the numbering restarts before the retry", ns.fightStatus.gaps == gaps + 1)
+  sessions = listed; advance(7); settle()
+  for sid = 746, 770 do sessions[sid] = nil end
+end
+
 realprint("== 16g. a reset makes a session that had stopped changing readable again")
 do
   fightOnce(731, "Stale Boar", 12, {})
