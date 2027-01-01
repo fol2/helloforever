@@ -1,7 +1,7 @@
 -- HelloTrade 0.4.3, the review of #507 (round 1), on tests/hellotrade_test.lua's test double (its set-up part, up to its
 -- first case): a person's Accept before the first `mail` is followed; MAIL_SETTLE counts from the first tick that sees
 -- the client free after its Accept; a mail alike that can have expired gives no money message.
--- Run: luajit tests/hellotrade_mail2_test.lua
+-- Run: lua5.1 tests/hellotrade_mail2_test.lua
 local f = assert(io.open("tests/hellotrade_test.lua"))
 local src = f:read("*a")
 f:close()
