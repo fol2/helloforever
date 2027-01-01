@@ -32,7 +32,7 @@ g remote add origin "$T/origin.git"
 
 step() { # the step's exit code for the branch as it is
     g push -qf origin HEAD:refs/pull/1/head
-    g update-ref -d refs/remotes/pr/head   # each CI run starts with a new checkout
+    # refs/remotes/pr/head stays from the step before, as on the Studio's runner, which keeps its checkout
     (cd "$T/repo" && BASE=main PR=1 BRANCH=fix/x TEST_PATHS=$paths bash -e "$T/step.sh" > "$T/out" 2>&1)
     echo $?
 }
@@ -41,6 +41,9 @@ hook() { # the hook's exit code for an edit of FILE
         CLAUDE_PROJECT_DIR="$T/repo" sh "$ROOT/.claude/hooks/guard-edits.sh" > /dev/null 2>&1
     echo $?
 }
+
+check "each fetch of a pull request's head replaces an earlier one's" \
+    "$(grep -c "\"refs/pull/" "$ROOT/.github/workflows/ai-sdlc-checks-impl.yml")" 0
 
 mkdir -p "$T/repo/tests" "$T/repo/reader/hellolink/tests/watch" "$T/repo/reader/hellolink/src"
 for f in tests/a_test.lua reader/hellolink/tests/b.rs reader/hellolink/tests/watch/c.rs reader/hellolink/src/d.rs; do
