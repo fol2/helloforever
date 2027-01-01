@@ -2,7 +2,7 @@
 
 The state a new lead session needs to take over this repository. It restates no rule: each rule line points to the record that governs it, and each state line names its source. A PR that changes what is installed, what is open or what comes next updates this file in the same PR. History goes to `docs/handoff-history.md`, `CHANGELOG.md`, `plan/README.md` (Installed now) or `docs/solutions/`, never here.
 
-Last updated: 31 Dec 2026, about 21:30 London (the swap of #855 is in on both Macs).
+Last updated: 1 Jan 2027, about 07:15 London (#865: CI on the Studio; #867: no development on the mini).
 
 The lanes' common rules are in the companion's handoff index on this Mac (`docs/handoff/README.md` in the companion's private repository under `~/Coding`; the local memory names it). Read it first. Talk to the owner in Hong Kong Cantonese; write all repo text in UK English, ASD-STE100 style.
 
@@ -29,8 +29,8 @@ Code owner and lead of this repository under AI-SDLC v3, at the levels of `docs/
   - The clone at `~/Coding/helloforever` on the mini stays: on `main`, clean. Each trade slot's add-on check reads it: do not move, change or delete it. The fetch and fast-forward of an install happen inside that install's window.
   - On the mini: light reads only, never a build, a test or a check (`docs/owner-decisions.md`, 2027-01-01), and nothing at all from :12 to :24 and from :42 to :54 (the trade slots at :18 and :48). The reader of a swap comes from CI (`tools/reader-artifact.sh`), so no build is needed there.
   - **The Studio's tools** (30 Dec, 14:56): `gh`, `codex` and `cursor-agent` are signed in; `grok` is not installed (the review's first fall-back does not run here). Rust 1.98.1 is installed, but `cargo` is not on `PATH` (`/opt/homebrew/opt/rustup/bin`). `luacheck` and the real Lua 5.1.5 are installed (`docs/code-standards.md`, This machine). Every CI job runs here, on two runners (#865). The Studio has the owner's live reader since 31 Dec: run the suite with `nice -n 10` (hard rule 13), and hard rule 9 asks for it before a push. The command: `PATH="/opt/homebrew/opt/rustup/bin:$PATH" RUSTUP_TOOLCHAIN=1.98.1 nice -n 10 sh tests/run_all.sh`.
-- **Open pull requests** (31 Dec, by `gh pr list`; all are drafts, their branches are on GitHub):
-  - #, two tests of the reader's game check: it merges only in the next swap (`installed-vs-main.sh` compares all of `reader/`).
+- **Open pull requests** (1 Jan 2027, by `gh pr list`; all are drafts, their branches are on GitHub):
+  - #869, a change of two tests in `reader/`, approved: it merges only in the next swap, because `installed-vs-main.sh` compares all of `reader/`, tests too.
   - #843, `lag` in `/state`: head eeaa3280. It waits for the swap in which a program reads it, on the lead session's word, and needs a new review and a rehearsed swap first.
   - #830 (parked, over the strip's paint limit) and #807 (`feat/fight-cells`): left unmerged, both in conflict with `main`.
 - **On GitHub as history only**, with no open pull request (pushed 30 Dec): `feat/sheet-context-2` (its content is in #817). Nothing in it waits to be merged.
