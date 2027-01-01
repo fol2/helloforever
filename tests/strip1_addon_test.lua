@@ -1908,8 +1908,9 @@ do
   P.taxi = true
   for _ = 1, 300 do tick(0.1) end
   check("flight: it stays for the whole ride", has(watch(40), flight("22, 25, 23", "Orgrimmar, Durotar", at)))
-  events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)
-  check("flight: a loading screen on the way changes nothing", has(watch(40), flight("22, 25, 23", "Orgrimmar, Durotar", at)))
+  P.taxi = false; events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)
+  tick(0.1); tick(0.1); P.taxi = true
+  check("flight: a loading screen on the way, the flag down for a moment after it, changes nothing",has(watch(40), flight("22, 25, 23", "Orgrimmar, Durotar", at)))
   P.taxi = false
   check("flight: null at the landing, and no saved value left", has(watch(40), NONE) and HelloLinkDB.flight == nil)
 
@@ -1965,6 +1966,8 @@ do
   for _ = 1, 205 do tick(0.1) end
   check("flight: a taxi flag that cannot be read: gone after 20 s", HelloLinkDB.flight == nil)
   UnitOnTaxi = onTaxi
+  saved({ path = { 22, "x" }, at = "y" }, false, true)
+  check("flight: a saved id and a saved time that are no numbers: null", has(watch(1), '\\"path\\": [22, null], \\"to_name\\": null, \\"at\\": null'))
   saved({ path = "x" }, false, true)
   check("flight: a damaged saved value is dropped", has(watch(40), NONE) and HelloLinkDB.flight == nil)
 
