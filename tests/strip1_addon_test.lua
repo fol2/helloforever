@@ -29,6 +29,7 @@ local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end 
 issecretvalue = function(v) return v == SECRET end
 -- the client's UseAction and hooksecurefunc (#406): the hook runs after the original
 UseAction = function() end
+TakeTaxiNode = function() end   -- the flight map's click (object 28's `flight`)
 -- and its form with a table first (#787): hooksecurefunc(C_SummonInfo, "ConfirmSummon", hook)
 hooksecurefunc = function(at, name, hook)
   if type(at) ~= "table" then at, name, hook = _G, at, name end
@@ -1879,6 +1880,103 @@ do
     has(watch(40), win('{\\"npc\\": 2455, \\"at\\": null}', "null", "null")))
   event("GOSSIP_CLOSED"); watch(10)
   UnitGUID = realGuid
+end
+
+-- Object 28's `flight`: the path of the flight taken, as node ids, from the click on the flight map until the landing.
+do
+  local nodes = { { 22, 0, "Thunder Bluff, Mulgore" }, { 25, 1, "Crossroads, The Barrens" }, { 23, 1, "Orgrimmar, Durotar" } }
+  local hops = { [2] = { { 1, 2 } }, [3] = { { 1, 2 }, { 2, 3 } } }   -- by slot: each route's source and destination slot
+  GetTaxiMapID = function() return 1414 end
+  C_TaxiMap = { GetAllTaxiNodes = function(map)
+    local out = {}
+    for i, v in ipairs(map == 1414 and nodes or {}) do out[i] = { nodeID = v[1], state = v[2], name = v[3], slotIndex = i } end
+    return out
+  end }
+  TaxiNodeName = function(slot) return nodes[slot] and nodes[slot][3] end
+  GetNumRoutes = function(slot) return hops[slot] and #hops[slot] or 0 end
+  TaxiGetNodeSlot = function(slot, route, source) return hops[slot][route][source and 1 or 2] end
+  local function flight(path, name, at)
+    return ('\\"taxi\\": null, \\"flight\\": {\\"path\\": [%s], \\"to_name\\": %s, \\"at\\": %s}}"]'):format(path,
+      name and '\\"' .. name .. '\\"' or "null", at and ("%.3f"):format(at) or "null")
+  end
+  local NONE = '[28, 0, "null"]'
+  local function land() P.taxi = false; watch(10) end
+
+  local at = now + 0.1
+  TakeTaxiNode(3)
+  check("flight: the click gives the path with its hop, the name and the time", has(watch(40), flight("22, 25, 23", "Orgrimmar, Durotar", at)))
+  P.taxi = true
+  for _ = 1, 300 do tick(0.1) end
+  check("flight: it stays for the whole ride", has(watch(40), flight("22, 25, 23", "Orgrimmar, Durotar", at)))
+  P.taxi = false; events.OnEvent(events, "PLAYER_ENTERING_WORLD", false, false)
+  tick(0.1); tick(0.1); P.taxi = true
+  check("flight: a loading screen on the way, the flag down for a moment after it, changes nothing",has(watch(40), flight("22, 25, 23", "Orgrimmar, Durotar", at)))
+  P.taxi = false
+  check("flight: null at the landing, and no saved value left", has(watch(40), NONE) and HelloLinkDB.flight == nil)
+
+  TakeTaxiNode(2)
+  watch(10)
+  for _ = 1, 140 do tick(0.1) end
+  check("flight: no take-off yet after 19 s: still there", HelloLinkDB.flight ~= nil)
+  for _ = 1, 20 do tick(0.1) end
+  check("flight: 20 s with no take-off: null", has(watch(40), NONE) and HelloLinkDB.flight == nil)
+
+  local real = C_TaxiMap.GetAllTaxiNodes
+  GetNumRoutes = nil
+  at = now + 0.1
+  TakeTaxiNode(3); P.taxi = true
+  check("flight: no routes in the client: the two ends", has(watch(40), flight("22, 23", "Orgrimmar, Durotar", at)))
+  land()
+  C_TaxiMap.GetAllTaxiNodes = function() return {} end
+  at = now + 0.1
+  TakeTaxiNode(3); P.taxi = true
+  check("flight: nodes that cannot be read: null ends, the name by TaxiNodeName", has(watch(40), flight("null, null", "Orgrimmar, Durotar", at)))
+  land()
+  C_TaxiMap.GetAllTaxiNodes = real
+  TaxiNodeName = nil
+  TakeTaxiNode(SECRET); P.taxi = true
+  check("flight: a secret slot: only the departure is known, and no error", has(watch(40), '\\"path\\": [22, null], \\"to_name\\": null'))
+  land()
+
+  -- a /reload in the air: the saved value comes back, also when the taxi flag is false in the first updates
+  local function saved(v, login, reload)
+    HelloLinkDB.flight = v
+    events.OnEvent(events, "PLAYER_ENTERING_WORLD", login, reload)
+  end
+  saved({ path = { 22, 25, 23 }, to = "Orgrimmar, Durotar", at = now - 60 }, false, true)
+  at = now - 60
+  tick(0.1); tick(0.1); P.taxi = true
+  check("flight: back after a /reload in the air", has(watch(40), flight("22, 25, 23", "Orgrimmar, Durotar", at)))
+  land()
+  check("flight: ...and it ends at the landing", has(watch(40), NONE) and HelloLinkDB.flight == nil)
+  saved({ path = { 22, 23 }, at = now - 60 }, true, false)
+  check("flight: a login brings none back", has(watch(40), NONE) and HelloLinkDB.flight == nil)
+  saved({ path = { 22, 23 }, at = now - 60 }, false, true)
+  for _ = 1, 35 do tick(0.1) end
+  check("flight: a /reload after the landing: gone within 3 s", HelloLinkDB.flight == nil)
+  local hopSlot, onTaxi = TaxiGetNodeSlot, UnitOnTaxi
+  GetNumRoutes = function(slot) return #hops[slot] end
+  TaxiGetNodeSlot = function() error("no slot") end
+  TakeTaxiNode(3); P.taxi = true
+  check("flight: hops that cannot be read: null, the destination still known", has(watch(40), '\\"path\\": [22, null, 23]'))
+  land()
+  TaxiGetNodeSlot, GetNumRoutes = hopSlot, nil
+  UnitOnTaxi = function() error("no flag") end
+  TakeTaxiNode(3)
+  for _ = 1, 205 do tick(0.1) end
+  check("flight: a taxi flag that cannot be read: gone after 20 s", HelloLinkDB.flight == nil)
+  UnitOnTaxi = onTaxi
+  saved({ path = { 22, "x" }, at = "y" }, false, true)
+  check("flight: a saved id and a saved time that are no numbers: null", has(watch(1), '\\"path\\": [22, null], \\"to_name\\": null, \\"at\\": null'))
+  saved({ path = "x" }, false, true)
+  check("flight: a damaged saved value is dropped", has(watch(40), NONE) and HelloLinkDB.flight == nil)
+
+  slash("strip off"); TakeTaxiNode(3); P.taxi = true
+  for _ = 1, 100 do tick(0.1) end
+  slash("strip on")
+  check("flight: taken while the strip was off: its time is not known", has(watch(40), '\\"path\\": [22, 23], \\"to_name\\": \\"Orgrimmar, Durotar\\", \\"at\\": null'))
+  land()
+  C_TaxiMap, GetTaxiMapID, GetNumRoutes, TaxiGetNodeSlot, TaxiNodeName = nil, nil, nil, nil, nil
 end
 
 -- ---------------- the open merchant's whole list, as HelloForever read it (object 29, #481) ----------------

@@ -631,15 +631,11 @@ struct Seek {
     asked: Option<Asked>,
     /// The row's band is not shown yet: each frame is read for the row only.
     finding: bool,
-    /// The stream started with no look, after a silence: a frame with no row, before a band is
-    /// asked, goes back to the looks.
-    no_look: bool,
     /// A band that the tool refused: the row's is a failed start; a larger one is not asked
     /// again on this stream.
     refused: Option<[i64; 5]>,
-    /// The capture tool, until the window is listed again at the first frame with no row: a
-    /// window that grew after its listing gives the old size, which the tool takes (#651).
-    relist: Option<PathBuf>,
+    /// The first of the frames in a row with no row, while the row's band is not asked.
+    no_row: Option<f64>,
 }
 
 impl Seek {
@@ -1190,6 +1186,9 @@ const TOOL_AGAIN: f64 = 1800.0;
 
 /// Seconds with no frame that make a stream silent when it is left with nothing new: two idle turns.
 const SILENT: f64 = 1.0;
+
+/// Seconds of frames with no row, before the row's band is asked, until the window's own stream is left.
+const NO_ROW_STAYS: f64 = 1.0;
 
 /// Seconds of layout records with no strip frame before the stream is left (#409, section 3).
 const LAYOUT_WAIT: f64 = 3.0;
@@ -2151,6 +2150,11 @@ impl Reader<'_> {
         };
         let listed = Some((width, height));
         if listed != self.started_size {
+            if let Some((w, h)) = self.started_size {
+                self.note(&format!(
+                    "the game's window is {width} x {height} now, not {w} x {h} as listed before"
+                ))?;
+            }
             self.band = None; // a window of another size: the band found in it
             self.started_size = listed;
         }
@@ -2161,9 +2165,9 @@ impl Reader<'_> {
             shown: whole,
             asked: None,
             finding: true,
-            no_look,
             refused: None,
-            relist: Some(tool.to_path_buf()),
+            // a stream with no look before it: its first frame with no row goes back to the looks
+            no_row: no_look.then_some(f64::NEG_INFINITY),
         });
         Ok(Some((whole, Some(width), true)))
     }
@@ -2355,23 +2359,18 @@ impl Reader<'_> {
                 band: Band::Row,
             });
         }
-        if grid.is_none() && seek.no_look && seek.asked.is_none() {
-            return Ok(Seen::Left);
+        if grid.is_some() || seek.asked.is_some() {
+            seek.no_row = None;
+            return Ok(Seen::Taken);
         }
-        // the first frame with no row: the window listed again, as it may have grown since its
-        // listing (the tool takes the old size, which then shows as the whole window)
-        if grid.is_none()
-            && let Some(tool) = seek.relist.take()
-            && let Some((w, h)) = self
-                .window_size(tool.as_path())?
-                .filter(|&l| l != seek.size)
-        {
-            let (lw, lh) = seek.size;
-            return Err(Halt::Failed(format!(
-                "the game's window is {w} x {h} now, not {lw} x {lh} as listed: {LISTED_AGAIN}"
-            )));
-        }
-        Ok(Seen::Taken)
+        // the frames go on with no row: the stream is left, and the window is listed again once it is closed (it may
+        // have grown since its listing). Never a listing beside the stream: when that second capture tool ends, macOS
+        // ends the stream too (the Studio, 1 Jan 2027: each of 3 breaks came 50 to 70 ms after one)
+        let since = *seek.no_row.get_or_insert(now);
+        Ok(match now - since >= NO_ROW_STAYS {
+            true => Seen::Left,
+            false => Seen::Taken,
+        })
     }
 
     /// A refused row's band on the window's own stream: a band outside the window as listed, so
