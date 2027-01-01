@@ -239,16 +239,21 @@ do
   pull(758, "Dummy", 5, {}); throwType = 5; leave(false); advance(0.5); throwType = nil; advance(7); settle()
   check("parts: ...also when its first read fails in part", count() == n0 + 2 and recOf("Dummy").pull.t0 > r.pull.t0)
   -- ...and when only the list shows the restart: no reset event, the id lower than the last one read
-  for i, case in ipairs({ "", ", with the fight not announced", ", with that and a list empty for a moment before" }) do
+  for i, case in ipairs({ "", ", with the fight not announced", ", with that and a list empty for a moment before",
+    ", with those and its update just before the pull", ", or after a reset, with its update just before the pull" }) do
     advance(5); pull(770 + i, "High Boar", 5, {}); leave(false); advance(0.5); settle()
     local all, last, n = sessions, recOf("Dummy"), count()
     sessions = {}
-    if i == 3 then slash("fights read"); advance(1); settle() end
+    if i == 3 or i == 4 then slash("fights read"); advance(1); settle() end
+    if i == 5 then fire("DAMAGE_METER_RESET") end
     advance(10)
     if i == 1 then
       pull(758, "Dummy", 5, {})
     else
-      enter(); makeSession(758, "Dummy", 5, {}); fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 758); advance(5)
+      if i < 4 then enter() end
+      makeSession(758, "Dummy", 5, {}); fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 758)
+      if i >= 4 then advance(1); enter() end
+      advance(5)
     end
     leave(false); advance(0.5); settle()
     r = recOf("Dummy")
@@ -372,7 +377,7 @@ do
   slash("fights read"); advance(0.5); settle()
   check("parts: ...and when the numbering restarts before the retry", ns.fightStatus.gaps == gaps + 1)
   sessions = listed; advance(7); settle()
-  for sid = 746, 773 do sessions[sid] = nil end
+  for sid = 746, 775 do sessions[sid] = nil end
 end
 
 realprint("== 16g. a reset makes a session that had stopped changing readable again")
