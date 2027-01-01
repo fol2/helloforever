@@ -212,17 +212,15 @@ end)
 
 -- 2. The named tests run. run_all.sh: the command (the last quoted argument) of each active `step` line.
 local commandsRun = {}
--- the groups CI runs (.github/workflows/ci.yml's matrix): a step of another group never runs there
-local ciGroups = {}
-local matrix = must(".github/workflows/ci.yml"):match("\n%s*group: %[([^%]]*)%]")
-if not matrix then fail("ci.yml: no group matrix the gate can read") else
-    for g in matrix:gmatch("[%w_-]+") do ciGroups[g] = true end
+-- CI runs every group: the script with no group behind it, on a line that is not a comment
+if not must(".github/workflows/ci.yml"):match("\n[^#\n]*sh tests/run_all%.sh[ ]*\n") then
+    fail("ci.yml: it does not run tests/run_all.sh whole")
 end
 for line in (must("tests/run_all.sh"):gsub("\\\n%s*", " ")):gmatch("[^\n]+") do   -- a `\` line goes on
     if line:match("^step ") then
-        local g, c = line:match('^step (%S+) "[^"]*"%s+"(.*)"%s*$')
+        local c = line:match('^step %S+ "[^"]*"%s+"(.*)"%s*$')
         if not c then fail("run_all.sh: a step line the gate cannot read: %s", line)
-        elseif ciGroups[g] then commandsRun[#commandsRun + 1] = c end
+        else commandsRun[#commandsRun + 1] = c end
     end
 end
 local runCmds = " " .. table.concat(commandsRun, " \n ") .. " "

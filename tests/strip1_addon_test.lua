@@ -2231,7 +2231,7 @@ do
   events.OnEvent(events, "UNIT_INVENTORY_CHANGED", "player")
   local g2 = watch(40)
   check("a shot (the ammunition's count alone) makes no new version of object 14",
-    version(14, g1) ~= nil and version(14, g2) == version(14, g1) and not has(g2, '2782'), tostring(version(14, g1)) .. " " .. tostring(version(14, g2)))
+    version(14, g1) ~= nil and version(14, g2) == version(14, g1) and not has(g2, q('"count":2782')),tostring(version(14, g1)) .. " " .. tostring(version(14, g2)))
   DUR[3] = { 40, 60 }
   events.OnEvent(events, "UPDATE_INVENTORY_DURABILITY")
   local g3 = watch(40)

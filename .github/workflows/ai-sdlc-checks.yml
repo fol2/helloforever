@@ -2,7 +2,9 @@
 # base branch; they read the PR as data and never execute its code, which is why
 # pull_request_target is safe here and why a PR cannot weaken its own gate.
 # The implementation is the local copy ai-sdlc-checks-impl.yml (see its header for why).
-# Runner: GitHub-hosted (a public repository: free). Only the Mac job of ci.yml has a self-hosted runner.
+# Runner: the second one of the owner's Mac Studio, which runs no pull request's code (docs/owner-decisions.md,
+# 2027-01-01). Anyone may comment on a public repository, and only the comments of its people count as a review: another
+# person's comment starts nothing on that Mac.
 name: AI-SDLC checks
 
 on:
@@ -19,8 +21,10 @@ permissions:
 
 jobs:
   checks:
+    if: github.event_name != 'issue_comment' || contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
     uses: ./.github/workflows/ai-sdlc-checks-impl.yml
     with:
       base: main
+      runs_on: '["self-hosted", "macOS", "helloforever-trusted"]'
       # every tests folder, the reader's too (reader/hellolink/tests), not the root's alone
       test_paths: ":(glob)**/tests/** :(glob)**/test_*.py :(glob)**/*_test.go :(glob)**/*.test.* :(glob)**/*.spec.*"

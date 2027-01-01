@@ -19,6 +19,11 @@ Entry format (newest first):
 
 ## Decisions
 
+## 2027-01-01: Every test, every check and the signed build run on the Mac Studio
+- Decision: No job of this repository runs on a GitHub machine. The Studio has two runners: `studio-helloforever` runs the code of pull requests and of `main` (`ci.yml`); `studio-helloforever-trusted` runs only what is on `main` or a `swap/` branch: the signed build and the AI-SDLC checks' scripts. Tests may run there beside the owner's own reader, at a lower priority: no trade runs on that Mac.
+- Why: Owner, 31 Dec 2026, in this lane's chat: "all studio, no need github anymore. act now". On 1 Jan 2027 the owner said "all" to the four points of the review of #865. The way (two runners, real Lua 5.1, all test groups in one job) is the lane's.
+- Scope: It replaces the sentence on the Linux jobs and the AI-SDLC checks in the entry "The Mac Studio runs this repository's Mac CI job". Both runners work as the owner's user: the second one keeps a pull request's run out of the signed build's folders by habit, not by force. The limits on who may open a pull request stay as they are. When the Studio is off, no check runs and nothing merges.
+
 ## 2026-12-31: The reader's signed build runs on the Mac Studio too
 - Decision: `reader-artifact.yml` builds and signs the reader on the runner of the Mac Studio, not on a GitHub Mac. `tools/reader-artifact.sh` takes that build; it still checks GitHub's signed provenance: this repository, this workflow, that commit.
 - Why: Owner, 31 Dec 2026, in this lane's chat: "all studio, no need github anymore. act now". GitHub's `xcode-27` machines took no job twice that day (16:26 and 19:45), and the swap of the evening waited on one.

@@ -14,30 +14,25 @@ concurrency:
 
 jobs:
   test:
-    # The owner's Mac Studio, as capture-tool below (docs/owner-decisions.md, 2026-12-31). Its Lua is Homebrew's LuaJIT
-    # (tests/run_all.sh), its Rust is rustup's 1.98.1. Each run builds the reader from nothing: the checkout empties
-    # reader/target, and 36 cores make that faster than a cache's restore was.
+    # The owner's Mac Studio, as capture-tool below (docs/owner-decisions.md, 2027-01-01). Every group in one job: the
+    # Mac has the cores for it. No cache: the checkout empties reader/target.
     runs-on: [self-hosted, macOS, helloforever]
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [rust, addon, harness, rest]   # one after the other on one runner
     steps:
       - uses: actions/checkout@v4
-      - name: The group's tests, at once (tests/run_all.sh ${{ matrix.group }})
+      - name: Every test, at once
         # nice: the owner can play on this Mac while it runs
         env:
           RUSTUP_TOOLCHAIN: 1.98.1
         run: |
           export TMPDIR="$RUNNER_TEMP" PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
-          case ${{ matrix.group }} in rust|addon) rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal -c clippy -c rustfmt --no-self-update ;; esac
-          nice -n 10 sh tests/run_all.sh ${{ matrix.group }}
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal -c clippy -c rustfmt --no-self-update
+          nice -n 10 sh tests/run_all.sh
 
   capture-tool:
     # The capture tool's Apple part builds only on macOS. This job builds it as the reader does
-    # (src/capture.rs: swiftc -O -swift-version 5), checks one refusal of the built tool that
-    # needs no screen, and runs the rules on macOS too (#409).
+    # (src/capture.rs: swiftc -O -swift-version 5) and checks two exits of the built
+    # tool that need no screen (#409). Its rules run in the tests above.
     # The owner's Mac Studio (docs/owner-decisions.md, 2026-12-31), as his user and with no container. Safe on a
     # public repository only while pull requests are for collaborators only (pull_request_creation_policy).
     runs-on: [self-hosted, macOS, helloforever]
@@ -63,8 +58,3 @@ jobs:
           code=$?
           echo "exit $code"
           [ "$code" = 1 ]
-      - name: The capture tool's rules on macOS
-        run: |
-          export TMPDIR="$RUNNER_TEMP"   # the rules leave folders there; the runner empties it
-          swiftc -parse-as-library -swift-version 5 -D STRIP_RULES_TEST tools/strip_capture.swift tests/strip_capture_rules_test.swift -o "$RUNNER_TEMP/strip_rules"
-          "$RUNNER_TEMP/strip_rules"

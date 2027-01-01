@@ -7,7 +7,8 @@
 # Each file gets a signed build provenance (actions/attest): which repository, workflow and commit made it.
 # `tools/reader-artifact.sh` fetches the files of a commit, checks that provenance and lays them out for the install.
 #
-# Runner: the owner's Mac Studio (docs/owner-decisions.md, 2026-12-31), as `capture-tool` in ci.yml. It has macOS 27
+# Runner: the second one of the owner's Mac Studio (docs/owner-decisions.md, 2027-01-01). It runs no pull request's code,
+# and it does not wait for the tests. It has macOS 27
 # and its SDK, as the game machine has: a tool linked with an older SDK can get older behaviour from ScreenCaptureKit.
 name: Reader artifact
 
@@ -27,16 +28,17 @@ concurrency:
 
 jobs:
   build:
-    runs-on: [self-hosted, macOS, helloforever]
+    runs-on: [self-hosted, macOS, helloforever-trusted]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build the reader
-        # The toolchain and the command of an install build (docs/code-standards.md, Commands). No cache: a signed
-        # build takes nothing from another run.
+        # The toolchain and the command of an install build (docs/code-standards.md, Commands). No cache, and a Cargo
+        # and rustup home of its own: a signed build takes nothing from another run.
         env:
           RUSTUP_TOOLCHAIN: 1.98.1
         run: |
+          export CARGO_HOME="$RUNNER_TEMP/cargo" RUSTUP_HOME="$RUNNER_TEMP/rustup"
           export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
           mkdir -p "$RUNNER_TEMP/out"
