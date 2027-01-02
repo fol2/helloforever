@@ -829,7 +829,23 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.4 — a fight that starts just before its pull, on an id used again (current)
+## v0.24.5 — fights in a group: their pull, and one record each (current)
+
+- `Fights.lua` `FightsCombatStart`: the newest session, when it is older than 2 s, keeps the new pull as `joined`. `finishRecord` makes it the
+  record's `pull` when the player has a total above 0 in the session and the session was not over when that pull began (`joinedPull`). So a
+  nearby fight still gets none. The first read or look after the pull that tells clears it. Another pull before that, also
+  when the session was announced again, or a length that says that the session can have started after the pull: the block is `approx`.
+  After a restart of the ids, such a pull also tells a new fight with the same damage from the old one.
+- `prove`, called by `plan` for each session with an earlier read: when a session's length reaches back to before that read (`at` in the
+  read marker), it is the same session: another fight on that id can only have started after the read. The proof is for that length, until
+  the id is updated (`proof`), so a retry still has it. It is not asked once the id left the list or the numbering restarted.
+- `finishRecord`: with that proof, the same name and none of the player's totals smaller, a session announced again is the next revision of its
+  record, with its own start and pull. Without it, the fight is filed apart as before, and `rekeyOf` names the earlier record. When its
+  length says that it started after its pull was over, its start is approximate, and the pull is a guess (`approx`) or left out.
+- `FightsMeterUpdated`: an update of an id drops the read of it that was planned before. Before, another fight announced while a re-read
+  waited for a hidden value was stored under the earlier fight's key.
+
+## v0.24.4 — a fight that starts just before its pull, on an id used again
 
 - `Fights.lua` `FightsCombatStart`: a session seen again under a kept marker (`re`) at most 2 s before the pull takes the pull's stamps too.
   Before, the marker shut it out, so `finishRecord` could not tell it from the earlier fight with the same damage.
