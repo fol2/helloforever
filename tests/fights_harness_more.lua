@@ -377,7 +377,69 @@ do
   slash("fights read"); advance(0.5); settle()
   check("parts: ...and when the numbering restarts before the retry", ns.fightStatus.gaps == gaps + 1)
   sessions = listed; advance(7); settle()
-  for sid = 746, 775 do sessions[sid] = nil end
+  -- fights in a group (seen on the Studio, 2 Jan 2027): the session starts with another player's combat, 4 to 35 s before the
+  -- player's own. `grow`: that session now, `dur` seconds long; `others`: the player has no row in it.
+  local function grow(sid, name, dur, o, others)
+    makeSession(sid, name, dur, o or {})
+    for _, t in ipairs(others and { 0, 1, 7 } or {}) do
+      local s = sessions[sid].T[t].sources[1]
+      s.sourceGUID, s.name, s.isLocalPlayer = "Player-1-GROUP", "Groupmate", false
+    end
+    fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, sid)
+  end
+  local function announce(...) fire("DAMAGE_METER_CURRENT_SESSION_UPDATED"); grow(...) end
+  local function out() leave(false); advance(0.5); settle() end
+  for i, lead in ipairs({ 4, 12, 35 }) do
+    advance(10)
+    n0 = count()
+    announce(779 + i, "Joined Boar " .. i, 1, {}, true)
+    advance(lead); enter(); local t0 = time()
+    advance(5); grow(779 + i, "Joined Boar " .. i, lead + 5); out()
+    r = recOf("Joined Boar " .. i)
+    check("group: a session " .. lead .. " s older than the player's combat has the block of that pull", count() == n0 + 1 and r.pull
+      and r.pull.t0 == t0 and r.pull.t1 == t0 + 5 and r.pull.stop and r.start == t0 - lead)
+  end
+  -- that session goes on in the next pull, and the client announces it again: 1 s before or after the combat starts, or 3 s before
+  first = recOf("Joined Boar 3")
+  for i, gap in ipairs({ -1, 1, 3 }) do
+    n0 = count()
+    if gap > 0 then announce(782, "Joined Boar 3", 40 + 10 * i, { extraSpells = i }); advance(gap); enter()
+    else enter(); advance(-gap); announce(782, "Joined Boar 3", 40 + 10 * i, { extraSpells = i }) end
+    advance(5); out()
+    r = recOf("Joined Boar 3")
+    check("group: a session that goes on in the next pull stays one record (" .. gap .. ")", count() == n0 and r.key == first.key
+      and r.rev == first.rev + i and r.dur == 40 + 10 * i and r.start == first.start and r.pull and r.pull.t0 == first.pull.t0
+      and r.rekeyOf == nil)
+  end
+  n0 = count()
+  enter(); announce(782, "Joined Boar 3", 80, { extraSpells = 4 }); advance(5)
+  throwType = 0; leave(false); advance(0.5); throwType = nil; advance(7); settle()
+  r = recOf("Joined Boar 3")
+  check("group: ...also when its first read fails in part", count() == n0 and r.key == first.key and r.dur == 80
+    and not r.types.DamageDone.err and r.pull.t0 == first.pull.t0)
+  -- read before the player joins it
+  advance(10)
+  announce(783, "Late Join Boar", 3, {}, true); slash("fights read"); advance(0.5); settle()
+  first = recOf("Late Join Boar")
+  advance(10); enter(); local joinedAt = time(); advance(5); grow(783, "Late Join Boar", 16); out()
+  r = recOf("Late Join Boar")
+  check("group: a session read before the player joined it gets the block then", first and not first.pull and r.key == first.key
+    and r.rev == 2 and r.pull and r.pull.t0 == joinedAt)
+  -- no guess: a fight of others, and one that was over before the player's combat
+  advance(10)
+  announce(784, "Others Boar", 3, {}, true); advance(10); enter(); advance(5); grow(784, "Others Boar", 15, {}, true); out()
+  check("group: a session in which the player did nothing gets no block", recOf("Others Boar") and not recOf("Others Boar").pull)
+  advance(10)
+  announce(785, "Over Boar", 3, {}); advance(10); enter(); advance(5); out()
+  check("group: ...nor does one that was over before the player's combat", recOf("Over Boar") and not recOf("Over Boar").pull)
+  -- after a restart of the ids, a longer fight with the same enemy on that id is another one
+  first, n0 = recOf("Joined Boar 3"), count()
+  sessions[782] = nil; fire("DAMAGE_METER_RESET"); advance(10)
+  pull(782, "Joined Boar 3", 90, { extraSpells = 5 }); out()
+  r = recOf("Joined Boar 3")
+  check("group: a longer fight on that id after a restart is another one", count() == n0 + 1 and r.key ~= first.key
+    and r.pull.t0 > first.pull.t0)
+  for sid = 746, 785 do sessions[sid] = nil end
 end
 
 realprint("== 16g. a reset makes a session that had stopped changing readable again")
