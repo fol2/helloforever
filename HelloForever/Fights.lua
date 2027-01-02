@@ -369,7 +369,8 @@ function ns.FightsSeen(sid)
     -- very moment are the pre-pull context; MH is then sampled when the fight is read.
     local ctx, mh, st
     if pull then ctx, mh, st = pull.ctx, pull.mh, pull.st else ctx = contextNow(c) end
-    tr.sessions[sid] = { start = now, re = d and true or nil, ctx = ctx, mh = mh, pull = st, was = was }
+    tr.sessions[sid] = { start = now, re = d and true or nil, ctx = ctx, mh = mh, pull = st, was = was,
+        joined = s and s.joined }
     return false
 end
 
@@ -1131,7 +1132,7 @@ local function plan(c, DM)
         if present[sid] then
             -- It left the list and is back: the same session after a hiccup, or another
             -- fight on a recycled id (e.g. numbering restarted at a relog). Read it and compare.
-            if d.gone then d.gone, d.back = nil, true end
+            if d.gone then d.gone, d.back, d.stayed = nil, true, nil end
         elseif not d.gone then
             d.gone = now
         elseif now - d.gone > FL_DONE_GONE_SEC then
@@ -1445,6 +1446,13 @@ local function retryRead()
     if not ns.InCombat() then ns.FightsKick("retry") end
 end
 
+-- The pull in which the player joined a session that was open before it (another player of the group started it, or it is
+-- a nearby fight): only with a total of the player's own in it, and when it was not over by then.
+local function joinedPull(s, rec, mono)
+    local p = s.joined
+    if p and (mono.d or 0) + (mono.h or 0) + (mono.t or 0) > 0 and p.t0 <= rec.start + (rec.dur or 0) + 1 then return p end
+end
+
 -- Store a finished record. `prev` is the "done" marker of the earlier read when this is a
 -- re-read. Returns false when nothing was stored (nothing new, or a worse read to retry).
 local function finishRecord(c, rec, prev)
@@ -1459,23 +1467,30 @@ local function finishRecord(c, rec, prev)
     -- The client gives an id again only after its numbering restarts. Seen in a pull since then, this may be another
     -- fight with the same damage (a training dummy): it is stored apart, with `rekeyOf`. A second copy can be dropped
     -- later, a lost fight cannot.
-    local p = was and was.restart and (s and s.pull or was.again and lastPull and lastPull.st)
+    local p = was and was.restart and (s and (s.pull or joinedPull(s, rec, mono)) or was.again and lastPull and lastPull.st)
     local another = p and p.t0 >= was.restart
     if another and not prev and hit and was.hit == hit then rec.rekeyOf = was.key end
+    -- In a group a session goes on over the player's next pull, and the client announces it again. Grown, it is the same
+    -- fight when its id never left the client's list and its length reaches back to before the earlier read: a new fight on
+    -- an id used again can only have started after it. `stayed` is for the retry below.
+    if was and not was.gone and not was.back then was.stayed = true end
+    local grown = was and was.stayed and not was.restart and not errs and rec.name == was.name
+        and not wentDown(mono, was.mono)
     if was and not prev and errs and rec.name == was.name and not another and not rec.error then
         -- A type failed, so this read may not tell: the marker comes back for the retry below.
         was.back, s.re, prev, tr.done[sid] = true, true, was, was
     end
-    if was and was.fp and hit and was.hit == hit and not another and not rec.error then
+    if was and was.fp and hit and (was.hit == hit or grown) and not another and not rec.error then
         local old = ns.FightsLoad(was.key)
-        if old then
+        if old and (was.hit == hit or time() - (rec.dur or 0) < (old.read and old.read.at or 0) - 1) then
             known, prev, was.back, was.stale = true, was, true, nil   -- `back` until it is stored: a retry knows it too
             rec.key, rec.rev = was.key, (was.rev or 1) + 1
-            rec.start, rec.startApprox, rec.stop = old.start, old.startApprox, old.stop
+            rec.start, rec.startApprox, rec.stop = old.start, old.startApprox, old.stop or rec.stop   -- none: read while it went on
             rec.context, rec.mh, rec.pull = old.context, old.mh, old.pull
             rec.lvl, rec.zone, rec.subzone, rec.mapID = old.lvl, old.zone, old.subzone, old.mapID
             rec.spellNames = spellNames(rec)
-            s = { start = old.start, approx = old.startApprox, stop = old.stop, ctx = old.context, mh = old.mh, pull = old.pull }
+            s = { start = old.start, approx = old.startApprox, stop = rec.stop, ctx = old.context, mh = old.mh, pull = old.pull,
+                joined = s and (s.joined or s.pull) }
             tr.sessions[sid], tr.done[sid] = s, was
         end
     end
@@ -1550,6 +1565,11 @@ local function finishRecord(c, rec, prev)
             end
         end
     end
+    if s and not rec.pull then
+        rec.pull = joinedPull(s, rec, mono)
+        if rec.pull then rec.spellNames = spellNames(rec) end
+    end
+    if s then s.joined = nil end   -- read: the next pull is a new candidate
     storeRecord(c, rec)
     summarize(c, rec)
     tr.done[sid] = { key = rec.key, dur = rec.dur or 0, name = rec.name, rev = rec.rev, sig = sig, mono = mono, errs = errs,
@@ -1727,14 +1747,17 @@ function ns.FightsCombatStart()
     -- open and has no MH sample yet. It belongs to this pull only if it started within the
     -- last moments; an older open session (a fight nearby the player was not part of) is
     -- left alone and gets an approx sample when it is read.
-    local done, now = c.fightTrack.done, time()
+    local done, now, newest = c.fightTrack.done, time(), nil
     for sid, s in pairs(c.fightTrack.sessions) do
+        if not newest or (s.start or 0) > (newest.start or 0) then newest = s end
         if not s.stop and (s.re or not done[sid]) and now - (s.start or 0) <= PULL_LEAD_SEC then
             if not s.mh then s.mh = pull.mh end
             if not s.ctx then s.ctx = pull.ctx end
             if not s.pull then s.pull, s.lead = pull.st, true end
         end
     end
+    -- An older session may still go on: a fight of the group, or a nearby one. Its read tells (joinedPull).
+    if newest and not newest.pull and not newest.joined then newest.joined = pull.st end
 end
 
 local function lateRegen()
