@@ -829,7 +829,14 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.4 — a fight that starts just before its pull, on an id used again (current)
+## v0.24.5 — fights in a group: their pull, and one record each (current)
+
+- `Fights.lua` `FightsCombatStart`: an open session older than 2 s keeps the new pull as `joined`. `finishRecord` makes it the record's `pull`
+  when the player has a row in the session and the session was not over when that pull began. So a nearby fight still gets none.
+- `finishRecord`: a session announced again whose id never left the client's list since its last read, with the same name, no shorter, and with
+  none of the player's totals smaller, is the same fight, grown: the next revision, with its own start, stop and pull.
+
+## v0.24.4 — a fight that starts just before its pull, on an id used again
 
 - `Fights.lua` `FightsCombatStart`: a session seen again under a kept marker (`re`) at most 2 s before the pull takes the pull's stamps too.
   Before, the marker shut it out, so `finishRecord` could not tell it from the earlier fight with the same damage.

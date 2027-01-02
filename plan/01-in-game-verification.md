@@ -1262,7 +1262,9 @@ What the mock client proved: `tests/fights_harness_more.lua`, the checks named "
 - [ ] Each pull in the reader's `--pulls` in which the player did damage has its record, and no fight has two keys, also after a `/reload` and
       a new login.
 
-Result: not run yet.
+Result, 2 January 2027, 00:05 to 00:47, on the Mac Studio with 0.24.4 (38 records, 29 of them alone, 9 in a group): each record has `stop`; each of the
+31 with a `pull` has `pull.t1` and `pull.stop`; the session ids have no hole. Alone: no fight has two keys, and no pull is missing. In a group: 7
+records had no `pull` although the player fought, and 2 sessions had two keys (mended in 0.24.5, section 55). Not seen: a `/reload`.
 
 ## 54. The build records are kept (HelloForever 0.24.3, and the reader)
 
@@ -1271,5 +1273,16 @@ What the tests proved: `reader/hellolink/tests/builds.rs`; `tests/sheet_context_
 - [ ] After a play and a logout: each `context.gear`, `context.talents` and `context.pet` of the new fight records has its line in
       `builds.jsonl` of the fights folder.
 - [ ] After a restart of the reader: no `(char, id)` has two lines.
+
+Result, 2 January 2027, on the Mac Studio with 0.24.4 and reader 4a5822b: each gear, talents, pet, sheet and auras id of the 38 new records is
+in `builds.jsonl` (137 lines), and no `(char, id)` has two lines. Not seen: a restart of the reader after that.
+
+## 55. Fights in a group (HelloForever 0.24.5)
+
+What the mock client proved: `tests/fights_harness_more.lua`, the checks named "group:".
+
+- [ ] After a play in a group: each record in which the player has damage has a `pull`, also when another player started the fight, and its
+      `pull.t0` is that of a pull in the reader's `--pulls`.
+- [ ] No session id has two keys in that play, and the later revision of a session that went on over two pulls has the first one's `start`.
 
 Result: not run yet.

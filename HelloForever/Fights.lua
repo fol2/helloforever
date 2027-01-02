@@ -1131,7 +1131,7 @@ local function plan(c, DM)
         if present[sid] then
             -- It left the list and is back: the same session after a hiccup, or another
             -- fight on a recycled id (e.g. numbering restarted at a relog). Read it and compare.
-            if d.gone then d.gone, d.back = nil, true end
+            if d.gone then d.gone, d.back, d.stayed = nil, true, nil end
         elseif not d.gone then
             d.gone = now
         elseif now - d.gone > FL_DONE_GONE_SEC then
@@ -1462,11 +1462,16 @@ local function finishRecord(c, rec, prev)
     local p = was and was.restart and (s and s.pull or was.again and lastPull and lastPull.st)
     local another = p and p.t0 >= was.restart
     if another and not prev and hit and was.hit == hit then rec.rekeyOf = was.key end
+    -- An id that never left the client's list is one session: a later read of it that only grew is the same fight (in a
+    -- group it goes on over the player's next pull, and the client announces it again). `stayed` is for the retry below.
+    if was and not was.gone and not was.back then was.stayed = true end
+    local grown = was and was.stayed and not was.restart and not errs and rec.name == was.name
+        and (rec.dur or 0) >= (was.dur or 0) - 0.5 and not wentDown(mono, was.mono)
     if was and not prev and errs and rec.name == was.name and not another and not rec.error then
         -- A type failed, so this read may not tell: the marker comes back for the retry below.
         was.back, s.re, prev, tr.done[sid] = true, true, was, was
     end
-    if was and was.fp and hit and was.hit == hit and not another and not rec.error then
+    if was and was.fp and hit and (was.hit == hit or grown) and not another and not rec.error then
         local old = ns.FightsLoad(was.key)
         if old then
             known, prev, was.back, was.stale = true, was, true, nil   -- `back` until it is stored: a retry knows it too
@@ -1475,7 +1480,8 @@ local function finishRecord(c, rec, prev)
             rec.context, rec.mh, rec.pull = old.context, old.mh, old.pull
             rec.lvl, rec.zone, rec.subzone, rec.mapID = old.lvl, old.zone, old.subzone, old.mapID
             rec.spellNames = spellNames(rec)
-            s = { start = old.start, approx = old.startApprox, stop = old.stop, ctx = old.context, mh = old.mh, pull = old.pull }
+            s = { start = old.start, approx = old.startApprox, stop = old.stop, ctx = old.context, mh = old.mh, pull = old.pull,
+                joined = s and s.joined }
             tr.sessions[sid], tr.done[sid] = s, was
         end
     end
@@ -1549,6 +1555,13 @@ local function finishRecord(c, rec, prev)
                 flStatus.rekeyed = flStatus.rekeyed + 1
             end
         end
+    end
+    -- The session was open before the player's combat (another player of the group started it): the player's first pull in
+    -- it is its pull, when the player has a row in it and it was not over by then.
+    local joined = not rec.pull and s and s.joined
+    if joined and (mono.d or mono.h or mono.t) and joined.t0 <= rec.start + (rec.dur or 0) + 1 then
+        rec.pull = joined
+        rec.spellNames = spellNames(rec)
     end
     storeRecord(c, rec)
     summarize(c, rec)
@@ -1733,6 +1746,8 @@ function ns.FightsCombatStart()
             if not s.mh then s.mh = pull.mh end
             if not s.ctx then s.ctx = pull.ctx end
             if not s.pull then s.pull, s.lead = pull.st, true end
+        elseif not s.stop and not s.pull and not s.joined then
+            s.joined = pull.st   -- a fight of the group or a nearby one: its read tells (finishRecord)
         end
     end
 end
