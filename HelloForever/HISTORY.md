@@ -829,7 +829,19 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.4 — a fight that starts just before its pull, on an id used again (current)
+## v0.24.5 — fights in a group: their pull, and one record each (current)
+
+- `Fights.lua` `FightsCombatStart`: the newest session, when it is older than 2 s, keeps the new pull as `joined`. `finishRecord` makes it the
+  record's `pull` when the player has a total above 0 in the session and the session was not over when that pull began (`joinedPull`). So a
+  nearby fight still gets none. The first read or look after the pull that tells clears it. Another pull before that, also
+  when the session was announced again: the block is `approx`.
+  After a restart of the ids, such a pull also tells a new fight with the same damage from the old one.
+- `finishRecord`: a session announced again is the next revision of its record, with its own start and pull, when its id never left the client's
+  list, the name is the same, none of the player's totals is smaller, and its length reaches back to before the earlier read (`at` in the read
+  marker). That is the proof: a new fight on an id used again can only have started after that read. `same` keeps it for a
+  later retry of the same announcement only. The length is compared with the time at which the list gave it (`_at`), not with the end of the read.
+
+## v0.24.4 — a fight that starts just before its pull, on an id used again
 
 - `Fights.lua` `FightsCombatStart`: a session seen again under a kept marker (`re`) at most 2 s before the pull takes the pull's stamps too.
   Before, the marker shut it out, so `finishRecord` could not tell it from the earlier fight with the same damage.
