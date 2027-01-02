@@ -2,6 +2,18 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.24.5 — 2027-01-02 (fights in a group: their pull, and one record each)
+
+**Fixed** (`docs/SCHEMA.md`, Pull stats). Seen in the first play in a group:
+
+- A session that another player started more than 2 s before the player's own combat had no `pull`. It has the block of the player's first
+  pull in it now.
+- A session that went on over the player's next pull was filed a second time, with all the damage of the first record in it. It is the next
+  revision of the first record now.
+- Another fight announced on a session id while a re-read of the earlier one waited could take the earlier record's place. It has its own now.
+
+Live check: `plan/01` section 55.
+
 ## HelloForever 0.24.4 — 2027-01-01 (a fight that starts just before its pull, on an id used again)
 
 **Fixed** (`docs/SCHEMA.md`, Pull stats). After the client restarts its session numbers, a fight on an id used again, not announced, whose
