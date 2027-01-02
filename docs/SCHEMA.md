@@ -190,7 +190,8 @@ Gap records use the same `hf1-…` generator (`uniqueKey`). A record's `rev`
 is a revision of the **same** key (same fight grown / corrected), not a new
 id. A recycled session id that is a different fight gets a new key
 (`rekeyOf` names the one it did not overwrite), still in `hf1-…` form. So does one that may be: the
-same damage, seen in a pull after the numbering restarted (0.24.2).
+same damage, seen in a pull after the numbering restarted (0.24.2), or an id
+announced again with more in it and no proof that the session went on (0.24.5).
 
 Lua 5.1 does not have a CSPRNG; `installId` is a 32-bit hash of `time()`,
 `GetTime()`, the profiler clock, two `math.random` draws and the address of a
@@ -505,8 +506,11 @@ Rules for readers:
   fight records can carry the same `pull`. Sum it once per `t0`.
 - **One fight, several pulls.** A session that goes on across a short break keeps the block
   of the pull it started in.
-- **`approx = true`**: the record is a different fight found on a reused session id that the
-  client never announced. It carries the latest pull's block as the best guess.
+- **A fight in a group** can start before the player's own combat: another player began it. From 0.24.5 its `pull` is the player's
+  first pull in it, so `pull.t0` can be many seconds after `start`. Before, it had no block. When the next pull
+  started before the fight could be read, the block is the first of the two pulls, with `approx = true`.
+- **`approx = true`**: the block is the best guess. Either the record is a different fight found on a reused session id that the
+  client never announced (`rekeyOf` is set, and the block is the latest pull's), or it is the group fight above.
 - **No block at all**: the session was outside the player's own combat (a fight nearby), the addon never
   saw it start (a catch-up read after login), or the record was written by 0.6.0 or earlier. From 0.24.2
   a session that the client never announced, read as the pull ends, has that pull's block; its start stays
@@ -515,7 +519,9 @@ Rules for readers:
 - **No `stop` or `t1`**: before 0.24.2 the first revision was often read just before the end of combat was
   stamped. From 0.24.2 the read waits for it, at most 3 s; without `t1`, the end never came.
 - **The same fight twice**: before 0.24.2 a fight that the client announced or listed again after its read
-  (a heal after the fight, a login) could be filed under a second key. The two have the same damage.
+  (a heal after the fight, a login) could be filed under a second key. The two have the same damage. Before 0.24.5
+  a fight in a group that went on over the player's next pull could be too: the two have one `sid`, and the later one
+  holds all the damage of the first. Use the later one; its `start` and `pull` are those of its last part.
 - Cast counts are successful casts, not hits: a miss still counts, and a channel counts once.
 
 ---
