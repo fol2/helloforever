@@ -829,7 +829,45 @@ section 8).
   Off, nothing changes. Not measured: what the request in flight does to Auctionator's browse, and the game's frame
   time during a 10,000-listing frame (`plan/01` section 18). Until those are measured, a person's machine keeps it off.
 
-## v0.24.1 — a value the client withholds never replaces a good one (current)
+## v0.24.5 — fights in a group: their pull, and one record each (current)
+
+- `Fights.lua` `FightsCombatStart`: the newest session, when it is older than 2 s, keeps the new pull as `joined`. `finishRecord` makes it the
+  record's `pull` when the player has a total above 0 in the session and the session was not over when that pull began (`joinedPull`). So a
+  nearby fight still gets none. The first read or look after the pull that tells clears it. Another pull before that, also
+  when the session was announced again, or a length that says that the session can have started after the pull: the block is `approx`.
+  After a restart of the ids, such a pull also tells a new fight with the same damage from the old one.
+- `prove`, called by `plan` for each session with an earlier read: when a session's length reaches back to before that read (`at` in the
+  read marker), it is the same session: another fight on that id can only have started after the read. The proof is for that length, until
+  the id is updated (`proof`), so a retry still has it. It is not asked once the id left the list or the numbering restarted.
+- `finishRecord`: with that proof, the same name and none of the player's totals smaller, a session announced again is the next revision of its
+  record, with its own start and pull. Without it, the fight is filed apart as before, and `rekeyOf` names the earlier record. When its
+  length says that it started after its pull was over, its start is approximate, and the pull is a guess (`approx`) or left out.
+- `FightsMeterUpdated`: an update of an id drops the read of it that was planned before. Before, another fight announced while a re-read
+  waited for a hidden value was stored under the earlier fight's key.
+
+## v0.24.4 — a fight that starts just before its pull, on an id used again
+
+- `Fights.lua` `FightsCombatStart`: a session seen again under a kept marker (`re`) at most 2 s before the pull takes the pull's stamps too.
+  Before, the marker shut it out, so `finishRecord` could not tell it from the earlier fight with the same damage.
+
+## v0.24.3 — 200 gear, talents and pet records each
+
+- `Snapshot.lua` `putBlob`: one cap, `CONTEXT_CAP` = 200, for each kind of context blob on its own. Before: 40 of gear, talents and pet
+  together. Why: the reader copies the blobs (`builds.jsonl`, `docs/FIGHTS.md`) only when the client writes the saved file, so more than
+  40 in one session lost some.
+
+## v0.24.2 — a fight's record has all its parts, once
+
+- `Fights.lua`: nothing is read while the pull is open. The client lifts its restriction before `PLAYER_REGEN_ENABLED`, so
+  a first revision often had no `stop`, `pull.t1` or `pull.stop`. With no end of combat 3 s after the restriction, it is read without.
+- A session with no meter event, read at most 1 s after the pull ended, whose estimated start is within 2 s of the pull's and with no later
+  session started in it, takes the pull's stamps (`pull`, `context`, `mh`). `startApprox` stays.
+- The same damage (`done[sid].hit`, a fingerprint of `DamageDone`, `DamageTaken` and `EnemyDamageTaken`) under a session announced again
+  after its read, or back in the list, is the fight already read: its next revision, with the stored record's own stamps. The marker of
+  a session announced again waits in `sessions[sid].was`. A marker from before 0.24.2 has no `hit`, and is compared as before.
+- Such a session, announced outside a pull, that goes before it is read gives its marker back and no gap record.
+
+## v0.24.1 — a value the client withholds never replaces a good one
 
 - `Snapshot.lua`: a collector returns nil when the client withheld a value, so the section keeps its last read, `stale`:
   `stats` (a value the last read has and whose getter exists), `level`, `gold`, `gear`, `talents`, `professions` and

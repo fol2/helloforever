@@ -2,6 +2,67 @@
 
 See also [`HelloForever/HISTORY.md`](HelloForever/HISTORY.md) for API / schema detail.
 
+## HelloForever 0.24.5 — 2027-01-02 (fights in a group: their pull, and one record each)
+
+**Fixed** (`docs/SCHEMA.md`, Pull stats). Seen in the first play in a group:
+
+- A session that another player started more than 2 s before the player's own combat had no `pull`. It has the block of the player's first
+  pull in it now.
+- A session that went on over the player's next pull was filed a second time, with all the damage of the first record in it. It is the next
+  revision of the first record now.
+- Another fight announced on a session id while a re-read of the earlier one waited could take the earlier record's place. It has its own now.
+
+Live check: `plan/01` section 55.
+
+## HelloForever 0.24.4 — 2027-01-01 (a fight that starts just before its pull, on an id used again)
+
+**Fixed** (`docs/SCHEMA.md`, Pull stats). After the client restarts its session numbers, a fight on an id used again, not announced, whose
+first update came just before the pull, had no pull. With the same damage as the fight before it, it was not stored. Live check: `plan/01`
+section 53.
+
+## HelloForever 0.24.3, and the reader — 2027-01-01 (no gear, talents or pet record is lost)
+
+**Added** (`docs/FIGHTS.md`, The build records). With `--fights` and `--addons`, the reader copies each gear, talents, pet, sheet and
+auras record of the saved file to `builds.jsonl` in the fights folder, once each and with no limit. It sees them at a logout or a
+`/reload`, when the game writes the file.
+
+**Changed** (`docs/SCHEMA.md`, Fight context). The add-on keeps the latest 200 of each kind. Before, it kept 40 of gear, talents and
+pet together, so a long play lost the oldest. The form of the saved data does not change. Live check: `plan/01` section 54.
+
+## HelloForever 0.24.2 — 2027-01-01 (a fight's record has all its parts, once)
+
+**Fixed** (`docs/SCHEMA.md`, Pull stats). Found in the records of the Studio, 31 Dec 2026 and 1 Jan 2027.
+- A fight that the client never announced has the block of its pull. Before, it had no `pull`.
+- The record waits for the end of combat, at most 3 s. Before, about a third of the first revisions had no `stop` and no `pull.t1`.
+- A fight announced again after its read, or listed again after a login, is not filed twice.
+
+Records already written do not change. The saved-data version stays 6. Live check: `plan/01` section 53.
+
+## HelloLink 0.23.1.33 — 2027-01-01 (the arrow's step: still to do, or left behind)
+
+**Added** (`docs/STRIP.md` section 6, object 7). `active` is `true` while RestedXP shows the arrow's step, a sticky one too, `false` once
+the step is done or passed, and `null` with no step. Before, a reader could not tell a sticky step before the current one from an arrow
+left behind. The reader does not change. Live check: `plan/01` section 52.
+
+## HelloLink 0.23.1.32 — 2027-01-01 (the flight taken)
+
+**Added** (`docs/STRIP.md` section 6, object 28). `flight` says which flight the player took: the taxi node ids from the departure over
+each hop to the destination, the destination's name and the time; an id not read is `null`. It is there from the click on the flight map to the landing, and comes
+back after a `/reload` in the air. The reader does not change. Not seen in the game. Live check: `plan/01` section 51.
+
+## HelloLink 0.23.1.31 — 2027-01-01 (the aura area is off by default)
+
+**Changed** (`docs/specs/719.md` section 5). The second line below the strip, the aura area, shows only after `/hlink auras on`, which is
+saved. An area left on by the old default turns off at the update; type `/hlink auras on` once to keep it. With it off, object 32
+says `off` and no cell is made. Live check: `plan/01` section 50.
+
+## The reader — 2027-01-01 (any display scale; no listing beside a live stream)
+
+**Fixed** (`docs/STRIP.md` section 1).
+- A row of 1-pixel squares is found at any display scale from 1.1 to under 1.995. Before, a first find at 1.75 took luck.
+- The window is never listed while its stream runs: on 1 Jan 2027 the Studio's stream stopped 50 to 70 ms after each such listing
+  (3 of 3). Frames that go on for 1 s with no row leave the stream; the window is listed once it is closed.
+
 ## The reader — 2026-12-31 (side faults do not stop it)
 
 **Fixed** (`watch`, `docs/STRIP.md` section 10, `reader/README.md`).
